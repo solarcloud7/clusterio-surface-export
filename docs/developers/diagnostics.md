@@ -16,15 +16,10 @@ node tools/clusterio/read-cluster-logs.mjs 'error|transfer|validation' 20 2000
 ./tools/clusterio/rcon.ps1 21 '/list-platforms'
 ```
 
-`cluster-report.mjs` reads every source once and changes nothing. It prints container
-state and images, whether seeding completed, the instance and host lists, and the
-warning and error records of the time window from each Clusterio log and container
-stdout, with repeated messages grouped and counted, then the last lines of each
-instance's Factorio log. An ATTENTION list names unhealthy containers, incomplete
-seeding and duplicate or unassigned instances. `--since all` drops the time window,
-`--json` prints the same data as one object, `--out <file>` also writes it to a file,
-and exit code 1 means a source could not be read. Factorio logs are not filtered by
-time.
+`cluster-report.mjs` reads every source once and changes nothing: container state,
+seeding, instances, hosts, and the window's warning and error records grouped by
+message, with an ATTENTION list first. Its header comment states what it requires,
+produces and does not do; an unknown argument prints the options.
 
 The Node log reader takes a pattern, maximum displayed matches per source, and
 raw lines searched. A bounded empty window does not prove nothing happened.

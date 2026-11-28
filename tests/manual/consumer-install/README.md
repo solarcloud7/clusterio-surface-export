@@ -10,13 +10,16 @@ must resolve inside the initially empty `/consumer/node_modules` installation.
 
 - Resolve installer/core and Factorio versions from the checked-in deployment pins; select plugin and companion versions from the supplied archives.
 - Supply a packaged plugin tarball and gateway ZIP. Never fill runtime gaps from checkout source.
-- Run the upstream installer as a non-root user. Verify npm-name registration; alpha.27's CLI
-  auto-discovers an installed plugin when no plugin list exists. Add it only if absent.
+- Run the upstream installer as a non-root user. Verify npm-name registration; add the plugin with
+  `plugin add` only when the installer did not register it.
+- Start each host with `clusteriohost run --user-token`, so it joins through host pairing; assign
+  instances by host name.
 - Create both saves through the public CLI, without development seed saves.
 - Require real locale/prototype/icon exports and an authenticated browser loading the plugin.
-- Require the visible Gateway and its four visible coloured portals on each instance, with
-  Nauvis as the only planet connected to the Gateway. Companion ZIPs before 0.7 are checked
-  against their one visible gateway connected to the five basic planets.
+- Require the visible Gateway and its four visible coloured portals on each instance. From
+  companion 0.7.11 on, every exported planet has a route to the Gateway; 0.7.0 to 0.7.10 connect
+  Nauvis only. Companion ZIPs before 0.7 are checked against their one visible gateway connected
+  to the five basic planets.
 - Reuse the independent physical cargo and lost-source-reply recovery fixture. Kill the controller
   child with SIGKILL; the installer's generated `run-controller.sh` restarts it in the same PID
   namespace. Verify a different controller PID and a real recovery retry. Neither the

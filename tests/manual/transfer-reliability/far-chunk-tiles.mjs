@@ -14,6 +14,7 @@ import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { DockerLab, ROOT, hash } from "./docker-lab.mjs";
 import { runLab } from "./lifecycle.mjs";
 import { start, summary, terminal } from "./cases.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const { values } = parseArgs({ options: { "package-dir": { type: "string" } } });
 assert.ok(values["package-dir"], "--package-dir is required");
@@ -30,7 +31,7 @@ await withWorkflowLock(async () => {
 	const call = (host, action, name) => lab.lua(host, `return (function() ${code} end)()('${action}','${name}')`);
 	const report = { run, kind: "far-chunk-tiles", packageDirectory: within,
 		hashes: { "far-chunk-tiles.mjs": hash(new URL(import.meta.url)), "far-chunk-tiles.lua": hash(new URL("./far-chunk-tiles.lua", import.meta.url)) } };
-	const file = join(directory, "result.json"), save = () => writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
+	const file = join(directory, "result.json"), save = () => writeFileSync(file, reportJson(report) + "\n");
 	process.exitCode = await runLab({ lab, report, save, work: async () => {
 		report.environment = await lab.setup();
 		lab.deadline = Date.now() + 900_000;

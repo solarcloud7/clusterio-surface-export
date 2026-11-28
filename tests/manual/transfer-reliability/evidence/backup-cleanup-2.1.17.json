@@ -611,7 +611,7 @@
       "completedRows": 2
     }
   },
-  "error": "Error: Intentional failure after archive creation; verify backup resource cleanup\n    at backupRestoreCase (file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/transfer-reliability/backup-restore.mjs:89:30)\n    at async file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/transfer-reliability/run.mjs:65:50\n    at async withWorkflowLock (file:///C:/Users/Solar/source/FactorioSurfaceExport/tools/shared/workflow-lock.mjs:40:15)\n    at async file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/transfer-reliability/run.mjs:45:3",
+  "error": "Error: Intentional failure after archive creation; verify backup resource cleanup\n    at backupRestoreCase (<checkout>/tests/manual/transfer-reliability/backup-restore.mjs:89:30)\n    at async <checkout>/tests/manual/transfer-reliability/run.mjs:65:50\n    at async withWorkflowLock (<checkout>/tools/shared/workflow-lock.mjs:40:15)\n    at async <checkout>/tests/manual/transfer-reliability/run.mjs:45:3",
   "verdict": "HARNESS_ERROR",
   "finishedAt": "2026-09-10T04:11:33.368Z"
 }

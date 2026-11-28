@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { DockerLab, ROOT, hash } from "./docker-lab.mjs";
 import { runLab } from "./lifecycle.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const { values } = parseArgs({ options: { "package-dir": { type: "string" }, analyze: { type: "string" } } });
 function analyze(report) {
@@ -54,7 +55,7 @@ if (values.analyze) {
       bounds:{startupSeconds:600,acceptanceSeconds:300,rconBytes:32768},
       limitations:["Uses a saved offline LuaPlayer; no live network disconnect or reconnect is exercised.",
         "Hub-seat occupancy is not exercised; enter_space_platform refused the offline fixture player."]};
-    const save = () => writeFileSync(join(directory, "result.json"), JSON.stringify(report, null, 2));
+    const save = () => writeFileSync(join(directory, "result.json"), reportJson(report));
     const probe = (action, name, remoteView) => lab.lua(1,
       `return (function() ${code} end)()('${action}','${name}',${remoteView})`).result;
     process.exitCode = await runLab({lab, report, save, analyze, work:async () => {

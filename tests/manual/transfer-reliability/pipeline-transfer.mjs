@@ -7,6 +7,7 @@ import {gunzipSync} from 'node:zlib';
 import {withWorkflowLock} from '../../../tools/shared/workflow-lock.mjs';
 import {DockerLab,ROOT,hash,sleep} from './docker-lab.mjs';
 import {performanceCargo} from './oracle.mjs';
+import { reportJson } from '../../../tools/shared/portable-report.mjs';
 
 const mode=process.argv[2];
 const sectionedCodec=!process.argv.includes('--legacy');
@@ -59,7 +60,7 @@ else await withWorkflowLock(async()=>{
     maxPlatforms:3,extraChestsPerPlatform:512,maxSeconds:600,engine:lab.runtimeProfile.factorioVersion,
     controls:'Disposable instances only; fixed independent cargo oracle; normal production controller admission; no edited verdicts or unlock assists.'}};
   for(const name of ['pipeline-transfer.mjs','docker-lab.mjs','performance.lua','oracle.mjs','fault-hook.mjs','fault-hook-loader.mjs','fault-hook-patch.mjs'])report.hashes[name]=hash(new URL(name,import.meta.url));
-  const file=join(directory,'result.json'),save=()=>writeFileSync(file,JSON.stringify(report,null,2)+'\n');
+  const file=join(directory,'result.json'),save=()=>writeFileSync(file,reportJson(report)+'\n');
   save();
   process.exitCode=await runLab({lab,report,save,work:async()=>{
     console.log(`Starting bounded transfer overlap ${run}`);

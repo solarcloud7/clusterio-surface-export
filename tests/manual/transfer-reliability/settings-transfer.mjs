@@ -7,6 +7,7 @@ import {gunzipSync} from 'node:zlib';
 import {withWorkflowLock} from '../../../tools/shared/workflow-lock.mjs';
 import {DockerLab,ROOT,hash} from './docker-lab.mjs';
 import {compareSettings,canonicalSettings,luaSequence} from './settings-oracle.mjs';
+import { reportJson } from '../../../tools/shared/portable-report.mjs';
 
 const mode=process.argv[2];
 const sectionedCodec=process.argv.includes('--sectioned');
@@ -37,7 +38,7 @@ if(mode==='--analyze') {
     invariant:'Every blueprint-visible property and resolved wire endpoint survives the production transfer. Unblueprintable entities are explicitly uncovered.',
     controls:'Identical pinned golden save on two disposable instances; immutable direct reference read; renamed destination originals; no production exporter used by the oracle.'}};
   for(const file of ['settings-transfer.mjs','settings-observer.lua','settings-oracle.mjs','docker-lab.mjs'])report.hashes[file]=hash(new URL(file,import.meta.url));
-  const file=join(directory,'result.json'),save=()=>writeFileSync(file,JSON.stringify(report,null,2)+'\n');
+  const file=join(directory,'result.json'),save=()=>writeFileSync(file,reportJson(report)+'\n');
   const code=readFileSync(new URL('./settings-observer.lua',import.meta.url),'utf8');
   const capture=(host,index,fail=false)=>lab.lua(host,`return (function() ${code} end)()(${index},${fail})`).result;
   save();

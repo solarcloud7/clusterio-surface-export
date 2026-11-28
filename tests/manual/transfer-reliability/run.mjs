@@ -14,6 +14,7 @@ import { lineageReturnTripCase, lineageStaleCopyCase, lineageKeepThisCase } from
 import { rollbackUnlockRefusedCase } from "./rollback-recovery.mjs";
 import { analyze } from "./oracle.mjs";
 import { checkpointCheck, contract as checkpointContract } from "./checkpoint-check.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const contract=JSON.parse(readFileSync(new URL("./contract.json",import.meta.url)));
 const sectionedCodec=process.argv.includes("--sectioned");
@@ -86,7 +87,7 @@ if(args.length===0||args[0]==="--list"||args[0]==="--help") {
       report.hashes["physical-probe"]=hash(join(ROOT,"tests/integration/transfer-cleanup/probe.lua"));
       report.hashes["physical-contract"]=hash(join(ROOT,"tests/integration/transfer-cleanup/oracle.mjs"));
     }
-    const file=join(directory,"result.json"),save=()=>writeFileSync(file,JSON.stringify(report,null,2)+"\n");save();
+    const file=join(directory,"result.json"),save=()=>writeFileSync(file,reportJson(report)+"\n");save();
     const lab=new DockerLab(run,directory,{sectionedCodec,packageDirectory,runtime,exposeHttp:chosen.id.startsWith("save-policy-")||chosen.id==="snapshot-recovery"});
     process.exitCode=await runLab({lab,report,save,work:async()=>{
       console.log(`Starting disposable Docker run ${run}: ${chosen.id}`);

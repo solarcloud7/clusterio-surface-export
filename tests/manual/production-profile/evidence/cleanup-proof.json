@@ -185,7 +185,7 @@
       "hashes": "5420aad93cc1bac39353b1efe0c420c3e1628a38fc42151fada54dd5bb3430db  /release/package.tgz\nca4ab6d6749000cc7598fc28bc953ae84887728aa941f85d0a747713dd31f72c  /release/gateway.zip\n"
     }
   ],
-  "error": "Error: Intentional post-start failure; verify cleanup.success\n    at file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/production-profile/run.mjs:34:43\n    at async withWorkflowLock (file:///C:/Users/Solar/source/FactorioSurfaceExport/tools/shared/workflow-lock.mjs:40:15)\n    at async file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/production-profile/run.mjs:19:8",
+  "error": "Error: Intentional post-start failure; verify cleanup.success\n    at <checkout>/tests/manual/production-profile/run.mjs:34:43\n    at async withWorkflowLock (<checkout>/tools/shared/workflow-lock.mjs:40:15)\n    at async <checkout>/tests/manual/production-profile/run.mjs:19:8",
   "finishedAt": "2026-09-10T15:13:39.414Z",
   "verdict": "HARNESS_ERROR"
 }

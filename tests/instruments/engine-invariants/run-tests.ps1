@@ -122,25 +122,38 @@ end end
 if not ctl then rcon.print('RESULT err=noctl') return end
 local hp=s.create_entity{name='item-request-proxy', position=hub.position, force=p.force, target=hub, modules={{id={name='iron-plate'}, items={in_inventory={{inventory=defines.inventory.hub_main, stack=0, count=10}}}}}}
 local cp=s.create_entity{name='item-request-proxy', position=ctl.position, force=p.force, target=ctl, modules={{id={name=ctl_item}, items={in_inventory={{inventory=ctl_inv, stack=0, count=ctl_count}}}}}}
+local rej local rej_item local rp
+for _,e in ipairs(s.find_entities_filtered({type={'assembling-machine','furnace'}})) do
+  local recipe=e.valid and e ~= ctl and e.get_recipe() or nil
+  if recipe then
+    local accepted={} for _,ingredient in ipairs(recipe.ingredients or {}) do accepted[ingredient.name]=true end
+    for _,candidate in ipairs({'iron-plate','copper-plate','steel-plate'}) do if not accepted[candidate] then rej=e rej_item=candidate break end end
+  end
+  if rej then break end
+end
+if rej then rp=s.create_entity{name='item-request-proxy', position=rej.position, force=p.force, target=rej, modules={{id={name=rej_item}, items={in_inventory={{inventory=defines.inventory.crafter_input, stack=0, count=1}}}}}} end
 local mf=0 for _,pt in pairs(hub.get_logistic_point()) do for _,sec in pairs(pt.sections or {}) do if sec.is_manual then mf=mf+sec.filters_count end end end
-rcon.print('RESULT created_hub='..tostring(hp~=nil and hp.valid)..' created_ctl='..tostring(cp~=nil and cp.valid)..' ctl_unit='..tostring(ctl.unit_number)..' mf0='..mf..' iron0='..hub.get_item_count('iron-plate'))
+rcon.print('RESULT created_hub='..tostring(hp~=nil and hp.valid)..' created_ctl='..tostring(cp~=nil and cp.valid)..' ctl_unit='..tostring(ctl.unit_number)..' mf0='..mf..' iron0='..hub.get_item_count('iron-plate')
+  ..' rej_unit='..tostring(rej and rej.unit_number or 0)..' created_rej='..tostring(rp~=nil and rp.valid)..' ctl_kind='..(ctl_inv==defines.inventory.chest and 'chest' or 'crafter'))
 "@
 $proxySetupRaw = (Invoke-Lua -Instance $instance -Code $proxySetupLua) -join " "
 if ($proxySetupRaw -match 'created_hub=true created_ctl=true ctl_unit=(\d+) mf0=(\d+) iron0=(\d+)') {
     $ctlUnit = [int]$Matches[1]; $mf0 = [int]$Matches[2]; $iron0 = [int]$Matches[3]
+    $rejUnit = 0; $rejCreated = $false
+    if ($proxySetupRaw -match 'rej_unit=(\d+) created_rej=(true|false)') { $rejUnit = [int]$Matches[1]; $rejCreated = $Matches[2] -eq 'true' }
     Step-Tick -Instance $instance -Ticks 10 | Out-Null
     Start-Sleep -Seconds 1
     $proxyMeasureLua = @"
 local p for _,x in pairs(game.forces.player.platforms) do if x.name=='$cloneName' then p=x end end
 if not p then rcon.print('RESULT err=noplatform') return end
 local s=p.surface local hub=p.hub
-local hubp=0 local ctlp=0
+local hubp=0 local ctlp=0 local rejp=0
 for _,pr in ipairs(s.find_entities_filtered({type='item-request-proxy'})) do
   local t=pr.valid and pr.proxy_target or nil
-  if t and t.name=='space-platform-hub' then hubp=hubp+1 elseif t and t.unit_number==$ctlUnit then ctlp=ctlp+1 end
+  if t and t.name=='space-platform-hub' then hubp=hubp+1 elseif t and t.unit_number==$ctlUnit then ctlp=ctlp+1 elseif t and t.unit_number==$rejUnit then rejp=rejp+1 end
 end
 local mf=0 for _,pt in pairs(hub.get_logistic_point()) do for _,sec in pairs(pt.sections or {}) do if sec.is_manual then mf=mf+sec.filters_count end end end
-rcon.print('RESULT hubp='..hubp..' ctlp='..ctlp..' mf1='..mf..' iron1='..hub.get_item_count('iron-plate'))
+rcon.print('RESULT hubp='..hubp..' ctlp='..ctlp..' mf1='..mf..' iron1='..hub.get_item_count('iron-plate')..' rejp='..rejp)
 "@
     $proxyMeasureRaw = (Invoke-Lua -Instance $instance -Code $proxyMeasureLua) -join " "
     if ($proxyMeasureRaw -match 'hubp=(\d+) ctlp=(\d+) mf1=(\d+) iron1=(\d+)') {
@@ -156,6 +169,19 @@ rcon.print('RESULT hubp='..hubp..' ctlp='..ctlp..' mf1='..mf..' iron1='..hub.get
             $failed++
         } else {
             Write-TestResult -TestId "hub-proxy-annihilation" -TestName "hub-targeted proxy request is annihilated (not delivered/merged)" -Status "failed" -Message "hub state CHANGED after the proxy died: manual filters $mf0 -> $mf1, iron $iron0 -> $iron1 — the request was preserved somewhere; the sections-only serialization model needs re-measuring"
+            $failed++
+        }
+        $rejP = if ($proxyMeasureRaw -match 'rejp=(\d+)') { [int]$Matches[1] } else { -1 }
+        if (-not $rejCreated) {
+            Write-Status "unaccepted item request invariant: no second crafter with a recipe on the clone accepted the probe proxy at creation (rej_unit=$rejUnit) — NOT exercised this run." -Type warning
+        } elseif ($rejP -eq 0 -and $ctlP -ge 1) {
+            Write-TestResult -TestId "item-request-unaccepted-destroyed" -TestName "an item-request-proxy for an item its crafter's recipe does not take is engine-destroyed; one for an ingredient persists" -Status "passed"
+            $passed++
+        } elseif ($rejP -gt 0) {
+            Write-TestResult -TestId "item-request-unaccepted-destroyed" -TestName "an item-request-proxy for an item its crafter's recipe does not take is engine-destroyed" -Status "failed" -Message "the proxy PERSISTED ($rejP present after 10 ticks) — this engine keeps requests their target cannot accept (as 2.1.22 did), so a transferred platform can carry them; re-measure what an import restores for such a proxy"
+            $failed++
+        } else {
+            Write-TestResult -TestId "item-request-unaccepted-destroyed" -TestName "an item-request-proxy for an item its crafter's recipe does not take is engine-destroyed; one for an ingredient persists" -Status "failed" -Message "the accepted control proxy vanished too (ctlp=$ctlP), so nothing distinguishes the unaccepted request"
             $failed++
         }
     } else {

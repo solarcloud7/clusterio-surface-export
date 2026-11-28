@@ -9,6 +9,7 @@ import { expectedCargo } from '../../integration/transfer-cleanup/oracle.mjs';
 import { withWorkflowLock } from '../../../tools/shared/workflow-lock.mjs';
 import { controllerToken } from '../../../tools/shared/ctl-config.mjs';
 import { exportNotificationFailure, resolvedAdmissions, lostExportNotification, unresolvedAdmissionDiagnostics } from './upload-review-cases.mjs';
+import { reportJson } from '../../../tools/shared/portable-report.mjs';
 
 const output=process.argv[2];
 assert.ok(output,'Usage: node tests/manual/transfer-reliability/upload-status.mjs ci-artifacts/<candidate-dist>');
@@ -30,7 +31,7 @@ await withWorkflowLock(async()=>{
     oracle:'Independent physical fixture cargo, actual Lua job/attempt storage, controller history and browser status.',
     bounds:{startupSeconds:600,acceptanceSeconds:720,rconBytes:32768},
     limitations:['Scheduler delay and lost replies are deliberately injected; Factorio processing, saves, cargo and connections are real.','Capacity checks reserve declared bytes without allocating a 1 GiB test payload.'],cases:[]};
-  const save=()=>writeFileSync(join(directory,'result.json'),JSON.stringify(report,null,2));
+  const save=()=>writeFileSync(join(directory,'result.json'),reportJson(report));
   const module=name=>`assert(package.loaded['__level__/modules/surface_export/${name}.lua'])`;
   const startQueued=index=>{
     const line=lab.ctl('surface-export','start-transfer',String(lab.ids[1]),String(index),String(lab.ids[2])).trim().split(/\r?\n/).at(-1);
