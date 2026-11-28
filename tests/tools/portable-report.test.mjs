@@ -7,9 +7,11 @@ import { gunzipSync } from "node:zlib";
 import { MACHINE_PATH, reportJson, withoutCheckoutPath } from "../../tools/shared/portable-report.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const WINDOWS_ROOT = ["C:", "Users", "Example", "source", "Project"].join("\\");
+const POSIX_ROOT = ["", "home", "example", "src", "project"].join("/");
 
 test("every form of the checkout path leaves a serialized report", () => {
-	for (const root of ["C:\\Users\\Example\\source\\Project", "/home/example/src/project"]) {
+	for (const root of [WINDOWS_ROOT, POSIX_ROOT]) {
 		const windows = root.includes("\\");
 		const forward = root.replaceAll("\\", "/");
 		const url = windows ? `file:///${forward}` : `file://${forward}`;
@@ -30,7 +32,7 @@ test("every form of the checkout path leaves a serialized report", () => {
 });
 
 test("text serialized twice, and text without the path, are handled", () => {
-	const root = "C:\\Users\\Example\\source\\Project";
+	const root = WINDOWS_ROOT;
 	const twice = JSON.stringify(JSON.stringify({ file: `${root}\\result.json` }));
 	assert.ok(!MACHINE_PATH.test(withoutCheckoutPath(twice, root)));
 	assert.equal(withoutCheckoutPath("no path here", root), "no path here");

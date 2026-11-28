@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { crc32, deflateRawSync } from "node:zlib";
-import zipRead from "../manual/zip-read.cjs";
+import zipRead from "../../tools/shared/zip-read.cjs";
 
 const { readZip, asArchive, READ_ZIP_SOURCE } = zipRead;
 const require = createRequire(import.meta.url);
@@ -63,4 +63,30 @@ test("a wrong CRC-32, a missing directory and an entry that was not extracted ar
 test("the source form runs as a container snippet with only require in scope", () => {
 	const run = new Function("require", "buffer", `${READ_ZIP_SOURCE}; return [...readZip(buffer, require).keys()];`);
 	assert.deepEqual(run(load, archive({ "probe.txt": "checkpoint content" })), ["probe.txt"]);
+});
+
+test("the file works as a node -e prelude: a valid archive is renamed, a corrupt one exits 1 and stays", async t => {
+	const { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { spawnSync } = await import("node:child_process");
+	const directory = mkdtempSync(join(tmpdir(), "zip-read-prelude-"));
+	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	mkdirSync(join(directory, "node_modules", "fflate"), { recursive: true });
+	writeFileSync(join(directory, "node_modules", "fflate", "index.js"), `exports.unzipSync = ${inflate.unzipSync.toString().replace('require("node:zlib")', 'require("node:zlib")')};`);
+	const prelude = readFileSync(new URL("../../tools/shared/zip-read.cjs", import.meta.url), "utf8");
+	const script = `${prelude}\nconst fs=require("fs");try{readZip(fs.readFileSync(process.argv[1]),require);fs.renameSync(process.argv[1],process.argv[2]);}`
+		+ "catch(error){console.error(error.message);process.exitCode=1;}";
+	for (const [name, bytes, status] of [
+		["valid", archive({ "level.dat0": "world bytes" }), 0],
+		["corrupt", archive({ "level.dat0": "world bytes" }, { corrupt: "level.dat0" }), 1],
+		["partial", Buffer.from("incomplete"), 1],
+	]) {
+		const source = join(directory, `${name}.zip`), target = join(directory, `${name}-accepted.zip`);
+		writeFileSync(source, bytes);
+		const result = spawnSync(process.execPath, ["-e", script, source, target], { cwd: directory, encoding: "utf8" });
+		assert.equal(result.status, status, `${name}: ${result.stderr}`);
+		assert.equal(existsSync(target), status === 0, name);
+		assert.equal(existsSync(source), status !== 0, name);
+	}
 });

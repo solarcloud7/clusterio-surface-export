@@ -228,12 +228,17 @@ export async function collectReport(options, { stream = streamLines, now = Date.
 		jobs.push(problemSource(`${host.name} Clusterio log`, ["exec", host.name, "sh", "-c",
 			`tail -n ${options.scanLines} /clusterio/logs/host/host-*.log`],
 		{ classify: raw => classifyLine(raw, { cutoffMs, structuredOnly: true }), lines: options.lines, stream }).then(source => sources.push(source)));
-		jobs.push(collect(["exec", host.name, "sh", "-c", INSTANCE_DIRS_SCRIPT]).then(async result => {
-			if (result.failure) {
-				sources.push({ label: `${host.name} instance directories`, failure: result.failure, groups: [], counts: {}, scanned: 0 });
+		jobs.push(collect(["exec", host.name, "sh", "-c", `${INSTANCE_DIRS_SCRIPT}; true`]).then(async result => {
+			let entries, failure = result.failure;
+			if (!failure) {
+				try { entries = parseInstanceDirs(result.lines.join("\n")); }
+				catch (error) { failure = redactDiagnostic(error.message).slice(0, 300); }
+			}
+			if (failure) {
+				sources.push({ label: `${host.name} instance directories`, failure, groups: [], counts: {}, scanned: 0 });
 				return;
 			}
-			for (const entry of parseInstanceDirs(result.lines.join("\n"))) {
+			for (const entry of entries) {
 				const label = `${host.name} Factorio log ${entry.dir.split("/").at(-1)} (id ${entry.id})`;
 				const tail = [];
 				const source = await problemSource(label, ["exec", host.name, "tail", "-n", String(options.scanLines), `${entry.dir}/factorio-current.log`], {

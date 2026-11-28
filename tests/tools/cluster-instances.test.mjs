@@ -61,6 +61,8 @@ test("a failed or unrecognised list is an error carrying the raw output, never z
 	assert.throws(() => parseInstanceRows("Command ran successfully"), /returned no JSON array; raw output: Command ran successfully/);
 	assert.throws(() => parseInstanceRows(table([["Dev One", 1, 1]]), "Error: not connected"), /host list --output json returned no JSON array; raw output: Error: not connected/);
 	assert.throws(() => parseInstanceRows(table([["Dev One", "abc", 1]])), /has no integer id/);
+	const noisy = `(node:7) [DEP0040] DeprecationWarning: the punycode module is deprecated\n${table([["Dev One", 5, 1]])}\n(node:7) trailing [notice]\n`;
+	assert.deepEqual(parseInstanceRows(noisy, `[warn] slow start\n${HOSTS}\n`).map(row => [row.name, row.id, row.assignedHost]), [["Dev One", 5, "1"]]);
 });
 
 test("a second instance on a host defers to the seed-named one, and refuses when none carries the seed name", () => {
@@ -128,6 +130,8 @@ $seed = Get-SeedInstanceName -HostNumber 2
 try { ConvertFrom-InstanceList -Raw @('Error: not connected') -HostsRaw @($env:SE_HOSTS) | Out-Null; $empty = '' } catch { $empty = $_.Exception.Message }
 try { ConvertFrom-InstanceList -Raw @($env:SE_LIST) -HostsRaw @($env:SE_TWINS) | Out-Null; $twins = '' } catch { $twins = $_.Exception.Message }
 $stray = @(ConvertFrom-InstanceList -Raw @($env:SE_LIST) -HostsRaw @($env:SE_OTHER_HOSTS))
+$noisy = @(ConvertFrom-InstanceList -Raw @('(node:7) [DEP0040] DeprecationWarning: punycode', $env:SE_LIST, '(node:7) trailing [notice]') -HostsRaw @('[warn] slow start', $env:SE_HOSTS))
+if ($noisy.Count -ne $rows.Count -or $noisy[1].Host -ne '2') { throw "noise changed the parse: $($noisy | ConvertTo-Json -Compress)" }
 @{ name = $picked.Name; id = $picked.Id; status = $picked.Status; host = $picked.Host; hostId = $picked.HostId; dir = $dir; refused = $refused; empty = $empty; tiebreak = $tiebreak; ambiguous = $ambiguous; seed = $seed; twins = $twins; strayHosts = @($stray | ForEach-Object { $_.Host }) } | ConvertTo-Json -Compress`;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
 		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",

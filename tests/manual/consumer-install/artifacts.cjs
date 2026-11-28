@@ -17,7 +17,7 @@ if (require.main === module) {
   const fs = require("node:fs");
   const {execFileSync} = require("node:child_process");
   const {createRequire} = require("node:module");
-  const {readZip, asArchive} = require(fs.existsSync(`${__dirname}/zip-read.cjs`) ? "./zip-read.cjs" : "../zip-read.cjs");
+  const {readZip, asArchive} = require(fs.existsSync(`${__dirname}/zip-read.cjs`) ? "./zip-read.cjs" : "../../../tools/shared/zip-read.cjs");
   Promise.resolve().then(async () => inspectArtifacts(
     JSON.parse(execFileSync("tar", ["-xOf", "/inputs/package.tgz", "package/package.json"], {encoding: "utf8", maxBuffer: 1048576})),
     asArchive(readZip(fs.readFileSync("/inputs/gateway.zip"), createRequire("/clusterio/package.json"))),

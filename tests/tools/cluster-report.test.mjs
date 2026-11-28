@@ -207,6 +207,26 @@ test("an unreadable source makes the report incomplete instead of looking clean"
 	assert.match(renderReport(report), /INCOMPLETE: at least one source could not be read/);
 });
 
+test("a host without instance directories is complete; an unreadable instance.json is one failed source", async () => {
+	const base = {
+		"ps -a": { lines: ["surface-export-controller", "surface-export-host-1", "surface-export-host-2"] },
+		"inspect": { lines: ["controller", "host-1", "host-2"].map(name => `/surface-export-${name}|running|healthy|0|2026-01-01T00:00:00.1Z|img:1`) },
+		".seed-complete": { lines: ["complete"] },
+		"cluster-*.log": { lines: [JSON.stringify({ level: "error", message: "kept", timestamp: "2026-01-01T00:00:00.000Z" })] },
+	};
+	const empty = fakeDocker({ ...base, "instance.json": { lines: [] } });
+	const clean = await collectReport(parseArgs(["--since", "all"]), { stream: empty.stream, now: 0 });
+	assert.equal(clean.complete, true);
+	assert.deepEqual(clean.factorio, []);
+	assert.ok(empty.calls.filter(args => args.join(" ").includes("instance.json")).every(args => args.at(-1).endsWith("; true")));
+	const broken = fakeDocker({ ...base, "instance.json": { lines: ["/clusterio/data/instances/Dev One/instance.json\t{truncated"] } });
+	const report = await collectReport(parseArgs(["--since", "all"]), { stream: broken.stream, now: 0 });
+	assert.equal(report.complete, false);
+	assert.match(report.sources.find(source => source.label === "surface-export-host-1 instance directories").failure, /instance\.json is not readable JSON/);
+	assert.deepEqual(report.sources.find(source => source.label === "Controller Clusterio log").counts, { fatal: 0, error: 1, warn: 0 });
+	assert.equal(report.containers.length, 3);
+});
+
 test("stopped containers are reported and not read", async () => {
 	const { stream, calls } = fakeDocker({
 		"ps -a": { lines: ["surface-export-controller", "surface-export-host-1"] },

@@ -62,7 +62,7 @@ export class ConsumerLab extends DockerLab {
       "--mount", `type=volume,src=${clientVolume},dst=/source-client,readonly`,
       "-v", `${this.clientVolume}:/opt/test-client`, "-v", `${this.installVolume}:/consumer`,
       "-v", `${inputs}:/inputs:ro`, "--entrypoint", "sleep", this.image, "infinity"]);
-    this.docker(["cp", join(ROOT, "tests/manual/zip-read.cjs"), `${helper}:/zip-read.cjs`]);
+    this.docker(["cp", join(ROOT, "tools/shared/zip-read.cjs"), `${helper}:/zip-read.cjs`]);
     this.docker(["cp", join(ROOT, "tests/manual/consumer-install/artifacts.cjs"), `${helper}:/inspect-artifacts.cjs`]);
     const artifacts = JSON.parse(this.docker(["exec", helper, "node", "/inspect-artifacts.cjs"]));
     assert.equal(artifacts.gatewayFactorioVersion, this.runtimeProfile.factorioVersion.split(".").slice(0, 2).join("."), "companion targets a different engine series");

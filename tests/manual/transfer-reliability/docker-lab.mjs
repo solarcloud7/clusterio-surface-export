@@ -9,7 +9,7 @@ import { runCommand } from "../../../tools/shared/command-evidence.mjs";
 import { resolveRuntimeProfile, assertRuntimeVersion } from "../../../tools/shared/runtime-profile.mjs";
 import { startPatchedSave } from "../../lab-gallery/start-patched-save.mjs";
 import { readConfigList } from "../../../tools/tests/clusterio-cli.mjs";
-import zipRead from "../zip-read.cjs";
+import zipRead from "../../../tools/shared/zip-read.cjs";
 
 const { READ_ZIP_SOURCE } = zipRead;
 

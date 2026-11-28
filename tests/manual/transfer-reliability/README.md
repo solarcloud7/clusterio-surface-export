@@ -620,7 +620,7 @@ created but failed to start; a subsequent owner-checked cleanup removed those re
 - `se-manual-mtsx5tfk-a131deaa`: checkpoint verification **HARNESS_ERROR**, because the headless
   image does not contain `unzip`. No crash was injected; cleanup succeeded. Verification now reads
   the archive with a ZIP library the image carries and compares each entry's CRC-32
-  ([`zip-read.cjs`](../zip-read.cjs)).
+  ([`zip-read.cjs`](../../../tools/shared/zip-read.cjs)).
 - `se-manual-mtsxagk7-ed6c2241`: source crash before save **PASS for sampled safety only**. The
   earlier checkpoint restored a usable source with exact cargo. The destination remained held;
   the operation was `cleanup_failed`, so automatic recovery liveness was **not** established.
