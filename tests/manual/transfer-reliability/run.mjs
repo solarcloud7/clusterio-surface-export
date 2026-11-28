@@ -38,7 +38,7 @@ if(packageDirectory) {
 if(args.length===0||args[0]==="--list"||args[0]==="--help") {
   console.log("Manual Docker acceptance: node tests/manual/transfer-reliability/run.mjs --case <id>\n");
   for(const c of contract.cases) console.log(`${c.id}: ${c.purpose}`);
-  console.log("\nTool check: --check checkpoints (pinned Node/JSZip only; no Factorio or plugin build required)");
+  console.log("\nTool check: --check checkpoints (pinned Node/fflate only; no Factorio or plugin build required)");
   console.log("Candidate runtime: --package-dir ci-artifacts/<package> (built plugin, module and package metadata)");
   console.log("Version overrides: --factorio-version X.Y.Z --gateway-version X.Y.Z --image-tag <immutable revision>. Defaults come from seeds, companion metadata and .env.example.");
   console.log("\nAll cases sequentially: --all (continues after STOP, stops on HARNESS_ERROR).\nEach case creates and removes its own Docker cluster. No live-cluster mode.\nOffline: --analyze <result.json>\nAfter runner interruption: --cleanup <run-id>\nCleanup exercise: --case <id> --fail-after-setup\nExit: 0 PASS, 2 STOP (observed violation), 1 HARNESS_ERROR.");

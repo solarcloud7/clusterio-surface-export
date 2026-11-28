@@ -82,7 +82,7 @@ test("oversized checkpoints stop at the size guard without retrying or reading t
   lab.docker=args=>{
     let output="";
     const modules={fs:{statSync:()=>{stats++;return {size:268435457};},
-      readFileSync:()=>{reads++;throw Error("oversized file was read");}},jszip:{},crypto:{}};
+      readFileSync:()=>{reads++;throw Error("oversized file was read");}},fflate:{},crypto:{}};
     vm.runInNewContext(args.at(-2),{require:name=>modules[name],process:{argv:["node",args.at(-1)]},
       console:{log:value=>{output=String(value);}}});
     return output;

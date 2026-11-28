@@ -7,9 +7,17 @@ const PORTALS = [1, 2, 3, 4].map(i => `surfexp_gateway_${i}`);
 
 export const beforePortals = version => /^0\.[0-6]\./.test(version);
 
-export function expectedGatewayPrototypes(version) {
+export function routesFromEveryPlanet(version) {
+  const [major, minor, patch] = version.split(".").map(Number);
+  return major > 0 || minor > 7 || (minor === 7 && patch >= 11);
+}
+
+export function expectedGatewayPrototypes(version, planets) {
   if (beforePortals(version)) return { visibleGateways: ["surfexp_gateway_hub"], gatewayRoutes: [...HUB_PLANETS_BEFORE_0_7].sort() };
-  return { visibleGateways: [...PORTALS, "surfexp_gateway_hub"].sort(), gatewayRoutes: ["nauvis"] };
+  const visibleGateways = [...PORTALS, "surfexp_gateway_hub"].sort();
+  if (!routesFromEveryPlanet(version)) return { visibleGateways, gatewayRoutes: ["nauvis"] };
+  assert.ok(Array.isArray(planets) && planets.includes("nauvis"), "the exported planet list is required from gateway 0.7.11 on");
+  return { visibleGateways, gatewayRoutes: [...planets].sort() };
 }
 
 export function analyzeConsumer(report) {
@@ -43,7 +51,7 @@ export function analyzeConsumer(report) {
   assert.equal(new Set(b.nodes.map(n => n.id)).size, 2);
   assert.deepEqual(b.nodes.map(n => n.id).sort(), report.freshSaves.map(s => `instance:${s.instanceId}`).sort());
   assert.deepEqual(b.pageErrors, []); assert.deepEqual(b.failedResponses, []);
-  const prototypes = expectedGatewayPrototypes(gatewayVersion);
+  const prototypes = expectedGatewayPrototypes(gatewayVersion, b.planets);
   assert.deepEqual(b.visibleGateways, prototypes.visibleGateways);
   assert.deepEqual(b.gatewayRoutes, prototypes.gatewayRoutes);
   for (const asset of b.assets) { assert.equal(asset.status, 200); assert.ok(asset.bytes > 0); assert.match(asset.sha256, /^[a-f0-9]{64}$/); }

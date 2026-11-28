@@ -14,8 +14,8 @@ async function verifyGateway(zip) {
   return `${gateway.name}_${gateway.version}.zip`;
 }
 if (require.main === module) {
-  const zip = createRequire("/clusterio/package.json")("jszip");
-  zip.loadAsync(fs.readFileSync("/release/gateway.zip"), { checkCRC32: true }).then(verifyGateway)
+  const { readZip, asArchive } = require(fs.existsSync(`${__dirname}/zip-read.cjs`) ? "./zip-read.cjs" : "../../zip-read.cjs");
+  Promise.resolve().then(() => verifyGateway(asArchive(readZip(fs.readFileSync("/release/gateway.zip"), createRequire("/clusterio/package.json")))))
     .then(name => { fs.mkdirSync("/clusterio/seed-data/mods", { recursive: true });
       fs.copyFileSync("/release/gateway.zip", `/clusterio/seed-data/mods/${name}`); })
     .catch(error => { console.error(error.message); process.exitCode = 1; });

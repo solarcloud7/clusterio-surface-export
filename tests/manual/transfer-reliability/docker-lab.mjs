@@ -9,6 +9,9 @@ import { runCommand } from "../../../tools/shared/command-evidence.mjs";
 import { resolveRuntimeProfile, assertRuntimeVersion } from "../../../tools/shared/runtime-profile.mjs";
 import { startPatchedSave } from "../../lab-gallery/start-patched-save.mjs";
 import { readConfigList } from "../../../tools/tests/clusterio-cli.mjs";
+import zipRead from "../zip-read.cjs";
+
+const { READ_ZIP_SOURCE } = zipRead;
 
 export const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 export const PLUGIN = join(ROOT, "docker/seed-data/external_plugins/surface_export");
@@ -226,7 +229,7 @@ export class DockerLab {
   async persistedAssignments() {
     return this.until(()=>{
       const rows=JSON.parse(this.docker(["exec",this.controller,"node","-e",
-        'const fs=require("fs");const read=name=>JSON.parse(fs.readFileSync("/clusterio/data/database/"+name+".json","utf8"));'
+        `const fs=require("fs");const read=name=>JSON.parse(fs.readFileSync(${JSON.stringify(this.databaseDirectory ?? "/clusterio/data/database")}+"/"+name+".json","utf8"));`
         +'const names=new Map(read("hosts").filter(h=>!h.is_deleted).map(h=>[h.id,h.name]));'
         +'console.log(JSON.stringify(read("instances").map(r=>({id:r.config["instance.id"],hostName:names.get(r.config["instance.assigned_host"])}))));']));
       const assigned=[1,2].map(host=>rows.find(row=>row.id===this.ids[host]&&row.hostName===this.hosts[host].host));
@@ -246,11 +249,11 @@ export class DockerLab {
     assert.match(name,/^manual-[a-z0-9-]+$/);
     const file=`/clusterio/data/instances/${this.hosts[host].instance}/saves/${name}.zip`;
     const result=JSON.parse(this.docker(["exec",this.hosts[host].container,"node","-e",
-      'const fs=require("fs"),zip=require("jszip"),crypto=require("crypto"),bytes=fs.statSync(process.argv[1]).size;'
+      'const fs=require("fs"),crypto=require("crypto"),bytes=fs.statSync(process.argv[1]).size;'
       +'if(bytes>268435456)console.log(JSON.stringify({error:"CHECKPOINT_SIZE_LIMIT",bytes}));'
-      +'else{const b=fs.readFileSync(process.argv[1]);zip.loadAsync(b,{checkCRC32:true})'
-      +'.then(()=>console.log(JSON.stringify({sha256:crypto.createHash("sha256").update(b).digest("hex")})))'
-      +'.catch(e=>{console.error(e.message);process.exitCode=1;});}',file]));
+      +`else{${READ_ZIP_SOURCE};const b=fs.readFileSync(process.argv[1]);`
+      +'try{readZip(b,require);console.log(JSON.stringify({sha256:crypto.createHash("sha256").update(b).digest("hex")}));}'
+      +'catch(e){console.error(e.message);process.exitCode=1;}}',file]));
     if(result.error==="CHECKPOINT_SIZE_LIMIT") throw Object.assign(
       new Error(`checkpoint exceeds 256 MiB (${result.bytes} bytes)`),{retryable:false});
     assert.match(result.sha256,/^[a-f0-9]{64}$/,"invalid checkpoint digest");

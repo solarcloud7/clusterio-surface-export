@@ -6,7 +6,7 @@ import { expectedGatewayPrototypes } from "./oracle.mjs";
 import { controllerToken } from "../../../tools/shared/ctl-config.mjs";
 
 export async function browserAcceptance(lab, report) {
-  const token = controllerToken(JSON.parse(lab.docker(["exec", lab.controller, "cat", lab.controlConfig || "/consumer/config-control.json"])));
+  const token = controllerToken(JSON.parse(lab.docker(["exec", lab.controller, "cat", lab.controlConfig || "/consumer/config-ctl.json"])));
   assert.ok(token, "disposable admin token missing");
   const browser = await chromium.launch({ headless: true });
   const evidence = { assets: [], pageErrors: [], failedResponses: [], nodes: [] };
@@ -48,7 +48,8 @@ export async function browserAcceptance(lab, report) {
           const locations = Object.values(data["space-location"] || {}).filter(p => p.name.startsWith("surfexp_gateway_"));
           evidence.visibleGateways = locations.filter(p => !p.hidden).map(p => p.name).sort();
           evidence.gatewayRoutes = Object.values(data["space-connection"] || {}).filter(p => p.to === "surfexp_gateway_hub").map(p => p.from).sort();
-          const expected = expectedGatewayPrototypes(lab.runtimeProfile.gatewayVersion);
+          evidence.planets = Object.keys(data.planet || {}).sort();
+          const expected = expectedGatewayPrototypes(lab.runtimeProfile.gatewayVersion, evidence.planets);
           assert.deepEqual(evidence.visibleGateways, expected.visibleGateways);
           assert.deepEqual(evidence.gatewayRoutes, expected.gatewayRoutes);
         }

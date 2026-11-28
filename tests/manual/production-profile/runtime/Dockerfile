@@ -5,7 +5,7 @@ ARG PACKAGE_SHA256
 ARG GATEWAY_SHA256
 USER root
 WORKDIR /clusterio
-COPY package.tgz gateway.zip pins.json verify-gateway.cjs /release/
+COPY package.tgz gateway.zip pins.json verify-gateway.cjs zip-read.cjs /release/
 RUN echo "$PACKAGE_SHA256  /release/package.tgz" | sha256sum -c - \
     && echo "$GATEWAY_SHA256  /release/gateway.zip" | sha256sum -c - \
     && node /release/verify-gateway.cjs \

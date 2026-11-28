@@ -21,7 +21,7 @@ export class ConsumerLab extends DockerLab {
       // PID-only lock mistake its own stale PID for a currently running process.
       const raw = this.docker(["exec", name, "node", "-e", `
         const fs=require('fs'),assert=require('assert/strict');
-        const pid=Number(fs.readFileSync('/consumer/config-controller.json.lock','utf8'));
+        const pid=parseInt(fs.readFileSync('/consumer/config-controller.json.lock','utf8'),10);
         assert.ok(Number.isSafeInteger(pid)&&pid>1);
         assert.ok(fs.readFileSync('/proc/'+pid+'/cmdline','utf8').includes('clusteriocontroller'));
         process.kill(pid,'SIGKILL');console.log(JSON.stringify({signal:'SIGKILL',pid}));`]);
@@ -37,7 +37,7 @@ export class ConsumerLab extends DockerLab {
     try {
       return this.docker(["exec", "--user", "clusterio", "-w", "/consumer", this.controller,
         "sh", "-c", '"$@" > /consumer/last-control-output.txt 2>&1; status=$?; cat /consumer/last-control-output.txt; exit "$status"', "consumer-ctl",
-        "/consumer/node_modules/.bin/clusterioctl", "--log-level", timeout > 30_000 ? "verbose" : "error", "--config", "/consumer/config-control.json", ...args], { timeout });
+        "/consumer/node_modules/.bin/clusterioctl", "--log-level", timeout > 30_000 ? "verbose" : "error", "--config", "/consumer/config-ctl.json", ...args], { timeout });
     } catch (error) {
       const output = redactDiagnostic(this.docker(["exec", this.controller, "tail", "-c", "16384", "/consumer/last-control-output.txt"]));
       writeFileSync(join(this.directory, "failed-command.log"), output);
@@ -62,6 +62,7 @@ export class ConsumerLab extends DockerLab {
       "--mount", `type=volume,src=${clientVolume},dst=/source-client,readonly`,
       "-v", `${this.clientVolume}:/opt/test-client`, "-v", `${this.installVolume}:/consumer`,
       "-v", `${inputs}:/inputs:ro`, "--entrypoint", "sleep", this.image, "infinity"]);
+    this.docker(["cp", join(ROOT, "tests/manual/zip-read.cjs"), `${helper}:/zip-read.cjs`]);
     this.docker(["cp", join(ROOT, "tests/manual/consumer-install/artifacts.cjs"), `${helper}:/inspect-artifacts.cjs`]);
     const artifacts = JSON.parse(this.docker(["exec", helper, "node", "/inspect-artifacts.cjs"]));
     assert.equal(artifacts.gatewayFactorioVersion, this.runtimeProfile.factorioVersion.split(".").slice(0, 2).join("."), "companion targets a different engine series");
@@ -95,7 +96,7 @@ export class ConsumerLab extends DockerLab {
         "-e", `SE_MANUAL_RUN=${this.run}`, "-e", "NODE_OPTIONS=--import=/lab/fault-hook.mjs",
         "--entrypoint", "sh", this.image, "-c",
         "chown clusterio:clusterio /clusterio/data && "
-        + `token=$(node -e 'const c=require("/consumer/config-control.json");process.stdout.write(c["ctl.controller_token"]??c["control.controller_token"])') && `
+        + `token=$(node -e 'const c=require("/consumer/config-ctl.json");process.stdout.write(c["ctl.controller_token"]??c["control.controller_token"])') && `
         + `exec gosu clusterio /consumer/node_modules/.bin/clusteriohost --config config-host-${n}.json --log-directory /clusterio/data/logs run --user-token "$token"`]);
     }
     await this.until(() => { const list = this.ctl("host", "list"); return [1, 2].every(n => list.includes(`clusterio-host-${n}`)); }, "both upstream hosts", 90);
@@ -137,5 +138,7 @@ export class ConsumerLab extends DockerLab {
       state.instance = this.hosts[n].instance; state.instanceId = this.ids[n]; state.platforms = Object.values(state.platforms);
       verifyGatewayMap(state, { version: gatewayVersion }); this.gatewayMaps.push(state);
     }
+    this.databaseDirectory = "/consumer/database";
+    await this.persistedAssignments();
   }
 }

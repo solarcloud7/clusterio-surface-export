@@ -104,7 +104,7 @@ export function analyzeProfile(report) {
   assert.deepEqual(report.browser.failedResponses, []);
   assert.equal(report.browser.nodes.length, 2);
   assert.deepEqual(report.browser.nodes.map(n => n.id).sort(), report.instances.map(i => `instance:${i.id}`).sort());
-  const prototypes = expectedGatewayPrototypes(gatewayVersion);
+  const prototypes = expectedGatewayPrototypes(gatewayVersion, report.browser.planets);
   assert.deepEqual(report.browser.visibleGateways, prototypes.visibleGateways);
   assert.deepEqual(report.browser.gatewayRoutes, prototypes.gatewayRoutes);
   for (const asset of report.browser.assets) { assert.equal(asset.status, 200); assert.ok(asset.bytes > 0); }

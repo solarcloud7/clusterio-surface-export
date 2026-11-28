@@ -17,12 +17,12 @@ export async function checkpointCheck(lab, report, save) {
   report.environment={image,imageId:JSON.parse(lab.docker(["container","inspect",container]))[0].Image};save();
   const path=`/clusterio/data/instances/${lab.hosts[2].instance}/saves`;
   const exec=code=>lab.docker(["exec",container,"node","-e",code]);
-  report.expected=JSON.parse(exec(`const fs=require('fs'),zip=require('jszip'),crypto=require('crypto'),p=${JSON.stringify(path)};
-    fs.mkdirSync(p,{recursive:true});const z=new zip();z.file('probe.txt','checkpoint content');
-    z.generateAsync({type:'nodebuffer'}).then(b=>{fs.writeFileSync(p+'/manual-valid.zip',b);
-      fs.writeFileSync(p+'/manual-pending.zip','incomplete');
-      const fd=fs.openSync(p+'/manual-oversized.zip','w');fs.ftruncateSync(fd,268435457);fs.closeSync(fd);
-      console.log(JSON.stringify({sha256:crypto.createHash('sha256').update(b).digest('hex')}));});`)).sha256;
+  report.expected=JSON.parse(exec(`const fs=require('fs'),{zipSync}=require('fflate'),crypto=require('crypto'),p=${JSON.stringify(path)};
+    fs.mkdirSync(p,{recursive:true});const b=Buffer.from(zipSync({'probe.txt':Buffer.from('checkpoint content')}));
+    fs.writeFileSync(p+'/manual-valid.zip',b);
+    fs.writeFileSync(p+'/manual-pending.zip','incomplete');
+    const fd=fs.openSync(p+'/manual-oversized.zip','w');fs.ftruncateSync(fd,268435457);fs.closeSync(fd);
+    console.log(JSON.stringify({sha256:crypto.createHash('sha256').update(b).digest('hex')}));`)).sha256;
   report.valid=lab.checkpointHash(2,"manual-valid");assert.equal(report.valid,report.expected);save();
   let attempts=0;const started=performance.now();
   await assert.rejects(lab.until(()=>{attempts++;return lab.checkpointHash(2,"manual-oversized");},"oversized checkpoint",60),error=>{
