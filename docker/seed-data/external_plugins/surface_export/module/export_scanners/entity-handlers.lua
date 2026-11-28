@@ -396,9 +396,10 @@ EntityHandlers["pump"] = function(entity)
     fluidboxes = InventoryScanner.extract_fluidboxes(entity)
   }
   
-  -- intentional probe; failure expected, no log
-  local filter_success, fluid_filter = pcall(function() return entity.get_fluid_filter() end)
-  if filter_success and fluid_filter then
+  local filter_success, fluid_filter = pcall(function() return entity.get_fluid_filter(1) end)
+  if not filter_success then
+    log(string.format("[entity-handlers] get_fluid_filter failed on %s: %s", entity.name, tostring(fluid_filter)))
+  elseif fluid_filter then
     data.fluid_filter = fluid_filter.name
   end
   

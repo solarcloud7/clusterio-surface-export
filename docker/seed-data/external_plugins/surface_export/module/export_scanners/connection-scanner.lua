@@ -66,6 +66,8 @@ function ConnectionScanner.extract_control_behavior(entity)
   data.connect_to_logistic_network = safe_get("connect_to_logistic_network")
   
   data.read_contents = safe_get("read_contents")
+  data.read_empty_slots = safe_get("read_empty_slots")
+  data.empty_slots_signal = safe_get("empty_slots_signal")
   data.read_stopped_train = safe_get("read_stopped_train")
   data.read_from_train = safe_get("read_from_train")
   data.send_to_train = safe_get("send_to_train")

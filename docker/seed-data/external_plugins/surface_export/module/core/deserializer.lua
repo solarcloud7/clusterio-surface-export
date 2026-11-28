@@ -568,8 +568,11 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if data.fluid_filter then
-    safe_call(string.format("fluid_filter for %s", entity.name),
-      function() entity.set_fluid_filter(data.fluid_filter) end)
+    safe_call(string.format("fluid_filter for %s", entity.name), function()
+      if not entity.set_fluid_filter(1, data.fluid_filter) then
+        error(string.format("the engine refused the filter '%s'", tostring(data.fluid_filter)))
+      end
+    end)
   end
 
   if data.filter and entity.type == "mining-drill" and (entity.filter_slot_count or 0) > 0 then
@@ -1061,6 +1064,8 @@ function Deserializer.restore_control_behavior(entity, entity_data)
   safe_set("connect_to_logistic_network", cb_data.connect_to_logistic_network)
 
   safe_set("read_contents", cb_data.read_contents)
+  safe_set("read_empty_slots", cb_data.read_empty_slots)
+  safe_set("empty_slots_signal", cb_data.empty_slots_signal)
   safe_set("read_stopped_train", cb_data.read_stopped_train)
   safe_set("read_from_train", cb_data.read_from_train)
   safe_set("send_to_train", cb_data.send_to_train)

@@ -4,6 +4,12 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- A transferred platform keeps a pump's fluid filter and the "Read empty slots" circuit
+  setting, with its signal, on chests and the platform hub. Before, both were dropped on
+  arrival.
+
 ## 0.13.0-beta.1
 
 Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.25`
