@@ -226,9 +226,10 @@ export class DockerLab {
   async persistedAssignments() {
     return this.until(()=>{
       const rows=JSON.parse(this.docker(["exec",this.controller,"node","-e",
-        'const fs=require("fs");const rows=JSON.parse(fs.readFileSync("/clusterio/data/database/instances.json","utf8"));'
-        +'console.log(JSON.stringify(rows.map(r=>({id:r.config["instance.id"],host:r.config["instance.assigned_host"]}))));']));
-      const assigned=[1,2].map(host=>rows.find(row=>row.id===this.ids[host]&&row.host===host));
+        'const fs=require("fs");const read=name=>JSON.parse(fs.readFileSync("/clusterio/data/database/"+name+".json","utf8"));'
+        +'const names=new Map(read("hosts").filter(h=>!h.is_deleted).map(h=>[h.id,h.name]));'
+        +'console.log(JSON.stringify(read("instances").map(r=>({id:r.config["instance.id"],hostName:names.get(r.config["instance.assigned_host"])}))));']));
+      const assigned=[1,2].map(host=>rows.find(row=>row.id===this.ids[host]&&row.hostName===this.hosts[host].host));
       return assigned.every(Boolean)&&assigned;
     },"persisted instance assignments before controller restart",90);
   }
