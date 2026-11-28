@@ -1,37 +1,10 @@
 // Implementation of check-cluster-logs.ps1. User filters never enter a shell command.
-import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { developmentCluster, HOSTS } from "../shared/cluster-transport.mjs";
 import { diagnosticLine } from "../shared/diagnostics.mjs";
+import { streamLines } from "../shared/line-stream.mjs";
 
-export function lineCollector(onLine, maxChars = 64 * 1024) {
-	let partial = "", oversized = false, dropped = 0;
-	return {
-		push(chunk) {
-			let start = 0;
-			while (start < chunk.length) {
-				const newline = chunk.indexOf("\n", start);
-				const end = newline === -1 ? chunk.length : newline;
-				if (!oversized) {
-					if (partial.length + end - start > maxChars) { partial = ""; oversized = true; }
-					else partial += chunk.slice(start, end);
-				}
-				if (newline === -1) break;
-				if (oversized) dropped++;
-				else onLine(partial.replace(/\r$/, ""));
-				partial = ""; oversized = false; start = newline + 1;
-			}
-		},
-		finish() {
-			if (oversized) dropped++;
-			else if (partial) onLine(partial.replace(/\r$/, ""));
-			partial = ""; oversized = false;
-			return dropped;
-		},
-	};
-}
-
-export async function readCommandLines(command, args, { pattern = /./, lines = 30, timeout = 15000 } = {}) {
+export async function readCommandLines(command, args, { pattern = /./, lines = 30, timeout = 15000, spawnProcess } = {}) {
 	const matches = [];
 	const accept = line => {
 		const diagnostic = diagnosticLine(line, 64 * 1024);
@@ -41,21 +14,8 @@ export async function readCommandLines(command, args, { pattern = /./, lines = 3
 			if (matches.length > lines) matches.shift();
 		}
 	};
-	const stdout = lineCollector(accept), stderr = lineCollector(accept);
-	const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-	let timedOut = false;
-	const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeout);
-	timer.unref();
-	child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
-	child.stdout.on("data", chunk => stdout.push(chunk));
-	child.stderr.on("data", chunk => stderr.push(chunk));
-	let error;
-	child.on("error", cause => { error = cause.message; });
-	const result = await new Promise(resolve => child.on("close", (status, signal) => {
-		clearTimeout(timer);
-		resolve({ status, signal });
-	}));
-	return { ...result, error: timedOut ? `timed out after ${timeout} ms` : error, matches, dropped: stdout.finish() + stderr.finish() };
+	const { status, signal, error, dropped } = await streamLines(command, args, accept, { timeout, spawnProcess });
+	return { status, signal, error, matches, dropped };
 }
 
 export async function main(args = process.argv.slice(2)) {

@@ -13,6 +13,7 @@ import { join, relative, resolve, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { performance } from "node:perf_hooks";
+import { requireColumns } from "../../../tools/shared/ctl-table.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { DockerLab, ROOT, hash, sleep, validRun } from "../transfer-reliability/docker-lab.mjs";
 import { startClient, stopClient, screenshot, clientLog } from "./client.mjs";
@@ -95,9 +96,8 @@ await withWorkflowLock(async () => {
 		if (values.attach) {
 			lab.ids = {};
 			lab.deadline = Date.now() + 2_400_000;
-			for (const row of lab.ctl("instance", "list").split(/\r?\n/)) {
-				const [name, id] = row.split("|").map(cell => cell.trim());
-				for (const host of [1, 2]) if (name === instance(host)) lab.ids[host] = Number(id);
+			for (const row of requireColumns(lab.ctl("instance", "list"), ["name", "id"], "instance list")) {
+				for (const host of [1, 2]) if (row.name === instance(host)) lab.ids[host] = Number(row.id);
 			}
 		} else report.environment = await lab.setup();
 		lab.deadline = Date.now() + 2_400_000;

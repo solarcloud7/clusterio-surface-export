@@ -152,3 +152,104 @@ if ($noisy.Count -ne $rows.Count -or $noisy[1].Host -ne '2') { throw "noise chan
 	assert.match(parsed.ambiguous, /Host 2 has 2 assigned instance\(s\), none uniquely named like its seed \(Dev Two\)/);
 	assert.equal(parsed.seed, "Dev Two");
 });
+
+const HOST_CACHE_SCRIPT = `
+. ./tools/shared/instance-identity.ps1
+$global:calls = [System.Collections.Generic.List[string]]::new()
+$global:hostsNow = $env:SE_HOSTS
+$global:listNow = $env:SE_LIST
+$global:hostFails = $false
+function docker {
+    $call = $args -join ' '
+    $global:LASTEXITCODE = 0
+    if ($call -match 'host list --output json$') {
+        $global:calls.Add("host@$($args[1])")
+        if ($global:hostFails) { $global:LASTEXITCODE = 1; return 'Error: connect ECONNREFUSED' }
+        return $global:hostsNow
+    }
+    if ($call -match 'instance list --output json$') { $global:calls.Add("instance@$($args[1])"); return $global:listNow }
+    $global:LASTEXITCODE = 1
+    return "unexpected docker call: $call"
+}
+function Step { param([scriptblock]$Run) $global:calls.Clear(); $rows = @(& $Run); @{ calls = @($global:calls); hosts = @($rows | ForEach-Object { $_.Host }); hostIds = @($rows | ForEach-Object { $_.HostId }) } }
+$out = [ordered]@{}
+$out.first = Step { Get-ControllerInstanceList }
+$out.second = Step { Get-ControllerInstanceList }
+$global:hostsNow = $env:SE_RESEEDED_HOSTS; $global:listNow = $env:SE_RESEEDED_LIST
+$out.reseeded = Step { Get-ControllerInstanceList }
+$out.afterReseed = Step { Get-ControllerInstanceList }
+$out.otherController = Step { Get-ControllerInstanceList -Controller other-controller }
+$out.otherConfig = Step { Get-ControllerInstanceList -Config /other.json }
+$out.refreshed = Step { Get-ControllerInstanceList -RefreshHosts }
+Clear-ControllerHostCache
+$out.cleared = Step { Get-ControllerInstanceList }
+$global:listNow = $env:SE_STRAY_LIST
+$out.stray = Step { Get-ControllerInstanceList }
+$out.strayAgain = Step { Get-ControllerInstanceList }
+$global:listNow = $env:SE_RESEEDED_LIST
+$global:hostFails = $true
+$out.keptThroughHostOutage = Step { Get-ControllerInstanceList }
+try { Get-ControllerInstanceList -Controller unseen | Out-Null; $out.outage = '' } catch { $out.outage = $_.Exception.Message }
+$global:hostFails = $false
+$out.afterOutage = Step { Get-ControllerInstanceList -Controller unseen }
+$out | ConvertTo-Json -Compress -Depth 4
+`;
+
+test("the PowerShell instance lookup reads the host list once per controller and again when an assigned host id is unknown", { skip: noPowerShell }, () => {
+	const reseededIds = { 1: 1048510158, 2: 844052236 };
+	const reseededHosts = JSON.stringify(Object.entries(reseededIds).map(([number, id]) =>
+		({ version: "2.1.2", name: `clusterio-host-${number}`, id, connected: true, isDeleted: false })));
+	const result = spawnSync("pwsh", ["-NoProfile", "-Command", HOST_CACHE_SCRIPT], {
+		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",
+		env: { ...process.env, SE_LIST: RENAMED, SE_HOSTS: HOSTS, SE_RESEEDED_HOSTS: reseededHosts,
+			SE_RESEEDED_LIST: table([["Dev One", 1782368304, reseededIds[1]], ["Dev Two", 469330732, reseededIds[2]]]),
+			SE_STRAY_LIST: table([["Dev One", 1782368304, reseededIds[1]], ["Spare", 5, 777]]) },
+	});
+	assert.equal(result.status, 0, result.stderr);
+	const out = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
+	const controller = "surface-export-controller";
+	const both = [`instance@${controller}`, `host@${controller}`], instanceOnly = [`instance@${controller}`];
+	assert.deepEqual(out.first, { calls: both, hosts: ["1", "2"], hostIds: [String(HOST_IDS[1]), String(HOST_IDS[2])] });
+	assert.deepEqual(out.second, { ...out.first, calls: instanceOnly });
+	assert.deepEqual(out.reseeded, { calls: both, hosts: ["1", "2"], hostIds: [String(reseededIds[1]), String(reseededIds[2])] });
+	assert.deepEqual(out.afterReseed, { ...out.reseeded, calls: instanceOnly });
+	assert.deepEqual(out.otherController.calls, ["instance@other-controller", "host@other-controller"]);
+	assert.deepEqual(out.otherConfig.calls, both);
+	assert.deepEqual(out.refreshed.calls, both);
+	assert.deepEqual(out.cleared.calls, both);
+	assert.deepEqual(out.stray, { calls: both, hosts: ["1", ""], hostIds: [String(reseededIds[1]), "777"] });
+	assert.deepEqual(out.strayAgain, out.stray);
+	assert.deepEqual(out.keptThroughHostOutage, { ...out.reseeded, calls: instanceOnly });
+	assert.match(out.outage, /clusterioctl host list failed \(exit 1\): Error: connect ECONNREFUSED/);
+	assert.deepEqual(out.afterOutage.calls, ["instance@unseen", "host@unseen"]);
+});
+
+test("the PowerShell table reader keys Clusterio 2.1.2 rows by header and refuses output without one", { skip: noPowerShell }, () => {
+	const saves = [
+		"instanceId | type | name                   | size    | loaded | loadByDefault | updatedAtMs   | isDeleted | mtime                 ",
+		"-------------------------------------------------------------------------------------------------------------------------------",
+		"1782368304 | file | lab-gallery-source.zip | 2445057 | false  | false         | 1795843436740 | false     | 11/28/2026, 5:23:50 AM",
+		"1782368304 | file | pretest-gallery.zip    | 2407846 | true   | false         | 1795843476875 | false     | 11/28/2026, 5:24:35 AM",
+	];
+	const script = `
+. ./tools/shared/instance-identity.ps1
+$lines = @($env:SE_SAVES -split "\\n")
+$rows = @(ConvertFrom-CtlTable -Raw $lines -Columns 'name', 'loaded' -What 'instance save list 7')
+$noisy = @(ConvertFrom-CtlTable -Raw (@('(node:7) warning: a | b') + $lines) -Columns 'name', 'loaded' -What 'instance save list 7')
+try { ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name', 'loaded' -What 'instance save list 7' | Out-Null; $refused = '' } catch { $refused = $_.Exception.Message }
+try { ConvertFrom-CtlTable -Raw $lines -Columns 'Name' -What 'instance save list 7' | Out-Null; $cased = '' } catch { $cased = $_.Exception.Message }
+$lenient = @(ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name' -What 'instance list' -AllowMissing)
+$short = @(ConvertFrom-CtlTable -Raw @('name | id | status', 'Dev One | 7') -Columns 'name' -What 'instance list')
+@{ loaded = @($rows | Where-Object { $_.loaded -eq 'true' } | ForEach-Object { $_.name }); count = $rows.Count; mtime = $rows[0].mtime
+   noisy = $noisy.Count; refused = $refused; cased = $cased; lenient = $lenient.Count; shortStatus = $short[0].status; shortId = $short[0].id } | ConvertTo-Json -Compress
+`;
+	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
+		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8", env: { ...process.env, SE_SAVES: saves.join("\n") },
+	});
+	assert.equal(result.status, 0, result.stderr);
+	const out = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
+	assert.deepEqual({ loaded: out.loaded, count: out.count, mtime: out.mtime, noisy: out.noisy, lenient: out.lenient, shortStatus: out.shortStatus, shortId: out.shortId },
+		{ loaded: ["pretest-gallery.zip"], count: 2, mtime: "11/28/2026, 5:23:50 AM", noisy: 2, lenient: 0, shortStatus: "", shortId: "7" });
+	assert.match(out.refused, /clusterioctl instance save list 7 has no name\/loaded header row; raw output: Error: not connected/);
+	assert.match(out.cased, /has no Name header row/);
+});

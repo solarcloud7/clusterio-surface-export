@@ -50,14 +50,8 @@ function Get-LoadedSave {
     param([Parameter(Mandatory)][string]$InstanceId)
     $raw = docker exec surface-export-controller npx clusterioctl --config $script:ControlConfig --log-level error instance save list $InstanceId 2>&1
     if ($LASTEXITCODE -ne 0) { throw "clusterioctl instance save list $InstanceId failed (exit $LASTEXITCODE): $(($raw | Out-String).Trim())" }
-    $lines = @($raw | ForEach-Object { "$_" } | Where-Object { $_.Contains('|') })
-    $header = if ($lines.Count) { @($lines[0] -split '\|' | ForEach-Object { $_.Trim() }) } else { @() }
-    $nameAt = [Array]::IndexOf($header, 'name'); $loadedAt = [Array]::IndexOf($header, 'loaded')
-    if ($nameAt -lt 0 -or $loadedAt -lt 0) { throw "clusterioctl instance save list $InstanceId has no name/loaded column: $(($raw | Out-String).Trim())" }
-    return @($lines | Select-Object -Skip 1 | Where-Object { $_ -notmatch '^[-\s|]+$' } | ForEach-Object {
-        $cells = @($_ -split '\|' | ForEach-Object { $_.Trim() })
-        if ($cells.Count -gt $loadedAt -and $cells[$loadedAt] -eq 'true') { $cells[$nameAt] }
-    })
+    $saves = @(ConvertFrom-CtlTable -Raw @($raw | ForEach-Object { "$_" }) -Columns 'name', 'loaded' -What "instance save list $InstanceId")
+    return @($saves | Where-Object { $_.loaded -eq 'true' -and $_.name } | ForEach-Object { $_.name })
 }
 
 $script:FactorioPidsScript = 'for p in /proc/[0-9]*; do tr ''\0'' ''\n'' < "$p/cmdline" 2>/dev/null | grep -Fqx -- "$1/config.ini" && echo "${p#/proc/}"; done; true'

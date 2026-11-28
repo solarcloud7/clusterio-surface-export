@@ -8,6 +8,7 @@
 // does not: read any world, assert save CONTENT, decide readiness when the loaded save cannot be
 //           determined (tools/tests/cluster-readiness.mjs stays the gate), or mutate cluster state
 
+import { findTable } from "../shared/ctl-table.mjs";
 import { seededInstances } from "../shared/seeded-instances.mjs";
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
@@ -34,22 +35,12 @@ export function seedExpectations(root = repoRoot) {
 }
 
 export function parseSaveList(raw) {
-	const lines = String(raw).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-	const headerIndex = lines.findIndex(l => l.includes("|") && /\bname\b/.test(l) && /\bloaded\b/.test(l));
-	if (headerIndex < 0) {
+	const table = findTable(raw, ["name", "loaded"]);
+	if (!table) {
+		const lines = String(raw).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 		return { error: `save list has no 'name'/'loaded' header row: ${lines.slice(0, 2).join(" / ").slice(0, 160)}` };
 	}
-	const header = lines[headerIndex].split("|").map(c => c.trim());
-	const nameIndex = header.indexOf("name");
-	const loadedIndex = header.indexOf("loaded");
-	const loaded = [];
-	for (const line of lines.slice(headerIndex + 1)) {
-		if (!line.includes("|")) continue;
-		const cells = line.split("|").map(c => c.trim());
-		if (cells.length <= Math.max(nameIndex, loadedIndex)) continue;
-		if (cells[loadedIndex] === "true" && cells[nameIndex]) loaded.push(cells[nameIndex]);
-	}
-	return { loaded };
+	return { loaded: table.rows.filter(row => row.loaded === "true" && row.name).map(row => row.name) };
 }
 
 export function decideSeededBoot(expectations, listings) {

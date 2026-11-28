@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { requireColumns } from "../../../tools/shared/ctl-table.mjs";
 import { ROOT } from "../transfer-reliability/docker-lab.mjs";
 
 const LABEL = "surface-export.manual-run";
@@ -26,10 +27,8 @@ export function serverMods(lab, host) {
 }
 
 export function gamePort(lab, host) {
-	const header = ["name", "id", "assignedHost", "gamePort"];
-	const rows = lab.ctl("instance", "list").split(/\r?\n/).map(line => line.split("|").map(cell => cell.trim()));
-	assert.deepEqual(rows[0].slice(0, 4), header, "unexpected instance list columns");
-	const port = Number(rows.find(row => row[0] === lab.hosts[host].instance)?.[3]);
+	const rows = requireColumns(lab.ctl("instance", "list"), ["name", "gamePort"], "instance list");
+	const port = Number(rows.find(row => row.name === lab.hosts[host].instance)?.gamePort);
 	assert.ok(Number.isInteger(port) && port > 0, `no game port listed for ${lab.hosts[host].instance}`);
 	return port;
 }

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import url from "node:url";
+import { parseTable } from "../shared/ctl-table.mjs";
 import { withCluster } from "../shared/remote-cluster.mjs";
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
@@ -14,15 +15,7 @@ const CONTAINER_MODS = "/clusterio/seed-data/mods";
 export const BUILTIN_MODS = new Set(["base", "space-age", "quality", "elevated-rails", "recycler"]);
 const DEFAULT_MOD_PACK_FIELD = "controller.default_mod_pack_id";
 
-export function parseTable(text) {
-	const lines = String(text).split(/\r?\n/).filter(line => line.includes("|"));
-	const header = lines.shift()?.split("|").map(cell => cell.trim());
-	if (!header?.length) return [];
-	return lines.filter(line => !/^[-\s|]+$/.test(line)).map(line => {
-		const cells = line.split("|").map(cell => cell.trim());
-		return Object.fromEntries(header.map((key, index) => [key, cells[index] ?? ""]));
-	});
-}
+export { parseTable };
 
 const JSON_LIKE = /^(?:".*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|\[.*\]|\{.*\})$/;
 

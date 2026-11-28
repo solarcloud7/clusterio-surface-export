@@ -305,6 +305,8 @@ function Get-ContainerHealth {
 	return ($status | Out-String).Trim()
 }
 
+. "$PSScriptRoot/../shared/instance-identity.ps1"
+
 function Invoke-RigCtl {
 	param([Parameter(Mandatory)][string[]]$CtlArgs)
 
@@ -358,11 +360,8 @@ function Wait-RigReady {
 	while ((Get-Date) -lt $deadline) {
 		$list = Invoke-RigCtl -CtlArgs @("instance", "list")
 		if ($list.ExitCode -eq 0) {
-			$running = @()
-			foreach ($line in ($list.Text -split "`n")) {
-				$cells = $line -split '\|' | ForEach-Object { $_.Trim() }
-				if ($cells.Count -ge 5 -and ($cells[0] -in $InstanceNames) -and $cells[4] -eq "running") { $running += $cells[0] }
-			}
+			$listed = @(ConvertFrom-CtlTable -Raw @($list.Text) -Columns 'name', 'status' -What 'instance list' -AllowMissing)
+			$running = @($listed | Where-Object { $_.name -in $InstanceNames -and $_.status -eq 'running' } | ForEach-Object { $_.name })
 			if (-not (Compare-Object @($running | Sort-Object -Unique) @($InstanceNames | Sort-Object))) { break }
 		}
 		Start-Sleep -Seconds 5

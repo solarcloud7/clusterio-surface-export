@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineCollector, readCommandLines } from "../../tools/clusterio/read-cluster-logs.mjs";
+import { readCommandLines } from "../../tools/clusterio/read-cluster-logs.mjs";
+import { lineCollector } from "../../tools/shared/line-stream.mjs";
 
 test("log reader streams beyond the old 8 MiB buffer and retains only bounded, redacted matches", async () => {
 	const result = await readCommandLines(process.execPath, ["-e", `
