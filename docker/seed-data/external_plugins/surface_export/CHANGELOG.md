@@ -8,7 +8,7 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 - A transferred platform keeps a pump's fluid filter and the "Read empty slots" circuit
   setting, with its signal, on chests and the platform hub. Before, both were dropped on
-  arrival.
+  arrival. (#434)
 
 ## 0.13.0-beta.1
 

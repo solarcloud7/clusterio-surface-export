@@ -1,29 +1,33 @@
 // requires: the config-attrs fixture context (a clone of lab-transfer-fixture-v1 on the source host)
-// produces: a pump with a fluid filter, a steel chest and the hub with "read empty slots" and its signal set on the
-//           clone, and a verdict per setting from plain Lua reads on the source before the export and on the
-//           destination after the transfer
-// does not: use the plugin's export or validation as its oracle, or change fluid or item contents
+// produces: on the clone, a pump with a fluid filter holding 100 of that fluid, the hub with "read empty slots" and a
+//           quality item signal, and a steel chest with "read empty slots" and its signal cleared; a verdict per
+//           setting from plain Lua reads on the source before the export and on the destination after the transfer
+// does not: use the plugin's export or validation as its oracle, or touch entities the fixture already had
 export function createSettingsCase(context) {
 	const { lua, say, fail, pass, platformLua, SOURCE_HOST, DEST_HOST } = context;
 	const asArray = value => (Array.isArray(value) ? value : Object.values(value || {}));
 
 	const EMPTY_SLOTS = "local cb = e.get_control_behavior()\nif cb == nil then return 'no-control-behavior' end\n";
 	const SIGNAL = "local sig = cb.empty_slots_signal\nif sig == nil then return 'none' end\n"
-		+ "return tostring(sig.type or 'item') .. ':' .. tostring(type(sig.name) == 'string' and sig.name or sig.name.name)";
-	const emptySlots = (prefix, on) => [
+		+ "local quality = sig.quality == nil and 'normal' or (type(sig.quality) == 'string' and sig.quality or sig.quality.name)\n"
+		+ "return tostring(sig.type or 'item') .. ':' .. tostring(type(sig.name) == 'string' and sig.name or sig.name.name) .. ':' .. quality";
+	const emptySlots = (prefix, on, signal, expect) => [
 		{ key: `${prefix}_read_empty_slots`, on,
 			write: "e.get_or_create_control_behavior().read_empty_slots = true",
 			read: `${EMPTY_SLOTS}return tostring(cb.read_empty_slots)`, expect: "true" },
 		{ key: `${prefix}_empty_slots_signal`, on,
-			write: "e.get_or_create_control_behavior().empty_slots_signal = { type = 'virtual', name = 'signal-Z' }",
-			read: EMPTY_SLOTS + SIGNAL, expect: "virtual:signal-Z" },
+			write: `e.get_or_create_control_behavior().empty_slots_signal = ${signal}`,
+			read: EMPTY_SLOTS + SIGNAL, expect },
 	];
 	const SETTINGS = [
 		{ key: "pump_fluid_filter", on: "pump",
 			write: "assert(e.set_fluid_filter(1, 'water') == true, 'the pump refused the filter')",
 			read: "local f = e.get_fluid_filter(1)\nreturn f and f.name or 'nil'", expect: "water" },
-		...emptySlots("hub", "hub"),
-		...emptySlots("chest", "chest"),
+		{ key: "pump_filtered_fluid", on: "pump",
+			write: "assert(e.insert_fluid{ name = 'water', amount = 100 } == 100, 'the filtered pump refused its own fluid')",
+			read: "return string.format('%.0f', e.get_fluid_count('water'))", expect: "100" },
+		...emptySlots("hub", "hub", "{ type = 'item', name = 'iron-plate', quality = 'uncommon' }", "item:iron-plate:uncommon"),
+		...emptySlots("chest", "chest", "nil", "none"),
 	];
 	const NAMES = { pump: "pump", chest: "steel-chest" };
 

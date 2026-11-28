@@ -80,7 +80,8 @@ export const BRACKET_WRITE_CONTROLS = ["providing_to_other_platforms",
 export const RECEIVER_WRITE_CONTROLS = [["entity.burner", "currently_burning"],
 	["entity.burner", "remaining_burning_fuel"], ["entity.train", "schedule"],
 	["entity.segmented_unit", "activity_mode"], ["entity.segmented_unit", "minimum_activity_mode"],
-	["entity.get_control_behavior()", "parameters"]];
+	["entity.get_control_behavior()", "parameters"],
+	["entity.get_or_create_control_behavior()", "empty_slots_signal"]];
 const WE_SET_EXCLUDED_CONTROLS = ["currently_burning", "schedule", "activity_mode",
 	"minimum_activity_mode"];
 const ENTITY_CAPTURE_CONTROLS = ["infinity_pipe_filter", "last_user", "tags", "count"];

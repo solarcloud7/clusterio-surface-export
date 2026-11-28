@@ -67,7 +67,12 @@ function ConnectionScanner.extract_control_behavior(entity)
   
   data.read_contents = safe_get("read_contents")
   data.read_empty_slots = safe_get("read_empty_slots")
-  data.empty_slots_signal = safe_get("empty_slots_signal")
+  -- intentional probe; failure expected, no log
+  local has_empty_slots_signal, empty_slots_signal = pcall(function() return cb.empty_slots_signal end)
+  if has_empty_slots_signal then
+    data.empty_slots_signal = empty_slots_signal
+    if empty_slots_signal == nil then data.empty_slots_signal_cleared = true end
+  end
   data.read_stopped_train = safe_get("read_stopped_train")
   data.read_from_train = safe_get("read_from_train")
   data.send_to_train = safe_get("send_to_train")

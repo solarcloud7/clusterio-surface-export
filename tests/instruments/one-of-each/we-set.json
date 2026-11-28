@@ -961,6 +961,13 @@
 			]
 		},
 		{
+			"receiver": "entity.get_or_create_control_behavior()",
+			"property": "empty_slots_signal",
+			"files": [
+				"core/deserializer.lua"
+			]
+		},
+		{
 			"receiver": "entity.segmented_unit",
 			"property": "activity_mode",
 			"files": [
@@ -1029,13 +1036,13 @@
 			},
 			{
 				"file": "core/deserializer.lua",
-				"line": 1334,
+				"line": 1340,
 				"property": "infinity_container_filters",
 				"gates": 1
 			},
 			{
 				"file": "core/deserializer.lua",
-				"line": 1350,
+				"line": 1356,
 				"property": "remove_unfiltered_items",
 				"gates": 1
 			}
@@ -2502,7 +2509,7 @@
 		"handler_categories": 40,
 		"handler_fields": 92,
 		"direct_writes": 40,
-		"receiver_writes": 6,
+		"receiver_writes": 7,
 		"we_set": 75,
 		"reachability_considered": 45,
 		"reachability_evaluated": 9,

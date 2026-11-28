@@ -1066,6 +1066,12 @@ function Deserializer.restore_control_behavior(entity, entity_data)
   safe_set("read_contents", cb_data.read_contents)
   safe_set("read_empty_slots", cb_data.read_empty_slots)
   safe_set("empty_slots_signal", cb_data.empty_slots_signal)
+  if cb_data.empty_slots_signal_cleared then
+    local ok, err = pcall(function() cb.empty_slots_signal = nil end)
+    if not ok then
+      log(string.format("[Deserializer Error] clearing cb.empty_slots_signal for %s: %s", entity.name, tostring(err)))
+    end
+  end
   safe_set("read_stopped_train", cb_data.read_stopped_train)
   safe_set("read_from_train", cb_data.read_from_train)
   safe_set("send_to_train", cb_data.send_to_train)
