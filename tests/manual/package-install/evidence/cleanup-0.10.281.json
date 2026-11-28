@@ -333,7 +333,7 @@
     "coreVersion": "2.0.0-alpha.27",
     "treeHash": "e110654fcd490e6e6502c71bb263b946b027e03c104a20e8dc6bfbeb48f7cc11"
   },
-  "error": "Error: Intentional failure after package installation; verify cleanup.success\n    at file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/package-install/run.mjs:59:39\n    at withWorkflowLock (file:///C:/Users/Solar/source/FactorioSurfaceExport/tools/shared/workflow-lock.mjs:40:21)\n    at file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/package-install/run.mjs:18:14\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at async node:internal/modules/esm/loader:633:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)",
+  "error": "Error: Intentional failure after package installation; verify cleanup.success\n    at <checkout>/tests/manual/package-install/run.mjs:59:39\n    at withWorkflowLock (<checkout>/tools/shared/workflow-lock.mjs:40:21)\n    at <checkout>/tests/manual/package-install/run.mjs:18:14\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at async node:internal/modules/esm/loader:633:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)",
   "verdict": "HARNESS_ERROR",
   "finishedAt": "2026-09-10T04:27:25.543Z"
 }

@@ -8,6 +8,7 @@ import { PRODUCTION_VOLUME_SUFFIXES } from "../transfer-reliability/backup-stora
 import { sample, start, summary, terminal } from "../transfer-reliability/cases.mjs";
 import { expectedCargo } from "../../integration/transfer-cleanup/oracle.mjs";
 import { readConfigList } from "../../../tools/tests/clusterio-cli.mjs";
+import { readTable } from "./runtime/cli-table.mjs";
 
 export const contract = { requires: ["owned disposable production profile", "resolved Compose volume list", "quiesced services"],
   produces: ["all-volume archives", "fresh-volume restore", "physical cargo and authenticated browser checks"],
@@ -91,15 +92,19 @@ export async function restoreProduction(lab,report,save) {
   lab.url=`http://${lab.docker(["port",lab.controller,"8080/tcp"]).trim()}`;
   result.loadedCheckpoints={};
   for(const host of [1,2]) {
-    // The pinned image's boot guard can restart an existing instance despite auto_start=false.
-    // Wait for it, then explicitly select the checkpoint instead of accepting its chosen world.zip.
     await lab.until(()=>lab.docker(["logs","--tail","300",lab.hosts[host].container]).includes("boot-race guard: complete"),"restored host boot guard",120);
-    await lab.ready();
-    await lab.load(host,"manual-production-backup");
+    const status=await lab.until(()=>{
+      const state=readTable(lab.ctl("instance","list")).find(row=>row.name===lab.hosts[host].instance)?.status;
+      return (state==="running"||state==="stopped")&&state;
+    },"restored instance settled as running or stopped",60);
+    result.restoredStatus={...result.restoredStatus,[host]:status};
+    await lab.load(host,"manual-production-backup",{stopped:status==="stopped",awaitReady:false});
+  }
+  await lab.ready();
+  for(const host of [1,2]) {
     result.loadedCheckpoints[host]=lab.lua(host,"return {success=true,marker=storage.manual_production_restore}").result.marker;
     assert.deepEqual(result.loadedCheckpoints[host],result.marker,"restored instance loaded another save generation");save();
   }
-  await lab.ready();
   for(const host of [1,2]) {
     lab.ctl("instance","config","set",lab.hosts[host].instance,"instance.auto_start",String(result.autoStart[host]));
     assert.equal(readConfigList(lab.ctl("instance","config","list",lab.hosts[host].instance),["instance.auto_start"])["instance.auto_start"],result.autoStart[host]);

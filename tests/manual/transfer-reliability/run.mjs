@@ -14,6 +14,7 @@ import { lineageReturnTripCase, lineageStaleCopyCase, lineageKeepThisCase } from
 import { rollbackUnlockRefusedCase } from "./rollback-recovery.mjs";
 import { analyze } from "./oracle.mjs";
 import { checkpointCheck, contract as checkpointContract } from "./checkpoint-check.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const contract=JSON.parse(readFileSync(new URL("./contract.json",import.meta.url)));
 const sectionedCodec=process.argv.includes("--sectioned");
@@ -38,7 +39,7 @@ if(packageDirectory) {
 if(args.length===0||args[0]==="--list"||args[0]==="--help") {
   console.log("Manual Docker acceptance: node tests/manual/transfer-reliability/run.mjs --case <id>\n");
   for(const c of contract.cases) console.log(`${c.id}: ${c.purpose}`);
-  console.log("\nTool check: --check checkpoints (pinned Node/JSZip only; no Factorio or plugin build required)");
+  console.log("\nTool check: --check checkpoints (pinned Node/fflate only; no Factorio or plugin build required)");
   console.log("Candidate runtime: --package-dir ci-artifacts/<package> (built plugin, module and package metadata)");
   console.log("Version overrides: --factorio-version X.Y.Z --gateway-version X.Y.Z --image-tag <immutable revision>. Defaults come from seeds, companion metadata and .env.example.");
   console.log("\nAll cases sequentially: --all (continues after STOP, stops on HARNESS_ERROR).\nEach case creates and removes its own Docker cluster. No live-cluster mode.\nOffline: --analyze <result.json>\nAfter runner interruption: --cleanup <run-id>\nCleanup exercise: --case <id> --fail-after-setup\nExit: 0 PASS, 2 STOP (observed violation), 1 HARNESS_ERROR.");
@@ -86,7 +87,7 @@ if(args.length===0||args[0]==="--list"||args[0]==="--help") {
       report.hashes["physical-probe"]=hash(join(ROOT,"tests/integration/transfer-cleanup/probe.lua"));
       report.hashes["physical-contract"]=hash(join(ROOT,"tests/integration/transfer-cleanup/oracle.mjs"));
     }
-    const file=join(directory,"result.json"),save=()=>writeFileSync(file,JSON.stringify(report,null,2)+"\n");save();
+    const file=join(directory,"result.json"),save=()=>writeFileSync(file,reportJson(report)+"\n");save();
     const lab=new DockerLab(run,directory,{sectionedCodec,packageDirectory,runtime,exposeHttp:chosen.id.startsWith("save-policy-")||chosen.id==="snapshot-recovery"});
     process.exitCode=await runLab({lab,report,save,work:async()=>{
       console.log(`Starting disposable Docker run ${run}: ${chosen.id}`);

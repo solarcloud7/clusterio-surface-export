@@ -13,6 +13,7 @@ import { profileVerdict } from "./oracle.mjs";
 import { stageTimer } from "../../../tools/shared/stage-timing.mjs";
 import { restoreProduction } from "./restore.mjs";
 import { runLab } from "../transfer-reliability/lifecycle.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const [mode, input, client, ...extra] = process.argv.slice(2);
 if (mode === "--analyze") {
@@ -36,7 +37,7 @@ if (mode === "--analyze") {
     "tests/integration/settings/run-tests.mjs",
     "tests/manual/transfer-reliability/cases.mjs", "tests/manual/transfer-reliability/fault-hook.mjs", "tests/manual/transfer-reliability/fault-hook-loader.mjs", "tests/manual/transfer-reliability/fault-hook-patch.mjs", "tests/integration/transfer-cleanup/probe.lua"])
     report.hashes[file] = hash(join(ROOT, file));
-  const save = () => writeFileSync(join(directory, "result.json"), JSON.stringify(report, null, 2) + "\n");
+  const save = () => writeFileSync(join(directory, "result.json"), reportJson(report) + "\n");
   const stage = stageTimer(report.stages, save);
   if (extra[1]) writeFileSync(extra[1], JSON.stringify({ path: join(directory, "result.json") }) + "\n");
   process.exitCode = await runLab({ lab, report, save, work: async () => {

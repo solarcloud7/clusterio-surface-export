@@ -8,6 +8,7 @@ import { ConsumerLab } from "./lab.mjs";
 import { recoveryCase } from "../transfer-reliability/cases.mjs";
 import { browserAcceptance } from "./browser.mjs";
 import { analyzeConsumer } from "./oracle.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const args = process.argv.slice(2), option = name => args[args.indexOf(name) + 1];
 if (args[0] === "--analyze" && args.length === 2) {
@@ -30,10 +31,10 @@ if (args[0] === "--analyze" && args.length === 2) {
   const report = { schemaVersion: 1, run, startedAt: new Date().toISOString(), verdict: "HARNESS_ERROR", cleanup: { success: false },
     hashes: { package: hash(join(inputs, "package.tgz")), gateway: hash(join(inputs, "gateway.zip")),
       runner: hash(new URL(import.meta.url)), lab: hash(new URL("./lab.mjs", import.meta.url)), bootstrap: hash(new URL("./bootstrap.mjs", import.meta.url)) } };
-  for (const file of ["artifacts.cjs", "browser.mjs", "oracle.mjs", "../transfer-reliability/docker-lab.mjs", "../transfer-reliability/cases.mjs",
+  for (const file of ["artifacts.cjs", "../../../tools/shared/zip-read.cjs", "browser.mjs", "oracle.mjs", "../transfer-reliability/docker-lab.mjs", "../transfer-reliability/cases.mjs",
     "../transfer-reliability/fault-hook.mjs", "../transfer-reliability/fault-hook-loader.mjs", "../transfer-reliability/fault-hook-patch.mjs", "../transfer-reliability/oracle.mjs", "../../integration/transfer-cleanup/probe.lua"])
     report.hashes[file] = hash(new URL(file, import.meta.url));
-  const save = () => writeFileSync(join(directory, "result.json"), JSON.stringify(report, null, 2) + "\n");
+  const save = () => writeFileSync(join(directory, "result.json"), reportJson(report) + "\n");
   const interrupt = () => { lab.cancelled = true; }; process.on("SIGINT", interrupt); process.on("SIGTERM", interrupt);
   try {
     console.log(`Consumer install acceptance: ${run}`); save();
@@ -47,7 +48,7 @@ if (args[0] === "--analyze" && args.length === 2) {
     console.log("Fresh instances ready; testing physical cargo and recovery after a lost reply");
     await recoveryCase(lab, report.recovery, save);
     report.controllerCrash = { ...lab.controllerCrash,
-      restartedPid: Number(lab.docker(["exec", lab.controller, "cat", "/consumer/config-controller.json.lock"]).trim()),
+      restartedPid: parseInt(lab.docker(["exec", lab.controller, "cat", "/consumer/config-controller.json.lock"]), 10),
       restartMethod: "upstream run-controller.sh" };
     assert.notEqual(report.controllerCrash.restartedPid, report.controllerCrash.pid, "controller process did not restart");
     console.log("Checking authenticated browser and real exported assets");

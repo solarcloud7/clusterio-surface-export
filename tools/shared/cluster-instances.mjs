@@ -26,10 +26,10 @@ export const HOST_NAME = /^clusterio-host-(\d+)$/;
 
 export function parseCtlJson(output, what) {
 	const text = String(output);
-	const start = text.indexOf("[");
+	const line = text.split(/\r?\n/).map(candidate => candidate.trim()).findLast(candidate => candidate.startsWith("["));
 	let parsed;
-	if (start !== -1) {
-		try { parsed = JSON.parse(text.slice(start)); }
+	if (line !== undefined) {
+		try { parsed = JSON.parse(line); }
 		catch (error) { if (!(error instanceof SyntaxError)) throw error; }
 	}
 	if (!Array.isArray(parsed)) {

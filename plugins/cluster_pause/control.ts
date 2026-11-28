@@ -4,6 +4,7 @@ import * as messages from "./messages.js";
 
 type ControlLike = {
 	sendTo: <T = unknown>(target: string, message: unknown) => Promise<T>;
+	output: { result: (data: unknown, human?: () => void) => void };
 };
 
 type YargsLike = { option: (name: string, opts: unknown) => YargsLike };
@@ -30,7 +31,8 @@ export const clusterPauseCommands = new CommandTree({
 clusterPauseCommands.add(new Command({
 	definition: ["status", "Show the phase, online players, holds and paused instances (JSON)", watchOption],
 	handler: async (args: { watch?: boolean }, control: ControlLike) => {
-		console.log(JSON.stringify(await control.sendTo("controller", new messages.ClusterPauseStatusRequest()), null, 2));
+		const status = await control.sendTo("controller", new messages.ClusterPauseStatusRequest());
+		control.output.result(status, () => console.log(JSON.stringify(status, null, 2)));
 		if (args.watch) await watchState(control);
 	},
 }));
@@ -42,7 +44,8 @@ for (const [action, description] of [
 	clusterPauseCommands.add(new Command({
 		definition: [action, description, watchOption],
 		handler: async (args: { watch?: boolean }, control: ControlLike) => {
-			console.log(JSON.stringify(await control.sendTo("controller", new messages.ClusterPauseControlRequest({ action })), null, 2));
+			const state = await control.sendTo("controller", new messages.ClusterPauseControlRequest({ action }));
+			control.output.result(state, () => console.log(JSON.stringify(state, null, 2)));
 			if (args.watch) await watchState(control);
 		},
 	}));

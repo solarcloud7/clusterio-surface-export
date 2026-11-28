@@ -9,6 +9,7 @@ import { readTable } from "./runtime/cli-table.mjs";
 import { stageTimer } from "../../../tools/shared/stage-timing.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { sourceIdentity, candidateIdentity } from "../../../tools/shared/verification-evidence.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 export const contract = { requires: ["candidate runtime", "Docker"],
   produces: ["native startup and config regeneration observations", "owned cleanup evidence"],
@@ -56,7 +57,7 @@ export async function runStartup(runtimePath, pointer) {
       provenance: { source: sourceIdentity(ROOT), candidate: candidateIdentity(runtimePath, ROOT) },
       expectedStages: ["first boot", ...startupRounds.map(round => round.join(" / ")), "cleanup"],
       stages: [], observations: [], cleanup: { success: false } };
-    const save = () => writeFileSync(path, JSON.stringify(report, null, 2) + "\n");
+    const save = () => writeFileSync(path, reportJson(report) + "\n");
     const stage = stageTimer(report.stages, save);
     if (pointer) writeFileSync(pointer, JSON.stringify({ path }) + "\n");
     const interrupt = () => { lab.cancelled = true; };

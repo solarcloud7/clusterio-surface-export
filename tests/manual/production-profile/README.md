@@ -27,7 +27,7 @@ archive and compare all twelve resolved volumes, then restore them into fresh ow
 and containers. Keep the original resources stopped until final cleanup. Require the same
 authentication, cargo, history, hardening settings and authenticated assets, plus another transfer.
 Temporarily disable instance auto-start, wait for the pinned host boot guard to finish,
-then stop its running world and explicitly load the checkpoint. A saved per-instance marker
+then explicitly load the checkpoint, stopping the world first when the guard started it. A saved per-instance marker
 must identify the backed-up generation; `already running` is not checkpoint proof. Restore
 and read back the original auto-start setting. Then recreate the hosts
 with the fault hook, withhold a successful source-deletion reply, kill/restart the controller container,

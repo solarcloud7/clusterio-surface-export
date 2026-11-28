@@ -51,7 +51,7 @@
     "engine": "Version: 2.1.17 (build 87315, linux64, full)\nVersion: 64\nMap input version: 1.0.0-0\nMap output version: 2.1.17-0",
     "image": "ghcr.io/solarcloud7/clusterio-docker-host:2.0.0-alpha.27.r7"
   },
-  "error": "Error: Intentional post-installer failure; verify cleanup\n    at file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/consumer-install/run.mjs:41:49\n    at async withWorkflowLock (file:///C:/Users/Solar/source/FactorioSurfaceExport/tools/shared/workflow-lock.mjs:40:15)\n    at async file:///C:/Users/Solar/source/FactorioSurfaceExport/tests/manual/consumer-install/run.mjs:21:8",
+  "error": "Error: Intentional post-installer failure; verify cleanup\n    at <checkout>/tests/manual/consumer-install/run.mjs:41:49\n    at async withWorkflowLock (<checkout>/tools/shared/workflow-lock.mjs:40:15)\n    at async <checkout>/tests/manual/consumer-install/run.mjs:21:8",
   "freshSaves": [],
   "finishedAt": "2026-09-10T11:56:12.421Z"
 }

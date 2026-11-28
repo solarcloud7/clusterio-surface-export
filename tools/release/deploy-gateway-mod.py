@@ -22,6 +22,9 @@ publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 
 
+ZIP_READ = Path(__file__).resolve().parents[1].joinpath("shared", "zip-read.cjs").read_text(encoding="utf-8")
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -166,7 +169,7 @@ class Deployment:
             require(config_fields(self.read_ctl("instance", "config", "list", str(row["id"]))) ["instance.auto_start"] is False, "auto_start readback failed")
             self.read_ctl("instance", "stop", str(row["id"]))
             self.ctl("instance", "save", "download", str(row["id"]), self.run_id + ".zip")
-            self.node('const fs=require("fs"),z=require("jszip");z.loadAsync(fs.readFileSync(process.argv[1]),{checkCRC32:true}).then(()=>fs.renameSync(process.argv[1],process.argv[2])).catch(()=>process.exitCode=1);',
+            self.node(ZIP_READ + '\nconst fs=require("fs");try{readZip(fs.readFileSync(process.argv[1]),require);fs.renameSync(process.argv[1],process.argv[2]);}catch(error){console.error(error.message);process.exitCode=1;}',
                       self.work + "/" + self.run_id + ".zip", self.work + "/" + str(row["id"]) + ".zip")
         self.command(["docker", "stop", "--time", "90", *self.profile["hosts"], self.profile["controller"]], timeout=300)
         sources = sorted(set(snapshot["mounts"] + [self.profile["stackDirectory"]]))

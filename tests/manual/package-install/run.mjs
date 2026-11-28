@@ -10,6 +10,7 @@ import { analyzePackage } from "./oracle.mjs";
 import { verifyPackage } from "../../../tools/release/verify-package.mjs";
 import { stagePackage } from "../../../tools/release/stage-package.mjs";
 import { resolveImages } from "../../../tools/shared/runtime-profile.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const arg=process.argv[2];
 if(arg==="--analyze") {
@@ -36,7 +37,7 @@ if(arg==="--analyze") {
       faultHook:hash(new URL("../transfer-reliability/fault-hook.mjs",import.meta.url)),faultHookLoader:hash(new URL("../transfer-reliability/fault-hook-loader.mjs",import.meta.url)),
       faultHookPatch:hash(new URL("../transfer-reliability/fault-hook-patch.mjs",import.meta.url)),packageOracle:hash(new URL("./oracle.mjs",import.meta.url)),
       physicalProbe:hash(join(ROOT,"tests/integration/transfer-cleanup/probe.lua"))}};
-  const save=()=>writeFileSync(join(directory,"result.json"),JSON.stringify(report,null,2)+"\n");save();
+  const save=()=>writeFileSync(join(directory,"result.json"),reportJson(report)+"\n");save();
   const interrupt=()=>{lab.cancelled=true;};process.on("SIGINT",interrupt);process.on("SIGTERM",interrupt);
   try {
     console.log(`Package install acceptance: ${run}`);
@@ -87,7 +88,7 @@ if(arg==="--analyze") {
       assert.equal(hash(tarball),report.package.sha256,"tarball changed during acceptance");
       mkdirSync(artifactDirectory,{recursive:true});
       copyFileSync(tarball,join(artifactDirectory,"package.tgz"));
-      writeFileSync(join(artifactDirectory,"acceptance.json"),JSON.stringify(report,null,2)+"\n");
+      writeFileSync(join(artifactDirectory,"acceptance.json"),reportJson(report)+"\n");
       verifyPackage(artifactDirectory,{commit,version:report.package.version});
     } catch(error) {report.error=error.stack;report.verdict="HARNESS_ERROR";}
     save();console.log(JSON.stringify({verdict:report.verdict,error:report.error,violations:report.violations,

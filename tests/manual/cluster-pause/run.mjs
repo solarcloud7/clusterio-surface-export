@@ -18,6 +18,7 @@ import { DockerLab, ROOT, hash, sleep, validRun } from "../transfer-reliability/
 import { startClient, stopClient, screenshot, clientLog } from "./client.mjs";
 import { runLab } from "../transfer-reliability/lifecycle.mjs";
 import { expectedCargo } from "../../integration/transfer-cleanup/oracle.mjs";
+import { reportJson } from "../../../tools/shared/portable-report.mjs";
 
 const { values } = parseArgs({ options: {
 	"package-dir": { type: "string" },
@@ -48,7 +49,7 @@ await withWorkflowLock(async () => {
 	const report = { run, kind: "cluster-pause", stage: within, phases: [...phases], attached: Boolean(values.attach),
 		hashes: { "run.mjs": hash(new URL(import.meta.url)), "client.mjs": hash(new URL("./client.mjs", import.meta.url)) } };
 	const file = join(directory, values.attach ? `result-attach-${Date.now().toString(36)}.json` : "result.json");
-	const save = () => writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
+	const save = () => writeFileSync(file, reportJson(report) + "\n");
 	const started = performance.now();
 	const at = () => Math.round(performance.now() - started);
 	const instance = host => lab.hosts[host].instance;

@@ -1,9 +1,9 @@
 {
-	"engine": "2.1.22",
+	"engine": "2.1.25",
 	"mods": [
 		{ "name": "FluidMustFlow", "version": "1.5.1", "sha1": "c8820efe820b4f30358b491c8e9d96a7207bbef4" },
-		{ "name": "maraxsis", "version": "1.39.22", "sha1": "b5c453f8701f194bfd3d0d08bc13a69beb18af0c" },
-		{ "name": "PlanetsLib", "version": "2.0.10", "sha1": "f7e2da760621927f9ca85e5f791e24cacf4ef3af" },
+		{ "name": "maraxsis", "version": "1.42.1", "sha1": "44f5f8b2aa23586f84f21ea8e3246db5396d4314" },
+		{ "name": "PlanetsLib", "version": "2.5.4", "sha1": "01ea77b52e067946add96c0f32b2065202927ed6" },
 		{ "name": "SpidertronEnhancements", "version": "1.11.0", "sha1": "293e1fda6c88523913f776083d444dcce5579d4a" },
 		{ "name": "SpidertronPatrols", "version": "2.7.1", "sha1": "6206267780bec98aa0352438715db8cb5fade826" }
 	]

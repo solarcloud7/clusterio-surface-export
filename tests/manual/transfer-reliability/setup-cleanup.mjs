@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { DockerLab, ROOT, hash } from './docker-lab.mjs';
 import { runLab } from './lifecycle.mjs';
 import { withWorkflowLock } from '../../../tools/shared/workflow-lock.mjs';
+import { reportJson } from '../../../tools/shared/portable-report.mjs';
 
 const { values } = parseArgs({ options: { 'package-dir': { type: 'string' } } });
 await withWorkflowLock(async () => {
@@ -21,7 +22,7 @@ await withWorkflowLock(async () => {
     oracle:'Physical platform/surface identity, hidden and paused flags, hub contents, job and hold storage.',
     bounds:{startupSeconds:600,acceptanceSeconds:300,cleanupPolls:30,rconBytes:32768},
     limitations:['Preparation and deletion errors are injected at module boundaries in an isolated cluster.','This does not simulate a Factorio crash or a connected player.']};
-  const save=()=>writeFileSync(join(directory,'result.json'),JSON.stringify(report,null,2));
+  const save=()=>writeFileSync(join(directory,'result.json'),reportJson(report));
   const probe=(action,name)=>{
     assert.match(name,/^[a-z0-9_-]+$/);
     return lab.lua(1,`return (function() ${lua} end)()('${action}','${name}')`).result;

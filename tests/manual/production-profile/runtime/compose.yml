@@ -15,8 +15,8 @@ services:
       INIT_CLUSTERIO_ADMIN: ${SE_ADMIN:?set the initial administrator name}
       HOST_COUNT: "2"
       EXPORT_HOST: "0"
-      DEFAULT_MOD_PACK: Space Age 2.1.17
-      DEFAULT_FACTORIO_VERSION: "2.1.17"
+      DEFAULT_MOD_PACK: Space Age 2.1.25
+      DEFAULT_FACTORIO_VERSION: "2.1.25"
       CONTROLLER_STATIC_CACHE_MODE: immutable
     volumes:
       - controller-data:/clusterio/data

@@ -17,10 +17,10 @@ function ConvertFrom-CtlJson {
         [Parameter(Mandatory)][string]$What
     )
     $text = ($Raw -join "`n").Trim()
-    $start = $text.IndexOf('[')
+    $line = @($text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_.StartsWith('[') }) | Select-Object -Last 1
     $parsed = $null
-    if ($start -ge 0) {
-        try { $parsed = ConvertFrom-Json -InputObject $text.Substring($start) -NoEnumerate -ErrorAction Stop } catch { $parsed = $null }
+    if ($line) {
+        try { $parsed = ConvertFrom-Json -InputObject $line -NoEnumerate -ErrorAction Stop } catch { $parsed = $null }
     }
     if ($parsed -isnot [array]) {
         throw "clusterioctl $What --output json returned no JSON array; raw output: $(if ($text) { $text.Substring(0, [Math]::Min(500, $text.Length)) } else { '(empty)' })"
@@ -71,7 +71,7 @@ function Get-ControllerInstanceList {
     foreach ($what in 'instance', 'host') {
         $raw = docker exec $Controller timeout $TimeoutSec npx clusterioctl --log-level error --config $Config $what list --output json 2>&1
         if ($LASTEXITCODE -ne 0) { throw "clusterioctl $what list failed (exit $LASTEXITCODE): $(($raw | Out-String).Trim())" }
-        $lists[$what] = @($raw | ForEach-Object { "$_" })
+        $lists[$what] = @($raw | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
     }
     return ConvertFrom-InstanceList -Raw $lists['instance'] -HostsRaw $lists['host']
 }

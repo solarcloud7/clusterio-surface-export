@@ -6,7 +6,7 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
-Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.22`
+Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.25`
 and the `surfexp_gateways` mod `0.7.11`. It does not install on Clusterio 2.0: upgrade
 the controller and every host to 2.1 first, following Clusterio's and the image's own
 upgrade notes.
@@ -16,6 +16,8 @@ upgrade notes.
 - `clusterioctl surface-export` commands print their result through clusterioctl's
   `--output` option. `--output json` gives one line of JSON for every command; the
   default output is unchanged.
+- Built and tested on Factorio 2.1.25, with maraxsis 1.42.1 and PlanetsLib 2.5.4 in the
+  development pack.
 
 ## 0.12.0-beta.5
 

@@ -9,8 +9,10 @@ import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 
 const pins = JSON.parse(readFileSync(new URL("./runtime/pins.json", import.meta.url)));
 const { bases } = pins;
-export const buildFiles = ["Dockerfile", "pins.json", "verify-gateway.cjs", "verify-install.cjs", "start.sh",
+export const buildFiles = ["Dockerfile", "pins.json", "verify-gateway.cjs", "zip-read.cjs", "verify-install.cjs", "start.sh",
   "configure.cjs", "configure-host.cjs", "configure-controller.cjs", "wire-startup.cjs", "settings.json"];
+export const SHARED_BUILD_FILES = { "zip-read.cjs": "tools/shared/zip-read.cjs" };
+export const buildFileSource = name => SHARED_BUILD_FILES[name] ?? `tests/manual/production-profile/runtime/${name}`;
 export function buildIdentity(directory, role, base) {
   const hash = createHash("sha256").update(JSON.stringify({ role, base }));
   for (const file of [...buildFiles, "package.tgz", "gateway.zip"]) hash.update(file + "\0").update(readFileSync(join(directory, file)));
@@ -23,7 +25,7 @@ export function buildRuntime({ artifact, commit, version, gateway, gatewaySha256
   assert.ok(!existsSync(output), "output must be a new directory");
   mkdirSync(output, { recursive: true });
   for (const file of buildFiles)
-    copyFileSync(new URL(`./runtime/${file}`, import.meta.url), join(output, file));
+    copyFileSync(new URL(`../../../${buildFileSource(file)}`, import.meta.url), join(output, file));
   copyFileSync(join(artifact, "package.tgz"), join(output, "package.tgz"));
   copyFileSync(gateway, join(output, "gateway.zip"));
   const result = { schemaVersion: 1, accepted, gatewaySha256, pins, bases, images: {}, buildIdentities: {} };
