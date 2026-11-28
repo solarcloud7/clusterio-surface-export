@@ -14,7 +14,7 @@
   "instance": {
     "instance.auto_start": true,
     "factorio.enable_save_patching": true,
-    "factorio.version": "2.1.17",
+    "factorio.version": "2.1.25",
     "factorio.settings": {
       "visibility": { "public": false, "lan": false },
       "require_user_verification": true,

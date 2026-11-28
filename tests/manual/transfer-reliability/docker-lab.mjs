@@ -259,14 +259,14 @@ export class DockerLab {
     assert.match(result.sha256,/^[a-f0-9]{64}$/,"invalid checkpoint digest");
     return result.sha256;
   }
-  async load(host,name,{crash=false}={}) {
+  async load(host,name,{crash=false,stopped=false,awaitReady=true}={}) {
     if (crash) { this.mutateContainer("kill",this.hosts[host].container,["--signal","KILL"]);
       this.mutateContainer("start",this.hosts[host].container);
       await this.until(()=>this.ctl("host","list").includes(this.hosts[host].host),"host reconnect",60);
       // Prevent automatic choice of a different save; config was disabled before this boundary.
-    } else this.ctl("instance","stop",this.hosts[host].instance);
+    } else if (!stopped) this.ctl("instance","stop",this.hosts[host].instance);
     await this.until(()=>{this.ctl("instance","start",this.hosts[host].instance,"--save",`${name}.zip`);return true;},"load checkpoint",90);
-    await this.ready();
+    if (awaitReady) await this.ready();
   }
   writeFault(host,rule) {
     this.assertOwned("container",this.hosts[host].container);

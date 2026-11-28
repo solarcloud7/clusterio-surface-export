@@ -20,7 +20,7 @@ export function provision(call, { placements = [
   assert.equal(new Set(names).size, 2, "duplicate instance names");
   const existing = readTable(call(["instance", "list"]));
   for (const name of names) {
-    assert.match(name, /^[a-zA-Z0-9-]+$/);
+    assert.match(name, /^[a-zA-Z0-9][a-zA-Z0-9 -]*$/);
     assert.ok(!existing.some(row => row.name === name), `instance already exists: ${name}; inspect partial setup before retrying`);
   }
   const hosts = readTable(call(["host", "list"]));

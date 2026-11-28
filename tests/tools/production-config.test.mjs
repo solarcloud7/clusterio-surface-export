@@ -32,12 +32,13 @@ test("hardening rejects missing, duplicate, malformed and incorrectly typed read
   }
 });
 
-test("startup patch covers both host branches and refuses changed or repeated boundaries", () => {
-  const source = 'if configured; then\n  boot_race_guard &\n  exec start_host\nfi\nrebuild_config\nboot_race_guard &\nexec start_host\n';
+test("startup patch covers the host's single start and refuses changed or repeated boundaries", () => {
+  const source = 'boot_race_guard() {\n  wait_for_handshake\n}\nrebuild_config\nboot_race_guard &\nexec start_host\n';
   const actual = startup.wireStartup("host", source);
-  assert.equal(actual.split("gosu clusterio node /release/configure-host.cjs\nboot_race_guard &").length - 1, 2);
+  assert.equal(actual.split("gosu clusterio node /release/configure-host.cjs\nboot_race_guard &").length - 1, 1);
   assert.ok(actual.lastIndexOf("configure-host.cjs") > actual.indexOf("rebuild_config"));
   assert.throws(() => startup.wireStartup("host", source.replace("boot_race_guard &", "changed")), /boundary changed/);
+  assert.throws(() => startup.wireStartup("host", `${source}boot_race_guard &\n`), /boundary changed/);
   assert.throws(() => startup.wireStartup("host", actual), /already configured/);
   assert.equal(startup.wireStartup("controller", "bootstrap\n# Start controller in background\nstart_controller"),
     "bootstrap\ngosu clusterio node /release/configure-controller.cjs\n# Start controller in background\nstart_controller");

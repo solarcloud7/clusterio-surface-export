@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { parseExportAssets } from "../consumer-install/lab.mjs";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DockerLab, ROOT } from "../transfer-reliability/docker-lab.mjs";
@@ -75,7 +76,7 @@ export class ProductionLab extends DockerLab {
     });
     Object.assign(this, created);
     this.ids = Object.fromEntries([1, 2].map(n => [n, created.instances.find(i => i.hostName === this.hosts[n].host).id]));
-    this.assets = Object.fromEntries([...created.exportDetails.matchAll(/^    ([\w-]+): ([\w.-]+)$/gm)].map(m => [m[1], m[2]]));
+    this.assets = parseExportAssets(created.exportDetails);
     await this.ready();
     this.observedSettings = {};
     this.hostSettings = Object.fromEntries([1, 2].map(n => [n, this.localSettings("host", this.hosts[n].container)]));

@@ -91,15 +91,20 @@ export async function restoreProduction(lab,report,save) {
   lab.url=`http://${lab.docker(["port",lab.controller,"8080/tcp"]).trim()}`;
   result.loadedCheckpoints={};
   for(const host of [1,2]) {
-    // The pinned image's boot guard can restart an existing instance despite auto_start=false.
-    // Wait for it, then explicitly select the checkpoint instead of accepting its chosen world.zip.
+    // Wait for the host's boot guard, then explicitly select the checkpoint. With auto_start off the
+    // instance is stopped after a restore; an image whose guard restarted it leaves it running.
     await lab.until(()=>lab.docker(["logs","--tail","300",lab.hosts[host].container]).includes("boot-race guard: complete"),"restored host boot guard",120);
-    await lab.ready();
-    await lab.load(host,"manual-production-backup");
+    const status=lab.ctl("instance","list").split(/\r?\n/).map(line=>line.split("|").map(cell=>cell.trim()))
+      .find(cells=>cells[0]===lab.hosts[host].instance)?.[4];
+    assert.ok(status==="running"||status==="stopped",`restored instance on host ${host} is ${status}`);
+    result.restoredStatus={...result.restoredStatus,[host]:status};
+    await lab.load(host,"manual-production-backup",{stopped:status==="stopped",awaitReady:false});
+  }
+  await lab.ready();
+  for(const host of [1,2]) {
     result.loadedCheckpoints[host]=lab.lua(host,"return {success=true,marker=storage.manual_production_restore}").result.marker;
     assert.deepEqual(result.loadedCheckpoints[host],result.marker,"restored instance loaded another save generation");save();
   }
-  await lab.ready();
   for(const host of [1,2]) {
     lab.ctl("instance","config","set",lab.hosts[host].instance,"instance.auto_start",String(result.autoStart[host]));
     assert.equal(readConfigList(lab.ctl("instance","config","list",lab.hosts[host].instance),["instance.auto_start"])["instance.auto_start"],result.autoStart[host]);

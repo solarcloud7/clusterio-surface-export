@@ -28,7 +28,7 @@ test("fresh provisioning sets private conservative values before saves and expor
   });
   assert.deepEqual(result.instances.map(i => i.host), [17, 42]);
   assert.deepEqual(calls.filter(a => a[1] === "assign").map(a => a[3]), ["17", "42"]);
-  assert.ok(calls.find(args => args[0] === "mod-pack" && args[1] === "create").includes("recycler:2.1.17"));
+  assert.ok(calls.find(args => args[0] === "mod-pack" && args[1] === "create").includes("recycler:2.1.25"));
   for (const name of ["platforms-1", "platforms-2"]) {
     const saveIndex = calls.findIndex(a => a[0] === "instance" && a[1] === "save" && a[3] === name);
     for (const [key, value] of Object.entries(settings.instance)) {

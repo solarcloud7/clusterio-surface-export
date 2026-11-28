@@ -3,7 +3,7 @@ const fs = require("node:fs");
 function wireStartup(role, source) {
   assert.ok(["controller", "host"].includes(role));
   const marker = role === "controller" ? "# Start controller in background" : "boot_race_guard &";
-  const boundaries = role === "controller" ? 1 : 2;
+  const boundaries = 1;
   assert.equal(source.split(marker).length - 1, boundaries, "pinned entrypoint startup boundary changed");
   assert.ok(!source.includes(`/release/configure-${role}.cjs`), "entrypoint already configured");
   return source.replaceAll(marker, `gosu clusterio node /release/configure-${role}.cjs\n${marker}`);
