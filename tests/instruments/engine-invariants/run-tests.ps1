@@ -112,12 +112,16 @@ local p for _,x in pairs(game.forces.player.platforms) do if x.name=='$cloneName
 if not p then rcon.print('RESULT err=noplatform') return end
 local s=p.surface local hub=p.hub
 if not (hub and hub.valid) then rcon.print('RESULT err=nohub') return end
-local ctl local ctl_inv
+local ctl local ctl_inv local ctl_item='iron-plate' local ctl_count=10
 for _,e in ipairs(s.find_entities_filtered({type={'container','logistic-container'}})) do if e.valid then ctl=e ctl_inv=defines.inventory.chest break end end
-if not ctl then for _,e in ipairs(s.find_entities_filtered({type={'assembling-machine','furnace'}})) do if e.valid then ctl=e ctl_inv=defines.inventory.crafter_input break end end end
+if not ctl then for _,e in ipairs(s.find_entities_filtered({type={'assembling-machine','furnace'}})) do
+  local recipe=e.valid and e.get_recipe() or nil
+  for _,ingredient in ipairs(recipe and recipe.ingredients or {}) do if ingredient.type=='item' then ctl=e ctl_inv=defines.inventory.crafter_input ctl_item=ingredient.name ctl_count=1 break end end
+  if ctl then break end
+end end
 if not ctl then rcon.print('RESULT err=noctl') return end
 local hp=s.create_entity{name='item-request-proxy', position=hub.position, force=p.force, target=hub, modules={{id={name='iron-plate'}, items={in_inventory={{inventory=defines.inventory.hub_main, stack=0, count=10}}}}}}
-local cp=s.create_entity{name='item-request-proxy', position=ctl.position, force=p.force, target=ctl, modules={{id={name='iron-plate'}, items={in_inventory={{inventory=ctl_inv, stack=0, count=10}}}}}}
+local cp=s.create_entity{name='item-request-proxy', position=ctl.position, force=p.force, target=ctl, modules={{id={name=ctl_item}, items={in_inventory={{inventory=ctl_inv, stack=0, count=ctl_count}}}}}}
 local mf=0 for _,pt in pairs(hub.get_logistic_point()) do for _,sec in pairs(pt.sections or {}) do if sec.is_manual then mf=mf+sec.filters_count end end end
 rcon.print('RESULT created_hub='..tostring(hp~=nil and hp.valid)..' created_ctl='..tostring(cp~=nil and cp.valid)..' ctl_unit='..tostring(ctl.unit_number)..' mf0='..mf..' iron0='..hub.get_item_count('iron-plate'))
 "@
@@ -148,7 +152,7 @@ rcon.print('RESULT hubp='..hubp..' ctlp='..ctlp..' mf1='..mf..' iron1='..hub.get
             Write-TestResult -TestId "hub-proxy-annihilation" -TestName "hub-targeted item-request-proxy is engine-destroyed" -Status "failed" -Message "hub-targeted proxy PERSISTED ($hubP present after 10 ticks) — the engine now keeps them, so a pending hub proxy is exportable state the sections-only model (hub-request-sections) does not carry; revisit the sections-only model in tests/integration/hub-request-sections"
             $failed++
         } elseif ($ctlP -eq 0) {
-            Write-TestResult -TestId "hub-proxy-annihilation" -TestName "hub-targeted item-request-proxy is engine-destroyed (control proxy survives)" -Status "failed" -Message "the CONTROL container-targeted proxy ALSO vanished — the differential is invalid (probe broken, or proxies no longer persist at all, which breaks proxy transfer support)"
+            Write-TestResult -TestId "hub-proxy-annihilation" -TestName "hub-targeted item-request-proxy is engine-destroyed (control proxy survives)" -Status "failed" -Message "the CONTROL proxy, which requests an item its target accepts (an ingredient of a crafter's recipe, or any item for a chest), ALSO vanished — the differential is invalid (probe broken, or proxies no longer persist at all, which breaks proxy transfer support)"
             $failed++
         } else {
             Write-TestResult -TestId "hub-proxy-annihilation" -TestName "hub-targeted proxy request is annihilated (not delivered/merged)" -Status "failed" -Message "hub state CHANGED after the proxy died: manual filters $mf0 -> $mf1, iron $iron0 -> $iron1 — the request was preserved somewhere; the sections-only serialization model needs re-measuring"

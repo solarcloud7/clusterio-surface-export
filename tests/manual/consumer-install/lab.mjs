@@ -94,7 +94,9 @@ export class ConsumerLab extends DockerLab {
         "-v", `${join(ROOT, "tests/manual/transfer-reliability")}:/lab:ro`,
         "-e", `SE_MANUAL_RUN=${this.run}`, "-e", "NODE_OPTIONS=--import=/lab/fault-hook.mjs",
         "--entrypoint", "sh", this.image, "-c",
-        `chown clusterio:clusterio /clusterio/data && exec gosu clusterio /consumer/node_modules/.bin/clusteriohost --config config-host-${n}.json --log-directory /clusterio/data/logs run`]);
+        "chown clusterio:clusterio /clusterio/data && "
+        + `token=$(node -e 'const c=require("/consumer/config-control.json");process.stdout.write(c["ctl.controller_token"]??c["control.controller_token"])') && `
+        + `exec gosu clusterio /consumer/node_modules/.bin/clusteriohost --config config-host-${n}.json --log-directory /clusterio/data/logs run --user-token "$token"`]);
     }
     await this.until(() => { const list = this.ctl("host", "list"); return [1, 2].every(n => list.includes(`clusterio-host-${n}`)); }, "both upstream hosts", 90);
     this.ctl("mod", "upload", "/consumer/gateway.zip");
@@ -117,7 +119,7 @@ export class ConsumerLab extends DockerLab {
       }
       this.ids[n] = Number(this.ctl("instance", "config", "list", name).match(/^instance\.id (\d+)$/m)?.[1]);
       assert.ok(Number.isSafeInteger(this.ids[n]) && this.ids[n] > 0);
-      this.ctl("instance", "assign", name, String(n));
+      this.ctl("instance", "assign", name, this.hosts[n].host);
       console.log(`Creating fresh save on consumer host ${n}`);
       this.command(["instance", "save", "create", name, "consumer.zip", "--seed", "69420"], 120_000);
       this.freshSaves.push({ host: n, instanceId: this.ids[n], name: "consumer.zip", method: "instance save create", seed: 69420 });

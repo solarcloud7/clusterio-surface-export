@@ -26,9 +26,8 @@ try {
   call("npm", ["init", "--yes", `@clusterio@${version}`, "--", "--mode", "ctl",
     "--controller-url", "http://consumer-controller:8080/", "--controller-token", token, "--plugins"]);
   for (const n of [1, 2]) {
-    const hostToken = controller("bootstrap", "generate-host-token", String(n)).trim().split("\n").at(-1);
-    for (const [key, value] of Object.entries({ "host.id": n, "host.name": `clusterio-host-${n}`,
-      "host.controller_url": "http://consumer-controller:8080/", "host.controller_token": hostToken,
+    for (const [key, value] of Object.entries({ "host.name": `clusterio-host-${n}`,
+      "host.controller_url": "http://consumer-controller:8080/",
       "host.factorio_directory": "/opt/test-client", "host.instances_directory": "/clusterio/data/instances",
       "host.public_address": "localhost", "host.allow_remote_updates": false, "host.allow_plugin_updates": false }))
       host(n, "config", "set", key, String(value));
