@@ -239,17 +239,17 @@ $noisy = @(ConvertFrom-CtlTable -Raw (@('(node:7) warning: a | b') + $lines) -Co
 try { ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name', 'loaded' -What 'instance save list 7' | Out-Null; $refused = '' } catch { $refused = $_.Exception.Message }
 try { ConvertFrom-CtlTable -Raw $lines -Columns 'Name' -What 'instance save list 7' | Out-Null; $cased = '' } catch { $cased = $_.Exception.Message }
 $lenient = @(ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name' -What 'instance list' -AllowMissing)
-$short = @(ConvertFrom-CtlTable -Raw @('name | id | status', 'Dev One | 7') -Columns 'name' -What 'instance list')
+$short = @(ConvertFrom-CtlTable -Raw @('name | id | status', '-----|----|-------', 'Dev One | 7') -Columns 'name' -What 'instance list')
 @{ loaded = @($rows | Where-Object { $_.loaded -eq 'true' } | ForEach-Object { $_.name }); count = $rows.Count; mtime = $rows[0].mtime
-   noisy = $noisy.Count; refused = $refused; cased = $cased; lenient = $lenient.Count; shortStatus = $short[0].status; shortId = $short[0].id } | ConvertTo-Json -Compress
+   noisy = $noisy.Count; refused = $refused; cased = $cased; lenient = $lenient.Count; shortStatus = $short[0].status; shortId = $short[0].id; shortCount = $short.Count } | ConvertTo-Json -Compress
 `;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
 		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8", env: { ...process.env, SE_SAVES: saves.join("\n") },
 	});
 	assert.equal(result.status, 0, result.stderr);
 	const out = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
-	assert.deepEqual({ loaded: out.loaded, count: out.count, mtime: out.mtime, noisy: out.noisy, lenient: out.lenient, shortStatus: out.shortStatus, shortId: out.shortId },
-		{ loaded: ["pretest-gallery.zip"], count: 2, mtime: "11/28/2026, 5:23:50 AM", noisy: 2, lenient: 0, shortStatus: "", shortId: "7" });
+	assert.deepEqual({ loaded: out.loaded, count: out.count, mtime: out.mtime, noisy: out.noisy, lenient: out.lenient, shortStatus: out.shortStatus, shortId: out.shortId, shortCount: out.shortCount },
+		{ loaded: ["pretest-gallery.zip"], count: 2, mtime: "11/28/2026, 5:23:50 AM", noisy: 2, lenient: 0, shortStatus: "", shortId: "7", shortCount: 1 });
 	assert.match(out.refused, /clusterioctl instance save list 7 has no name\/loaded header row; raw output: Error: not connected/);
 	assert.match(out.cased, /has no Name header row/);
 });

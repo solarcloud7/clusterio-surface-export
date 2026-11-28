@@ -64,7 +64,7 @@ test("a table without the required header row is an error carrying the raw outpu
 });
 
 test("a short row reads its missing cells as empty and an empty table has no rows", () => {
-	assert.deepEqual(parseTable("name | id | status\n---+---+---\nDev One | 7"), [{ name: "Dev One", id: "7", status: "" }]);
+	assert.deepEqual(parseTable("name | id | status\n-----|----|-------\nDev One | 7"), [{ name: "Dev One", id: "7", status: "" }]);
 	assert.deepEqual(parseTable(""), []);
 	assert.equal(findTable("no table here"), undefined);
 });
