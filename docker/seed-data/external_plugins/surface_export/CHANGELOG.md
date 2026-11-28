@@ -4,7 +4,7 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.1
 
 Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.25`
 and the `surfexp_gateways` mod `0.7.11`. It does not install on Clusterio 2.0: upgrade
