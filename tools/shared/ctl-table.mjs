@@ -4,7 +4,8 @@
 //           cell (the first line with a `|` when none is named), or undefined; rows are objects with every header
 //           as a key, a missing cell reads "" and separator lines are skipped;
 //           parseTable(text, columns) — those rows, or [] when there is no such table;
-//           requireColumns(text, columns, what) — those rows, or an error naming the columns and the raw output
+//           requireColumns(text, columns, what) — those rows, no rows for blank output (what an empty list
+//           prints), or an error naming the columns and the raw output
 // does not: read `--output json`, convert cell types, validate values, or accept a table without a header row
 const cellsOf = line => line.split("|").map(cell => cell.trim());
 const SEPARATOR = /^[-+\s|]+$/;
@@ -30,8 +31,8 @@ export function parseTable(text, columns = []) {
 
 export function requireColumns(text, columns, what) {
 	const table = findTable(text, columns);
-	if (!table) {
-		throw new Error(`clusterioctl ${what} has no ${columns.join("/")} header row; raw output: ${String(text).trim().slice(0, 500) || "(empty)"}`);
-	}
-	return table.rows;
+	if (table) return table.rows;
+	const raw = String(text).trim();
+	if (!raw) return [];
+	throw new Error(`clusterioctl ${what} has no ${columns.join("/")} header row; raw output: ${raw.slice(0, 500)}`);
 }

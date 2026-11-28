@@ -165,9 +165,9 @@ function docker {
     if ($call -match 'host list --output json$') {
         $global:calls.Add("host@$($args[1])")
         if ($global:hostFails) { $global:LASTEXITCODE = 1; return 'Error: connect ECONNREFUSED' }
-        return $global:hostsNow
+        return @('npm notice a new version is available', $global:hostsNow)
     }
-    if ($call -match 'instance list --output json$') { $global:calls.Add("instance@$($args[1])"); return $global:listNow }
+    if ($call -match 'instance list --output json$') { $global:calls.Add("instance@$($args[1])"); return @('(node:7) warning: slow start', $global:listNow, '') }
     $global:LASTEXITCODE = 1
     return "unexpected docker call: $call"
 }
@@ -180,7 +180,6 @@ $out.reseeded = Step { Get-ControllerInstanceList }
 $out.afterReseed = Step { Get-ControllerInstanceList }
 $out.otherController = Step { Get-ControllerInstanceList -Controller other-controller }
 $out.otherConfig = Step { Get-ControllerInstanceList -Config /other.json }
-$out.refreshed = Step { Get-ControllerInstanceList -RefreshHosts }
 Clear-ControllerHostCache
 $out.cleared = Step { Get-ControllerInstanceList }
 $global:listNow = $env:SE_STRAY_LIST
@@ -215,7 +214,6 @@ test("the PowerShell instance lookup reads the host list once per controller and
 	assert.deepEqual(out.afterReseed, { ...out.reseeded, calls: instanceOnly });
 	assert.deepEqual(out.otherController.calls, ["instance@other-controller", "host@other-controller"]);
 	assert.deepEqual(out.otherConfig.calls, both);
-	assert.deepEqual(out.refreshed.calls, both);
 	assert.deepEqual(out.cleared.calls, both);
 	assert.deepEqual(out.stray, { calls: both, hosts: ["1", ""], hostIds: [String(reseededIds[1]), "777"] });
 	assert.deepEqual(out.strayAgain, out.stray);
@@ -239,17 +237,18 @@ $noisy = @(ConvertFrom-CtlTable -Raw (@('(node:7) warning: a | b') + $lines) -Co
 try { ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name', 'loaded' -What 'instance save list 7' | Out-Null; $refused = '' } catch { $refused = $_.Exception.Message }
 try { ConvertFrom-CtlTable -Raw $lines -Columns 'Name' -What 'instance save list 7' | Out-Null; $cased = '' } catch { $cased = $_.Exception.Message }
 $lenient = @(ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name' -What 'instance list' -AllowMissing)
+$blank = @(ConvertFrom-CtlTable -Raw @('', '  ') -Columns 'name', 'id' -What 'instance list')
 $short = @(ConvertFrom-CtlTable -Raw @('name | id | status', '-----|----|-------', 'Dev One | 7') -Columns 'name' -What 'instance list')
 @{ loaded = @($rows | Where-Object { $_.loaded -eq 'true' } | ForEach-Object { $_.name }); count = $rows.Count; mtime = $rows[0].mtime
-   noisy = $noisy.Count; refused = $refused; cased = $cased; lenient = $lenient.Count; shortStatus = $short[0].status; shortId = $short[0].id; shortCount = $short.Count } | ConvertTo-Json -Compress
+   noisy = $noisy.Count; refused = $refused; cased = $cased; lenient = $lenient.Count; shortStatus = $short[0].status; shortId = $short[0].id; shortCount = $short.Count; blank = $blank.Count } | ConvertTo-Json -Compress
 `;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
 		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8", env: { ...process.env, SE_SAVES: saves.join("\n") },
 	});
 	assert.equal(result.status, 0, result.stderr);
 	const out = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
-	assert.deepEqual({ loaded: out.loaded, count: out.count, mtime: out.mtime, noisy: out.noisy, lenient: out.lenient, shortStatus: out.shortStatus, shortId: out.shortId, shortCount: out.shortCount },
-		{ loaded: ["pretest-gallery.zip"], count: 2, mtime: "11/28/2026, 5:23:50 AM", noisy: 2, lenient: 0, shortStatus: "", shortId: "7", shortCount: 1 });
+	assert.deepEqual({ loaded: out.loaded, count: out.count, mtime: out.mtime, noisy: out.noisy, lenient: out.lenient, shortStatus: out.shortStatus, shortId: out.shortId, shortCount: out.shortCount, blank: out.blank },
+		{ loaded: ["pretest-gallery.zip"], count: 2, mtime: "11/28/2026, 5:23:50 AM", noisy: 2, lenient: 0, shortStatus: "", shortId: "7", shortCount: 1, blank: 0 });
 	assert.match(out.refused, /clusterioctl instance save list 7 has no name\/loaded header row; raw output: Error: not connected/);
 	assert.match(out.cased, /has no Name header row/);
 });

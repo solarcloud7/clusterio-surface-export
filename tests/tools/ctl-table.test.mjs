@@ -55,10 +55,11 @@ test("a column is matched as a whole cell, never as part of another header", () 
 	assert.deepEqual(parseTable(SAVE_LIST, ["status"]), []);
 });
 
-test("a table without the required header row is an error carrying the raw output, and rows alone are not a table", () => {
+test("output without the required header row is an error carrying it, rows alone are not a table, and blank output is an empty list", () => {
 	assert.throws(() => requireColumns("Error: not connected", ["name", "id"], "instance list"),
 		/clusterioctl instance list has no name\/id header row; raw output: Error: not connected/);
-	assert.throws(() => requireColumns("", ["name"], "instance list"), /raw output: \(empty\)/);
+	assert.deepEqual(requireColumns("", ["name"], "instance list"), []);
+	assert.deepEqual(requireColumns("\r\n  \n", ["name", "id"], "instance list"), []);
 	assert.throws(() => requireColumns("Dev One | 1 | 1 | 34100 | stopped", ["name", "status"], "instance list"), /no name\/status header row/);
 	assert.deepEqual(requireColumns(HOST_LIST.split("\r\n")[0], ["name", "id"], "host list"), []);
 });

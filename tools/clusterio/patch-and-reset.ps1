@@ -267,7 +267,6 @@ Write-Host "Restarting containers to pick up JavaScript changes..." -ForegroundC
 docker restart surface-export-host-1 surface-export-host-2 | Out-Null
 Write-Host "  ✓ Hosts restarting" -ForegroundColor Green
 docker restart surface-export-controller | Out-Null
-Clear-ControllerHostCache
 Write-Host "  ✓ Controller restarting" -ForegroundColor Green
 
 Write-Host "Waiting for containers to become healthy..." -ForegroundColor Yellow

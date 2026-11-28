@@ -14,8 +14,8 @@ export async function readCommandLines(command, args, { pattern = /./, lines = 3
 			if (matches.length > lines) matches.shift();
 		}
 	};
-	const { status, signal, error, dropped } = await streamLines(command, args, accept, { timeout, spawnProcess });
-	return { status, signal, error, matches, dropped };
+	const { status, signal, error, failure, dropped } = await streamLines(command, args, accept, { timeout, spawnProcess });
+	return { status, signal, error, failure, matches, dropped };
 }
 
 export async function main(args = process.argv.slice(2)) {
@@ -28,8 +28,8 @@ export async function main(args = process.argv.slice(2)) {
 		const result = await readCommandLines("docker", commandArgs, { pattern, lines });
 		for (const line of result.matches) console.log(line);
 		if (result.dropped) console.log(`Skipped ${result.dropped} oversized log records (over 65,536 characters per record).`);
-		if (result.error || result.status !== 0) {
-			console.log(diagnosticLine(`Read failed: ${result.error || (result.signal ? `terminated (${result.signal})` : `docker exited ${result.status}`)}. Search is incomplete.`));
+		if (result.failure) {
+			console.log(diagnosticLine(`Read failed: docker ${result.failure}. Search is incomplete.`));
 			process.exitCode = 1;
 		} else if (!result.matches.length) console.log("No matching records in the scanned window; older records were not searched.");
 	}
