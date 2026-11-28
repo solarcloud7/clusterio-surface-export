@@ -3,12 +3,20 @@
 #           Get-ControllerInstanceList also needs Docker and the controller container
 # produces: parsed instance rows whose Host is the host number N of the host named clusterio-host-N, whatever
 #           id the controller gave it (HostId carries that id); the instance assigned to a host number (when a
-#           host carries several, the one named like its seed directory); and the host data directory whose
-#           instance.json carries a given instance id
+#           host carries several, the one named like its seed directory); the host data directory whose
+#           instance.json carries a given instance id; and ConvertFrom-CtlTable, the rows of a clusterioctl
+#           table keyed by the header row that carries the named columns (no rows for blank output, which is
+#           what an empty list prints; an error for other output without that row, or no rows with -AllowMissing). Get-ControllerInstanceList reads the instance list on every call and the
+#           host list once per controller and config in this PowerShell process; it reads the host list again
+#           when an instance is assigned to a host id the kept list does not name, and after
+#           Clear-ControllerHostCache
 # does not: rename or assign instances, guess between several instances none of which carries the seed name,
-#           guess between two hosts of one name, or treat data directory names as live identity
+#           guess between two hosts of one name, treat data directory names as live identity, keep the instance
+#           list or anything on disk, or notice within one process that a host already listed was renamed or
+#           deleted or that a second host took its name (clear the kept list after recreating hosts)
 
 $script:InstanceIdentityRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+$script:ControllerHostLists = @{}
 $script:InstanceDirsScript = 'for f in /clusterio/data/instances/*/instance.json; do [ -f "$f" ] && printf ''%s\t'' "$f" && tr -d ''\n\r'' < "$f" && echo; done'
 
 function ConvertFrom-CtlJson {
@@ -26,6 +34,37 @@ function ConvertFrom-CtlJson {
         throw "clusterioctl $What --output json returned no JSON array; raw output: $(if ($text) { $text.Substring(0, [Math]::Min(500, $text.Length)) } else { '(empty)' })"
     }
     return , $parsed
+}
+
+function ConvertFrom-CtlTable {
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][AllowEmptyCollection()][string[]]$Raw,
+        [Parameter(Mandatory)][string[]]$Columns,
+        [Parameter(Mandatory)][string]$What,
+        [switch]$AllowMissing
+    )
+    $text = ($Raw -join "`n").Trim()
+    $lines = @($text -split "\r?\n" | Where-Object { $_.Contains('|') })
+    $header = @()
+    for ($at = 0; $at -lt $lines.Count; $at++) {
+        $header = @($lines[$at] -split '\|' | ForEach-Object { $_.Trim() })
+        if (-not @($Columns | Where-Object { $header -cnotcontains $_ }).Count) { break }
+    }
+    if ($at -ge $lines.Count) {
+        if ($AllowMissing -or -not $text) { return @() }
+        throw "clusterioctl $What has no $($Columns -join '/') header row; raw output: $(if ($text) { $text.Substring(0, [Math]::Min(500, $text.Length)) } else { '(empty)' })"
+    }
+    $rows = @()
+    foreach ($line in @($lines | Select-Object -Skip ($at + 1))) {
+        if ($line -match '^[-+\s|]+$') { continue }
+        $cells = @($line -split '\|' | ForEach-Object { $_.Trim() })
+        $row = [ordered]@{}
+        for ($i = 0; $i -lt $header.Count; $i++) {
+            if ($header[$i]) { $row[$header[$i]] = if ($i -lt $cells.Count) { $cells[$i] } else { '' } }
+        }
+        $rows += [pscustomobject]$row
+    }
+    return $rows
 }
 
 function ConvertFrom-InstanceList {
@@ -67,14 +106,29 @@ function Get-ControllerInstanceList {
         [string]$Config = '/clusterio/tokens/config-control.json',
         [int]$TimeoutSec = 60
     )
-    $lists = @{}
-    foreach ($what in 'instance', 'host') {
-        $raw = docker exec $Controller timeout $TimeoutSec npx clusterioctl --log-level error --config $Config $what list --output json 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "clusterioctl $what list failed (exit $LASTEXITCODE): $(($raw | Out-String).Trim())" }
-        $lists[$what] = @($raw | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+    $read = {
+        param([string]$What)
+        $raw = docker exec $Controller timeout $TimeoutSec npx clusterioctl --log-level error --config $Config $What list --output json 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "clusterioctl $What list failed (exit $LASTEXITCODE): $(($raw | Out-String).Trim())" }
+        return @($raw | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
     }
-    return ConvertFrom-InstanceList -Raw $lists['instance'] -HostsRaw $lists['host']
+    $key = "$Controller|$Config"
+    $instances = @(& $read 'instance')
+    $kept = $script:ControllerHostLists.ContainsKey($key)
+    $hosts = @(if ($kept) { $script:ControllerHostLists[$key] } else { & $read 'host' })
+    $rows = @(ConvertFrom-InstanceList -Raw $instances -HostsRaw $hosts)
+    if ($kept -and @($rows | Where-Object { $_.HostId -and -not $_.Host }).Count) {
+        $hosts = @(& $read 'host')
+        $rows = @(ConvertFrom-InstanceList -Raw $instances -HostsRaw $hosts)
+    }
+    $script:ControllerHostLists[$key] = $hosts
+    return $rows
 }
+
+function Clear-ControllerHostCache {
+    $script:ControllerHostLists = @{}
+}
+
 function Get-SeedInstanceName {
     param(
         [Parameter(Mandatory)][string]$HostNumber,

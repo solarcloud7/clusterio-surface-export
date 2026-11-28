@@ -210,6 +210,7 @@ $deployStartedUtc = [DateTime]::UtcNow.ToString('o')
 Write-Host "Starting cluster..." -ForegroundColor Cyan
 docker compose up -d
 if ($LASTEXITCODE -ne 0) { throw "docker compose up -d failed (exit $LASTEXITCODE) — refusing to report a started cluster." }
+Clear-ControllerHostCache
 $deploySw = [System.Diagnostics.Stopwatch]::StartNew()
 
 Write-Host ""

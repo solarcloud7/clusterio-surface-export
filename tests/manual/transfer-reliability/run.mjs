@@ -81,6 +81,7 @@ if(args.length===0||args[0]==="--list"||args[0]==="--help") {
     if(checkpoint) report.hashes[".env.example"]=hash(join(ROOT,".env.example"));
     report.hashes["runtime-profile"]=hash(join(ROOT,"tools/shared/runtime-profile.mjs"));
     if(!checkpoint) report.hashes["start-patched-save"]=hash(join(ROOT,"tests/lab-gallery/start-patched-save.mjs"));
+    if(!checkpoint) report.hashes["ctl-table"]=hash(join(ROOT,"tools/shared/ctl-table.mjs"));
     for(const file of checkpoint?[]:["dist/node/controller.js","dist/node/instance.js","module/core/import-completion.lua","module/utils/transfer-receipts.lua"])
       report.hashes[`plugin/${file}`]=hash(join(packageDirectory||PLUGIN,file));
     if(!checkpoint) {

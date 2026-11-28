@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import url from "node:url";
+import { parseTable } from "../shared/ctl-table.mjs";
 import { withCluster } from "../shared/remote-cluster.mjs";
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
@@ -14,15 +15,7 @@ const CONTAINER_MODS = "/clusterio/seed-data/mods";
 export const BUILTIN_MODS = new Set(["base", "space-age", "quality", "elevated-rails", "recycler"]);
 const DEFAULT_MOD_PACK_FIELD = "controller.default_mod_pack_id";
 
-export function parseTable(text) {
-	const lines = String(text).split(/\r?\n/).filter(line => line.includes("|"));
-	const header = lines.shift()?.split("|").map(cell => cell.trim());
-	if (!header?.length) return [];
-	return lines.filter(line => !/^[-\s|]+$/.test(line)).map(line => {
-		const cells = line.split("|").map(cell => cell.trim());
-		return Object.fromEntries(header.map((key, index) => [key, cells[index] ?? ""]));
-	});
-}
+export { parseTable };
 
 const JSON_LIKE = /^(?:".*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|\[.*\]|\{.*\})$/;
 
@@ -270,11 +263,11 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 }
 
 export function readLive(transport, desired) {
-	const packs = parseTable(transport.ctl("mod-pack", "list")).map(row => ({ id: Number(row.id), name: row.name }));
+	const packs = parseTable(transport.ctl("mod-pack", "list"), ["id", "name"]).map(row => ({ id: Number(row.id), name: row.name }));
 	const packDetails = {};
 	const target = packs.find(pack => pack.name === desired.modPack?.name);
 	if (target) packDetails[target.id] = parseModPackShow(transport.ctl("mod-pack", "show", String(target.id)));
-	const mods = new Set(parseTable(transport.ctl("mod", "list")).map(row => `${row.name}_${row.version}`));
+	const mods = new Set(parseTable(transport.ctl("mod", "list"), ["name", "version"]).map(row => `${row.name}_${row.version}`));
 	const modSha1 = {};
 	for (const [name, version] of Object.entries(desired.modPack?.mods || {})) {
 		const storedKey = `${name}_${version}`;
@@ -286,7 +279,7 @@ export function readLive(transport, desired) {
 	const instances = {};
 	const renames = {};
 	const matchErrors = {};
-	const instanceRows = parseTable(transport.ctl("instance", "list"));
+	const instanceRows = parseTable(transport.ctl("instance", "list"), ["name", "status"]);
 	const instanceIds = Object.fromEntries(instanceRows.map(row => [row.name, Number(row.id)]));
 	for (const [instance, fields] of Object.entries(desired.instances || {})) {
 		const match = matchInstance(instance, fields?.[INSTANCE_ID_FIELD], instanceRows);
@@ -295,7 +288,7 @@ export function readLive(transport, desired) {
 		if (match.rename) renames[instance] = match.rename;
 	}
 	const hosts = {};
-	const connected = new Set(parseTable(transport.ctl("host", "list")).filter(row => row.connected === "true").map(row => row.name));
+	const connected = new Set(parseTable(transport.ctl("host", "list"), ["name", "connected"]).filter(row => row.connected === "true").map(row => row.name));
 	for (const host of Object.keys(desired.hosts || {})) {
 		if (connected.has(host)) hosts[host] = parseConfigList(transport.ctl("host", "config", "list", host));
 	}
@@ -337,7 +330,7 @@ export async function main(argv, { out = process.stdout, err = process.stderr, r
 			for (const action of result.actions) {
 				let argvToRun = action.argv;
 				if (action.packId) {
-					const matches = parseTable(transport.ctl("mod-pack", "list")).filter(row => row.name === action.packId);
+					const matches = parseTable(transport.ctl("mod-pack", "list"), ["id", "name"]).filter(row => row.name === action.packId);
 					if (matches.length !== 1) throw new Error(`expected exactly one mod pack named "${action.packId}" after creating it, found ${matches.length}`);
 					argvToRun = [...action.argv.slice(0, -1), String(matches[0].id)];
 				}
@@ -358,7 +351,7 @@ export async function main(argv, { out = process.stdout, err = process.stderr, r
 			}
 			const notRunning = [];
 			for (const instance of result.restart) {
-				const before = parseTable(transport.ctl("instance", "list")).find(row => row.name === instance)?.status || "missing";
+				const before = parseTable(transport.ctl("instance", "list"), ["name", "status"]).find(row => row.name === instance)?.status || "missing";
 				if (before !== "running") {
 					notRunning.push(`${instance} (${before}; not restarted, it loads the new configuration when started)`);
 					continue;
@@ -367,7 +360,7 @@ export async function main(argv, { out = process.stdout, err = process.stderr, r
 				transport.ctl("instance", "restart", instance);
 				let status = "";
 				for (let attempt = 0; attempt < pollAttempts; attempt++) {
-					status = parseTable(transport.ctl("instance", "list")).find(row => row.name === instance)?.status || "missing";
+					status = parseTable(transport.ctl("instance", "list"), ["name", "status"]).find(row => row.name === instance)?.status || "missing";
 					if (status === "running") break;
 					await sleep(pollIntervalMs);
 				}

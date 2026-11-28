@@ -12,12 +12,11 @@
 // does not: change cluster state, read another cluster's containers, search older than --scan-lines raw lines per
 //           file, apply the time window to Factorio logs (their timestamps are seconds since process start), print
 //           credentials, or prove that nothing happened when a bounded window is empty
-import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { INSTANCE_DIRS_SCRIPT, parseInstanceDirs, parseInstanceList } from "../shared/cluster-instances.mjs";
 import { redactDiagnostic } from "../shared/diagnostics.mjs";
-import { lineCollector } from "./read-cluster-logs.mjs";
+import { streamLines } from "../shared/line-stream.mjs";
 
 export const CONTAINER_FILTER = "name=^surface-export-(controller|host-[0-9]+)$";
 const CONTROLLER = "surface-export-controller";
@@ -140,27 +139,6 @@ export function attentionFindings({ containers, seedComplete, instances, sources
 	}
 	return findings;
 }
-
-export async function streamLines(command, args, onLine, { timeout = 30_000, spawnProcess = spawn } = {}) {
-	const stdout = lineCollector(onLine), stderr = lineCollector(onLine);
-	const child = spawnProcess(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-	let timedOut = false, error;
-	const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeout);
-	timer.unref();
-	child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
-	child.stdout.on("data", chunk => stdout.push(chunk));
-	child.stderr.on("data", chunk => stderr.push(chunk));
-	child.on("error", cause => { error = cause.message; });
-	const result = await new Promise(resolve => child.on("close", (status, signal) => {
-		clearTimeout(timer);
-		resolve({ status, signal });
-	}));
-	const dropped = stdout.finish() + stderr.finish();
-	const failure = timedOut ? `timed out after ${timeout} ms` : error
-		?? (result.status === 0 ? undefined : result.signal ? `terminated (${result.signal})` : `exited ${result.status}`);
-	return { ...result, dropped, failure };
-}
-
 
 async function problemSource(label, args, { classify, lines, stream }) {
 	const problems = [];

@@ -5,6 +5,7 @@ import { startPatchedSave } from "./start-patched-save.mjs";
 import { probeCluster, compareWorlds, evaluateRuntime, expectedModuleVersion } from "../../tools/tests/cluster-readiness.mjs";
 import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
 import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
+import { requireColumns } from "../../tools/shared/ctl-table.mjs";
 import { fileURLToPath } from "node:url";
 
 export { CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
@@ -153,10 +154,8 @@ export function assertLeaseClean(host, state, phase) {
 
 export function loadedSave(host) {
 	const out = ctl("instance", "save", "list", instance(host));
-	for (const line of out.split(/\r?\n/)) {
-		const cells = line.split("|").map(c => c.trim());
-		if (cells.length >= 5 && cells[4] === "true") return cells[2];
-	}
+	const loaded = requireColumns(out, ["name", "loaded"], "instance save list").find(row => row.loaded === "true");
+	if (loaded) return loaded.name;
 	throw new Error(`No loaded save found for host ${host}:\n${out}`);
 }
 

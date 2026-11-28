@@ -9,17 +9,13 @@
 // does not: rename, create or assign instances, guess between several instances none of which carries the
 //           seed name, guess between two hosts of one name, or treat data directory names as live identity
 
+import { parseTable } from "./ctl-table.mjs";
+
 export const INSTANCE_DIRS_SCRIPT = "for f in /clusterio/data/instances/*/instance.json; do "
 	+ "[ -f \"$f\" ] && printf '%s\\t' \"$f\" && tr -d '\\n\\r' < \"$f\" && echo; done";
 
 export function parseInstanceList(output) {
-	const lines = String(output).split(/\r?\n/).filter(line => line.includes("|"));
-	const header = lines.shift()?.split("|").map(cell => cell.trim());
-	if (!header?.includes("name") || !header.includes("status")) return [];
-	return lines.filter(line => !/^[-\s|]+$/.test(line)).map(line => {
-		const cells = line.split("|").map(cell => cell.trim());
-		return Object.fromEntries(header.map((key, index) => [key, cells[index] ?? ""]));
-	}).filter(row => row.name);
+	return parseTable(output, ["name", "status"]).filter(row => row.name);
 }
 
 export const HOST_NAME = /^clusterio-host-(\d+)$/;

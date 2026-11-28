@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import {
 	attentionFindings, classifyLine, collectReport, factorioLevel, groupProblems, parseArgs, parseContainers,
-	parseDuration, renderReport, streamLines,
+	parseDuration, renderReport,
 } from "../../tools/clusterio/cluster-report.mjs";
+import { streamLines } from "../../tools/shared/line-stream.mjs";
 
 test("durations accept s/m/h/d and all, and refuse anything else", () => {
 	assert.equal(parseDuration("90s"), 90_000);
