@@ -56,6 +56,29 @@ test("Factorio warnings are not counted as errors", () => {
 	assert.equal(factorioLevel("  12.000 Error MainLoop.cpp:1: Exception at tick 5"), "error");
 });
 
+test("Factorio script lines that merely count failures are not problems", async () => {
+	const { stream } = fakeDocker({
+		"ps -a": { lines: ["surface-export-controller", "surface-export-host-1"] },
+		"inspect": { lines: [
+			"/surface-export-controller|running|healthy|0|2026-01-01T00:00:00.1Z|img:1",
+			"/surface-export-host-1|running|healthy|0|2026-01-01T00:00:00.1Z|img:1",
+		] },
+		".seed-complete": { lines: ["complete"] },
+		"instance.json": { lines: ["/clusterio/data/instances/Dev One/instance.json\t{\"instance.id\": 11}"] },
+		"factorio-current.log": { lines: [
+			" 100.000 Script @__level__/modules/surface_export/import_phases/tile_restoration.lua:103: Tile placement result: placed=12339, failed=0",
+			" 100.100 Script @__level__/modules/surface_export/core/import-pipeline.lua:694: [Import] Beacon pre-placement: 1 placed, 0 failed",
+			" 100.200 Info AppManager.cpp:316: Saving finished",
+			" 101.000 Warning ServerMultiplayerManager.cpp:655: Determining own address has failed.",
+			" 102.000 Error ServerMultiplayerManager.cpp:91: MultiplayerManager failed: desync",
+		] },
+	});
+	const report = await collectReport(parseArgs(["--since", "all"]), { stream, now: 0 });
+	const log = report.sources.find(source => source.label.includes("Factorio log"));
+	assert.deepEqual(log.counts, { fatal: 0, error: 1, warn: 1 });
+	assert.equal(log.scanned, 5);
+});
+
 test("repeated messages collapse into one group with a count and a time range", () => {
 	const problems = [
 		{ level: "warn", who: "p", message: "retry 1 of instance 100", time: "2026-01-01T00:00:01.000Z" },

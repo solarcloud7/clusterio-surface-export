@@ -4,6 +4,19 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.22`
+and the `surfexp_gateways` mod `0.7.11`. It does not install on Clusterio 2.0: upgrade
+the controller and every host to 2.1 first, following Clusterio's and the image's own
+upgrade notes.
+
+- The plugin runs on Clusterio 2.1. Its web interface is built with Vite, as Clusterio
+  2.1 requires; a controller on 2.0 cannot load it.
+- `clusterioctl surface-export` commands print their result through clusterioctl's
+  `--output` option. `--output json` gives one line of JSON for every command; the
+  default output is unchanged.
+
 ## 0.12.0-beta.5
 
 Requires Clusterio `^2.0.0` (built and tested on `2.0.2`), Factorio Space Age `2.1.22`

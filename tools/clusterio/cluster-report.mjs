@@ -25,7 +25,7 @@ const CTL_CONFIG = "/clusterio/tokens/config-control.json";
 const PROBLEM_LEVELS = new Set(["fatal", "error", "warn"]);
 const LEVEL_ORDER = ["fatal", "error", "warn"];
 const PLAIN_PROBLEM = /\b(?:ERROR|WARNING|FATAL)\b|^\s*\[(?:error|warn|fatal)\]|npm ERR!|Unhandled|UnhandledPromiseRejection/;
-const FACTORIO_PROBLEM = /\berror\b|failed|desync|crash|exception|refus|cannot|non-recoverable/i;
+const FACTORIO_PROBLEM = /^\s*[\d.]+\s+(?:Error|Warning)\b|desync|crashed|non-recoverable|Unexpected error/;
 const INSPECT_FORMAT = "{{.Name}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}"
 	+ "|{{.RestartCount}}|{{.State.StartedAt}}|{{.Config.Image}}";
 

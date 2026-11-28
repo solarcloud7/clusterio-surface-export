@@ -1,7 +1,7 @@
 // Implementation of check-cluster-logs.ps1. User filters never enter a shell command.
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { developmentCluster } from "../shared/cluster-transport.mjs";
+import { developmentCluster, HOSTS } from "../shared/cluster-transport.mjs";
 import { diagnosticLine } from "../shared/diagnostics.mjs";
 
 export function lineCollector(onLine, maxChars = 64 * 1024) {
@@ -76,8 +76,8 @@ export async function main(args = process.argv.slice(2)) {
 	console.log(`Bounded search: last ${scanLines} raw lines per log file; showing up to ${lines} matches per source. Use -ScanLines to widen the window.`);
 	await read("Controller plugin log", ["exec", "surface-export-controller", "sh", "-c", `tail -n ${scanLines} /clusterio/logs/cluster/cluster-*.log`]);
 	await read("Controller stdout", ["logs", "surface-export-controller", "--tail", String(scanLines)]);
-	for (const host of [1, 2]) {
-		await read(`Host ${host} plugin log`, ["exec", `surface-export-host-${host}`, "sh", "-c", `tail -n ${scanLines} /clusterio/logs/host/host-*.log`]);
+	for (const [host, { container }] of Object.entries(HOSTS)) {
+		await read(`Host ${host} plugin log`, ["exec", container, "sh", "-c", `tail -n ${scanLines} /clusterio/logs/host/host-*.log`]);
 		let instanceDir;
 		try { instanceDir = developmentCluster.instanceDir(host); }
 		catch (error) {
@@ -86,7 +86,7 @@ export async function main(args = process.argv.slice(2)) {
 			process.exitCode = 1;
 			continue;
 		}
-		await read(`Host ${host} Factorio log`, ["exec", `surface-export-host-${host}`, "tail", "-n", String(lines),
+		await read(`Host ${host} Factorio log`, ["exec", container, "tail", "-n", String(lines),
 			`${instanceDir}/factorio-current.log`], /./);
 	}
 	await read("Instance status", ["exec", "surface-export-controller", "npx", "clusterioctl", "--config",
