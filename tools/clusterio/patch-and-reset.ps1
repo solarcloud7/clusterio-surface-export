@@ -173,11 +173,7 @@ function Invoke-InstanceLifecycle {
 
 Write-Host "Saving every running instance before restart (no silent data loss)..." -ForegroundColor Yellow
 
-$instanceList = Invoke-Step "enumerate running instances" {
-    docker exec surface-export-controller npx clusterioctl $ctlConfig --log-level error instance list
-}
-
-$listedInstances = @(ConvertFrom-InstanceList -Raw @($instanceList | ForEach-Object { "$_" }))
+$listedInstances = @(Get-ControllerInstanceList)
 $seedInstances = @{}
 foreach ($seed in Get-SeededInstances) { $seedInstances[$seed.HostNumber] = $seed }
 $hostInstances = @{}

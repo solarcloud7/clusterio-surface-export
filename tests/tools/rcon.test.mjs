@@ -8,6 +8,10 @@ import { spawnSync } from "node:child_process";
 const skip = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0;
 const repo = new URL("../../", import.meta.url);
 const IDS = { 1: "836570928", 2: "902099405", 3: "117" };
+const HOST_IDS = { 1: 379776037, 2: 814790840, 3: 2 };
+const HOSTS = Object.entries(HOST_IDS).map(([number, id]) => ({ name: `clusterio-host-${number}`, id }));
+const INSTANCES = [["Dev One", 1, 34100], ["Dev Two", 2, 34200], ["Dev Three", 3, 34400]].map(([name, host, gamePort]) =>
+	({ name, id: Number(IDS[host]), assignedHost: HOST_IDS[host], gamePort, status: "running" }));
 
 function fixture(t) {
 	const dir = mkdtempSync(join(tmpdir(), "rcon-"));
@@ -26,7 +30,8 @@ $global:calls=[Collections.Generic.List[object]]::new()
 function docker {
  $argv = @(foreach ($a in $args) { foreach ($b in @($a)) { "$b" } })
  $global:calls.Add($argv); $global:LASTEXITCODE=0
- if (($argv -join ' ') -match 'instance list') { return @('name | id | assignedHost | gamePort | status', '---', 'Dev One | ${IDS[1]} | 1 | 34100 | running', 'Dev Two | ${IDS[2]} | 2 | 34200 | running', 'Dev Three | ${IDS[3]} | 3 | 34400 | running') }
+ if (($argv -join ' ') -match 'instance list --output json$') { return '${JSON.stringify(INSTANCES)}' }
+ if (($argv -join ' ') -match 'host list --output json$') { return '${JSON.stringify(HOSTS)}' }
  return 'reply'
 }
 $failure=$null

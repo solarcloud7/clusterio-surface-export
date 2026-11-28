@@ -2,6 +2,7 @@
 
 const path = require("node:path");
 const lib = require("@clusterio/lib");
+const { CommandOutput } = require("@clusterio/ctl");
 const control = require(path.join(__dirname, "..", "dist", "node", "control.js"));
 
 function commandsOf(tree) {
@@ -18,4 +19,8 @@ function registeredCommands() {
 	}));
 }
 
-module.exports = { commandsOf, registeredCommands };
+function controlWith(sendTo, format = "human") {
+	return { sendTo, output: new CommandOutput(format) };
+}
+
+module.exports = { commandsOf, controlWith, registeredCommands };

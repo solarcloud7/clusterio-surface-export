@@ -52,7 +52,8 @@ function docker {
  if ($argv[2] -eq 'sh' -and $argv[4] -match 'Starting RCON interface') { return }
  if ($j -match 'instance stop (\\d+)') { if ($env:SE_STOP_IGNORED -ne '1') { $global:state[$Matches[1]] = 'stopped' } return }
  if ($j -match 'instance config list') { return @('factorio.enable_save_patching true', 'instance.auto_start true') }
- if ($j -match 'instance list') { return @('name | id | assignedHost | gamePort | status', '---', "Dev One | ${IDS[1]} | 1 | 34100 | $(Get-StubState '${IDS[1]}')", "Dev Two | ${IDS[2]} | 2 | 34200 | $(Get-StubState '${IDS[2]}')") }
+ if ($j -match 'host list --output json$') { return '[{"name":"clusterio-host-1","id":379776037},{"name":"clusterio-host-2","id":814790840}]' }
+ if ($j -match 'instance list --output json$') { return (ConvertTo-Json -Compress @(@{name='Dev One';id=${IDS[1]};assignedHost=379776037;gamePort=34100;status=(Get-StubState '${IDS[1]}')}, @{name='Dev Two';id=${IDS[2]};assignedHost=814790840;gamePort=34200;status=(Get-StubState '${IDS[2]}')})) }
  if ($j -match 'stat -c') { return '1048576' }
  if ($j -match 'send-rcon') { return '' }
 }

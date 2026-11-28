@@ -7,7 +7,7 @@ const path = require("node:path");
 
 const lib = require("@clusterio/lib");
 const { CtlHooks } = require("@clusterio/ctl");
-const { commandsOf, registeredCommands } = require("./ctl-harness.cjs");
+const { controlWith, commandsOf, registeredCommands } = require("./ctl-harness.cjs");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
 const control = require(path.join(distNode, "control.js"));
@@ -21,7 +21,7 @@ async function invoke(command, args, reply, sent = []) {
 	const originalLog = console.log;
 	console.log = (line) => printed.push(line);
 	try {
-		await command.handler(args, { sendTo: async (target, message) => { sent.push({ target, message }); return reply; } });
+		await command.handler(args, controlWith(async (target, message) => { sent.push({ target, message }); return reply; }));
 	} finally {
 		console.log = originalLog;
 	}

@@ -11,9 +11,7 @@ function ConvertTo-LuaLiteral {
 . "$PSScriptRoot/instance-identity.ps1"
 
 function Get-InstanceList {
-    $raw = docker exec surface-export-controller npx clusterioctl --log-level error --config $script:ControlConfig instance list 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "clusterioctl instance list failed (exit $LASTEXITCODE): $(($raw | Out-String).Trim())" }
-    return ConvertFrom-InstanceList -Raw @($raw | ForEach-Object { "$_" })
+    return Get-ControllerInstanceList -Config $script:ControlConfig
 }
 
 function Get-InstanceByHostNumber {

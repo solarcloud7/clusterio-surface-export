@@ -84,7 +84,8 @@ function docker {
   if ($global:reads[$id] -le [int]$env:SE_STALE_READS) { return @('instanceId | type | name | size | loaded | loadByDefault', '---', "$id | file | lab-gallery-source.zip | 1 | false | false") }
   return @('instanceId | type | name | size | loaded | loadByDefault', '---', "$id | file | lab-gallery-source.zip | 1 | false | false", "$id | file | $($global:loaded[$id]) | 1 | true | false")
  }
- if ($j -match 'instance list') { return @('name | id | assignedHost | gamePort | status', '---', "Dev One | ${IDS[1]} | 1 | 34100 | $(Get-StubState '${IDS[1]}')", "Dev Two | ${IDS[2]} | 2 | 34200 | $(Get-StubState '${IDS[2]}')") }
+ if ($j -match 'host list --output json$') { return '[{"name":"clusterio-host-1","id":379776037},{"name":"clusterio-host-2","id":814790840}]' }
+ if ($j -match 'instance list --output json$') { return (ConvertTo-Json -Compress @(@{name='Dev One';id=${IDS[1]};assignedHost=379776037;gamePort=34100;status=(Get-StubState '${IDS[1]}')}, @{name='Dev Two';id=${IDS[2]};assignedHost=814790840;gamePort=34200;status=(Get-StubState '${IDS[2]}')})) }
  if ($j -match 'instance\\.json') { $n = $args[1] -replace '\\D', ''; return "/clusterio/data/instances/clusterio-host-$n-instance-1/instance.json\`t{""instance.id"": $(@{ '1' = ${IDS[1]}; '2' = ${IDS[2]} }[$n])}" }
  if ($j -match 'save upload (\\d+)') {
   $global:LASTEXITCODE = [int]$env:SE_UPLOAD_EXIT
@@ -111,7 +112,7 @@ try { & $env:PAR_SCRIPT -LuaOnly -SkipIncrement @extra *>&1 | ForEach-Object { $
 	return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
 }
 
-const ALLOWED = ["instance list", "instance save list", "instance save upload", "instance start", "instance stop",
+const ALLOWED = ["instance list", "host list", "instance save list", "instance save upload", "instance start", "instance stop",
 	"instance config set", "instance send-rcon"];
 const deletes = calls => calls.filter(argv => argv.some(arg => /(^|\s)(find|rm|-delete)(\s|$)/.test(arg))
 	|| (argv.includes("clusterioctl") && !ALLOWED.some(command => `${argv.join(" ")} `.includes(` ${command} `))));

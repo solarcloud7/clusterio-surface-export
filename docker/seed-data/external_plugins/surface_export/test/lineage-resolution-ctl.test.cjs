@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { registeredCommands } = require("./ctl-harness.cjs");
+const { controlWith, registeredCommands } = require("./ctl-harness.cjs");
 const distNode = path.join(__dirname, "..", "dist", "node");
 const messages = require(path.join(distNode, "messages.js"));
 const registered = registeredCommands();
@@ -14,7 +14,7 @@ async function invoke(command, args, reply) {
 	const sent = [], printed = [];
 	const log = console.log;
 	console.log = line => printed.push(line);
-	try { await command.handler(args, { sendTo: async (target, message) => { sent.push({ target, message }); return reply; } }); }
+	try { await command.handler(args, controlWith(async (target, message) => { sent.push({ target, message }); return reply; })); }
 	finally { console.log = log; }
 	return { sent, printed };
 }

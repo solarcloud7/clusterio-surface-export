@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { createClusterTransport, developmentCluster, CONTROLLER, CTL_CONFIG } from "../../tools/shared/cluster-transport.mjs";
 import { createBatchLifecycle } from "../lab-gallery/batch-lifecycle.mjs";
 
-const LIST = "name | id | assignedHost | gamePort | status\n---\nDev One | 836570928 | 1 | 34100 | running\nDev Two | 902099405 | 2 | 34200 | stopped\n";
+const HOSTS = JSON.stringify([{ name: "clusterio-host-1", id: 379776037 }, { name: "clusterio-host-2", id: 814790840 }]);
+const LIST = JSON.stringify([{ name: "Dev One", id: 836570928, assignedHost: 379776037, gamePort: 34100, status: "running" },
+	{ name: "Dev Two", id: 902099405, assignedHost: 814790840, gamePort: 34200, status: "stopped" }]);
+const listed = (args, what) => args.slice(-4).join(" ") === `${what} list --output json`;
 const pinned = (id, name) => ({ forHost: host => ({ id, name, host, container: `surface-export-host-${host}` }),
 	byNameOrId: () => { throw new Error("no override expected"); }, dataDir: () => `/clusterio/data/instances/${name}` });
 
@@ -56,7 +59,8 @@ test("instances resolve by assigned host, not by seed name, and the list is read
 	const transport = createClusterTransport({ hosts: { 1: { instance: "clusterio-host-1-instance-1" }, 2: { instance: "clusterio-host-2-instance-1" } },
 		exec: (program, args) => {
 			calls.push(args);
-			if (args.at(-1) === "list") return LIST;
+			if (listed(args, "instance")) return LIST;
+			if (listed(args, "host")) return HOSTS;
 			if (args[1] === "surface-export-host-2") return "/clusterio/data/instances/clusterio-host-2-instance-1/instance.json\t{\"instance.id\": 902099405}\n";
 			return "ok";
 		} });
@@ -66,7 +70,7 @@ test("instances resolve by assigned host, not by seed name, and the list is read
 	assert.equal(transport.rcon(1, "/c 1"), "ok");
 	assert.deepEqual(calls.at(-1).slice(-3), ["send-rcon", "836570928", "/c 1"]);
 	assert.deepEqual(transport.locate(1, { override: "Dev Two" }), { id: 902099405, name: "Dev Two", host: 2, container: "surface-export-host-2" });
-	assert.equal(calls.filter(args => args.at(-1) === "list").length, 1);
+	assert.deepEqual(["instance", "host"].map(what => calls.filter(args => listed(args, what)).length), [1, 1]);
 	assert.throws(() => transport.lua(3, "return {}"), /Unknown host 3/);
-	assert.throws(() => createClusterTransport({ exec: () => "Error: not connected" }).instanceIds(), /no name\/id\/assignedHost column.*not connected/);
+	assert.throws(() => createClusterTransport({ exec: () => "Error: not connected" }).instanceIds(), /returned no JSON array.*not connected/);
 });
