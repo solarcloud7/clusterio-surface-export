@@ -156,10 +156,13 @@ test("performance comparison rejects duplicate samples, invented zero readings, 
 
 test("restart preflight waits for both actual persisted host assignments",async()=>{
   const lab=Object.create(DockerLab.prototype);lab.ids={1:41,2:42};lab.controller="owned-controller";
+  lab.hosts={1:{host:"clusterio-host-1"},2:{host:"clusterio-host-2"}};
   let read,calls=0;
   lab.until=async(fn,label,seconds)=>{read=fn;assert.equal(seconds,90);return fn();};
-  lab.docker=()=>{calls++;return JSON.stringify([{id:41,host:1},{id:42,host:null}]);};
+  lab.docker=()=>{calls++;return JSON.stringify([{id:41,hostName:"clusterio-host-1"},{id:42}]);};
   assert.equal(await lab.persistedAssignments(),false);
-  lab.docker=()=>{calls++;return JSON.stringify([{id:41,host:1},{id:42,host:2}]);};
-  assert.deepEqual(read(),[{id:41,host:1},{id:42,host:2}]);assert.equal(calls,2);
+  lab.docker=()=>{calls++;return JSON.stringify([{id:41,hostName:"clusterio-host-2"},{id:42,hostName:"clusterio-host-1"}]);};
+  assert.equal(read(),false);
+  lab.docker=()=>{calls++;return JSON.stringify([{id:41,hostName:"clusterio-host-1"},{id:42,hostName:"clusterio-host-2"}]);};
+  assert.deepEqual(read(),[{id:41,hostName:"clusterio-host-1"},{id:42,hostName:"clusterio-host-2"}]);assert.equal(calls,3);
 });

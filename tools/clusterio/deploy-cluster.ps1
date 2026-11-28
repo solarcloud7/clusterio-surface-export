@@ -157,14 +157,12 @@ if (-not $ResetData) {
     $controllerWait = [System.Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         # Deliberately quiet: this is a POLL. The controller refuses control connections while it boots.
-        $listOut = docker @ctlPrefix instance list 2>$null
-        if ($LASTEXITCODE -eq 0 -and $listOut) { break }
+        try { $retained = @(Get-ControllerInstanceList); break } catch { $controllerListError = $_.Exception.Message }
         if ($controllerWait.Elapsed.TotalSeconds -ge 180) {
-            throw "The controller did not answer clusterioctl within 180s, so retained instances were not compared with the engine pin. The cluster is NOT deployed."
+            throw "The controller did not answer clusterioctl within 180s ($controllerListError), so retained instances were not compared with the engine pin. The cluster is NOT deployed."
         }
         Start-Sleep -Seconds 3
     }
-    $retained = @(ConvertFrom-InstanceList -Raw @($listOut | ForEach-Object { "$_" }))
     $engineMismatches = @()
     foreach ($h in $expectedHosts) {
         if (-not @($retained | Where-Object { $_.Host -eq $h }).Count) { continue }
@@ -312,10 +310,7 @@ while (-not $instancesDone -and ($deploySw.Elapsed.TotalSeconds - $phaseStartS) 
     Start-Sleep -Seconds 3
 
     # Deliberately quiet: this is a POLL. The controller legitimately refuses while still booting,
-    $listOut = docker exec surface-export-controller sh -c 'npx clusterioctl --config /clusterio/tokens/config-control.json --log-level error instance list 2>/dev/null' 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not $listOut) { continue }
-
-    try { $rows = @(ConvertFrom-InstanceList -Raw @($listOut | ForEach-Object { "$_" })) } catch { continue }
+    try { $rows = @(Get-ControllerInstanceList) } catch { continue }
     $stateMap = @{}
     foreach ($h in $expectedHosts) {
         if (-not @($rows | Where-Object { $_.Host -eq $h }).Count) { continue }

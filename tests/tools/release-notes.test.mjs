@@ -57,8 +57,8 @@ test("a missing or empty changelog section refuses instead of publishing an empt
 });
 
 test("the image tag comes from exactly one uncommented CLUSTERIO_IMAGE_TAG line", () => {
-	assert.equal(imageTag("A=1\r\nCLUSTERIO_IMAGE_TAG=2.0.2.r1\r\n"), "2.0.2.r1");
-	assert.throws(() => imageTag("# CLUSTERIO_IMAGE_TAG=2.0.2.r1\n"), /exactly once/);
+	assert.equal(imageTag("A=1\r\nCLUSTERIO_IMAGE_TAG=2.1.2.r3\r\n"), "2.1.2.r3");
+	assert.throws(() => imageTag("# CLUSTERIO_IMAGE_TAG=2.1.2.r3\n"), /exactly once/);
 	assert.throws(() => imageTag("CLUSTERIO_IMAGE_TAG=a\nCLUSTERIO_IMAGE_TAG=b\n"), /exactly once/);
 });
 

@@ -1,4 +1,4 @@
-import { safeOutputFile } from "@clusterio/lib";
+import { atomicOverwriteFile } from "@clusterio/lib";
 
 const writeChains = new Map<string, Promise<unknown>>();
 
@@ -15,12 +15,12 @@ export function resetWriteQueuesForTest() {
 
 export type OutputFileWriter = (file: string, data: string) => Promise<void>;
 
-let outputFileWriter: OutputFileWriter = safeOutputFile;
+let outputFileWriter: OutputFileWriter = atomicOverwriteFile;
 
 export function writeOutputFile(file: string, data: string): Promise<void> {
 	return outputFileWriter(file, data);
 }
 
 export function setOutputFileWriterForTest(writer: OutputFileWriter | null) {
-	outputFileWriter = writer ?? safeOutputFile;
+	outputFileWriter = writer ?? atomicOverwriteFile;
 }

@@ -73,7 +73,7 @@ if ($Fresh) {
 }
 
 $Inner = "set -e; echo '[node] '`$(node -v); " +
-         "if [ ! -x node_modules/.bin/webpack-cli ] || [ ! -f node_modules/.se-build-lock-sha256 ] || " +
+         "if [ ! -x node_modules/.bin/vite ] || [ ! -f node_modules/.se-build-lock-sha256 ] || " +
          "[ `"`$(cat node_modules/.se-build-lock-sha256)`" != '$lockHash' ]; then " +
          "echo '[deps] npm ci'; rm -f node_modules/.se-build-lock-sha256; SE_SKIP_PREPARE=1 npm ci --no-audit --no-fund; " +
          "echo '$lockHash' > node_modules/.se-build-lock-sha256; fi; " +

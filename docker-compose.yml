@@ -1,7 +1,7 @@
 # Docker Compose for Clusterio Development Cluster
 #
-# Uses pre-built images from ghcr.io/solarcloud7/clusterio-docker
-# See: https://github.com/solarcloud7/clusterio-docker
+# Uses pre-built images from ghcr.io/clusterio/clusterio-docker
+# See: https://github.com/clusterio/clusterio-docker
 #
 # Architecture:
 #   - 1 Controller (manages cluster, seeds data on first run)
@@ -9,7 +9,7 @@
 #   - Instances are created automatically from seed-data/hosts/ convention
 #
 # Startup sequence:
-#   1. Controller starts, bootstraps admin user, generates host tokens
+#   1. Controller starts, bootstraps admin user, creates each host and writes its token
 #   2. Controller seeds database, mods, and instances from seed-data/
 #   3. Hosts start, read tokens from shared volume, connect to controller
 #   4. Instances are automatically assigned and started
@@ -27,13 +27,13 @@
 # patch-and-reset.ps1 resets only hosts 1 and 2.
 #
 # IMPORTANT: The hostname MUST stay "clusterio-host-N" pattern for
-# automatic token loading (the host extracts its ID from the hostname).
+# automatic token loading (the number selects the token file, seed folder and port range; the host id comes from the token).
 # Only the service/container names use the surface-export- prefix.
 # ============================================================================
 
 # Template anchor for host services (reduces duplication)
 x-host-base: &host-base
-  image: ghcr.io/solarcloud7/clusterio-docker-host:${CLUSTERIO_IMAGE_TAG:?set CLUSTERIO_IMAGE_TAG in .env (copy .env.example)}
+  image: ghcr.io/clusterio/clusterio-docker-host:${CLUSTERIO_IMAGE_TAG:?set CLUSTERIO_IMAGE_TAG in .env (copy .env.example)}
   env_file:
     - .env
   networks:
@@ -45,7 +45,7 @@ x-host-base: &host-base
 
 services:
   surface-export-controller:
-    image: ghcr.io/solarcloud7/clusterio-docker-controller:${CLUSTERIO_IMAGE_TAG:?set CLUSTERIO_IMAGE_TAG in .env (copy .env.example)}
+    image: ghcr.io/clusterio/clusterio-docker-controller:${CLUSTERIO_IMAGE_TAG:?set CLUSTERIO_IMAGE_TAG in .env (copy .env.example)}
     env_file:
       - .env
     container_name: surface-export-controller

@@ -89,9 +89,9 @@ function docker {
  if ($args[0] -eq 'ps') { "surface-export-controller|$env:GUARD_ROOT" }
  elseif ($args[0] -eq 'restart') { $global:LASTEXITCODE = [int]$env:GUARD_RESTART_EXIT }
  elseif ($call -match 'instance stop 836570928$') { $global:stopped = $true }
- elseif ($call -match 'instance list$') {
-  'name | id | assignedHost | gamePort | status'; '---'
-  "Dev One | 836570928 | 1 | 34100 | $(if ($global:stopped) { 'stopped' } else { 'running' })"
+ elseif ($call -match 'host list --output json$') { '[{"name":"clusterio-host-1","id":379776037}]' }
+ elseif ($call -match 'instance list --output json$') {
+  ConvertTo-Json -Compress @(, @{name='Dev One';id=836570928;assignedHost=379776037;gamePort=34100;status=$(if ($global:stopped) { 'stopped' } else { 'running' })})
  }
  elseif ($call -match 'instance\\.json') { "/clusterio/data/instances/Dev One/instance.json\`t{""instance.id"": 836570928}" }
 }

@@ -51,13 +51,16 @@ function global:docker {
   'exec' {
    $call = $arguments -join ' '
    if ($call -match 'instance stop 836570928$') { $global:stopped = $true }
-   elseif ($call -match 'instance list$') {
+   elseif ($call -match 'host list --output json$') {
+    '[{"name":"clusterio-host-1","id":379776037},{"name":"clusterio-host-2","id":814790840},{"name":"clusterio-host-3","id":2}]'
+   }
+   elseif ($call -match 'instance list --output json$') {
     $global:LASTEXITCODE = [int]$env:BUILD_LIST_EXIT
-    'name | id | assignedHost | gamePort | status'; '---'
-    "Dev One | 836570928 | 1 | 34100 | $(if ($global:stopped) { 'stopped' } else { 'running' })"
-    'Dev Two | 902099405 | 2 | 34200 | stopped'
-    'Lab | 907164846 | 2 | 34201 | unknown'
-    'Other | 911111111 | 3 | 34300 | running'
+    ConvertTo-Json -Compress @(
+     @{name='Dev One';id=836570928;assignedHost=379776037;gamePort=34100;status=$(if ($global:stopped) { 'stopped' } else { 'running' })},
+     @{name='Dev Two';id=902099405;assignedHost=814790840;gamePort=34200;status='stopped'},
+     @{name='Lab';id=907164846;assignedHost=814790840;gamePort=34201;status='unknown'},
+     @{name='Other';id=911111111;assignedHost=2;gamePort=34300;status='running'})
    }
    elseif ($call -match 'instance\\.json') { "/clusterio/data/instances/Dev One/instance.json\`t{""instance.id"": 836570928}" }
   }
@@ -165,7 +168,7 @@ test("a host restart first stops each active instance on the restarted hosts and
 	const restarts = result.calls.map((args, index) => args[0] === "restart" ? index : -1).filter(index => index >= 0);
 	assert.deepEqual(restarts.map(index => result.calls[index].slice(1)), [["surface-export-controller"], ["surface-export-host-1", "surface-export-host-2"]]);
 	assert.ok(restarts.every(index => index > stop), JSON.stringify(result.calls));
-	assert.ok(result.calls.slice(stop + 1, restarts[0]).some(args => args.join(" ").endsWith("instance list")), JSON.stringify(result.calls));
+	assert.ok(result.calls.slice(stop + 1, restarts[0]).some(args => args.join(" ").endsWith("instance list --output json")), JSON.stringify(result.calls));
 });
 
 test("an unreadable instance list fails the build wrapper before any restart", { skip }, t => {
@@ -246,8 +249,8 @@ npm() {
  if [ "$1" = ci ]; then
   echo INSTALL
   mkdir -p node_modules/.bin
-  touch node_modules/.bin/webpack-cli node_modules/.package-lock.json
-  chmod +x node_modules/.bin/webpack-cli
+  touch node_modules/.bin/vite node_modules/.package-lock.json
+  chmod +x node_modules/.bin/vite
  fi
 }
 touch -t 200001010000 package-lock.json
@@ -259,8 +262,8 @@ ${[commands[0], commands[0], commands[1], commands[2]].join("\n")}
 cd "$(mktemp -d)"
 trap 'if [ -f node_modules/.se-build-lock-sha256 ]; then echo STALE_CACHE; fi; rm -rf "$PWD"' EXIT
 mkdir -p node_modules/.bin
-touch node_modules/.bin/webpack-cli
-chmod +x node_modules/.bin/webpack-cli
+touch node_modules/.bin/vite
+chmod +x node_modules/.bin/vite
 echo stale > node_modules/.se-build-lock-sha256
 node() { echo v24-fixture; }
 npm() { return 17; }
@@ -279,10 +282,10 @@ function global:docker {
   'instance.auto_start true'
  } elseif ($args[0] -eq 'ps') {
   "surface-export-controller|$env:RELOAD_ROOT"
- } elseif (($args -join ' ') -match 'instance list') {
-  'name | id | assignedHost | gamePort | status |'; '-----'
-  'Dev One | 1 | 1 | 34100 | running |'
-  'Dev Two | 2 | 2 | 34200 | running |'
+ } elseif (($args -join ' ') -match 'host list --output json$') {
+  '[{"name":"clusterio-host-1","id":379776037},{"name":"clusterio-host-2","id":814790840}]'
+ } elseif (($args -join ' ') -match 'instance list --output json$') {
+  '[{"name":"Dev One","id":1,"assignedHost":379776037,"gamePort":34100,"status":"running"},{"name":"Dev Two","id":2,"assignedHost":814790840,"gamePort":34200,"status":"running"}]'
  } else { throw 'UNEXPECTED_MUTATION' }
 }
 function global:node { throw 'UNEXPECTED_PROBE_OR_MUTATION' }

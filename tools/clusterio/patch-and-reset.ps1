@@ -21,7 +21,7 @@ Usage:
                                      # save-patched from source, so dist/ is untouched by a
                                      # module/*.lua-only change. REFUSES to run if any build
                                      # input (lib/, shared/, web/, root TS and tsconfig files,
-                                     # webpack.config.cjs, scripts/build-web.mjs,
+                                     # vite.config.js, scripts/build-web.mjs,
                                      # scripts/web-assets.mjs) is newer than the build stamp
                                      # of dist/node or dist/web (a stale dist would silently
                                      # ship old plugin code).
@@ -173,11 +173,7 @@ function Invoke-InstanceLifecycle {
 
 Write-Host "Saving every running instance before restart (no silent data loss)..." -ForegroundColor Yellow
 
-$instanceList = Invoke-Step "enumerate running instances" {
-    docker exec surface-export-controller npx clusterioctl $ctlConfig --log-level error instance list
-}
-
-$listedInstances = @(ConvertFrom-InstanceList -Raw @($instanceList | ForEach-Object { "$_" }))
+$listedInstances = @(Get-ControllerInstanceList)
 $seedInstances = @{}
 foreach ($seed in Get-SeededInstances) { $seedInstances[$seed.HostNumber] = $seed }
 $hostInstances = @{}

@@ -4,7 +4,7 @@ import { createSaveSession } from "./save-session.mjs";
 import { startPatchedSave } from "./start-patched-save.mjs";
 import { probeCluster, compareWorlds, evaluateRuntime, expectedModuleVersion } from "../../tools/tests/cluster-readiness.mjs";
 import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
-import { parseInstanceRows } from "../../tools/shared/cluster-instances.mjs";
+import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
 import { fileURLToPath } from "node:url";
 
 export { CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
@@ -251,7 +251,7 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 			throw new Error(`Snapshot incomplete: host ${host} / ${name}; neither test world will be loaded`, { cause: lastError });
 		},
 		async reload(host, name) {
-			const status = parseInstanceRows(ctl("instance", "list")).find(row => String(row.id) === instance(host))?.status;
+			const status = parseInstanceList(ctl("instance", "list")).find(row => String(row.id) === instance(host))?.status;
 			if (status === "running") ctl("instance", "stop", instance(host));
 			else if (status !== "stopped") throw new Error(`Cannot restore host ${host} while status is ${status}`);
 			ctl("instance", "start", instance(host), "--save", name);

@@ -758,7 +758,7 @@ test("SessionLost on import send: source NOT unlocked, transfer enters awaiting_
 });
 
 test("confirmed routing rejection before import dispatch permits source rollback", async () => {
-	const { orch, activeTransfers, calls } = makeHarness(() => { throw new (require("@clusterio/lib").RequestError)("Instance is not running."); });
+	const { orch, activeTransfers, calls } = makeHarness(() => { throw new (require("@clusterio/lib").UnavailableError)("Instance is not running."); });
 
 	const res = await orch.transferPlatform("export_1", 2);
 
@@ -811,7 +811,7 @@ test("definite import rejection keeps source cleanup observable through restart"
 	t.after(() => fs.rm(dir, {recursive: true, force: true}));
 	for (const routing of [false, true]) {
 		const h = makeHarness(() => {
-			if (routing) throw new (require("@clusterio/lib").RequestError)("Instance is not running.");
+			if (routing) throw new (require("@clusterio/lib").UnavailableError)("Instance is not running.");
 			return {success: false, error: "rejected before admission"};
 		}, () => ({success: true, exportId: "rejected"})); t.after(() => h.orch.stop());
 		h.plugin.controller.instances = new Map([[1, {id: 1}]]);
@@ -1805,4 +1805,34 @@ test("an intent without the marker still follows the destination gate", async t 
 	assert.deepEqual(h.sends, ["gate:verify"]);
 	assert.equal(h.calls.unlockRouteTaken, 0);
 	assert.equal(h.calls.pendingRemoved, undefined);
+});
+
+test("a routing rejection of the export request fails the start; any other thrown error retains the source", async t => {
+	const lib = require("@clusterio/lib");
+	for (const [error, rejected] of [
+		[new lib.UnavailableError("Instance is not running."), true],
+		[new lib.UnavailableError("Host containing instance is not connected"), true],
+		[new lib.ConflictError("Instance is not assigned to a host"), true],
+		[new lib.NotFoundError("Instance with ID 1 does not exist"), true],
+		[new lib.InternalServerError("Instance is not running."), false],
+		[new lib.UnavailableError("Instance 1 does not exist"), false],
+		[new Error("socket failed after buffering"), false],
+	]) {
+		const label = `${error.constructor.name}: ${error.message}`;
+		const h = makeHarness(() => { throw new Error("import must not be sent"); },
+			msg => { if (msg.constructor.name === "ExportPlatformRequest") throw error; return { success: true }; });
+		t.after(() => h.orch.stop());
+		h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
+		h.plugin.platformTree.resolveTargetInstance = id => ({ id: Number(id), instance: {} });
+		const operation = { transferId: "observe-1", status: "preparing", sourceInstanceId: 1, targetInstanceId: 2 };
+		h.activeTransfers.set(operation.transferId, operation);
+		const result = await h.orch.handleStartPlatformTransferRequestMeasured(
+			{ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, operation.transferId);
+		assert.equal(result.success, !rejected, label);
+		if (rejected) assert.equal(result.error, error.message, label);
+		assert.equal(h.orch.interruptedSources.has(operation.transferId), !rejected, label);
+		assert.equal(operation.timingPendingRecovery === true, !rejected, label);
+		assert.equal(operation.jobObservation?.state, rejected ? undefined : "unavailable", label);
+		assert.equal(h.calls.importSends, 0, label);
+	}
 });

@@ -203,7 +203,8 @@ function docker {
  if (($args -join ' ') -match 'instance stop') { $global:started = $false; return }
  if (($args -join ' ') -match 'instance start') { if ($global:hangs -gt 0) { $global:hangs--; $global:LASTEXITCODE = 124; return } $global:started = ${recovers ? "$true" : "$false"}; return }
  if (($args -join ' ') -match 'instance config list') { return 'factorio.version "${configured}"' }
- if (($args -join ' ') -match 'instance list') { $global:LASTEXITCODE = ${listExit}; return @('name | id | assignedHost | gamePort | status', '---', ('Dev One | 836570928 | 1 | 34100 | ' + $(if ($global:started) { 'running' } else { 'stopped' }))) }
+ if (($args -join ' ') -match 'host list --output json$') { return '[{"name":"clusterio-host-1","id":379776037}]' }
+ if (($args -join ' ') -match 'instance list --output json$') { $global:LASTEXITCODE = ${listExit}; return (ConvertTo-Json -Compress @(, @{name='Dev One';id=836570928;assignedHost=379776037;gamePort=34100;status=$(if ($global:started) { 'running' } else { 'stopped' })})) }
  if (($args -join ' ') -match 'send-rcon') { return '{"version":"1.0.0","buildId":"${(stale ? "b" : "a").repeat(32)}"}' }
 }
 `);

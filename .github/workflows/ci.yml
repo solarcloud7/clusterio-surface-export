@@ -585,8 +585,8 @@ jobs:
         run: |
           TAG=$(sed -n 's/^CLUSTERIO_IMAGE_TAG=//p' .env.example | tr -d '\r')
           test -n "$TAG"
-          docker pull "ghcr.io/solarcloud7/clusterio-docker-controller:$TAG"
-          docker pull "ghcr.io/solarcloud7/clusterio-docker-host:$TAG"
+          docker pull "ghcr.io/clusterio/clusterio-docker-controller:$TAG"
+          docker pull "ghcr.io/clusterio/clusterio-docker-host:$TAG"
           docker pull node:24-bookworm-slim
       - name: Pack and test installed runtime
         run: node tests/manual/package-install/run.mjs --run --artifact-dir ci-artifacts/release-package

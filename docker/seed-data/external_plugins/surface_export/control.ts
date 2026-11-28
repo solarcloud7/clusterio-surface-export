@@ -6,6 +6,7 @@ import { getErrorMessage } from "./helpers.js";
 
 type ControlLike = {
 	sendTo: <T = unknown>(target: string, message: unknown) => Promise<T>;
+	output: { human: boolean; result: (data: unknown, human?: () => void) => void };
 };
 
 type YargsLike = { positional: (name: string, opts: unknown) => void };
@@ -30,7 +31,7 @@ surfaceExportCommands.add(new Command({
 			restoreRequestId: args.requestId, platformName: args.platformName,
 		})) as messages.SimpleResponse;
 		if (!response.success) throw new Error(response.error || "Snapshot restoration refused");
-		console.log(JSON.stringify(response));
+		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
 
@@ -41,7 +42,7 @@ surfaceExportCommands.add(new Command({
 		}],
 	handler: async (args: { instanceId?: number }, control: ControlLike) => {
 		const response = await control.sendTo("controller", new messages.ListLineageConflictsRequest({ instanceId: args.instanceId ?? null }));
-		console.log(JSON.stringify(response, null, 2));
+		control.output.result(response, () => console.log(JSON.stringify(response, null, 2)));
 	},
 }));
 
@@ -62,7 +63,7 @@ surfaceExportCommands.add(new Command({
 			action: args.action as messages.ResolvePlatformLineageRequest["action"], requestId: args.requestId,
 		})) as messages.SimpleResponse;
 		if (!response.success) throw new Error(response.error || "Platform resolution refused");
-		console.log(JSON.stringify(response));
+		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
 
@@ -76,7 +77,7 @@ surfaceExportCommands.add(new Command({
 		const response = await control.sendTo("controller", new messages.AbandonPlatformResolutionRequest({ requestId: args.requestId })) as
 			ReturnType<typeof messages.AbandonPlatformResolutionRequest.Response.fromJSON>;
 		if (response.status !== "failed" && response.status !== "completed") throw new Error(response.error || "The resolution was not abandoned");
-		console.log(JSON.stringify(response));
+		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
 
@@ -84,14 +85,16 @@ surfaceExportCommands.add(new Command({
 	definition: ["list", "List stored platform exports"],
 	handler: async function(_args: Record<string, unknown>, control: ControlLike) {
 		const entries = await control.sendTo("controller", new messages.ListExportsRequest()) as messages.StoredExportSummaryModel[];
-		if (!entries.length) {
-			console.log("No stored platform exports available");
-			return;
-		}
-		const lines = entries
-			.sort((a, b) => b.timestamp - a.timestamp)
-			.map(entry => `${entry.exportId}\t${entry.platformName}\tinstance ${entry.instanceId}\t${new Date(entry.timestamp).toISOString()}\t${entry.size} bytes`);
-		console.log(["Export ID\tPlatform\tSource\tTimestamp\tSize"].concat(lines).join("\n"));
+		entries.sort((a, b) => b.timestamp - a.timestamp);
+		control.output.result(entries, () => {
+			if (!entries.length) {
+				console.log("No stored platform exports available");
+				return;
+			}
+			const lines = entries
+				.map(entry => `${entry.exportId}\t${entry.platformName}\tinstance ${entry.instanceId}\t${new Date(entry.timestamp).toISOString()}\t${entry.size} bytes`);
+			console.log(["Export ID\tPlatform\tSource\tTimestamp\tSize"].concat(lines).join("\n"));
+		});
 	},
 }));
 
@@ -110,7 +113,7 @@ surfaceExportCommands.add(new Command({
 		}
 		const summaries = await control.sendTo("controller",
 			new messages.ListTransactionLogsRequest({ limit })) as messages.TransferSummaryModel[];
-		console.log(JSON.stringify(summaries));
+		control.output.result(summaries, () => console.log(JSON.stringify(summaries)));
 	},
 }));
 
@@ -133,10 +136,11 @@ surfaceExportCommands.add(new Command({
 		const json = JSON.stringify(response.exportData, null, 2);
 		if (args.outputFile) {
 			fs.writeFileSync(args.outputFile, json, "utf8");
-			console.log(`Written ${json.length} bytes to ${args.outputFile}`);
+			control.output.result({ outputFile: args.outputFile, bytes: json.length },
+				() => console.log(`Written ${json.length} bytes to ${args.outputFile}`));
 			return;
 		}
-		console.log(json);
+		control.output.result(response.exportData, () => console.log(json));
 	},
 }));
 
@@ -166,7 +170,7 @@ surfaceExportCommands.add(new Command({
 		if (!exportData || typeof exportData !== "object" || Array.isArray(exportData)) {
 			throw new Error("Export file must contain a JSON object");
 		}
-		console.log(`Uploading ${(raw.length / 1024).toFixed(1)} KB to instance ${targetInstanceId}...`);
+		if (control.output.human) console.log(`Uploading ${(raw.length / 1024).toFixed(1)} KB to instance ${targetInstanceId}...`);
 		const response = await control.sendTo("controller", new messages.ImportUploadedExportRequest({
 			targetInstanceId,
 			exportData,
@@ -176,7 +180,7 @@ surfaceExportCommands.add(new Command({
 		if (!response.success) {
 			throw new Error(response.error || "Import failed");
 		}
-		console.log(`Import started: "${response.platformName || "Unknown"}" on instance ${response.targetInstanceId}`);
+		control.output.result(response, () => console.log(`Import started: "${response.platformName || "Unknown"}" on instance ${response.targetInstanceId}`));
 	},
 }));
 
@@ -205,7 +209,7 @@ surfaceExportCommands.add(new Command({
 			forceName: args.forceName || "player",
 		})) as ReturnType<typeof messages.StartPlatformTransferRequest.Response.fromJSON>;
 		if (response.success) {
-			console.log(`${response.message || "Transfer accepted"}: ${response.transferId || "pending"}`);
+			control.output.result(response, () => console.log(`${response.message || "Transfer accepted"}: ${response.transferId || "pending"}`));
 			return;
 		}
 		throw new Error(response.error || "Unknown transfer start failure");
@@ -231,7 +235,7 @@ surfaceExportCommands.add(new Command({
 			targetInstanceId,
 		})) as ReturnType<typeof messages.TransferPlatformRequest.Response.fromJSON>;
 		if (response.success) {
-			console.log(`Transfer of ${args.exportId} to instance ${targetInstanceId} started: ${response.message || response.transferId || "accepted"}`);
+			control.output.result(response, () => console.log(`Transfer of ${args.exportId} to instance ${targetInstanceId} started: ${response.message || response.transferId || "accepted"}`));
 			return;
 		}
 		throw new Error(response.error || "Unknown transfer failure");
@@ -242,7 +246,7 @@ surfaceExportCommands.add(new Command({
 	definition: ["gateways", "Print the coloured portal held by each server, the colours held by servers whose plugin is off, the retired colours and the servers without a colour as JSON; the Gateway reaches every other server"],
 	handler: async function(_args: Record<string, unknown>, control: ControlLike) {
 		const response = await control.sendTo("controller", new messages.GetGatewaysRequest());
-		console.log(JSON.stringify(response));
+		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
 
@@ -261,7 +265,7 @@ portalCommands.add(new Command({
 		const response = await control.sendTo("controller", new messages.SetPortalRequest({
 			action: "assign", portal: String(args.portal), instance: String(args.instance),
 		}));
-		console.log(JSON.stringify(response));
+		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
 
@@ -272,7 +276,7 @@ portalCommands.add(new Command({
 		}],
 	handler: async (args: { portal: string | number }, control: ControlLike) => {
 		const response = await control.sendTo("controller", new messages.SetPortalRequest({ action: "release", portal: String(args.portal) }));
-		console.log(JSON.stringify(response));
+		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
 

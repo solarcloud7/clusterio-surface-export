@@ -12,15 +12,20 @@ test("release stage excludes accumulated assets while leaving live cached files 
 	mkdirSync(join(source, "dist/web/static"), { recursive: true });
 	for (const file of ["current.12345678.js", "current.12345678.js.map", "old.87654321.js"])
 		writeFileSync(join(source, "dist/web/static", file), file);
-	writeFileSync(join(source, "dist/web/manifest.json"), JSON.stringify({
-		"surface_export.js": "static/current.12345678.js", "surface_export.js.map": "static/current.12345678.js.map",
-	}));
+	writeFileSync(join(source, "dist/web/manifest.json"), JSON.stringify({ main: "static/current.12345678.js" }));
+	writeFileSync(join(source, "dist/web/build-assets.json"), JSON.stringify(["static/current.12345678.js", "static/current.12345678.js.map"]));
 	mkdirSync(join(source, "node_modules"));
 	stagePackage(source, output);
 	assert.deepEqual(readdirSync(join(output, "dist/web/static")).sort(), ["current.12345678.js", "current.12345678.js.map"]);
 	assert.equal(existsSync(join(output, "node_modules")), false);
 	assert.equal(existsSync(join(source, "dist/web/static/old.87654321.js")), true);
 	assert.throws(() => stagePackage(source, output), /must be new/);
-	writeFileSync(join(source, "dist/web/manifest.json"), JSON.stringify({ "surface_export.js": "static/../escape.js" }));
+	assert.equal(existsSync(join(output, "dist/web/build-assets.json")), true);
+	writeFileSync(join(source, "dist/web/build-assets.json"), JSON.stringify(["static/current.12345678.js.map"]));
+	assert.throws(() => stagePackage(source, join(root, "unlisted-entry")), /web entry is not in the asset list/);
+	writeFileSync(join(source, "dist/web/manifest.json"), JSON.stringify({ main: "static/../escape.js" }));
+	writeFileSync(join(source, "dist/web/build-assets.json"), JSON.stringify(["static/../escape.js"]));
 	assert.throws(() => stagePackage(source, join(root, "invalid")), /unsafe web asset/);
+	writeFileSync(join(source, "dist/web/manifest.json"), JSON.stringify({ "surface_export.js": "static/current.12345678.js" }));
+	assert.throws(() => stagePackage(source, join(root, "webpack")), /web entry missing/);
 });

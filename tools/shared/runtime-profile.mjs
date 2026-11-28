@@ -16,8 +16,8 @@ export function resolveImages({ root = REPO_ROOT, imageTag } = {}) {
 	return Object.freeze({
 		imageTag: tag,
 		clusterioVersion: tag.replace(/[.-]r\d+$/, ""),
-		controllerImage: `ghcr.io/solarcloud7/clusterio-docker-controller:${tag}`,
-		hostImage: `ghcr.io/solarcloud7/clusterio-docker-host:${tag}`,
+		controllerImage: `ghcr.io/clusterio/clusterio-docker-controller:${tag}`,
+		hostImage: `ghcr.io/clusterio/clusterio-docker-host:${tag}`,
 	});
 }
 

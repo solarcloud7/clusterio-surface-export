@@ -26,14 +26,15 @@ class's real lifecycle hooks; controller initialization is not an instance
 The Clusterio dependency pin is `devDependencies` and the supported range is
 `peerDependencies` in the plugin's `package.json`. The
 development image revision is separately configured in `.env.example`. Use the
-[pinned plugin guide](https://github.com/clusterio/clusterio/blob/v2.0.2/docs/writing-plugins.md)
+[pinned plugin guide](https://github.com/clusterio/clusterio/blob/v2.1.2/docs/writing-plugins.md)
 and the installed package source for upstream behavior.
 
 The plugin package is an ES module (`"type": "module"`), so every relative import
 in its TypeScript carries the `.js` extension and the declared entry points name
 their compiled file. Each entry point exports a default async function that
-Clusterio 2.0 calls once with a plugin context, following its
-[2.0 plugin migration guide](https://github.com/clusterio/clusterio/blob/v2.0.2/docs/devs/plugin-migration-to-2.0.md).
+Clusterio calls once with a plugin context, following its
+[2.0](https://github.com/clusterio/clusterio/blob/v2.1.2/docs/devs/plugin-migration-to-2.0.md) and
+[2.1](https://github.com/clusterio/clusterio/blob/v2.1.2/docs/devs/plugin-migration-to-2.1.md) plugin migration guides.
 The controller, instance and web entry points keep a class for their state:
 `ControllerPlugin`, `InstancePlugin` and `WebPlugin` have a private constructor,
 a static `fromContext` that creates the instance, runs its `init` and attaches
@@ -44,9 +45,11 @@ different plugins run concurrently and a handler that takes longer than 15 secon
 is logged, so hooks are attached only after `init` has finished.
 RCON goes through `instance.sendRcon(command, expectEmpty, "surface_export")`,
 wrapped once in `LuaInterface`. The web entry point listens to the control
-connector for connection events rather than the `controllerConnectionEvent` hook,
-which in Clusterio 2.0.1 receives the connector's emit arguments instead of the
-event name; 2.0.2 fixes the hook, and the peer range still admits 2.0.1. The CommonJS files are `webpack.config.cjs` and the `test/*.cjs` unit
+connector for connection events rather than the `controllerConnectionEvent` hook.
+The web module is built with Vite through `vite.config.js` and Clusterio's
+`clusterioPlugin`, as Clusterio 2.1 requires; `scripts/build-web.mjs` builds into
+a staging directory and publishes hashed assets without removing older ones. The
+CommonJS files are the `test/*.cjs` unit
 tests; the tests load the compiled ES modules through `require()` and inject
 write failures through `lib/persist-queue` and delays through `lib/delay`.
 The `@types/ws` development dependency exists because Clusterio's library resolves

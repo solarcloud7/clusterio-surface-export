@@ -4,18 +4,23 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
-	createInstanceResolver, instanceByNameOrId, instanceDirFor, instanceForHost, parseInstanceDirs, parseInstanceRows,
+	createInstanceResolver, hostNumbersById, instanceByNameOrId, instanceDirFor, instanceForHost, parseInstanceDirs,
+	parseInstanceRows as parseRows,
 } from "../../tools/shared/cluster-instances.mjs";
 
-const HEADER = "name                        | id        | assignedHost | gamePort | status  | factorioVersion | startedAtMs   | updatedAtMs   | excludeFromStartAll\n"
-	+ "---------------------------------------------------------------------------------------------------------------------------------------------------\n";
-const table = rows => HEADER + rows.map(([name, id, host, status = "running"]) =>
-	`${name} | ${id} | ${host} | 34${host}00 | ${status} | 2.1.20 | 1 | 2 | false`).join("\n") + "\n";
+const HOST_IDS = { 1: 379776037, 2: 814790840 };
+const HOSTS = JSON.stringify(Object.entries(HOST_IDS).map(([number, id]) =>
+	({ version: "2.1.2", name: `clusterio-host-${number}`, id, connected: true, isDeleted: false })));
+const table = rows => JSON.stringify(rows.map(([name, id, host, status = "running"]) => ({
+	name, id, ...(host === "" ? {} : { assignedHost: HOST_IDS[host] ?? host }), gamePort: 34000 + 100 * Number(host || 0), status,
+	factorioVersion: "2.1.22", startedAtMs: 1, updatedAtMs: 2, excludeFromStartAll: false, isTemplate: false,
+})));
+const parseInstanceRows = (instances, hosts = HOSTS) => parseRows(instances, hosts);
 const SEEDED = table([["clusterio-host-1-instance-1", 836570928, 1], ["clusterio-host-2-instance-1", 902099405, 2]]);
 const RENAMED = table([["Dev One", 836570928, 1], ["Dev Two", 902099405, 2, "stopped"]]);
 const dirLine = (dir, id) => `${dir}/instance.json\t{\t"instance.name": "x",\t"instance.id": ${id},\t"instance.assigned_host": 1}`;
 
-test("the captured clusterioctl table resolves each host to its instance id", () => {
+test("the clusterioctl JSON lists resolve each host number to its instance id through the host name", () => {
 	const rows = parseInstanceRows(SEEDED);
 	assert.deepEqual([1, 2].map(host => instanceForHost(rows, host).id), [836570928, 902099405]);
 	assert.equal(instanceForHost(rows, 2).name, "clusterio-host-2-instance-1");
@@ -32,13 +37,29 @@ test("a host with no instance or two instances is refused and names the candidat
 	const rows = parseInstanceRows(table([["Dev One", 1, 1], ["Seed retry", 3, 1], ["Dev Two", 2, 2]]));
 	assert.throws(() => instanceForHost(rows, 1), /host 1 has 2 assigned instances.*Dev One \(id 1, host 1\), Seed retry \(id 3, host 1\)/);
 	assert.throws(() => instanceForHost(rows, 3), /host 3 has no assigned instance/);
-	assert.throws(() => instanceForHost(parseInstanceRows(table([["Dev One", 1, ""]])), 1), /no assigned instance/);
+	assert.throws(() => instanceForHost(parseInstanceRows(table([["Dev One", 1, ""]])), 1), /no assigned instance.*Dev One \(id 1, host unassigned\)/);
+});
+
+test("a host id is never read as a host number", () => {
+	const rows = parseInstanceRows(table([["Dev One", 10, 1], ["Elsewhere", 11, 2]]),
+		JSON.stringify([{ name: "clusterio-host-1", id: 2 }, { name: "spare", id: 1 }, { name: "clusterio-host-2", id: 814790840, isDeleted: true }]));
+	assert.deepEqual(rows.map(row => [row.name, row.assignedHost, row.assignedHostId]), [["Dev One", "", 379776037], ["Elsewhere", "", 814790840]]);
+	const swapped = parseInstanceRows(JSON.stringify([{ name: "On two", id: 20, assignedHost: 2, status: "running" }, { name: "On one", id: 21, assignedHost: 1, status: "running" }]),
+		JSON.stringify([{ name: "clusterio-host-1", id: 2 }, { name: "clusterio-host-2", id: 1 }]));
+	assert.equal(instanceForHost(swapped, 1).name, "On two");
+	assert.equal(instanceForHost(swapped, 2).name, "On one");
+	assert.throws(() => instanceForHost(parseInstanceRows(table([["Stray", 30, 7]])), 7), /host 7 has no assigned instance.*Stray \(id 30, host id 7, not a clusterio-host-N\)/);
+	assert.throws(() => hostNumbersById(JSON.stringify([{ name: "clusterio-host-1", id: 5 }, { name: "clusterio-host-1", id: 6 }])),
+		/two hosts are named clusterio-host-1 \(ids 5 and 6\); host 1 is ambiguous/);
+	assert.deepEqual([...hostNumbersById(JSON.stringify([{ name: "clusterio-host-1", id: 5, isDeleted: true }, { name: "clusterio-host-1", id: 6 }]))], [[6, 1]]);
 });
 
 test("a failed or unrecognised list is an error carrying the raw output, never zero instances", () => {
-	assert.throws(() => parseInstanceRows(""), /no name\/id\/assignedHost column; raw output: \(empty\)/);
+	assert.throws(() => parseInstanceRows(""), /instance list --output json returned no JSON array; raw output: \(empty\)/);
 	assert.throws(() => parseInstanceRows("Error: Failed to connect to controller"), /raw output: Error: Failed to connect/);
-	assert.throws(() => parseInstanceRows("name | status\n---\nDev One | running\n"), /no id\/assignedHost column/);
+	assert.throws(() => parseInstanceRows("name | id | assignedHost\n---\nDev One | 1 | 1\n"), /instance list --output json returned no JSON array/);
+	assert.throws(() => parseInstanceRows("Command ran successfully"), /returned no JSON array; raw output: Command ran successfully/);
+	assert.throws(() => parseInstanceRows(table([["Dev One", 1, 1]]), "Error: not connected"), /host list --output json returned no JSON array; raw output: Error: not connected/);
 	assert.throws(() => parseInstanceRows(table([["Dev One", "abc", 1]])), /has no integer id/);
 });
 
@@ -52,7 +73,7 @@ test("a second instance on a host defers to the seed-named one, and refuses when
 		/host 2 has 2 assigned instances, none uniquely named like its seed \(clusterio-host-2-instance-1\)/);
 	assert.throws(() => instanceForHost(renamed, 2), /none uniquely named like its seed \(no seed name\)/);
 	const resolver = createInstanceResolver({ hosts: { 2: { container: "surface-export-host-2", instance: "clusterio-host-2-instance-1" } },
-		list: () => table([["clusterio-host-2-instance-1", 902099405, 2], gallery]), readDirs: () => "" });
+		list: () => table([["clusterio-host-2-instance-1", 902099405, 2], gallery]), hostList: () => HOSTS, readDirs: () => "" });
 	assert.equal(resolver.forHost(2).id, 902099405);
 });
 
@@ -73,12 +94,13 @@ test("the data directory is matched by instance.id when its name differs from th
 	assert.throws(() => parseInstanceDirs("/x/instance.json\t{broken"), /\/x\/instance.json is not readable JSON/);
 });
 
-test("the resolver reads the list once, follows an override's assigned host, and caches directory listings per container", () => {
-	let lists = 0;
+test("the resolver reads each list once, follows an override's assigned host, and caches directory listings per container", () => {
+	let lists = 0, hostLists = 0;
 	const reads = [];
 	const resolver = createInstanceResolver({
 		hosts: { 1: { container: "surface-export-host-1" }, 2: { container: "surface-export-host-2" } },
 		list: () => { lists++; return RENAMED; },
+		hostList: () => { hostLists++; return HOSTS; },
 		readDirs: container => { reads.push(container); return dirLine("/clusterio/data/instances/clusterio-host-2-instance-1", 902099405); },
 	});
 	assert.deepEqual(resolver.forHost(1), { id: 836570928, name: "Dev One", host: 1, container: "surface-export-host-1" });
@@ -86,7 +108,7 @@ test("the resolver reads the list once, follows an override's assigned host, and
 	assert.deepEqual(override, { id: 902099405, name: "Dev Two", host: 2, container: "surface-export-host-2" });
 	assert.equal(resolver.dataDir(override), "/clusterio/data/instances/clusterio-host-2-instance-1");
 	assert.equal(resolver.dataDir(resolver.forHost(2)), "/clusterio/data/instances/clusterio-host-2-instance-1");
-	assert.equal(lists, 1);
+	assert.deepEqual([lists, hostLists], [1, 1]);
 	assert.deepEqual(reads, ["surface-export-host-2"]);
 });
 
@@ -95,27 +117,33 @@ const noPowerShell = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { s
 test("the PowerShell helpers resolve the same host, id and directory from the same text", { skip: noPowerShell }, () => {
 	const script = `
 . ./tools/shared/instance-identity.ps1
-$rows = @(ConvertFrom-InstanceList -Raw @($env:SE_LIST -split "\\n"))
+$rows = @(ConvertFrom-InstanceList -Raw @($env:SE_LIST -split "\\n") -HostsRaw @($env:SE_HOSTS))
 $picked = Select-InstanceForHost -Instances $rows -HostNumber 2
 $dir = Select-InstanceDataDir -Raw @($env:SE_DIRS -split "\\n") -InstanceId $picked.Id -Container fixture
 try { Select-InstanceForHost -Instances $rows -HostNumber 3 | Out-Null; $refused = '' } catch { $refused = $_.Exception.Message }
-$crowded = @(ConvertFrom-InstanceList -Raw @($env:SE_CROWDED -split "\\n"))
+$crowded = @(ConvertFrom-InstanceList -Raw @($env:SE_CROWDED -split "\\n") -HostsRaw @($env:SE_HOSTS))
 $tiebreak = (Select-InstanceForHost -Instances $crowded -HostNumber 2 -SeedName 'clusterio-host-2-instance-1').Id
 try { Select-InstanceForHost -Instances $crowded -HostNumber 2 -SeedName 'Dev Two' | Out-Null; $ambiguous = '' } catch { $ambiguous = $_.Exception.Message }
 $seed = Get-SeedInstanceName -HostNumber 2
-try { ConvertFrom-InstanceList -Raw @('Error: not connected') | Out-Null; $empty = '' } catch { $empty = $_.Exception.Message }
-@{ name = $picked.Name; id = $picked.Id; status = $picked.Status; dir = $dir; refused = $refused; empty = $empty; tiebreak = $tiebreak; ambiguous = $ambiguous; seed = $seed } | ConvertTo-Json -Compress`;
+try { ConvertFrom-InstanceList -Raw @('Error: not connected') -HostsRaw @($env:SE_HOSTS) | Out-Null; $empty = '' } catch { $empty = $_.Exception.Message }
+try { ConvertFrom-InstanceList -Raw @($env:SE_LIST) -HostsRaw @($env:SE_TWINS) | Out-Null; $twins = '' } catch { $twins = $_.Exception.Message }
+$stray = @(ConvertFrom-InstanceList -Raw @($env:SE_LIST) -HostsRaw @($env:SE_OTHER_HOSTS))
+@{ name = $picked.Name; id = $picked.Id; status = $picked.Status; host = $picked.Host; hostId = $picked.HostId; dir = $dir; refused = $refused; empty = $empty; tiebreak = $tiebreak; ambiguous = $ambiguous; seed = $seed; twins = $twins; strayHosts = @($stray | ForEach-Object { $_.Host }) } | ConvertTo-Json -Compress`;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
 		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",
-		env: { ...process.env, SE_LIST: RENAMED, SE_DIRS: dirLine("/clusterio/data/instances/clusterio-host-2-instance-1", 902099405),
+		env: { ...process.env, SE_LIST: RENAMED, SE_HOSTS: HOSTS,
+			SE_TWINS: JSON.stringify([{ name: "clusterio-host-1", id: 5 }, { name: "clusterio-host-1", id: 6 }]),
+			SE_OTHER_HOSTS: JSON.stringify([{ name: "clusterio-host-1", id: 2 }, { name: "spare", id: 1 }]), SE_DIRS: dirLine("/clusterio/data/instances/clusterio-host-2-instance-1", 902099405),
 			SE_CROWDED: table([["surface-export-lab-gallery", 907164846, 2], ["clusterio-host-2-instance-1", 902099405, 2]]) },
 	});
 	assert.equal(result.status, 0, result.stderr);
 	const parsed = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
-	assert.deepEqual({ name: parsed.name, id: parsed.id, status: parsed.status, dir: parsed.dir },
-		{ name: "Dev Two", id: "902099405", status: "stopped", dir: "/clusterio/data/instances/clusterio-host-2-instance-1" });
+	assert.deepEqual({ name: parsed.name, id: parsed.id, status: parsed.status, host: parsed.host, hostId: parsed.hostId, dir: parsed.dir },
+		{ name: "Dev Two", id: "902099405", status: "stopped", host: "2", hostId: "814790840", dir: "/clusterio/data/instances/clusterio-host-2-instance-1" });
+	assert.match(parsed.twins, /Two hosts are named clusterio-host-1 \(ids 5 and 6\); host 1 is ambiguous/);
+	assert.deepEqual(parsed.strayHosts, ["", ""]);
 	assert.match(parsed.refused, /Host 3 has 0 assigned instance\(s\)/);
-	assert.match(parsed.empty, /no name\/id\/assignedHost\/status column; raw output: Error: not connected/);
+	assert.match(parsed.empty, /instance list --output json returned no JSON array; raw output: Error: not connected/);
 	assert.equal(parsed.tiebreak, "902099405");
 	assert.match(parsed.ambiguous, /Host 2 has 2 assigned instance\(s\), none uniquely named like its seed \(Dev Two\)/);
 	assert.equal(parsed.seed, "Dev Two");

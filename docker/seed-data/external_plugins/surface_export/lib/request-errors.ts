@@ -1,9 +1,10 @@
-import { RequestError } from "@clusterio/lib";
+import { ConflictError, NotFoundError, UnavailableError } from "@clusterio/lib";
+
+const UNAVAILABLE_MESSAGES = ["Host containing instance is not connected", "Instance is not running."];
 
 export function isInstanceRouteRejection(error: unknown): boolean {
-	return error instanceof RequestError && (
-		["Host containing instance is not connected", "Instance is not assigned to a host", "Instance is not running."].includes(error.message)
-		|| /^Instance (?:with ID )?\d+ does not exist$/.test(error.message)
-		|| /^Instance \d+ is not assigned a host$/.test(error.message)
-		|| /^Assigned host for instance \d+ is offline$/.test(error.message));
+	if (error instanceof UnavailableError) return UNAVAILABLE_MESSAGES.includes(error.message);
+	if (error instanceof ConflictError) return error.message === "Instance is not assigned to a host";
+	if (error instanceof NotFoundError) return /^Instance with ID \d+ does not exist$/.test(error.message);
+	return false;
 }

@@ -11,9 +11,7 @@ function ConvertTo-LuaLiteral {
 . "$PSScriptRoot/instance-identity.ps1"
 
 function Get-InstanceList {
-    $raw = docker exec surface-export-controller npx clusterioctl --log-level error --config $script:ControlConfig instance list 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "clusterioctl instance list failed (exit $LASTEXITCODE): $(($raw | Out-String).Trim())" }
-    return ConvertFrom-InstanceList -Raw @($raw | ForEach-Object { "$_" })
+    return Get-ControllerInstanceList -Config $script:ControlConfig
 }
 
 function Get-InstanceByHostNumber {
@@ -219,9 +217,9 @@ function Sync-ControllerWebBundle {
     if (-not (Test-Path $manifestPath)) {
         throw "No web manifest at $manifestPath — the build did not produce dist/web."
     }
-    $onDisk = (Get-Content $manifestPath -Raw | ConvertFrom-Json).'surface_export.js'
+    $onDisk = (Get-Content $manifestPath -Raw | ConvertFrom-Json).main
     if (-not $onDisk) {
-        throw "dist/web/manifest.json has no 'surface_export.js' entry — the web build output is malformed."
+        throw "dist/web/manifest.json has no 'main' entry — the web build output is malformed or was built with webpack."
     }
 
     $running = docker ps --filter "name=$Container" --format "{{.Names}}"
@@ -254,7 +252,7 @@ function Sync-ControllerWebBundle {
         # Deliberately quiet: bounded poll while the controller boots. $null just means "not up
         $advertised = Get-ControllerAdvertisedWebBundle -Container $Container
         if ($advertised) {
-            $onDisk = (Get-Content $manifestPath -Raw | ConvertFrom-Json).'surface_export.js'
+            $onDisk = (Get-Content $manifestPath -Raw | ConvertFrom-Json).main
             if (($advertised -replace '^static/', '') -eq ($onDisk -replace '^static/', '')) {
                 Write-Host "Controller restarted and is serving $onDisk." -ForegroundColor Green
                 return
@@ -271,7 +269,7 @@ function Assert-PluginArtifactsFresh {
     $pluginRoot = Join-Path $script:RepoRoot 'docker/seed-data/external_plugins/surface_export'
     $inputs = @(
         Get-ChildItem "$pluginRoot/lib", "$pluginRoot/shared", "$pluginRoot/web" -File -Recurse
-        Get-ChildItem $pluginRoot -File | Where-Object { $_.Extension -in '.ts', '.tsx' -or $_.Name -like 'tsconfig*.json' -or $_.Name -eq 'webpack.config.cjs' }
+        Get-ChildItem $pluginRoot -File | Where-Object { $_.Extension -in '.ts', '.tsx' -or $_.Name -like 'tsconfig*.json' -or $_.Name -eq 'vite.config.js' }
         Get-Item "$pluginRoot/scripts/build-web.mjs", "$pluginRoot/scripts/web-assets.mjs"
     )
     $newestInput = $inputs | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1

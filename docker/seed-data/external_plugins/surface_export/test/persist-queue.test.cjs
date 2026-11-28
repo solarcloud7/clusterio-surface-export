@@ -61,7 +61,7 @@ test("the stub reproduces the real race — UNGUARDED concurrent writes corrupt 
 	assert.ok(
 		rejected.length > 0 || !intact,
 		"unguarded concurrent writes produced neither a rejection nor a corrupt file — the stub is "
-		+ "not reproducing safeOutputFile's shared temp path, so the queue tests below prove nothing",
+		+ "not reproducing atomicOverwriteFile's shared temp path, so the queue tests below prove nothing",
 	);
 	if (rejected.length > 0) {
 		assert.match(String(rejected[0].reason && rejected[0].reason.code), /ENOENT/);
