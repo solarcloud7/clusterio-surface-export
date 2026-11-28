@@ -7,7 +7,7 @@
 name: sx-measure
 
 x-rig-host: &rig-host
-  image: ghcr.io/solarcloud7/clusterio-docker-host:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/measure-rig.ps1}
+  image: ghcr.io/clusterio/clusterio-docker-host:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/measure-rig.ps1}
   networks:
     - rig-net
   depends_on:
@@ -17,7 +17,7 @@ x-rig-host: &rig-host
 
 services:
   controller:
-    image: ghcr.io/solarcloud7/clusterio-docker-controller:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/measure-rig.ps1}
+    image: ghcr.io/clusterio/clusterio-docker-controller:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/measure-rig.ps1}
     container_name: sx-measure-controller
     hostname: clusterio-controller
     networks:

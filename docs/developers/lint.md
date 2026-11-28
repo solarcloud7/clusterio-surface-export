@@ -16,7 +16,7 @@ define their actual scan boundaries.
 | Test hooks | State-mutating fault hooks without recognized cleanup or a reviewed fail-safe declaration. |
 | Tick portability | Selected absolute tick fields crossing instances without relative tick arithmetic. |
 | Derived art | Bundled derived images that differ from the configured regeneration output. |
-| Allow manifest | `lint-lua:allow`, `pcall:allow`, `lint-webpack-cache:allow` and `lint-test-grounding:allow` markers without a matching manifest entry. |
+| Allow manifest | `lint-lua:allow`, `pcall:allow`, `lint-web-cache:allow` and `lint-test-grounding:allow` markers without a matching manifest entry. |
 
 These are static checks. API scanning infers selected receivers by name; it does
 not prove the object's subtype or that a sequence of valid API calls preserves

@@ -22,7 +22,8 @@ export function createClusterTransport({ controller = CONTROLLER, config = CTL_C
 	const request = (args, options = {}) => docker(["exec", controller, "npx", "clusterioctl",
 		"--log-level", "error", "--config", config, ...args], { timeout: requestTimeoutMs, ...options });
 	const ctl = (...args) => request(args);
-	const resolver = instances ?? createInstanceResolver({ hosts, list: () => ctl("instance", "list"),
+	const resolver = instances ?? createInstanceResolver({ hosts, list: () => ctl("instance", "list", "--output", "json"),
+		hostList: () => ctl("host", "list", "--output", "json"),
 		readDirs: container => docker(["exec", container, "sh", "-c", INSTANCE_DIRS_SCRIPT]) });
 	const locate = (host, { override } = {}) => {
 		if (override !== undefined && override !== null && override !== "") return resolver.byNameOrId(override);

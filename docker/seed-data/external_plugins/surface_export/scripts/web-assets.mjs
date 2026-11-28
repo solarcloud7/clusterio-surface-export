@@ -2,6 +2,8 @@ import { copyFile, lstat, mkdir, readFile, readdir, rename, unlink, writeFile } 
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 
+export const BUILD_ASSETS_FILE = "build-assets.json";
+
 function assetPath(directory, name) {
 	if (typeof name !== "string" || !/^static\/[A-Za-z0-9_./-]+$/.test(name)
 		|| name.split("/").some(part => part === ".." || part === ".")) {
@@ -30,12 +32,12 @@ export async function publishWebAssets(staging, destination) {
 	const manifestText = await readFile(join(staging, "manifest.json"), "utf8");
 	const manifest = JSON.parse(manifestText);
 	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)
-		|| typeof manifest["surface_export.js"] !== "string") throw new Error("Missing surface_export.js in web manifest");
+		|| typeof manifest.main !== "string") throw new Error("Missing main entry in web manifest");
 	for (const name of Object.values(manifest)) {
 		assetPath(staging, name);
 		if (!files.includes(name)) throw new Error(`Missing emitted web asset: ${name}`);
 	}
-	const assets = files.filter(name => name !== "manifest.json");
+	const assets = files.filter(name => name !== "manifest.json").sort();
 	for (const name of assets) {
 		assetPath(staging, name);
 		if (!/(?:^|\.)[a-f0-9]{8,}\./i.test(basename(name))) throw new Error(`Web asset needs an immutable hash: ${name}`);
@@ -60,12 +62,14 @@ export async function publishWebAssets(staging, destination) {
 			await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
 		}
 	}
-	const temporary = join(destination, `manifest.${randomUUID()}.tmp`);
-	try {
-		await writeFile(temporary, manifestText);
-		await rename(temporary, join(destination, "manifest.json"));
-	} finally {
-		await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
+	for (const [name, text] of [[BUILD_ASSETS_FILE, `${JSON.stringify(assets, null, "\t")}\n`], ["manifest.json", manifestText]]) {
+		const temporary = join(destination, `${name}.${randomUUID()}.tmp`);
+		try {
+			await writeFile(temporary, text);
+			await rename(temporary, join(destination, name));
+		} finally {
+			await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
+		}
 	}
 	return manifest;
 }

@@ -59,7 +59,7 @@ test("image-only checks do not require a plugin build and reject mutable tags", 
 	for (const imageTag of ["latest", "main", "2.0.0-alpha.27", ""])
 		assert.throws(() => resolveImages({ root, imageTag }), /immutable/);
 	assert.equal(resolveImages({ root, imageTag: "2.0.0-alpha.27-r1" }).hostImage,
-		"ghcr.io/solarcloud7/clusterio-docker-host:2.0.0-alpha.27-r1");
+		"ghcr.io/clusterio/clusterio-docker-host:2.0.0-alpha.27-r1");
 });
 
 test("a lab retains one selection even if source metadata changes during the run", t => {

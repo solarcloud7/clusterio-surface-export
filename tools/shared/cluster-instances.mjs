@@ -1,11 +1,13 @@
-// cluster-instances — live instance identity by assigned host, independent of instance names
-// requires: clusterioctl `instance list` output (name | id | assignedHost columns); for data
-//           directories, a listing of /clusterio/data/instances/*/instance.json from the host container
-// produces: the instance assigned to each host number (id, name, host, container) — when a host carries
-//           several instances, the one named like its seed directory — a name-or-id lookup for explicit
-//           overrides, and each instance's host data directory matched by instance.id
+// cluster-instances — live instance identity by assigned host, independent of instance names and host ids
+// requires: clusterioctl `instance list --output json` and `host list --output json` (Clusterio 2.1 or newer);
+//           for data directories, a listing of /clusterio/data/instances/*/instance.json from the host container
+// produces: the instance assigned to each host number (id, name, host, container), where host number N is the
+//           host named clusterio-host-N whatever id the controller gave it — when a host carries several
+//           instances, the one named like its seed directory — a name-or-id lookup for explicit overrides,
+//           and each instance's host data directory matched by instance.id; parseInstanceList still reads the
+//           table form for callers that only need names and statuses
 // does not: rename, create or assign instances, guess between several instances none of which carries the
-//           seed name, or treat data directory names as live identity
+//           seed name, guess between two hosts of one name, or treat data directory names as live identity
 
 export const INSTANCE_DIRS_SCRIPT = "for f in /clusterio/data/instances/*/instance.json; do "
 	+ "[ -f \"$f\" ] && printf '%s\\t' \"$f\" && tr -d '\\n\\r' < \"$f\" && echo; done";
@@ -20,22 +22,48 @@ export function parseInstanceList(output) {
 	}).filter(row => row.name);
 }
 
-export function parseInstanceRows(output) {
+export const HOST_NAME = /^clusterio-host-(\d+)$/;
+
+export function parseCtlJson(output, what) {
 	const text = String(output);
-	const header = text.split(/\r?\n/).find(line => line.includes("|"))?.split("|").map(cell => cell.trim()) ?? [];
-	const missing = ["name", "id", "assignedHost"].filter(column => !header.includes(column));
-	if (missing.length) {
-		throw new Error(`clusterioctl instance list has no ${missing.join("/")} column; raw output: ${text.trim().slice(0, 500) || "(empty)"}`);
+	const start = text.indexOf("[");
+	let parsed;
+	if (start !== -1) {
+		try { parsed = JSON.parse(text.slice(start)); }
+		catch (error) { if (!(error instanceof SyntaxError)) throw error; }
 	}
-	return parseInstanceList(text).map(row => {
-		const id = Number(row.id);
-		if (!Number.isSafeInteger(id)) throw new Error(`clusterioctl instance list row ${JSON.stringify(row.name)} has no integer id (${JSON.stringify(row.id)})`);
-		return { ...row, id };
+	if (!Array.isArray(parsed)) {
+		throw new Error(`clusterioctl ${what} --output json returned no JSON array; raw output: ${text.trim().slice(0, 500) || "(empty)"}`);
+	}
+	return parsed;
+}
+
+export function hostNumbersById(hostOutput) {
+	const numbers = new Map(), ids = new Map();
+	for (const host of parseCtlJson(hostOutput, "host list")) {
+		const match = HOST_NAME.exec(host?.name ?? "");
+		if (!match || host.isDeleted) continue;
+		const number = Number(match[1]);
+		if (ids.has(number)) throw new Error(`two hosts are named ${host.name} (ids ${ids.get(number)} and ${host.id}); host ${number} is ambiguous`);
+		ids.set(number, host.id);
+		numbers.set(host.id, number);
+	}
+	return numbers;
+}
+
+export function parseInstanceRows(instanceOutput, hostOutput) {
+	const numbers = hostNumbersById(hostOutput);
+	return parseCtlJson(instanceOutput, "instance list").map(row => {
+		if (!Number.isSafeInteger(row?.id)) throw new Error(`clusterioctl instance list row ${JSON.stringify(row?.name)} has no integer id (${JSON.stringify(row?.id)})`);
+		const assignedHostId = row.assignedHost ?? null;
+		return { ...row, name: String(row.name), status: String(row.status ?? ""), assignedHostId,
+			assignedHost: numbers.has(assignedHostId) ? String(numbers.get(assignedHostId)) : "" };
 	});
 }
 
 function describe(rows) {
-	return rows.map(row => `${row.name} (id ${row.id}, host ${row.assignedHost || "unassigned"})`).join(", ") || "none";
+	return rows.map(row => `${row.name} (id ${row.id}, host ${row.assignedHost
+		|| (row.assignedHostId === null || row.assignedHostId === undefined ? "unassigned" : `id ${row.assignedHostId}, not a clusterio-host-N`)})`).join(", ") || "none";
 }
 
 export function instanceForHost(rows, host, seedName) {
@@ -74,13 +102,13 @@ export function instanceDirFor(dirs, id, container) {
 		+ ` (found: ${dirs.map(entry => `${entry.dir}=${entry.id}`).join(", ") || "none"})`);
 }
 
-export function createInstanceResolver({ list, readDirs, hosts = {} }) {
+export function createInstanceResolver({ list, hostList, readDirs, hosts = {} }) {
 	let rows;
 	const dirs = new Map();
-	const all = () => rows ??= parseInstanceRows(list());
+	const all = () => rows ??= parseInstanceRows(list(), hostList());
 	const locate = row => {
 		const host = Number(row.assignedHost);
-		if (!Number.isSafeInteger(host) || host <= 0) throw new Error(`instance ${row.name} (id ${row.id}) is not assigned to a host`);
+		if (!Number.isSafeInteger(host) || host <= 0) throw new Error(`instance ${row.name} (id ${row.id}) is not assigned to a clusterio-host-N host`);
 		return { id: row.id, name: row.name, host, container: hosts[host]?.container ?? `surface-export-host-${host}` };
 	};
 	return {

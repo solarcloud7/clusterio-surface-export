@@ -758,7 +758,7 @@ test("SessionLost on import send: source NOT unlocked, transfer enters awaiting_
 });
 
 test("confirmed routing rejection before import dispatch permits source rollback", async () => {
-	const { orch, activeTransfers, calls } = makeHarness(() => { throw new (require("@clusterio/lib").RequestError)("Instance is not running."); });
+	const { orch, activeTransfers, calls } = makeHarness(() => { throw new (require("@clusterio/lib").UnavailableError)("Instance is not running."); });
 
 	const res = await orch.transferPlatform("export_1", 2);
 
@@ -811,7 +811,7 @@ test("definite import rejection keeps source cleanup observable through restart"
 	t.after(() => fs.rm(dir, {recursive: true, force: true}));
 	for (const routing of [false, true]) {
 		const h = makeHarness(() => {
-			if (routing) throw new (require("@clusterio/lib").RequestError)("Instance is not running.");
+			if (routing) throw new (require("@clusterio/lib").UnavailableError)("Instance is not running.");
 			return {success: false, error: "rejected before admission"};
 		}, () => ({success: true, exportId: "rejected"})); t.after(() => h.orch.stop());
 		h.plugin.controller.instances = new Map([[1, {id: 1}]]);

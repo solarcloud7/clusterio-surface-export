@@ -9,7 +9,7 @@ this repository or run its development containers.
 ## Start with a working Clusterio installation
 
 Follow [Clusterio's installation instructions](https://github.com/clusterio/clusterio#installation).
-For a deployment managed by [clusterio-docker](https://github.com/solarcloud7/clusterio-docker),
+For a deployment managed by [clusterio-docker](https://github.com/clusterio/clusterio-docker),
 use that project's container setup and plugin-installation process. Surface Export
 does not supply a replacement controller, host, container distribution or network
 topology. Hosting, authentication, TLS and process supervision remain responsibilities
@@ -84,7 +84,7 @@ host and control client. For separate installations, install the same package ve
 and register it in each controller, participating host and control-client directory.
 Use `clusteriohost` or `clusterioctl` in place of `clusteriocontroller` where appropriate.
 Preserve other installed plugins and existing configuration. This follows the
-[pinned Clusterio plugin-install procedure](https://github.com/clusterio/clusterio/blob/v2.0.2/README.md#installing-plugins).
+[pinned Clusterio plugin-install procedure](https://github.com/clusterio/clusterio/blob/v2.1.2/README.md#installing-plugins).
 
 For Docker-managed installations, make the package change through the hosting
 project's persistent installation/update mechanism; an edit in a disposable container

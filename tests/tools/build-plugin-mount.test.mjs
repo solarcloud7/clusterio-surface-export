@@ -246,8 +246,8 @@ npm() {
  if [ "$1" = ci ]; then
   echo INSTALL
   mkdir -p node_modules/.bin
-  touch node_modules/.bin/webpack-cli node_modules/.package-lock.json
-  chmod +x node_modules/.bin/webpack-cli
+  touch node_modules/.bin/vite node_modules/.package-lock.json
+  chmod +x node_modules/.bin/vite
  fi
 }
 touch -t 200001010000 package-lock.json
@@ -259,8 +259,8 @@ ${[commands[0], commands[0], commands[1], commands[2]].join("\n")}
 cd "$(mktemp -d)"
 trap 'if [ -f node_modules/.se-build-lock-sha256 ]; then echo STALE_CACHE; fi; rm -rf "$PWD"' EXIT
 mkdir -p node_modules/.bin
-touch node_modules/.bin/webpack-cli
-chmod +x node_modules/.bin/webpack-cli
+touch node_modules/.bin/vite
+chmod +x node_modules/.bin/vite
 echo stale > node_modules/.se-build-lock-sha256
 node() { echo v24-fixture; }
 npm() { return 17; }

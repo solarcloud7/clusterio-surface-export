@@ -21,7 +21,7 @@
     "lint:lua": "node scripts/lint-lua-invariants.mjs",
     "lint:lua-syntax": "node scripts/lint-lua-syntax.mjs",
     "lint:api-names": "node scripts/lint-api-names.mjs",
-    "lint:web-cache": "node scripts/lint-webpack-cache.mjs",
+    "lint:web-cache": "node scripts/lint-web-cache.mjs",
     "lint:test-grounding": "node scripts/lint-test-grounding.mjs",
     "lint:pcall-logging": "node scripts/lint-pcall-logging.mjs",
     "lint:catch-swallow": "node scripts/lint-catch-swallow.mjs",
@@ -59,10 +59,10 @@
     "package.json"
   ],
   "peerDependencies": {
-    "@clusterio/controller": "^2.0.0",
-    "@clusterio/ctl": "^2.0.0",
-    "@clusterio/host": "^2.0.0",
-    "@clusterio/lib": "^2.0.0"
+    "@clusterio/controller": "^2.1.0",
+    "@clusterio/ctl": "^2.1.0",
+    "@clusterio/host": "^2.1.0",
+    "@clusterio/lib": "^2.1.0"
   },
   "peerDependenciesMeta": {
     "@clusterio/controller": {
@@ -76,11 +76,11 @@
     }
   },
   "devDependencies": {
-    "@clusterio/controller": "2.0.2",
-    "@clusterio/ctl": "2.0.2",
-    "@clusterio/host": "2.0.2",
-    "@clusterio/lib": "2.0.2",
-    "@clusterio/web_ui": "2.0.2",
+    "@clusterio/controller": "2.1.2",
+    "@clusterio/ctl": "2.1.2",
+    "@clusterio/host": "2.1.2",
+    "@clusterio/lib": "2.1.2",
+    "@clusterio/web_ui": "2.1.2",
     "@types/node": "^24.13.4",
     "@types/react": "^18.2.65",
     "@types/react-dom": "^18.2.22",
@@ -92,8 +92,6 @@
     "react-dom": "^18.2.0",
     "typescript": "^5.5.4",
     "typescript-eslint": "^8.70.0",
-    "webpack": "^5.110.3",
-    "webpack-cli": "^5.1.4",
-    "webpack-merge": "^5.9.0"
+    "vite": "^8.3.4"
   }
 }

@@ -8,7 +8,7 @@ Install the plugin package into Clusterio and add the
 Use the [installation guide](docs/admins/deployment.md#release-availability)
 to install the newest [release](https://github.com/solarcloud7/clusterio-surface-export/releases) explicitly. This repository's Docker
 setup is for development and acceptance tests. Use [Clusterio](https://github.com/clusterio/clusterio#installation) or
-[clusterio-docker](https://github.com/solarcloud7/clusterio-docker) to host the cluster.
+[clusterio-docker](https://github.com/clusterio/clusterio-docker) to host the cluster.
 
 **Status: development / pre-production.** Bounded transfer/recovery, coordinated
 volume restoration and packaged fresh-install fixtures pass. Upgrade compatibility,

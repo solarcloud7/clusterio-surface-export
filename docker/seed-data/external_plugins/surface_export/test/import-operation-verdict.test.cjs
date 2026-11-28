@@ -120,7 +120,7 @@ function makeControllerHarness() {
 
 test("standalone export preserves uncertain admission but rejects confirmed routing failures", async () => {
 	for (const reply of [{success: false, admissionUncertain: true, error: "no RCON reply"},
-		new Error("socket failed after buffering"), new (require("@clusterio/lib").RequestError)("Instance is not running.")]) {
+		new Error("socket failed after buffering"), new (require("@clusterio/lib").UnavailableError)("Instance is not running.")]) {
 		const {plugin, operation} = makeControllerHarness();
 		operation.operationType = "export"; operation.status = "in_progress";
 		plugin.requireRecoveryReady = () => {};
@@ -131,7 +131,7 @@ test("standalone export preserves uncertain admission but rejects confirmed rout
 		let observed = false;
 		plugin.orchestrator.observeUnconfirmedExport = async () => {observed = true;};
 		const result = await plugin.handleExportPlatformForDownloadRequestMeasured({sourceInstanceId: 1, sourcePlatformIndex: 3});
-		const rejected = reply instanceof require("@clusterio/lib").RequestError;
+		const rejected = reply instanceof require("@clusterio/lib").UnavailableError;
 		assert.equal(operation.status, rejected ? "failed" : "in_progress");
 		assert.equal(observed, !rejected);
 		if (!rejected) assert.equal(result.operationId, operation.transferId);
@@ -166,7 +166,7 @@ test("a definite controller dispatch rejection cannot acknowledge an import", as
 	plugin.recoveryReservations=new Map();
 	plugin.platformTree.resolveTargetInstance=()=>({id:2,instance:{}});
 	plugin.createOperationRecord=async()=>operation;
-	plugin.controller={sendTo:async()=>{throw new (require("@clusterio/lib").RequestError)("Host containing instance is not connected");}};
+	plugin.controller={sendTo:async()=>{throw new (require("@clusterio/lib").UnavailableError)("Host containing instance is not connected");}};
 	const response=await plugin.handleImportUploadedExportRequestMeasured({targetInstanceId:2,
 		exportData:{platform:{force:"player"},entities:[]}});
 	assert.equal(response.success,false);
@@ -175,12 +175,12 @@ test("a definite controller dispatch rejection cannot acknowledge an import", as
 });
 
 test("synchronous pre-dispatch failures terminate without waiting for an absent Lua job", async () => {
-	for (const message of ["Instance is not assigned to a host", "Instance with ID 2 does not exist", "Instance is not running."] ) {
+	for (const [message, kind] of [["Instance is not assigned to a host", "ConflictError"], ["Instance with ID 2 does not exist", "NotFoundError"], ["Instance is not running.", "UnavailableError"]]) {
 		const {plugin, operation} = makeControllerHarness();
 		plugin.recoveryReservations = new Map();
 		plugin.platformTree.resolveTargetInstance = () => ({id: 2, instance: {}});
 		plugin.createOperationRecord = async () => operation;
-		plugin.controller = {sendTo() {throw new (require("@clusterio/lib").RequestError)(message);}};
+		plugin.controller = {sendTo() {throw new (require("@clusterio/lib")[kind])(message);}};
 		const response = await plugin.handleImportUploadedExportRequestMeasured({targetInstanceId: 2,
 			exportData: {platform: {force: "player"}, entities: []}});
 		assert.equal(response.success, false, message);
