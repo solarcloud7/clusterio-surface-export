@@ -32,10 +32,17 @@ end
 test("inventory lookup failure is logged and later fields still restore", function()
   local chest = entity("container", 1)
   chest.get_inventory = function() error("lookup refused") end
-  chest.set_fluid_filter = function(value) chest.seen_filter = value end
+  chest.set_fluid_filter = function(index, value) chest.seen_index = index chest.seen_filter = value return true end
   Deserializer.restore_entity_state(chest, { specific_data = { bar = 7, fluid_filter = "water" } })
   assert(logged("lookup refused"))
-  assert(chest.seen_filter == "water")
+  assert(chest.seen_index == 1 and chest.seen_filter == "water")
+end)
+
+test("a fluid filter the engine refuses is logged", function()
+  local pump = entity("pump", 2)
+  pump.set_fluid_filter = function() return false end
+  Deserializer.restore_entity_state(pump, { specific_data = { fluid_filter = "water" } })
+  assert(logged("the engine refused the filter 'water'"))
 end)
 
 test("inventory bar write failure is isolated", function()
