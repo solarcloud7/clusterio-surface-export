@@ -90,7 +90,7 @@ local applied = env3.storage.surface_export_planet_policy
 assert(applied.default_planet == "fulgora" and applied.disabled.nauvis and applied.disabled.gleba, "every unlisted planet is unavailable")
 assert(not applied.disabled.fulgora and not applied.disabled.trench, "a hidden planet is left as it is")
 assert(not unlocked3.nauvis and not unlocked3.gleba and unlocked3.fulgora and hidden3.nauvis and not hidden3.trench)
-for _, invalid in ipairs({listed({"missing"}, "missing"), listed({"gleba", "fulgora"}, "fulgora"), listed({"fulgora"}, "fulgora", {"gleba"}), listed("fulgora", "fulgora")}) do
+for _, invalid in ipairs({listed({"missing"}, "missing"), listed({"fulgora", "missing"}, "fulgora"), listed({"gleba", "fulgora"}, "fulgora"), listed({"fulgora"}, "fulgora", {"gleba"}), listed("fulgora", "fulgora")}) do
 	assert(not pcall(policy3.apply, invalid))
 	assert(env3.storage.surface_export_planet_policy == applied)
 end
