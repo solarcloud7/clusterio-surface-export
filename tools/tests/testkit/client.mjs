@@ -10,14 +10,14 @@ import { sourceIdentity } from "../../shared/verification-evidence.mjs";
 
 export const contract = {
 	requires: ["Docker Linux engine", "configured full Factorio client volume", "pinned development host image", ".env with the pinned image tag", "git", "package repository access on the first graphics build"],
-	produces: ["isolated graphical captures", "source and runtime identity", "owned container cleanup evidence"],
-	"does not": ["use Steam", "modify the shared client volume", "deploy", "verify pointer input", "approve visual layout", "prove multiplayer or cargo behavior"],
+	produces: ["isolated graphical captures", "the scenario's own observation files", "source and runtime identity", "owned container cleanup evidence"],
+	"does not": ["use Steam", "modify the shared client volume", "deploy", "verify pointer input", "approve visual layout", "prove multiplayer behavior or transfer cargo integrity"],
 };
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const recipe = fileURLToPath(new URL("client/", import.meta.url));
 const artifacts = join(root, "ci-artifacts/client");
 const label = "surface-export.client-run";
-const scenarios = { smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
+const scenarios = { "planet-stops-pathing": ["pathing-end.png"], "planet-stops-arrival": ["hub-open.png", "add-station.png"], "planet-stops-landing": ["starmap-remote.png", "starmap.png", "hub-hidden.png", "hub-unlocked.png", "hub-locked.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha = data => createHash("sha256").update(data).digest("hex");
 const json = path => JSON.parse(readFileSync(path, "utf8"));
@@ -32,7 +32,7 @@ export function validateRunId(id) {
 export function parseClientOptions(args) {
 	const [action, ...rest] = args;
 	assert.ok(["doctor", "run", "inspect", "cleanup"].includes(action),
-		"usage: client doctor | run <smoke|remote-view-panels|gui-anchors|starmap|instance-label> [--resolution 1600x1000] [--scale 1] [--timeout-seconds 240] [--pack-mods yes] | inspect <run-id> | cleanup <run-id>");
+		"usage: client doctor | run <smoke|remote-view-panels|gui-anchors|starmap|instance-label|planet-stops-pathing|planet-stops-landing|planet-stops-arrival> [--resolution 1600x1000] [--scale 1] [--timeout-seconds 240] [--pack-mods yes] | inspect <run-id> | cleanup <run-id>");
 	if (action === "doctor") { assert.equal(rest.length, 0); return { action }; }
 	if (action !== "run") { assert.equal(rest.length, 1); return { action, id: validateRunId(rest[0]) }; }
 	const scenario = rest.shift();
@@ -95,12 +95,12 @@ export function doctor() {
 	const config = configuredClient();
 	assert.equal(docker(["volume", "inspect", config.volume, "--format", "{{.Name}}"]), config.volume);
 	const images = [...new Set(docker(["compose", "config", "--images"]).split(/\r?\n/))]
-		.filter(value => /^ghcr\.io\/solarcloud7\/clusterio-docker-host:[\w.-]+\.r\d+$/.test(value));
+		.filter(value => /^ghcr\.io\/clusterio\/clusterio-docker-host:[\w.-]+\.r\d+$/.test(value));
 	assert.equal(images.length, 1, "Expected one immutable development host image revision");
 	const baseImage = docker(["image", "inspect", images[0], "--format", "{{.Id}}"]);
 	assert.match(baseImage, /^sha256:[a-f0-9]{64}$/);
 	const baseReference = JSON.parse(docker(["image", "inspect", images[0], "--format", "{{json .RepoDigests}}"]))
-		.find(value => /^ghcr\.io\/solarcloud7\/clusterio-docker-host@sha256:[a-f0-9]{64}$/.test(value));
+		.find(value => /^ghcr\.io\/clusterio\/clusterio-docker-host@sha256:[a-f0-9]{64}$/.test(value));
 	assert.ok(baseReference, "Pinned host image has no registry digest");
 	const id = randomUUID(), name = `se-client-${id}-doctor`;
 	let output;
@@ -146,7 +146,7 @@ function stage(dir, id, options, version) {
 	}
 	save(join(probe, "info.json"), { name: "se_client_probe", version: "0.0.1", title: "Disposable client probe", author: "local",
 		factorio_version: version.split(".").slice(0, 2).join("."), dependencies: names.filter(name => name !== "se_client_probe") });
-	copy(join(recipe, "scenario.lua"), join(probe, "control.lua"));
+	copy(join(recipe, options.scenario.startsWith("planet-stops-") ? "planet-stops.lua" : "scenario.lua"), join(probe, "control.lua"));
 	copy(join(recipe, "pointer.sh"), join(work, "pointer.sh"));
 	writeFileSync(join(probe, "run.lua"), `return {id="${id}",scenario="${options.scenario}",width=${options.width},height=${options.height}}\n`);
 	save(join(mods, "mod-list.json"), { mods: names.map(name => ({ name, enabled: true })) });
