@@ -48,6 +48,7 @@ const PLUGIN_NAME = "surface_export";
 const TREE_INSTANCE_CONFIG_FIELDS = new Set([
 	`${PLUGIN_NAME}.default_planet`,
 	`${PLUGIN_NAME}.disabled_planets`,
+	`${PLUGIN_NAME}.planets`,
 	"instance.name",
 ]);
 

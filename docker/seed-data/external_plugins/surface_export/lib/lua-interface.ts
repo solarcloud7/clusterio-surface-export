@@ -264,12 +264,14 @@ export class LuaInterface {
 		return this.protocolCall<import("../shared/job-status.js").JobStatusBatch>("get_job_status_json", {version: 1, jobs});
 	}
 
-	async configurePlanetPolicy(disabledPlanets: string[], defaultPlanet: string, instanceName: string, epoch: string) {
-		const request = {version: 1, disabledPlanets, defaultPlanet, instanceName, epoch};
+	async configurePlanetPolicy(settings: import("../shared/planets.js").PlanetSettings, instanceName: string, epoch: string) {
+		const {disabledPlanets, defaultPlanet, enabledPlanets} = settings;
+		const request = {version: 1, disabledPlanets, defaultPlanet, enabledPlanets, instanceName, epoch};
 		const result = await this.protocolCall<typeof request & {success: boolean}>("configure_planet_policy_json", request);
 		if (result.success !== true || result.version !== 1 || result.defaultPlanet !== defaultPlanet
 			|| result.instanceName !== instanceName || result.epoch !== epoch
-			|| !result.disabledPlanets || JSON.stringify(Object.values(result.disabledPlanets)) !== JSON.stringify(disabledPlanets)) {
+			|| !result.disabledPlanets || JSON.stringify(Object.values(result.disabledPlanets)) !== JSON.stringify(disabledPlanets)
+			|| !result.enabledPlanets || JSON.stringify(Object.values(result.enabledPlanets)) !== JSON.stringify(enabledPlanets)) {
 			throw new Error("Planet policy acknowledgement does not match the requested configuration");
 		}
 		return result;

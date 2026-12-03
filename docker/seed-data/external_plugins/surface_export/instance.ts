@@ -15,6 +15,7 @@ import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from 
 import type { LineageVerdict, PlatformFacts } from "./lib/lineage-classifier.js";
 import { isGeneration, isLineage } from "./lib/lineage-registry.js";
 import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
+import { planetSettings } from "./shared/planets.js";
 
 type PermissiveLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
@@ -225,8 +226,7 @@ export class InstancePlugin {
 		await this.lua.uploads.initialize(epoch);
 		this.assertRecoveryRuntime(epoch);
 		await this.lua.configurePlanetPolicy(
-			(this.cfg<string>("surface_export.disabled_planets") ?? "").split(",").map(name => name.trim()).filter(Boolean),
-			this.cfg<string>("surface_export.default_planet") ?? "nauvis",
+			planetSettings(this.cfg("surface_export.planets"), this.cfg("surface_export.default_planet"), this.cfg("surface_export.disabled_planets")),
 			this.cfg<string>("instance.name"),
 			epoch,
 		);

@@ -19,7 +19,7 @@ function harness() {
 	plugin.lua = {
 		uploads: {initialize: async () => calls.push("uploads:initialize")},
 		configurePlanetPolicy: async (...args) => {
-			assert.deepEqual(args, [[], "nauvis", "Instance one", "boot"]);
+			assert.deepEqual(args, [{defaultPlanet: "nauvis", disabledPlanets: [], enabledPlanets: []}, "Instance one", "boot"]);
 			calls.push("planets:configure");
 		},
 	};
@@ -68,7 +68,19 @@ test("disabled planets are parsed from the comma-separated instance setting", as
 	const settings = {"instance.name": "Instance one", "surface_export.disabled_planets": " nauvis, gleba ,", "surface_export.default_planet": "fulgora"};
 	plugin.instance.config.get = key => settings[key];
 	plugin.lua.configurePlanetPolicy = async (...args) => {
-		assert.deepEqual(args, [["nauvis", "gleba"], "fulgora", "Instance one", "boot"]);
+		assert.deepEqual(args, [{defaultPlanet: "fulgora", disabledPlanets: ["nauvis", "gleba"], enabledPlanets: []}, "Instance one", "boot"]);
+		calls.push("planets:configure");
+	};
+	await plugin.reconcileSourceRetirements("boot");
+	assert.ok(calls.includes("planets:configure"));
+});
+
+test("the planets setting names the server's planets, its first is the default, and it replaces the two older settings", async () => {
+	const {plugin, calls} = harness();
+	const settings = {"instance.name": "Instance one", "surface_export.planets": " gleba, aquilo ,gleba,", "surface_export.disabled_planets": "gleba", "surface_export.default_planet": "nauvis"};
+	plugin.instance.config.get = key => settings[key];
+	plugin.lua.configurePlanetPolicy = async (...args) => {
+		assert.deepEqual(args, [{defaultPlanet: "gleba", disabledPlanets: [], enabledPlanets: ["gleba", "aquilo"]}, "Instance one", "boot"]);
 		calls.push("planets:configure");
 	};
 	await plugin.reconcileSourceRetirements("boot");
