@@ -78,13 +78,11 @@ local function pathing_tick(player, elapsed)
 	if cell then
 		local ship = storage.ship
 		if offset == 0 then
-			local applied, apply_error = pcall(cell.apply, force)
+			cell.apply(force)
 			ship.schedule = nil
-			local scheduled, schedule_error = pcall(function()
-				ship.schedule = {current = 1, records = {{station = cell.target}}}
-				ship.paused = false
-			end)
-			storage.setup = {applied = applied, apply_error = apply_error and tostring(apply_error), scheduled = scheduled, schedule_error = schedule_error and tostring(schedule_error)}
+			ship.schedule = {current = 1, records = {{station = cell.target}}}
+			ship.paused = false
+			storage.setup = {applied = true, scheduled = true}
 		elseif offset == 30 or offset == 90 then
 			local schedule = ship.schedule
 			write("pathing.jsonl", {label = "sample", cell = cell.name, offset = offset, target = cell.target, setup = storage.setup,
@@ -187,10 +185,10 @@ local function flyer(force, name, target)
 	local tiles = {}
 	for x = -8, 8 do for y = -8, 20 do tiles[#tiles + 1] = {name = "space-platform-foundation", position = {x, y}} end end
 	ship.surface.set_tiles(tiles)
-	local built, thruster = pcall(ship.surface.create_entity, {name = "thruster", position = {0, 16}, force = force})
+	local thruster = assert(ship.surface.create_entity{name = "thruster", position = {0, 16}, force = force}, "thruster was not built")
 	ship.schedule = {current = 1, records = {{station = target}}}
 	ship.paused = false
-	return {ship = ship, target = target, thruster = built and thruster or nil, build_error = not built and tostring(thruster) or nil}
+	return {ship = ship, target = target, thruster = thruster}
 end
 
 local function requester(force, planet_name, ship)
@@ -204,11 +202,12 @@ local function requester(force, planet_name, ship)
 	return pad
 end
 
-local arrival_captures = {[100] = "hub-open", [200] = "add-station", [300] = "aboard-hidden", [380] = "aboard-unlocked", [460] = "aboard-locked"}
+local arrival_captures = {[100] = "hub-open", [200] = "add-station"}
 
 local function arrival_tick(player, elapsed)
 	local force = player.force
 	if elapsed == 10 then
+		assert(run.width == 1600 and run.height == 1000 and player.display_scale == 1, "the Add station click is placed for 1600x1000 at scale 1")
 		hide(force, "vulcanus", false)
 		hide(force, "fulgora", true)
 		force.unlock_space_location("gleba")
@@ -220,13 +219,12 @@ local function arrival_tick(player, elapsed)
 			storage.parked[planet] = ship
 		end
 		storage.captures = {}
-		write("arrival.jsonl", {label = "setup", locations = locations(force),
-			hidden_build_error = storage.flyers.hidden.build_error, control_build_error = storage.flyers.control.build_error})
+		write("arrival.jsonl", {label = "setup", locations = locations(force)})
 	end
 	if elapsed < 10 then return end
 	for key, flyer_state in pairs(storage.flyers) do
 		local ship = flyer_state.ship
-		if flyer_state.thruster and flyer_state.thruster.valid and elapsed % 30 == 0 then
+		if elapsed % 30 == 0 then
 			flyer_state.thruster.insert_fluid{name = "thruster-fuel", amount = 500}
 			flyer_state.thruster.insert_fluid{name = "thruster-oxidizer", amount = 500}
 		end
@@ -246,11 +244,9 @@ local function arrival_tick(player, elapsed)
 				distance = ship.distance, speed = ship.speed, advanced = flyer_state.advanced, arrived = flyer_state.arrived})
 		end
 	end
-	local boarding = ({[30] = "nauvis", [240] = "vulcanus", [320] = "gleba", [400] = "fulgora"})[elapsed]
-	if boarding then
-		local left = elapsed > 30 and pcall(player.leave_space_platform)
-		local ok, result = pcall(player.enter_space_platform, storage.parked[boarding])
-		write("arrival.jsonl", {label = "boarded", planet = boarding, left = left, call_ok = ok, result = ok and result or tostring(result), controller = player.controller_type,
+	if elapsed == 30 then
+		assert(player.enter_space_platform(storage.parked.nauvis), "the player did not board the platform whose hub is captured")
+		write("arrival.jsonl", {label = "boarded", planet = "nauvis", controller = player.controller_type,
 			physical_surface = game.get_surface(player.physical_surface_index).name})
 	end
 	if elapsed == 50 then player.opened = storage.parked.nauvis.hub end
@@ -265,9 +261,8 @@ local function arrival_tick(player, elapsed)
 	if elapsed == 480 then
 		storage.pads = {}
 		for key, planet in pairs({hidden = "vulcanus", control = "gleba", locked = "fulgora"}) do
-			local ok, pad = pcall(requester, force, planet, storage.parked[planet])
-			storage.pads[key] = ok and pad or nil
-			write("arrival.jsonl", {label = "cargo-setup", arm = key, planet = planet, call_ok = ok, error = not ok and tostring(pad) or nil})
+			storage.pads[key] = requester(force, planet, storage.parked[planet])
+			write("arrival.jsonl", {label = "cargo-setup", arm = key, planet = planet})
 		end
 	end
 	if elapsed > 480 and elapsed % 240 == 0 then
@@ -278,7 +273,10 @@ local function arrival_tick(player, elapsed)
 			end
 		end
 	end
-	if elapsed == 1900 then return storage.captures end
+	if elapsed == 2900 then
+		for key, flyer_state in pairs(storage.flyers) do assert(flyer_state.arrived, key .. " flyer did not arrive") end
+		return storage.captures
+	end
 end
 
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
@@ -296,7 +294,8 @@ script.on_event(defines.events.on_tick, function()
 	local done
 	if run.scenario == "planet-stops-landing" then done = landing_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-arrival" then done = arrival_tick(player, game.tick - storage.started)
-	else done = pathing_tick(player, game.tick - storage.started) and {"pathing-end.png"} end
+	elseif run.scenario == "planet-stops-pathing" then done = pathing_tick(player, game.tick - storage.started) and {"pathing-end.png"}
+	else error("unknown planet-stops scenario " .. tostring(run.scenario)) end
 	if done then
 		helpers.write_file("client-result.json", helpers.table_to_json({runId = run.id, scenario = run.scenario, status = "captured",
 			engineVersion = script.active_mods.base, resolution = player.display_resolution, scale = player.display_scale, screenshots = done}), false)

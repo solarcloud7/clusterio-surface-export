@@ -10,14 +10,14 @@ import { sourceIdentity } from "../../shared/verification-evidence.mjs";
 
 export const contract = {
 	requires: ["Docker Linux engine", "configured full Factorio client volume", "pinned development host image", ".env with the pinned image tag", "git", "package repository access on the first graphics build"],
-	produces: ["isolated graphical captures", "source and runtime identity", "owned container cleanup evidence"],
-	"does not": ["use Steam", "modify the shared client volume", "deploy", "verify pointer input", "approve visual layout", "prove multiplayer or cargo behavior"],
+	produces: ["isolated graphical captures", "the scenario's own observation files", "source and runtime identity", "owned container cleanup evidence"],
+	"does not": ["use Steam", "modify the shared client volume", "deploy", "verify pointer input", "approve visual layout", "prove multiplayer behavior or transfer cargo integrity"],
 };
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const recipe = fileURLToPath(new URL("client/", import.meta.url));
 const artifacts = join(root, "ci-artifacts/client");
 const label = "surface-export.client-run";
-const scenarios = { "planet-stops-pathing": ["pathing-end.png"], "planet-stops-arrival": ["hub-open.png", "add-station.png", "aboard-hidden.png", "aboard-unlocked.png", "aboard-locked.png"], "planet-stops-landing": ["starmap-remote.png", "starmap.png", "hub-hidden.png", "hub-unlocked.png", "hub-locked.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
+const scenarios = { "planet-stops-pathing": ["pathing-end.png"], "planet-stops-arrival": ["hub-open.png", "add-station.png"], "planet-stops-landing": ["starmap-remote.png", "starmap.png", "hub-hidden.png", "hub-unlocked.png", "hub-locked.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha = data => createHash("sha256").update(data).digest("hex");
 const json = path => JSON.parse(readFileSync(path, "utf8"));
