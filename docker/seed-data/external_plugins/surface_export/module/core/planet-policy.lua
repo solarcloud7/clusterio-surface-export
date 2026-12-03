@@ -113,6 +113,19 @@ function Policy.apply(request)
 		assert(type(key) == "number" and key >= 1 and key % 1 == 0 and type(name) == "string" and game.planets[name], "Disabled planet is not installed")
 		disabled[name] = true
 	end
+	local listed = request.enabledPlanets or {}
+	assert(type(listed) == "table", "Planets on this server must be an array")
+	local enabled = {}
+	for key, name in pairs(listed) do
+		assert(type(key) == "number" and key >= 1 and key % 1 == 0 and type(name) == "string" and game.planets[name], "Planet on this server is not installed: " .. tostring(name))
+		enabled[name] = true
+	end
+	if next(enabled) then
+		assert(next(disabled) == nil and listed[1] == request.defaultPlanet, "The first planet on this server must be its default and replaces the unavailable list")
+		for name, planet in pairs(game.planets) do
+			if not enabled[name] and not planet.prototype.hidden then disabled[name] = true end
+		end
+	end
 	assert(not disabled[request.defaultPlanet], "The default planet must be enabled")
 	local planet = game.planets[request.defaultPlanet]
 	local surface = planet.surface or planet.create_surface()
@@ -131,7 +144,7 @@ function Policy.apply(request)
 	for _, player in pairs(game.players) do
 		Policy.ensure_player(player)
 	end
-	return {success = true, version = 1, defaultPlanet = request.defaultPlanet, disabledPlanets = request.disabledPlanets, instanceName = request.instanceName, epoch = request.epoch}
+	return {success = true, version = 1, defaultPlanet = request.defaultPlanet, disabledPlanets = request.disabledPlanets, enabledPlanets = listed, instanceName = request.instanceName, epoch = request.epoch}
 end
 
 return Policy

@@ -120,6 +120,8 @@ test("a server's active planets are the installed planets less its unavailable o
 	assert.deepEqual(graph.activePlanets(installed, "gleba", ["gleba"]), installed,
 		"the default planet is shown even when it is also listed as unavailable");
 	assert.deepEqual(graph.activePlanets([], "vulcanus", []), ["vulcanus"], "without prototype data the default planet still shows");
+	assert.deepEqual(graph.activePlanets(installed, "gleba", [], ["gleba", "aquilo"]), ["aquilo", "gleba"],
+		"a server that lists its planets shows only those");
 });
 
 test("each server card carries one outgoing portal per other server, spaced like the star map", () => {

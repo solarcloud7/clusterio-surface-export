@@ -51,7 +51,7 @@ test("the cluster-state broadcasts are not filtered down to one event kind", () 
 test("planet policy and renames rebroadcast the tree, and a rename re-pushes gateway names", () => {
 	const fields = controllerSource.match(/TREE_INSTANCE_CONFIG_FIELDS = new Set\(\[([^\]]*)\]\)/);
 	assert.ok(fields, "the instance config fields the tree renders must be listed");
-	for (const field of ["default_planet", "disabled_planets", "instance.name"]) {
+	for (const field of ["default_planet", "disabled_planets", ".planets`", "instance.name"]) {
 		assert.ok(fields[1].includes(field), `${field} is rendered by the tree`);
 	}
 	const body = methodBody(controllerSource, "onInstanceConfigFieldChanged");

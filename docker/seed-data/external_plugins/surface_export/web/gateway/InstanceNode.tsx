@@ -94,15 +94,16 @@ function OutgoingPortals({ selfId, peers }: { selfId: string; peers: PeerPortal[
 	);
 }
 
-function ServerFooter({ portal, instanceName, defaultPlanet, disabledPlanets }: {
+function ServerFooter({ portal, instanceName, defaultPlanet, disabledPlanets, enabledPlanets }: {
 	portal: Portal | null;
 	instanceName: string;
 	defaultPlanet: string;
 	disabledPlanets: string[];
+	enabledPlanets: string[];
 }) {
 	const showPlanets = useContext(ShowPlanetsContext);
 	const installed = usePlanetNames();
-	const planets = showPlanets ? activePlanets(installed, defaultPlanet, disabledPlanets) : [];
+	const planets = showPlanets ? activePlanets(installed, defaultPlanet, disabledPlanets, enabledPlanets) : [];
 	return (
 		<div className="surface-export-instance-footer">
 			<Text
@@ -197,6 +198,7 @@ export type InstanceNodeData = {
 	platforms: PlatformLike[];
 	defaultPlanet: string;
 	disabledPlanets: string[];
+	enabledPlanets?: string[];
 	modPackId?: number | null;
 	portal: Portal | null;
 	peers?: PeerPortal[];
@@ -276,6 +278,7 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 					instanceName={node.instanceName}
 					defaultPlanet={node.defaultPlanet || "nauvis"}
 					disabledPlanets={node.disabledPlanets || []}
+					enabledPlanets={node.enabledPlanets || []}
 				/>
 
 				{list.visible || quarantinedPlatforms.length ? (

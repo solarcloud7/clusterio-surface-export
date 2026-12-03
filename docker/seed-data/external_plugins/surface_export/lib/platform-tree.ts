@@ -2,9 +2,7 @@ import type { IControllerPlugin, HostNodeModel, PlatformModel, InstanceNodeModel
 import { getErrorMessage } from "../helpers.js";
 import { recoveryMode } from "../shared/recovery.js";
 
-export function planetList(value: unknown): string[] {
-	return typeof value === "string" ? value.split(",").map(name => name.trim()).filter(Boolean) : [];
-}
+import { planetSettings } from "../shared/planets.js";
 
 export function modPackIdOf(value: unknown): number | null {
 	return typeof value === "number" && Number.isInteger(value) ? value : null;
@@ -177,6 +175,8 @@ export class PlatformTree {
 			const host = hostId !== null ? this.plugin.controller.hosts.get(hostId) : null;
 			const rawGamePort = (instance as { gamePort?: number }).gamePort;
 			const gamePort = Number.isInteger(rawGamePort) ? rawGamePort as number : null;
+			const planets = planetSettings(instance.config.get("surface_export.planets"),
+				instance.config.get("surface_export.default_planet"), instance.config.get("surface_export.disabled_planets"));
 			const node: InstanceNodeModel = {
 				debugMode: false,
 				autoPause: false,
@@ -191,8 +191,9 @@ export class PlatformTree {
 				platforms: [],
 				platformError: null,
 				configuredRecoveryMode: recoveryMode(this.plugin.controller.config?.get("surface_export.platform_source_of_truth")),
-				defaultPlanet: String(instance.config.get("surface_export.default_planet") || "nauvis").trim() || "nauvis",
-				disabledPlanets: planetList(instance.config.get("surface_export.disabled_planets")),
+				defaultPlanet: planets.defaultPlanet || "nauvis",
+				disabledPlanets: planets.disabledPlanets,
+				enabledPlanets: planets.enabledPlanets,
 				modPackId: modPackIdOf(instance.config.get("factorio.mod_pack_id")),
 				portal: this.resolvePortal(instanceId),
 			};

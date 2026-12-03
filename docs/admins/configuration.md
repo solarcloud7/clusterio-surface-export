@@ -32,15 +32,16 @@ See [save recovery](../technical/transfers.md).
 ## Instance settings
 
 [InstancePlugin.sendConfigurationToLua](../../docker/seed-data/external_plugins/surface_export/instance.ts)
-sends these settings, except `disabled_planets` and `default_planet`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
-applies them to Lua storage. The two planet settings are applied as described in
+sends these settings, except `planets`, `disabled_planets` and `default_planet`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
+applies them to Lua storage. The planet settings are applied as described in
 [planets on each instance](#planets-on-each-instance). Changing the configuration
 requires restarting the instance before its Lua behavior changes.
 
 | Field | Default | Behavior |
 |---|---|---|
-| `disabled_planets` | Empty | Comma-separated installed planet names unavailable on this instance. Empty enables all planets; normal research still controls discovery. |
-| `default_planet` | `nauvis` | Enabled planet for new players, displaced passengers and imports with no requested destination. Must have a safe arrival position near 0,0. |
+| `planets` | Empty | Comma-separated installed planet names this instance has. The first is the default planet: new players, displaced passengers and imports with no requested destination arrive there, so it must have a safe arrival position near 0,0. Every other planet is unavailable. Empty uses the two older settings below. |
+| `disabled_planets` | Empty | Older setting, used only while `planets` is empty. Comma-separated installed planet names unavailable on this instance. Empty enables all planets; normal research still controls discovery. |
+| `default_planet` | `nauvis` | Older setting, used only while `planets` is empty. The default planet. |
 | `batch_size` | 50 | Entities processed per batch; not a time limit on a callback. |
 | `max_concurrent_jobs` | 1 | Combined import/export job steps advanced per tick. |
 | `belt_batch_size` | 500 | Target stacks or belt lines per restoration batch. A lane group remains indivisible and can exceed the target. |
@@ -64,11 +65,16 @@ Read-only roster summaries and leftover checks remain available when it is off.
 
 ### Planets on each instance
 
-Set `disabled_planets` and `default_planet` in that instance's Clusterio
-configuration, then restart it. For example, set `default_planet` to `fulgora`
-and `disabled_planets` to `nauvis,vulcanus,gleba,aquilo` for a Fulgora instance.
-Names must match installed planets. The default cannot be disabled; invalid
+Set `planets` in that instance's Clusterio configuration, then restart it. For
+example, `fulgora` makes a Fulgora instance and `gleba,aquilo` an instance with
+both, whose default planet is Gleba. Every planet that is not listed is unavailable,
+including a planet from a mod added later. A planet the mod itself hides, such as
+the Maraxsis trench, is left as it is. Names must match installed planets; invalid
 configuration prevents startup recovery from releasing platforms.
+
+While `planets` is empty the instance uses the two older settings: `default_planet`
+and `disabled_planets`, a list of the planets to turn off. The default cannot be
+disabled. Once `planets` is set, those two are ignored.
 
 The checked planet-policy exchange runs before the startup recovery gate opens;
 it is separate from `configure.lua`. These are runtime restrictions, so instances

@@ -6,6 +6,10 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- New instance setting `surface_export.planets`: a comma-separated list of the planets a
+  server has, the first being its default planet. Every other planet is unavailable there,
+  including one from a mod added later. `default_planet` and `disabled_planets` keep
+  working while `planets` is empty.
 - A transferred platform keeps a pump's fluid filter and the "Read empty slots" circuit
   setting, with its signal, on chests and the platform hub. Before, both were dropped on
   arrival. (#434)

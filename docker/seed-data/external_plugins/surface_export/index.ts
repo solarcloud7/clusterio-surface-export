@@ -52,14 +52,19 @@ export const plugin = {
 		},
 	],
 	instanceConfigFields: {
+		[`${PLUGIN_NAME}.planets`]: {
+			title: "Planets on this server",
+			description: "Comma-separated installed planet names, such as gleba,aquilo. The first is the home planet for player arrivals and platform imports without a destination; it must have a safe arrival position near 0,0. Every other planet is unavailable, including planets from mods added later. Empty uses the older default_planet and disabled_planets settings. Applies on instance restart. Existing surfaces and schedules remain; ships already arriving can unload and leave.",
+			type: "string", initialValue: "",
+		},
 		[`${PLUGIN_NAME}.disabled_planets`]: {
-			title: "Unavailable planets",
-			description: "Comma-separated installed planet names, such as vulcanus,gleba. Empty enables all planets. Applies on instance restart. Existing surfaces and schedules remain; ships already arriving can unload and leave.",
+			title: "Unavailable planets (older setting)",
+			description: "Used only while \"Planets on this server\" is empty. Comma-separated installed planet names, such as vulcanus,gleba. Empty enables all planets. Applies on instance restart.",
 			type: "string", initialValue: "",
 		},
 		[`${PLUGIN_NAME}.default_planet`]: {
-			title: "Default planet",
-			description: "Enabled planet used for player arrivals and platform imports without a destination. Must be installed and have a safe arrival position near 0,0. Applies on instance restart.",
+			title: "Default planet (older setting)",
+			description: "Used only while \"Planets on this server\" is empty. Enabled planet used for player arrivals and platform imports without a destination. Must be installed and have a safe arrival position near 0,0. Applies on instance restart.",
 			type: "string", initialValue: "nauvis",
 		},
 		[`${PLUGIN_NAME}.max_export_cache_size`]: {

@@ -36,11 +36,13 @@ test("each server carries its configured default planet and its unavailable plan
 		[1, { "surface_export.default_planet": " vulcanus ", "surface_export.disabled_planets": " gleba, ,aquilo ,, " }],
 		[2, { "surface_export.default_planet": "", "surface_export.disabled_planets": "" }],
 		[3, {}],
+		[4, { "surface_export.planets": " gleba, aquilo ", "surface_export.default_planet": "nauvis", "surface_export.disabled_planets": "gleba" }],
 	] });
-	assert.deepEqual((await nodes(tree)).map(node => [node.defaultPlanet, node.disabledPlanets]), [
-		["vulcanus", ["gleba", "aquilo"]],
-		["nauvis", []],
-		["nauvis", []],
+	assert.deepEqual((await nodes(tree)).map(node => [node.defaultPlanet, node.disabledPlanets, node.enabledPlanets]), [
+		["vulcanus", ["gleba", "aquilo"], []],
+		["nauvis", [], []],
+		["nauvis", [], []],
+		["gleba", [], ["gleba", "aquilo"]],
 	]);
 });
 

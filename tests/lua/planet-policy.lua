@@ -77,4 +77,27 @@ force2.set_script_visible({name = "nauvis"}, false)
 assert(policy2.apply(request()).success)
 assert(policy2.apply(request({}, "fulgora")).success)
 assert(visible2.nauvis == false, "re-enabling erased a pre-existing script visibility override")
-print("PASS planet policy rejection, research reconciliation, re-enable and player relocation decisions")
+local env3, policy3, _, unlocked3, hidden3 = fixture()
+local trench_surface = {valid = true, index = 4, name = "trench"}
+env3.game.planets.trench = {name = "trench", surface = trench_surface, prototype = {localised_name = "trench", hidden = true}}
+trench_surface.planet = env3.game.planets.trench
+local function listed(enabled, default, disabled)
+	return {version = 1, epoch = "boot", enabledPlanets = enabled, disabledPlanets = disabled or {}, defaultPlanet = default, instanceName = "One"}
+end
+local reply = policy3.apply(listed({"fulgora"}, "fulgora"))
+assert(reply.success and reply.enabledPlanets[1] == "fulgora" and next(reply.disabledPlanets) == nil)
+local applied = env3.storage.surface_export_planet_policy
+assert(applied.default_planet == "fulgora" and applied.disabled.nauvis and applied.disabled.gleba, "every unlisted planet is unavailable")
+assert(not applied.disabled.fulgora and not applied.disabled.trench, "a hidden planet is left as it is")
+assert(not unlocked3.nauvis and not unlocked3.gleba and unlocked3.fulgora and hidden3.nauvis and not hidden3.trench)
+for _, invalid in ipairs({listed({"missing"}, "missing"), listed({"fulgora", "missing"}, "fulgora"), listed({"gleba", "fulgora"}, "fulgora"), listed({"fulgora"}, "fulgora", {"gleba"}), listed("fulgora", "fulgora")}) do
+	assert(not pcall(policy3.apply, invalid))
+	assert(env3.storage.surface_export_planet_policy == applied)
+end
+assert(policy3.apply(listed({"gleba", "nauvis"}, "gleba")).success)
+applied = env3.storage.surface_export_planet_policy
+assert(applied.default_planet == "gleba" and applied.disabled.fulgora and not applied.disabled.nauvis and not applied.disabled.gleba)
+assert(policy3.apply(listed({}, "nauvis", {"gleba"})).success)
+applied = env3.storage.surface_export_planet_policy
+assert(applied.disabled.gleba and not applied.disabled.fulgora, "an empty planets list uses the unavailable list")
+print("PASS planet policy rejection, research reconciliation, re-enable, player relocation and listed-planet decisions")

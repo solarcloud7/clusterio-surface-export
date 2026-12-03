@@ -26,6 +26,7 @@ export type InstanceLike = {
 	autoPause?: boolean;
 	defaultPlanet?: string;
 	disabledPlanets?: string[];
+	enabledPlanets?: string[];
 	modPackId?: number | null;
 	portal?: Portal | null;
 	platforms?: PlatformLike[];
@@ -167,10 +168,11 @@ export function gatewayFromHandleId(handleId: string | null | undefined): string
 }
 
 
-export function activePlanets(installed: readonly string[], defaultPlanet: string, disabled: readonly string[]): string[] {
+export function activePlanets(installed: readonly string[], defaultPlanet: string, disabled: readonly string[], enabled: readonly string[] = []): string[] {
 	const off = new Set(disabled);
+	const on = new Set(enabled);
 	const names = installed.includes(defaultPlanet) ? [...installed] : [defaultPlanet, ...installed];
-	return names.filter(name => name === defaultPlanet || !off.has(name));
+	return names.filter(name => name === defaultPlanet || (on.size ? on.has(name) : !off.has(name)));
 }
 
 export interface TrafficRouteModel {
@@ -365,6 +367,7 @@ export function buildGraph(
 					platforms,
 					defaultPlanet: instance.defaultPlanet || "nauvis",
 					disabledPlanets: instance.disabledPlanets || [],
+					enabledPlanets: instance.enabledPlanets || [],
 					modPackId: instance.modPackId ?? null,
 					portal: instance.portal ?? null,
 					peers: peerPortalsFor(instance.instanceId, everyInstance),

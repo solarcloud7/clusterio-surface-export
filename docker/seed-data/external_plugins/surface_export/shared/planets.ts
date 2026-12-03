@@ -20,6 +20,24 @@ export function selectStarMapPlanets(planets: readonly string[], navigable: read
 	return planets.filter(name => reachable.has(name));
 }
 
+export function planetList(value: unknown): string[] {
+	return typeof value === "string" ? value.split(",").map(name => name.trim()).filter(Boolean) : [];
+}
+
+export interface PlanetSettings {
+	defaultPlanet: string;
+	disabledPlanets: string[];
+	enabledPlanets: string[];
+}
+
+export function planetSettings(planets: unknown, defaultPlanet: unknown, disabledPlanets: unknown): PlanetSettings {
+	const enabledPlanets = [...new Set(planetList(planets))];
+	if (enabledPlanets.length) {
+		return { defaultPlanet: enabledPlanets[0], disabledPlanets: [], enabledPlanets };
+	}
+	return { defaultPlanet: String(defaultPlanet ?? "nauvis").trim(), disabledPlanets: planetList(disabledPlanets), enabledPlanets };
+}
+
 export type SpaceConnectionLike = { from?: unknown; to?: unknown };
 
 export function selectNavigableLocationNames(connections: Iterable<SpaceConnectionLike>): string[] {
