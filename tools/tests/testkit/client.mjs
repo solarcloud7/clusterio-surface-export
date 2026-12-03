@@ -17,7 +17,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const recipe = fileURLToPath(new URL("client/", import.meta.url));
 const artifacts = join(root, "ci-artifacts/client");
 const label = "surface-export.client-run";
-const scenarios = { "planet-stops-pathing": ["pathing-end.png"], "planet-stops-arrival": ["hub-open.png", "add-station.png"], "planet-stops-landing": ["starmap-remote.png", "starmap.png", "hub-hidden.png", "hub-unlocked.png", "hub-locked.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
+const scenarios = { "planet-stops-pathing": ["pathing-end.png"], "planet-stops-resume": ["resume-end.png"], "planet-stops-starmap": ["starmap-a-unlocked-no-surface.png","starmap-b-locked-no-surface.png","starmap-c-unlocked-no-surface-script-invisible.png","starmap-d-locked-no-surface-script-invisible.png","starmap-e-unlocked-surface.png","starmap-f-unlocked-surface-hidden.png","starmap-g-unlocked-surface-script-invisible.png","starmap-h-unlocked-surface-hidden-script-invisible.png","starmap-i-locked-surface.png","starmap-j-locked-surface-hidden-script-invisible.png","starmap-k-unlocked-surface-charted.png","starmap-l-unlocked-surface-platform-in-orbit.png","starmap-m-aquilo-locked-no-surface-script-visible.png"], "planet-stops-arrival": ["hub-open.png", "add-station.png"], "planet-stops-landing": ["starmap-remote.png", "starmap.png", "hub-hidden.png", "hub-unlocked.png", "hub-locked.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha = data => createHash("sha256").update(data).digest("hex");
 const json = path => JSON.parse(readFileSync(path, "utf8"));
@@ -32,7 +32,7 @@ export function validateRunId(id) {
 export function parseClientOptions(args) {
 	const [action, ...rest] = args;
 	assert.ok(["doctor", "run", "inspect", "cleanup"].includes(action),
-		"usage: client doctor | run <smoke|remote-view-panels|gui-anchors|starmap|instance-label|planet-stops-pathing|planet-stops-landing|planet-stops-arrival> [--resolution 1600x1000] [--scale 1] [--timeout-seconds 240] [--pack-mods yes] | inspect <run-id> | cleanup <run-id>");
+		"usage: client doctor | run <smoke|remote-view-panels|gui-anchors|starmap|instance-label|planet-stops-pathing|planet-stops-landing|planet-stops-arrival|planet-stops-resume|planet-stops-starmap> [--resolution 1600x1000] [--scale 1] [--timeout-seconds 240] [--pack-mods yes] | inspect <run-id> | cleanup <run-id>");
 	if (action === "doctor") { assert.equal(rest.length, 0); return { action }; }
 	if (action !== "run") { assert.equal(rest.length, 1); return { action, id: validateRunId(rest[0]) }; }
 	const scenario = rest.shift();

@@ -279,6 +279,151 @@ local function arrival_tick(player, elapsed)
 	end
 end
 
+local function pointer(request)
+	storage.pointer_requests = (storage.pointer_requests or 0) + 1
+	helpers.write_file("pointer-request-" .. storage.pointer_requests .. ".txt", request .. "\n", false)
+end
+
+local function resume_tick(player, elapsed)
+	local force = player.force
+	if elapsed == 10 then
+		hide(force, "vulcanus", true)
+		force.unlock_space_location("gleba")
+		force.unlock_space_location("fulgora")
+		storage.flyers = {relocked = flyer(force, "Flyer locked then unlocked", "vulcanus"), control = flyer(force, "Flyer control", "gleba"),
+			inflight = flyer(force, "Flyer locked in flight", "fulgora")}
+		write("resume.jsonl", {label = "setup", locations = locations(force)})
+	end
+	if elapsed < 10 then return end
+	if elapsed == 300 then
+		force.unlock_space_location("vulcanus")
+		write("resume.jsonl", {label = "unlocked", target = "vulcanus", state = state_name(storage.flyers.relocked.ship), locations = locations(force)})
+	end
+	local inflight = storage.flyers.inflight
+	if not inflight.locked and elapsed >= 200 and inflight.ship.space_connection then
+		force.lock_space_location("fulgora")
+		inflight.locked = game.tick
+		write("resume.jsonl", {label = "locked-in-flight", target = "fulgora", state = state_name(inflight.ship),
+			connection = inflight.ship.space_connection.name, distance = inflight.ship.distance, locations = locations(force)})
+	end
+	if elapsed == 1500 then
+		force.unlock_space_location("fulgora")
+		write("resume.jsonl", {label = "unlocked", target = "fulgora", state = state_name(inflight.ship), locations = locations(force)})
+	end
+	for key, flyer_state in pairs(storage.flyers) do
+		local ship = flyer_state.ship
+		if elapsed % 30 == 0 then
+			flyer_state.thruster.insert_fluid{name = "thruster-fuel", amount = 500}
+			flyer_state.thruster.insert_fluid{name = "thruster-oxidizer", amount = 500}
+		end
+		if ship.space_connection and not flyer_state.advanced and elapsed >= 900 then
+			flyer_state.advanced = {tick = game.tick, connection = ship.space_connection.name, before = ship.distance, speed = ship.speed}
+			local toward_end = ship.space_connection.to.name == flyer_state.target
+			ship.distance = toward_end and 0.97 or 0.03
+			flyer_state.advanced.after = ship.distance
+		end
+		if not flyer_state.arrived and ship.space_location and ship.space_location.name == flyer_state.target then
+			flyer_state.arrived = game.tick
+			write("resume.jsonl", {label = "arrived", flyer = key, target = flyer_state.target, state = state_name(ship), advanced = flyer_state.advanced})
+		end
+		if elapsed % 30 == 0 then
+			write("resume.jsonl", {label = "sample", flyer = key, target = flyer_state.target, state = state_name(ship),
+				location = ship.space_location and ship.space_location.name, connection = ship.space_connection and ship.space_connection.name,
+				distance = ship.distance, speed = ship.speed, paused = ship.paused, target_unlocked = force.is_space_location_unlocked(flyer_state.target),
+				advanced = flyer_state.advanced, arrived = flyer_state.arrived})
+		end
+	end
+	if elapsed == 2090 then game.take_screenshot{player = player, path = "resume-end.png", show_gui = true, resolution = {run.width, run.height}} end
+	if elapsed == 2120 then
+		assert(storage.flyers.control.arrived, "the control flyer did not arrive")
+		return {"resume-end.png"}
+	end
+end
+
+local function vulcanus_surface() return game.planets.vulcanus.surface or game.planets.vulcanus.create_surface() end
+
+local STARMAP_TICKS = 240
+local starmap_arms = {
+	{name = "a-unlocked-no-surface", apply = function(force)
+		assert(game.planets.vulcanus.surface == nil, "vulcanus already has a surface")
+		force.unlock_space_location("vulcanus")
+	end},
+	{name = "b-locked-no-surface", apply = function(force) force.lock_space_location("vulcanus") end},
+	{name = "c-unlocked-no-surface-script-invisible", apply = function(force)
+		force.unlock_space_location("vulcanus")
+		visible(force, "vulcanus", false)
+	end},
+	{name = "d-locked-no-surface-script-invisible", apply = function(force)
+		force.lock_space_location("vulcanus")
+		assert(game.planets.vulcanus.surface == nil, "vulcanus gained a surface before the surface arms")
+	end},
+	{name = "e-unlocked-surface", apply = function(force)
+		force.unlock_space_location("vulcanus")
+		visible(force, "vulcanus", true)
+		vulcanus_surface()
+	end},
+	{name = "f-unlocked-surface-hidden", apply = function(force) force.set_surface_hidden(vulcanus_surface(), true) end},
+	{name = "g-unlocked-surface-script-invisible", apply = function(force)
+		force.set_surface_hidden(vulcanus_surface(), false)
+		visible(force, "vulcanus", false)
+	end},
+	{name = "h-unlocked-surface-hidden-script-invisible", apply = function(force) force.set_surface_hidden(vulcanus_surface(), true) end},
+	{name = "i-locked-surface", apply = function(force)
+		force.lock_space_location("vulcanus")
+		visible(force, "vulcanus", true)
+		force.set_surface_hidden(vulcanus_surface(), false)
+	end},
+	{name = "j-locked-surface-hidden-script-invisible", apply = function(force)
+		visible(force, "vulcanus", false)
+		force.set_surface_hidden(vulcanus_surface(), true)
+	end},
+	{name = "k-unlocked-surface-charted", apply = function(force)
+		force.unlock_space_location("vulcanus")
+		visible(force, "vulcanus", true)
+		local surface = vulcanus_surface()
+		force.set_surface_hidden(surface, false)
+		surface.request_to_generate_chunks({0, 0}, 2)
+		surface.force_generate_chunk_requests()
+		force.chart(surface, {{-64, -64}, {64, 64}})
+	end},
+	{name = "l-unlocked-surface-platform-in-orbit", apply = function(force)
+		assert(force.create_space_platform{name = "Orbit", planet = "vulcanus", starter_pack = "space-platform-starter-pack"}).apply_starter_pack()
+	end},
+	{name = "m-aquilo-locked-no-surface-script-visible", apply = function(force)
+		assert(game.planets.aquilo.surface == nil, "aquilo already has a surface")
+		force.lock_space_location("aquilo")
+		visible(force, "aquilo", true)
+	end},
+}
+
+local function starmap_tick(player, elapsed)
+	local force = player.force
+	storage.captures = storage.captures or {}
+	if elapsed == 10 then
+		force.unlock_space_location("gleba")
+		force.lock_space_location("fulgora")
+	end
+	local index, offset = math.floor((elapsed - 30) / STARMAP_TICKS) + 1, (elapsed - 30) % STARMAP_TICKS
+	local arm = elapsed >= 30 and starmap_arms[index]
+	if arm then
+		if offset == 0 then
+			arm.apply(force)
+			local all = locations(force)
+			write("starmap.jsonl", {label = "arm", arm = arm.name, vulcanus = all.vulcanus, gleba = all.gleba, fulgora = all.fulgora, aquilo = all.aquilo,
+				charted = game.planets.vulcanus.surface and force.is_chunk_charted(game.planets.vulcanus.surface, {0, 0}) or false})
+			player.set_controller{type = defines.controllers.remote, surface = game.surfaces.nauvis}
+		elseif offset == 90 then
+			pointer("click " .. math.floor(64 * player.display_scale + 0.5) .. " " .. math.floor(94 * player.display_scale + 0.5) .. " 0 0")
+		elseif offset == 180 then
+			pointer("capture starmap-" .. arm.name .. ".png 0 0 0")
+			storage.captures[#storage.captures + 1] = "starmap-" .. arm.name .. ".png"
+		elseif offset == 215 then
+			player.exit_remote_view()
+		end
+	end
+	if elapsed == 30 + STARMAP_TICKS * #starmap_arms + 10 then return storage.captures end
+end
+
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
 	write("state-events.jsonl", {platform = event.platform.name, old_state = event.old_state, state = state_name(event.platform),
 		location = event.platform.space_location and event.platform.space_location.name})
@@ -294,6 +439,8 @@ script.on_event(defines.events.on_tick, function()
 	local done
 	if run.scenario == "planet-stops-landing" then done = landing_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-arrival" then done = arrival_tick(player, game.tick - storage.started)
+	elseif run.scenario == "planet-stops-resume" then done = resume_tick(player, game.tick - storage.started)
+	elseif run.scenario == "planet-stops-starmap" then done = starmap_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-pathing" then done = pathing_tick(player, game.tick - storage.started) and {"pathing-end.png"}
 	else error("unknown planet-stops scenario " .. tostring(run.scenario)) end
 	if done then
