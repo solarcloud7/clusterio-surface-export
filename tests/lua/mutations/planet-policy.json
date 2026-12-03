@@ -1,0 +1,56 @@
+[
+	{
+		"name": "a hidden planet is not made unavailable by an unlisted name",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "if not enabled[name] and not planet.prototype.hidden then disabled[name] = true end",
+		"replace": "if not enabled[name] then disabled[name] = true end",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "every unlisted planet becomes unavailable",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "if not enabled[name] and not planet.prototype.hidden then disabled[name] = true end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "the first listed planet must be the default",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "assert(next(disabled) == nil and listed[1] == request.defaultPlanet,",
+		"replace": "assert(next(disabled) == nil,",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "a planets list refuses a separate unavailable list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "assert(next(disabled) == nil and listed[1] == request.defaultPlanet,",
+		"replace": "assert(listed[1] == request.defaultPlanet,",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "a listed planet must be installed",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "type(name) == \"string\" and game.planets[name], \"Planet on this server is not installed: \"",
+		"replace": "type(name) == \"string\", \"Planet on this server is not installed: \"",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "the planets list must be an array",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "assert(type(listed) == \"table\", \"Planets on this server must be an array\")",
+		"replace": "if type(listed) ~= \"table\" then listed = {} end",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	}
+]
