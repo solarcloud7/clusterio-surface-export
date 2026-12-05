@@ -27,10 +27,15 @@ env.require = function(name)
 		}
 	end
 	if name:find("surface-lock", 1, true) then
-		return {destination_hold_owns_surface = function(_, p) return p.held == true end, is_locked = function(index) return index == 99 end}
+		return {destination_hold_owns_surface = function(_, p) return p.held == true end, is_locked = function(index) return index == 99 or env.locked_now[index] == true end}
+	end
+	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
+	if name:find("transfer-receipts", 1, true) then
+		return {get = function(kind, id) return kind == "source_deleted" and env.receipts[id] or nil end}
 	end
 	return {}
 end
+env.locked_now, env.receipts = {}, {}
 env.Gateway = assert(loadfile(root .. "core/gateway.lua", "t", env))()
 local Gateway = env.Gateway
 local Route = assert(loadfile(root .. "core/planet-route.lua", "t", env))()
@@ -224,3 +229,98 @@ assert(arrival == false and #routed.records == 1, "a schedule with only the Gate
 routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records(HUB, "nauvis")}, nil)
 assert(arrival == false and #routed.records == 1 and routed.records[1].station == "nauvis", "a manual transfer keeps its handling")
 print("PASS a planet-route arrival drops the Gateway stop and resumes at the planet")
+
+disabled.vulcanus = true
+configure(true)
+env.game.forces = {player = force}
+env.storage.surface_export_route_transfers = nil
+local function at_gateway(index)
+	local p = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
+	p.index, p.uid = index, "uid:" .. index
+	force.platforms[index] = p
+	return p
+end
+local function tracked() return env.storage.surface_export_route_transfers or {} end
+local function last_reason() return table.concat(alerts[#alerts].reason, "", 2) end
+force.platforms = {}
+
+local plain = at_gateway(6)
+assert(Route.on_arrival(plain, start({started = true})) == true and next(tracked()) == nil, "a start that reports no job is not watched")
+local unstarted = at_gateway(6)
+assert(Route.on_arrival(unstarted, start({started = false, start_err = "busy"})) == true and next(tracked()) == nil, "a start that failed is not watched")
+
+local ship = at_gateway(7)
+assert(Route.on_arrival(ship, start({started = true, job_id = "job-7"})) == true)
+local record = tracked()["player:7"]
+assert(record and record.job_id == "job-7" and record.planet == "vulcanus" and record.platform_uid == "uid:7", "a route-started transfer is watched with its planet")
+env.locked_now[7] = true
+local before = #alerts
+Route.watch_transfers()
+assert(#alerts == before and tracked()["player:7"], "a platform still locked for its transfer raises nothing and stays watched")
+env.locked_now[7] = nil
+ship.held = true
+Route.watch_transfers()
+assert(#alerts == before and tracked()["player:7"], "a platform owned by a destination hold raises nothing and stays watched")
+ship.held = nil
+Route.watch_transfers()
+assert(#alerts == before + 1 and alerts[#alerts].kind == "held" and alerts[#alerts].icon == "vulcanus" and alerts[#alerts].platform == ship,
+	"a released route transfer holds the platform with an alert for its planet")
+assert(last_reason() == "holding at the Gateway for Vulcanus: the transfer stopped and the platform was put back")
+Route.watch_transfers()
+assert(#alerts == before + 1 and tracked()["player:7"].raised, "the alert is raised once and the transfer stays watched for its failure text")
+local reply = Route.transfer_failed("job-7", "Instance is reconciling its loaded save; retry after recovery completes")
+assert(reply.success and reply.tracked and #alerts == before + 2 and alerts[#alerts].icon == "vulcanus")
+assert(last_reason() == "holding at the Gateway for Vulcanus: the transfer stopped and the platform was put back (Instance is reconciling its loaded save; retry after recovery completes)",
+	"the failure text that arrives after the release is added to the alert")
+assert(tracked()["player:7"] == nil, "the transfer is no longer watched once its failure is shown")
+Route.recheck()
+assert(ship.paused == false, "a recheck releases the platform so the arrival retries the transfer")
+print("PASS a route transfer that stops after it started holds the platform with an alert naming the planet and the failure")
+
+local early = at_gateway(8)
+Route.on_arrival(early, start({started = true, job_id = "job-8"}))
+env.locked_now[8] = true
+before = #alerts
+reply = Route.transfer_failed("job-8", "refused by the destination")
+assert(reply.success and reply.tracked and #alerts == before and tracked()["player:8"].failure == "refused by the destination",
+	"failure text for a platform that is still locked is kept until the release")
+reply = Route.transfer_failed("job-unknown", "refused")
+assert(reply.success and reply.tracked == false and tracked()["player:8"].failure == "refused by the destination",
+	"failure text for a transfer the route did not start changes nothing")
+env.locked_now[8] = nil
+Route.watch_transfers()
+assert(#alerts == before + 1 and last_reason():find("(refused by the destination)", 1, true) and tracked()["player:8"] == nil)
+assert(Route.transfer_failed("", "refused").success == false and Route.transfer_failed("job-8", nil).success == false)
+print("PASS failure text that arrives before the release is shown when the platform is put back")
+
+local census = at_gateway(9)
+Route.on_arrival(census, start({started = true, job_id = "job-9"}))
+env.storage.async_job_results = {["job-9"] = {status = "failed", error = "source_census_mismatch"}}
+Route.watch_transfers()
+assert(last_reason():find("(source_census_mismatch)", 1, true), "the job's own failure is shown when no other text arrived")
+env.storage.async_job_results = nil
+held_icons[census] = nil
+Route.watch_transfers()
+assert(tracked()["player:9"] == nil, "a transfer whose alert was cleared is no longer watched")
+print("PASS a failure recorded by the export job is shown")
+
+before = #alerts
+local delivered = at_gateway(10)
+Route.on_arrival(delivered, start({started = true, job_id = "job-10"}))
+env.receipts["job-10"] = {platform_index = 10}
+local scheduled = at_gateway(11)
+Route.on_arrival(scheduled, start({started = true, job_id = "job-11"}))
+scheduled.scheduled_for_deletion = 600
+local replaced = at_gateway(12)
+Route.on_arrival(replaced, start({started = true, job_id = "job-12"}))
+replaced.uid = "uid:other"
+local moving = at_gateway(13)
+Route.on_arrival(moving, start({started = true, job_id = "job-13"}))
+moving.paused = false
+local gone = at_gateway(14)
+Route.on_arrival(gone, start({started = true, job_id = "job-14"}))
+gone.valid = false
+Route.watch_transfers()
+assert(#alerts == before, "a delivered, deleted, replaced, moving or missing platform raises nothing")
+assert(next(tracked()) == nil, "and is no longer watched")
+print("PASS a transfer that completed, or a platform that changed, is not reported as stopped")

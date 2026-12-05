@@ -241,5 +241,131 @@
 		"tests": [
 			"tests/lua/import-phase-yields.lua"
 		]
+	},
+	{
+		"name": "a started route transfer is watched",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\t\tPlanetRoute.track_transfer(platform, planet, result.job_id)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a start that reports no job is not watched",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "local uid = type(job_id) == \"string\" and job_id ~= \"\" and platform_identity(platform)",
+		"replace": "local uid = platform_identity(platform) or \"uid:none\"",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the transfer start reports its job",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/gateway-transfer.lua",
+		"find": "\t\tresult.job_id = job_id\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/gateway-dialog.lua"
+		]
+	},
+	{
+		"name": "a watched platform still locked or held by a destination is left alone",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tif owned_by_a_transfer(platform) then return end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a replaced platform is not reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": " or platform_identity(platform) ~= record.platform_uid",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a platform scheduled for deletion is not reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "or (platform.scheduled_for_deletion or 0) > 0 ",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a delivered platform is not reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": " or Receipts.get(\"source_deleted\", record.job_id)",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a platform that is moving again is not reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not platform.paused or (record.raised",
+		"replace": "if (record.raised",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a transfer whose alert was cleared is no longer watched",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": " or (record.raised and RouteAlerts.held_icon(platform) ~= record.planet)",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "failure text that arrives after the release is shown",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if record.raised and not record.failure then return end",
+		"replace": "if record.raised then return end",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the alert includes the failure text",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\t\treason[#reason + 1] = \" (\" .. tostring(failure) .. \")\"\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the export job's own failure is used when no text arrived",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": " or (type(result) == \"table\" and result.error)",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "failure text attaches only to the transfer it names",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if record.job_id == job_id then",
+		"replace": "if true then",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a transfer is no longer watched once its failure is shown",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tif record.failure then route_transfers()[key] = nil end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
 	}
 ]

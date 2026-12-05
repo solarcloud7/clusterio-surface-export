@@ -2,6 +2,8 @@ local Gateway = require("modules/surface_export/core/gateway")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
+local Receipts = require("modules/surface_export/utils/transfer-receipts")
+local platform_identity = require("modules/surface_export/utils/platform-identity")
 
 local PlanetRoute = {}
 
@@ -97,6 +99,7 @@ function PlanetRoute.on_arrival(platform, start_transfer)
 	local result = start_transfer(platform, platform.force.name, Gateway.HUB, target, nil, planet)
 	if result.started then
 		RouteAlerts.clear(platform)
+		PlanetRoute.track_transfer(platform, planet, result.job_id)
 		log(string.format("[Gateway] Planet route transfer started: platform '%s' for '%s' -> instance %s",
 			platform.name, planet, tostring(target.instanceId)))
 		return true
@@ -120,6 +123,69 @@ function PlanetRoute.recheck()
 			end
 		end
 	end
+end
+
+local function route_transfers()
+	storage.surface_export_route_transfers = storage.surface_export_route_transfers or {}
+	return storage.surface_export_route_transfers
+end
+
+function PlanetRoute.track_transfer(platform, planet, job_id)
+	local uid = type(job_id) == "string" and job_id ~= "" and platform_identity(platform)
+	if not uid then return end
+	route_transfers()[platform.force.name .. ":" .. platform.index] = {force_name = platform.force.name,
+		platform_index = platform.index, platform_uid = uid, planet = planet, job_id = job_id}
+end
+
+local function stopped_reason(record)
+	local result = (storage.async_job_results or {})[record.job_id]
+	local failure = record.failure or (type(result) == "table" and result.error) or nil
+	local reason = {"", "holding at the Gateway for ", label(record.planet), ": the transfer stopped and the platform was put back"}
+	if failure then
+		reason[#reason + 1] = " (" .. tostring(failure) .. ")"
+	end
+	return reason
+end
+
+local function settle_transfer(key, record)
+	local force = game.forces[record.force_name]
+	local platform = force and force.platforms[record.platform_index]
+	if not (platform and platform.valid) or platform_identity(platform) ~= record.platform_uid
+		or (platform.scheduled_for_deletion or 0) > 0 or Receipts.get("source_deleted", record.job_id) then
+		route_transfers()[key] = nil
+		return
+	end
+	if owned_by_a_transfer(platform) then return end
+	if not platform.paused or (record.raised and RouteAlerts.held_icon(platform) ~= record.planet) then
+		route_transfers()[key] = nil
+		return
+	end
+	if record.raised and not record.failure then return end
+	RouteAlerts.raise(platform, "held", record.planet, stopped_reason(record))
+	log(string.format("[Gateway] Planet route transfer %s stopped: platform '%s' holds at the Gateway for '%s'",
+		record.job_id, platform.name, record.planet))
+	record.raised = true
+	if record.failure then route_transfers()[key] = nil end
+end
+
+function PlanetRoute.watch_transfers()
+	for key, record in pairs(route_transfers()) do
+		settle_transfer(key, record)
+	end
+end
+
+function PlanetRoute.transfer_failed(job_id, failure)
+	if type(job_id) ~= "string" or job_id == "" or type(failure) ~= "string" or failure == "" then
+		return {success = false, error = "a job id and the failure text are required"}
+	end
+	for key, record in pairs(route_transfers()) do
+		if record.job_id == job_id then
+			record.failure = failure
+			settle_transfer(key, record)
+			return {success = true, tracked = true}
+		end
+	end
+	return {success = true, tracked = false}
 end
 
 return PlanetRoute
