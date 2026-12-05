@@ -21,14 +21,15 @@ function capture() {
 }
 
 function precheck(id, changes = {}) {
-	const base = id === FROM.id
-		? { default_planet: "nauvis", disabled: true, unlocked: false, researched: true, prior_unlocked: true,
-			targets: [{ instance_id: TO.id, instance_name: TO.name, online: true, lists_planet: true }] }
-		: { default_planet: "nauvis", disabled: false, unlocked: true, researched: true, prior_unlocked: false,
-			targets: [{ instance_id: FROM.id, instance_name: FROM.name, online: true, lists_planet: false }] };
-	return { success: true, kind: "precheck", tick: 100, version: "0.13.0-beta.2", planet_installed: true, policy_applied: true,
-		hub_unlocked: true, prefixed: {}, players: 0, ...base, ...changes };
+	const nauvis = { planet: "nauvis", hidden: false, here: true, unlocked: true, default: true, other_servers: [], status: "here" };
+	const vulcanus = id === FROM.id
+		? { planet: "vulcanus", hidden: false, here: false, unlocked: false, default: false, other_servers: [{ id: TO.id, name: TO.name, online: true }], status: "routed", target: TO.name }
+		: { planet: "vulcanus", hidden: false, here: true, unlocked: true, default: false, other_servers: [], status: "here" };
+	return { success: true, kind: "precheck", tick: 100, version: "0.13.0-beta.2", prefixed: {}, players: 0,
+		directory: { force: "player", policy_applied: true, directory_present: true, planets: [nauvis, vulcanus] }, ...changes };
 }
+
+const entry = (io, id, name) => io.state.precheck[id].directory.planets.find(planet => planet.planet === name);
 
 function world(script = {}) {
 	const state = {
@@ -99,17 +100,26 @@ function world(script = {}) {
 			}
 			throw new Error(`unexpected ctl ${args.join(" ")}`);
 		},
+		luaById: async (instance, body) => {
+			assert.match(String(instance), /^\d+$/);
+			const id = Number(instance);
+			state.calls.push({ id, body, byId: true });
+			state.clock += 100;
+			assert.ok(body.includes('kind = "precheck"'), "only the precheck is addressed through luaById");
+			const reply = state.precheck[id];
+			return reply.success === true && typeof reply.directory !== "string" ? { ...reply, directory: JSON.stringify(reply.directory) } : reply;
+		},
 		lua: async (instance, body) => {
 			const id = Number(instance);
 			state.calls.push({ id, body });
 			state.clock += 100;
+			if (body.includes('kind = "precheck"')) throw new Error("the precheck must address its instance by id through luaById");
 			if (body.includes("delete_surface")) {
 				if (state.cleanupRefused || (id === FROM.id && script.sourceCleanupRefused)) return { success: false, swept: 0, errors: [{ index: 4, error: "Probe platform is locked; preserve it" }] };
 				if (id === FROM.id) state.source = null;
 				else state.destination = null;
 				return { success: true, swept: 1, errors: {} };
 			}
-			if (body.includes('kind = "precheck"')) return state.precheck[id];
 			if (body.includes("list_platforms")) {
 				const p = id === FROM.id ? state.source : state.destination;
 				return { success: true, platforms: p ? [row(p, id)] : {} };
@@ -176,7 +186,7 @@ test("arguments: both instances, the planet and exactly one of --dry-run and --y
 });
 
 test("every Lua command is one line under the byte cap and parses as Lua 5.2 with lowercase_underscore locals", () => {
-	for (const body of [precheckLua("vulcanus"), createLua(NAME, "nauvis"), countLua(7, NAME), goLua(7, NAME, "vulcanus"), viewLua(7, NAME), shortenLua(7, NAME)]) {
+	for (const body of [precheckLua(), createLua(NAME, "nauvis"), countLua(7, NAME), goLua(7, NAME, "vulcanus"), viewLua(7, NAME), shortenLua(7, NAME)]) {
 		assert.ok(!body.includes("\n"));
 		assert.ok(Buffer.byteLength(body, "utf8") < MAX_COMMAND_BYTES);
 		const ast = luaparse.parse(`local function command() ${body} end`, { luaVersion: "5.2", comments: true });
@@ -189,6 +199,11 @@ test("every Lua command is one line under the byte cap and parses as Lua 5.2 wit
 	assert.throws(() => createLua("lab-omnibus-state-v1", "nauvis"), /route-flight prefix/);
 	assert.throws(() => sized("x".repeat(MAX_COMMAND_BYTES)), /bytes; the limit is/);
 	assert.match(platformName(), NAME_PATTERN);
+	const precheck = precheckLua();
+	assert.match(precheck, /^if not remote\.interfaces\["surface_export"\] then return \{success = false, kind = "precheck",/);
+	assert.ok(precheck.includes('if not remote.interfaces["surface_export"].get_planet_directory_json then return {success = false, kind = "precheck", no_directory = true, error = "this build has no planet directory"} end'));
+	assert.ok(precheck.includes('directory = remote.call("surface_export", "get_planet_directory_json")'));
+	assert.doesNotMatch(precheck, /storage|technologies|game\.planets|is_space_location_unlocked/, "the route's rule is read from the module, not re-derived");
 });
 
 test("item totals are compared in both directions and exactly", () => {
@@ -203,16 +218,20 @@ const unmet = [
 	["to not running", io => { io.state.status[TO.id] = "starting"; }, /to instance running/],
 	["module versions differ", io => { io.state.precheck[TO.id].version = "0.13.0-beta.1"; }, /same module version/],
 	["state unreadable", io => { io.state.precheck[TO.id] = { success: false, error: "remote interface surface_export missing" }; }, /to state readable/],
-	["no policy on --from", io => { io.state.precheck[FROM.id].policy_applied = false; }, /vulcanus unavailable on Dev One/],
-	["planet enabled on --from", io => { io.state.precheck[FROM.id].disabled = false; }, /vulcanus unavailable on Dev One/],
-	["no server lists the planet", io => { io.state.precheck[FROM.id].targets = {}; }, /lists exactly one server/],
-	["two servers list the planet", io => { io.state.precheck[FROM.id].targets.push({ instance_id: 3003, instance_name: "Dev Three", online: true, lists_planet: true }); }, /lists exactly one server/],
-	["the listed server is not --to", io => { io.state.precheck[FROM.id].targets = [{ instance_id: 3003, instance_name: "Dev Three", online: true, lists_planet: true }]; }, /that server is Dev Two/],
-	["--to offline in the directory", io => { io.state.precheck[FROM.id].targets[0].online = false; }, /is online in the directory/],
-	["Gateway locked on --from", io => { io.state.precheck[FROM.id].hub_unlocked = false; }, /Gateway available on Dev One/],
-	["planet not researched on --from", io => { Object.assign(io.state.precheck[FROM.id], { researched: false, prior_unlocked: false }); }, /researched or previously unlocked/],
-	["planet locked on --to", io => { io.state.precheck[TO.id].unlocked = false; }, /unlocked for the player force on Dev Two/],
-	["planet missing", io => { io.state.precheck[TO.id].planet_installed = false; }, /planet installed on both/],
+	["no planet directory on --to", io => { io.state.precheck[TO.id] = { success: false, kind: "precheck", no_directory: true, error: "this build has no planet directory" }; }, /to state readable/],
+	["planet directory refused on --from", io => { io.state.precheck[FROM.id].directory = JSON.stringify({ error: "no force named player" }); }, /from state readable/],
+	["planet directory without a planet list", io => { io.state.precheck[FROM.id].directory = "{}"; }, /from state readable/],
+	["no policy on --from", io => { io.state.precheck[FROM.id].directory.policy_applied = false; }, /vulcanus unavailable on Dev One/],
+	["planet enabled on --from", io => { entry(io, FROM.id, "vulcanus").here = true; }, /vulcanus unavailable on Dev One/],
+	["no default planet on --from", io => { entry(io, FROM.id, "nauvis").default = false; }, /default planet known on Dev One/],
+	["no server lists the planet", io => { entry(io, FROM.id, "vulcanus").other_servers = []; }, /lists exactly one server/],
+	["two servers list the planet", io => { entry(io, FROM.id, "vulcanus").other_servers.push({ id: 3003, name: "Dev Three", online: true }); }, /lists exactly one server/],
+	["the listed server is not --to", io => { entry(io, FROM.id, "vulcanus").other_servers = [{ id: 3003, name: "Dev Three", online: true }]; }, /that server is Dev Two/],
+	["--to offline in the directory", io => { entry(io, FROM.id, "vulcanus").other_servers[0].online = false; }, /is online in the directory/],
+	["Gateway locked on --from", io => { Object.assign(entry(io, FROM.id, "vulcanus"), { status: "waiting", target: undefined, reason: "the Gateway is not available on this server" }); }, /the route on Dev One sends a stop at vulcanus through the Gateway/],
+	["planet not researched on --from", io => { Object.assign(entry(io, FROM.id, "vulcanus"), { status: "waiting", target: undefined, reason: "it is not researched" }); }, /the route on Dev One sends a stop at vulcanus through the Gateway/],
+	["planet locked on --to", io => { entry(io, TO.id, "vulcanus").unlocked = false; }, /unlocked for the player force on Dev Two/],
+	["planet missing", io => { io.state.precheck[TO.id].directory.planets.pop(); }, /planet installed on both/],
 	["a route-flight platform exists", io => { io.state.precheck[TO.id].prefixed = ["route-flight-ffffffff"]; }, /no route-flight- platform/],
 ];
 
@@ -244,8 +263,32 @@ test("a dry run reports READY and sends no mutating command", async () => {
 	assert.equal(record.verdict, "READY");
 	assert.ok(record.checks.length > 10 && record.checks.every(c => c.ok));
 	assert.deepEqual(mutations(io), []);
-	assert.ok(io.state.calls.every(call => call.body.includes('kind = "precheck"')));
+	assert.ok(io.state.calls.every(call => call.body.includes('kind = "precheck"') && call.byId === true));
+	assert.deepEqual(io.state.calls.map(call => call.id), [FROM.id, TO.id]);
 	assert.equal(io.state.source, null);
+	assert.deepEqual(record.from.precheck.planet, entry(io, FROM.id, "vulcanus"));
+	assert.equal(record.from.precheck.default_planet, "nauvis");
+	assert.equal(record.from.precheck.disabled, true);
+	assert.equal(record.to.precheck.unlocked, true);
+	assert.ok(record.checks.some(c => c.check === "the route on Dev One sends a stop at vulcanus through the Gateway" && c.ok && c.detail === "routed to Dev Two"));
+});
+
+test("a build without the planet directory and the route's own reason are reported in the check details", async () => {
+	const old = world();
+	old.state.precheck[TO.id] = { success: false, kind: "precheck", no_directory: true, error: "this build has no planet directory" };
+	const missing = await runMain(DRY, old);
+	assert.equal(missing.code, EXIT_NOT_READY);
+	assert.deepEqual(missing.record.checks.find(c => c.check === "to state readable"), { check: "to state readable", ok: false, detail: "this build has no planet directory" });
+	assert.equal(missing.record.to.precheck.no_directory, true);
+	const locked = world();
+	Object.assign(entry(locked, FROM.id, "vulcanus"), { status: "waiting", target: undefined, reason: "the Gateway is not available on this server" });
+	const held = await runMain(DRY, locked);
+	assert.equal(held.code, EXIT_NOT_READY);
+	assert.deepEqual(held.record.checks.filter(c => !c.ok), [{ check: "the route on Dev One sends a stop at vulcanus through the Gateway", ok: false, detail: "waiting: the Gateway is not available on this server" }]);
+	const empty = world();
+	empty.state.precheck[FROM.id].directory = JSON.stringify({ planets: {} });
+	const unlisted = await runMain(DRY, empty);
+	assert.deepEqual(unlisted.record.checks.find(c => c.check === "from state readable"), { check: "from state readable", ok: false, detail: "the planet directory reply has no planet list" });
 });
 
 test("PASS: every observation is recorded, the cargo matches, fluids are excluded and the destination copy is removed by identity", async () => {
