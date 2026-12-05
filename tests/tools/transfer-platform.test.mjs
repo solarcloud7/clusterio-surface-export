@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPlatformTransfer, transferPlatform } from "../../tools/surface-export/platform-transfer.mjs";
 
-function rig({ lostReply = false, failed = false, replaced = false } = {}) {
+function rig({ lostReply = false, failed = false, replaced = false, links = [[123, 456]] } = {}) {
 	const source = { platform_index: 21, platform_uid: "source-uid", surface_index: 121, force_name: "player" };
 	const destination = { platform_index: 31, platform_uid: "destination-uid", surface_index: 131, force_name: "player" };
 	const calls = [];
@@ -26,7 +26,7 @@ function rig({ lostReply = false, failed = false, replaced = false } = {}) {
 			if (body.includes("destination_live")) return { success: true, receipt: { ...destination, transfer_id: "123:owned-job" } };
 			throw new Error(`unexpected mutation: ${body}`);
 		},
-		ctl: () => JSON.stringify([{ transferId: "unrelated", status: "completed" }, { transferId: "123:owned-job",
+		ctl: (...args) => args[1] === "gateways" ? JSON.stringify({ links }) : JSON.stringify([{ transferId: "unrelated", status: "completed" }, { transferId: "123:owned-job",
 			operationType: "transfer", sourceInstanceId: 123, targetInstanceId: 456,
 			status: elapsed < 6000 ? "in_progress" : failed ? "failed" : "completed", completedAt: 100,
 			...(failed ? { error: "validation refused" } : {}) }]),
@@ -65,6 +65,22 @@ test("invalid export arguments retain cleanup authority", async () => {
 		assert.equal(attempted, false);
 		assert.equal(r.calls.length, 0);
 	}
+});
+
+test("an unlinked pair is refused by name before any platform is read or exported", async () => {
+	for (const [links, error] of [[[], /instance 123 and instance 456 are not linked/], [[[123, 789]], /instance 123 and instance 456 are not linked/]]) {
+		const r = rig({ links });
+		let attempted = false;
+		r.io.beforeExport = () => { attempted = true; };
+		await assert.rejects(runPlatformTransfer({ platformIndex: 21, direction: "1to2", timeoutMs: 9000 }, r.io), error);
+		assert.equal(attempted, false);
+		assert.equal(r.calls.length, 0);
+	}
+	const unreadable = rig();
+	unreadable.io.ctl = () => JSON.stringify({ links: [], linkError: "Unexpected token" });
+	await assert.rejects(runPlatformTransfer({ platformIndex: 21, direction: "1to2", timeoutMs: 9000 }, unreadable.io),
+		/cannot read its Gateway links, so no server reaches another: Unexpected token/);
+	assert.equal(unreadable.calls.length, 0);
 });
 
 test("manual transfer waits past five seconds and retains the selected platform at destination", async () => {

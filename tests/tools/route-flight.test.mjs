@@ -38,7 +38,7 @@ function world(script = {}) {
 		source: null, destination: null, transfers: script.transfers ?? [], step: 0,
 		flight: script.flight ?? ["inserted", "flying", "hub", "locked", "gone"],
 		destinationItems: script.destinationItems ?? ITEMS, cleanupRefused: script.cleanupRefused ?? false,
-		transferStatus: script.transferStatus ?? "completed", log: script.log ?? [],
+		transferStatus: script.transferStatus ?? "completed", log: script.log ?? [], links: script.links ?? [[FROM.id, TO.id]],
 	};
 	const row = (p, id) => ({ platform_index: p.index, platform_uid: p.uid, surface_index: p.index + 100, platform_name: p.name, force_name: "player",
 		is_locked: p.locked === true, lock_kind: p.locked ? "transfer" : null, state: "on_the_path", space_location: null, instance: id });
@@ -88,6 +88,7 @@ function world(script = {}) {
 			if (args[0] === "instance" && args[1] === "list") {
 				return JSON.stringify([{ ...FROM, status: state.status[FROM.id], assignedHost: 1 }, { ...TO, status: state.status[TO.id], assignedHost: 2 }]);
 			}
+			if (args[0] === "surface-export" && args[1] === "gateways") return `${JSON.stringify({ links: state.links })}\n`;
 			if (args[0] === "surface-export" && args[1] === "list-transfers") {
 				if (script.transfersThrow) throw new Error("controller unreachable");
 				if (state.transfers[0]?.status === "transporting" && !script.stuck) finish();
@@ -234,7 +235,18 @@ const unmet = [
 	["planet locked on --to", io => { entry(io, TO.id, "vulcanus").unlocked = false; }, /unlocked for the player force on Dev Two/],
 	["planet missing", io => { io.state.precheck[TO.id].directory.planets.pop(); }, /planet installed on both/],
 	["a route-flight platform exists", io => { io.state.precheck[TO.id].prefixed = ["route-flight-ffffffff"]; }, /no route-flight- platform/],
+	["the two servers are not linked", io => { io.state.links = [[FROM.id, 3003]]; }, /^Dev One and Dev Two are linked$/],
 ];
+
+test("an unlinked pair is reported by name before anything is created", async () => {
+	const io = world({ links: [] });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_NOT_READY);
+	const check = record.checks.find(c => c.check === "Dev One and Dev Two are linked");
+	assert.equal(check.ok, false);
+	assert.match(check.detail, /instance 1001 and instance 2002 are not linked/);
+	assert.deepEqual(mutations(io), []);
+});
 
 for (const [label, change, check] of unmet) {
 	test(`unmet precondition (${label}) exits ${EXIT_NOT_READY} before anything is created`, async () => {

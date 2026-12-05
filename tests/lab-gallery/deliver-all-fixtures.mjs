@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
-	CONTROLLER, CTL_CONFIG, bumpExportIdCounter, docker, instance, instancePath, lastLine, lua, rcon, sleep,
+	CONTROLLER, CTL_CONFIG, bumpExportIdCounter, docker, instance, instanceIds, instancePath, lastLine, lua, rcon, sleep,
 } from "./batch-lifecycle.mjs";
 import { startPatchedSave } from "./start-patched-save.mjs";
+import { assertLinked } from "../../tools/shared/gateway-links.mjs";
 
 const GALLERY_INSTANCE = "surface-export-lab-gallery";
 const GALLERY_INSTANCE_ID = 907164846;
@@ -179,6 +180,7 @@ async function main() {
 
 	const HOST1_INSTANCE = instance(1);
 	const HOST1_SAVES = instancePath(1, "saves");
+	await assertLinked(ctl, instanceIds()[1], GALLERY_INSTANCE_ID);
 	let displaced = false;
 	try {
 		ctl("instance", "stop", HOST1_INSTANCE);

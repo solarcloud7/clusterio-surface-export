@@ -3,6 +3,7 @@
 // does not: interpret absence or timeouts as permission to delete or replay
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
+import { assertLinked } from "../shared/gateway-links.mjs";
 import { cloneStatusLua, waitForFixtureClone } from "../../tests/lab-gallery/clone-fixture.mjs";
 import { fixtureIdleLua, fixtureSweepLua, assertFixtureCleanup } from "../../tests/lab-gallery/fixture-cleanup.mjs";
 
@@ -34,6 +35,7 @@ export async function runTransferProbe(options, io) {
 	const ids = await io.instanceIds();
 	for (const host of [source, target]) assert.ok(Number.isSafeInteger(ids[host]) && ids[host] > 0, "Instance ID unavailable");
 	assert.notEqual(ids[source], ids[target], "Source and destination must differ");
+	await assertLinked(io.ctl, ids[source], ids[target]);
 	const report = io.report ?? (() => {});
 	const platforms = host => listPlatforms(io, host);
 	for (const host of [source, target]) {

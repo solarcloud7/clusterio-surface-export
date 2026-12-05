@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import url from "node:url";
 import { instanceByNameOrId, parseCtlJson } from "../shared/cluster-instances.mjs";
+import { assertLinked } from "../shared/gateway-links.mjs";
 import { lastLine } from "../shared/cluster-transport.mjs";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 import { withWorkflowLock } from "../shared/workflow-lock.mjs";
@@ -285,6 +286,16 @@ async function readState(io, side, planet) {
 	}
 }
 
+async function linkCheck(io, from, to) {
+	const check = `${from.name} and ${to.name} are linked`;
+	try {
+		await assertLinked(io.ctl, from.id, to.id);
+		return { check, ok: true, detail: "linked" };
+	} catch (error) {
+		return { check, ok: false, detail: error.message };
+	}
+}
+
 async function moduleLog(io, instance, name, planet) {
 	const rows = parseCtlJson(await io.ctl("log", "query", "--instance", String(instance.id), "--limit", "5000", "--output", "json"), "log query");
 	const marks = {
@@ -315,6 +326,7 @@ export async function runFlight(io, options, { now, err, name }) {
 		from = await readState(io, from, planet);
 		to = await readState(io, to, planet);
 		record.checks = evaluatePreconditions({ planet, from, to, allowPlayers: options.allowPlayers });
+		if (!from.error && !to.error) record.checks.unshift(await linkCheck(io, from, to));
 		record.players = { [from.name]: from.state?.players ?? null, [to.name]: to.state?.players ?? null };
 		record.from.precheck = from.state ?? null;
 		record.to.precheck = to.state ?? null;
