@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { applyOnce, classifyExit, insideTree, luaMutationRun, normalizeCases, summarize } from "../../tools/tests/testkit/lua-mutation.mjs";
+import { applyOnce, classifyExit, insideTree, luaMutationRun, mutateCase, normalizeCases, summarize } from "../../tools/tests/testkit/lua-mutation.mjs";
 
 const MODULE = "docker/seed-data/external_plugins/surface_export/module/";
 const valid = { name: "guard", file: MODULE + "core/gateway.lua", find: "if a then", replace: "if true then", tests: ["tests/lua/gateway-route.lua"] };
@@ -91,4 +92,23 @@ test("a Docker failure on a mutant fails the run instead of counting as a kill",
 test("the committed routing cases are well formed", () => {
 	const cases = normalizeCases(JSON.parse(readFileSync(new URL("../lua/mutations/cross-instance-routing.json", import.meta.url), "utf8")));
 	assert.ok(cases.length >= 20);
+});
+
+test("every committed mutation case applies exactly once to its target file", () => {
+	const repo = fileURLToPath(new URL("../../", import.meta.url));
+	const directory = fileURLToPath(new URL("../lua/mutations/", import.meta.url));
+	const files = readdirSync(directory).filter(name => name.endsWith(".json")).sort();
+	assert.ok(files.length > 0, "no mutation case files found");
+	const unapplied = [];
+	let total = 0;
+	for (const file of files) {
+		const cases = normalizeCases(JSON.parse(readFileSync(path.join(directory, file), "utf8")));
+		for (const entry of cases) {
+			total++;
+			const { original, mutation } = mutateCase(repo, entry);
+			if (!mutation.applied) unapplied.push(`${file}: ${entry.name} — ${original === null ? "target file missing" : `find matched ${mutation.occurrences} times`}`);
+		}
+	}
+	assert.ok(total > 0, "no mutation cases found");
+	assert.deepEqual(unapplied, [], `cases that would report NOT APPLIED:\n${unapplied.join("\n")}`);
 });
