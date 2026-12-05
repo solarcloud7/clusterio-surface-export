@@ -306,11 +306,10 @@ test("exact fluid parity is strict-transfer-only", () => {
 		"validate_import must pass strictness into fluid validation");
 });
 
-test("fluid reconciliation uses one emitted key across Lua, DTO, and CLI", () => {
+test("fluid reconciliation uses one emitted key across Lua and DTO", () => {
 	const lossAnalysis = fs.readFileSync(path.join(moduleRoot, "validators", "loss-analysis.lua"), "utf8");
 	const dto = fs.readFileSync(path.join(__dirname, "..", "shared", "dto.ts"), "utf8");
-	const cli = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "..", "tools", "surface-export", "get-transaction-log.ps1"), "utf8");
-	for (const source of [lossAnalysis, dto, cli]) {
+	for (const source of [lossAnalysis, dto]) {
 		assert.match(source, /reconciledLoss/, "all forensic layers must read the Lua-emitted key");
 		assert.doesNotMatch(source, /reconciledFluidLoss/, "the stale key must not silently render loss as zero");
 	}

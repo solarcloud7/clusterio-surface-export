@@ -47,6 +47,10 @@ const WRONG_SHAPES = [
 	["null", "null"],
 	["a string", "\"[]\""],
 	["a number", "5"],
+	["an array holding null", "[null]"],
+	["an array holding a number", "[1]"],
+	["a store wrapped in another array", JSON.stringify([ENTRIES])],
+	["a transactionLogs array holding null", "{\"transactionLogs\": [null]}"],
 ];
 
 for (const [label, text] of WRONG_SHAPES) {
@@ -84,7 +88,8 @@ test("a store that is not JSON is refused with the file named", t => {
 	}
 });
 
-for (const [label, text] of [["an array", JSON.stringify(ENTRIES)], ["an object with a transactionLogs array", JSON.stringify({ transactionLogs: ENTRIES })]]) {
+for (const [label, text] of [["an array", JSON.stringify(ENTRIES)], ["an object with a transactionLogs array", JSON.stringify({ transactionLogs: ENTRIES })],
+	["an array after a UTF-8 byte order mark", `﻿${JSON.stringify(ENTRIES)}`]]) {
 	test(`make-timeline-fixtures reads ${label} and writes one fixture per class`, t => {
 		const root = workspace(t);
 		const out = path.join(root, "fixtures.json");
