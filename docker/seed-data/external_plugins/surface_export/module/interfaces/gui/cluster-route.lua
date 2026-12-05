@@ -193,6 +193,7 @@ local function render(player)
 	end
 	local wanted = signature(rows, choices, owned)
 	if frame.tags.signature == wanted then return end
+	frame.tags = {}
 	fill(frame, rows, choices, owned)
 	frame.tags = {signature = wanted}
 end

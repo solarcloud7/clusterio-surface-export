@@ -247,6 +247,21 @@ broken.gui.relative.add = function() error("style member missing") end
 Route.refresh(broken)
 assert(logged[#logged]:find("Cluster route panel", 1, true) and logged[#logged]:find("style member missing", 1, true), "a rendering error is logged, not raised")
 
+configure(default_targets())
+local torn_ship = platform({"nauvis", "vulcanus"}, 1)
+local torn = player(torn_ship.hub)
+Route.refresh(torn)
+local torn_frame = torn.gui.relative[FRAME]
+local real_add = torn_frame.add
+torn_ship.schedule.current = 2
+torn_frame.add = function() error("torn render") end
+Route.refresh(torn)
+assert(logged[#logged]:find("torn render", 1, true))
+torn_frame.add = real_add
+torn_ship.schedule.current = 1
+Route.refresh(torn)
+assert(captioned(torn_frame, "on Sigma") and add_button(torn_frame, "vulcanus"), "a panel left half-built by an error is rebuilt when its earlier content returns")
+
 configure({})
 local plain = platform({"nauvis"}, 1)
 who = player(plain.hub)

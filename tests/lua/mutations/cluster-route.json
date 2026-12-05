@@ -187,5 +187,14 @@
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
+	},
+	{
+		"name": "a half-built panel is not mistaken for a finished one",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned)\n",
+		"replace": "\tfill(frame, rows, choices, owned)\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
 	}
 ]
