@@ -110,8 +110,6 @@ export interface PlatformModel {
 	currentTarget?: string | null;
 	speed?: number;
 	state?: string | null;
-	departureTick?: number | null;
-	departureDateMs?: number | null;
 	transferId?: string | null;
 	transferStatus?: string;
 }

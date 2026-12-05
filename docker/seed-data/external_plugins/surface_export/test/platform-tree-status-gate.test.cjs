@@ -46,7 +46,6 @@ function makeTree(statuses, appliedDebug = new Map(), appliedAutoPause = new Map
 			},
 		},
 		activeTransfers: new Map(),
-		platformDepartureTimes: new Map(),
 		logger: { info() {}, warn() {}, verbose() {} },
 	};
 	const tree = new PlatformTree(plugin, { InstanceListPlatformsRequest: StubListPlatformsRequest });
@@ -72,6 +71,16 @@ test("a running instance on a connected host is polled", async () => {
 	const { tree, polled } = makeTree([[20, "running"]]);
 	await tree.buildPlatformTree("player");
 	assert.deepEqual(polled, [20]);
+});
+
+test("the web tree adds no departure time to a platform, even one listed with a departure tick", async () => {
+	const { tree } = makeTree([[20, "running"]]);
+	tree.plugin.controller.sendTo = async () => ({ platforms: [
+		{ platformIndex: 3, platformUid: "ship", platformName: "Ship", forceName: "player", state: "on_the_path", departureTick: 5 },
+	] });
+	const [platform] = (await tree.buildPlatformTree("player")).hosts[0].instances[0].platforms;
+	assert.equal(platform.platformName, "Ship");
+	assert.equal(Object.hasOwn(platform, "departureDateMs"), false, "the controller would stamp a departure time on the tree");
 });
 
 test("the web tree exposes applied debug state rather than settings awaiting restart", async () => {
