@@ -8,8 +8,14 @@ const path = require("node:path");
 const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
 const { PortalSlots, assignPortalSlots, PORTAL_SLOTS_FILENAME } = require("../dist/node/lib/portal-slots");
 const { GatewayConfig } = require("../dist/node/lib/gateway-config");
+const { GatewayLinks } = require("../dist/node/lib/gateway-links");
 const { ONE_GATE_NAME } = require("../dist/node/messages");
 const { PORTAL_COLOURS, portalSlotOf, portalGatewayName } = require("../dist/node/shared/portals");
+async function everyPairLinked(ids) {
+	const links = new GatewayLinks(recorder().logger);
+	await links.change({ link: ids.flatMap((a, index) => ids.slice(index + 1).map(b => [a, b])), unlink: [] });
+	return links;
+}
 let writes = 0;
 let failWrites = false;
 setOutputFileWriterForTest(async (file, data) => {
@@ -170,11 +176,11 @@ for (const [label, bytes] of [["unreadable", "not json"], ["duplicate", JSON.str
 		assert.equal(lines.error.length, 1);
 		const controller = { config: { get: () => undefined }, hosts: new Map(), async sendTo() { return { success: true }; },
 			instances: new Map([[7, { id: 7, config: { get: () => undefined } }], [9, { id: 9, config: { get: () => undefined } }]]) };
-		const gateways = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `s${id}` }, slots);
+		const gateways = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `s${id}` }, slots, await everyPairLinked([7, 9]));
 		const view = await gateways.handleGetGatewayConfigRequest({ instanceId: 7 });
 		assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME], "no portal opens while the assignment is unknown");
 		assert.deepEqual(view.gateways, [{ gatewayName: ONE_GATE_NAME, targets: [{ instanceId: 9, instanceName: "s9",
-			targetGateway: ONE_GATE_NAME, online: true, address: "", planets: [] }] }], "the Gateway still reaches every other server");
+			targetGateway: ONE_GATE_NAME, online: true, address: "", planets: [] }] }], "the Gateway still reaches its linked server");
 		assert.equal(view.ownGatewayName, undefined);
 		const listing = await gateways.handleGetGatewaysRequest({});
 		assert.deepEqual([listing.portals, listing.unassigned], [[], []]);
@@ -304,7 +310,7 @@ test("a server keeps its colour while its plugin is off, is not advertised meanw
 	const sent = [];
 	const gateways = new GatewayConfig({ config: { get: () => undefined }, hosts: new Map(), instances,
 		async sendTo(target) { sent.push(target.instanceId); return { success: true }; } },
-	recorder().logger, { isInstanceOnline: () => true, resolveInstanceName: id => `s${id}` }, slots);
+	recorder().logger, { isInstanceOnline: () => true, resolveInstanceName: id => `s${id}` }, slots, await everyPairLinked([1, 2, 3]));
 	await gateways.settle();
 	assert.deepEqual(slots.assignments(), [{ slot: 1, instanceId: 1 }, { slot: 2, instanceId: 2 }, { slot: 3, instanceId: 3 }]);
 
@@ -370,7 +376,7 @@ test("servers without the plugin loaded take no colour and are no destination", 
 	const sent = [];
 	const gateways = new GatewayConfig({ config: { get: () => undefined }, hosts: new Map(), instances,
 		async sendTo(target) { sent.push(target.instanceId); return { success: true }; } },
-	recorder().logger, { isInstanceOnline: () => true, resolveInstanceName: id => `s${id}` });
+	recorder().logger, { isInstanceOnline: () => true, resolveInstanceName: id => `s${id}` }, undefined, await everyPairLinked([1, 2, 3]));
 	const view = await gateways.handleGetGatewayConfigRequest({ instanceId: 1 });
 	assert.deepEqual(view.gateways.map(gateway => [gateway.gatewayName, gateway.targets.map(target => target.instanceId)]),
 		[[ONE_GATE_NAME, [3]], ["surfexp_gateway_2", [3]]]);

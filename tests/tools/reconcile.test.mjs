@@ -189,12 +189,68 @@ test("host config is planned by name and only where it differs", () => {
 	assert.match(missing.errors.join("\n"), /host clusterio-host-1 is not connected/);
 });
 
-test("a desired state that still sets gateway links is blocked, and no link command is planned", () => {
-	const enabled = liveWith();
-	enabled.packDetails[7].mods.FluidMustFlow.enabled = true;
-	const result = planChanges({ ...desired, gatewayLinks: { fact1: { surfexp_gateway_hub: ["fact2"] } } }, enabled, { modFile });
-	assert.match(result.errors.join("\n"), /gatewayLinks is no longer supported: every server reaches every other server/);
-	assert.equal(result.actions.some(action => action.argv.includes("set-gateway-links")), false);
+test("gateway links are planned as pairs: a missing pair is linked, an unlisted one unlinked, a listed one left alone", () => {
+	const live = liveWith({ instanceIds: { fact1: 1, fact2: 2, fact3: 3, fact4: 4 }, gateways: { links: [[1, 2], [3, 4]] } });
+	live.packDetails[7].mods.FluidMustFlow.enabled = true;
+	const result = planChanges({ ...desired, gatewayLinks: [["fact2", "fact1"], ["fact1", "fact3"]] }, live, { modFile });
+	assert.deepEqual(result.errors, []);
+	assert.deepEqual(result.actions.map(action => action.argv), [
+		["surface-export", "set-gateway-links", "link", "1", "3"],
+		["surface-export", "set-gateway-links", "unlink", "3", "4"],
+	]);
+	assert.deepEqual(result.actions.map(action => action.describe), ["link fact1 and fact3", "unlink fact3 and fact4 (not in gatewayLinks)"]);
+	assert.deepEqual(result.restart, [], "a link change reaches the running servers without a restart");
+	assert.deepEqual(planChanges({ ...desired, gatewayLinks: [["fact1", "fact2"], ["fact3", "fact4"]] }, live, { modFile }).actions, []);
+	assert.deepEqual(planChanges({ ...desired, gatewayLinks: [] }, live, { modFile }).actions.map(action => action.argv.slice(2)),
+		[["unlink", "1", "2"], ["unlink", "3", "4"]], "an empty list unlinks every server");
+	assert.equal(planChanges(desired, live, { modFile }).actions.length, 0, "a desired file without gatewayLinks leaves links alone");
+});
+
+test("an unknown server, a self-link, a pair listed twice, the old shape or unreadable controller links block the link plan", () => {
+	const live = liveWith({ instanceIds: { fact1: 1, fact2: 2 }, gateways: { links: [] } });
+	const plan = gatewayLinks => planChanges({ ...desired, gatewayLinks }, live, { modFile });
+	assert.match(plan([["fact1", "fact9"]]).errors.join("\n"), /gateway link fact1 - fact9: fact9 is not an instance on the cluster/);
+	assert.match(plan([["fact1", "fact1"]]).errors.join("\n"), /links a server to itself/);
+	assert.match(plan([["fact1", "fact2"], ["fact2", "fact1"]]).errors.join("\n"), /gateway link fact2 - fact1 is listed twice/);
+	assert.match(plan([["fact1"]]).errors.join("\n"), /is not a pair of instance names/);
+	assert.match(plan({ fact1: { surfexp_gateway_hub: ["fact2"] } }).errors.join("\n"), /gatewayLinks must be a list of \[instance, instance\] name pairs/);
+	const unreadable = planChanges({ ...desired, gatewayLinks: [["fact1", "fact2"]] },
+		liveWith({ instanceIds: { fact1: 1, fact2: 2 }, gateways: { links: [], linkError: "Gateway links in x are unreadable" } }), { modFile });
+	assert.match(unreadable.errors.join("\n"), /the controller cannot read its gateway links: Gateway links in x are unreadable/);
+	const partial = planChanges({ ...desired, gatewayLinks: [["fact1", "fact9"]] },
+		liveWith({ instanceIds: { fact1: 1, fact2: 2 }, gateways: { links: [[1, 2]] } }), { modFile });
+	for (const result of [plan([["fact1", "fact9"]]), unreadable, partial]) {
+		assert.equal(result.actions.some(action => action.argv.includes("set-gateway-links")), false);
+	}
+});
+
+test("apply links and unlinks through the plugin command and the re-plan reads the links back", async () => {
+	const state = { links: [[1, 3]], calls: [] };
+	const transport = { ctl: (...args) => {
+		state.calls.push(args);
+		if (args[0] === "surface-export" && args[1] === "gateways") return `${JSON.stringify({ portals: [], links: state.links })}\n`;
+		if (args[0] === "surface-export" && args[1] === "set-gateway-links") {
+			const pair = [Number(args[3]), Number(args[4])].sort((a, b) => a - b);
+			state.links = args[2] === "link" ? [...state.links, pair] : state.links.filter(link => link.join() !== pair.join());
+			return "";
+		}
+		if (args[0] === "instance" && args[1] === "list") return "name | id | status\n---\nfact1 | 1 | running\nfact2 | 2 | running\nfact3 | 3 | running\n";
+		if (args[0] === "instance" && args[2] === "list") return "surface_export.debug_mode false\nfactorio.mod_pack_id 7\n";
+		if (args[0] === "mod-pack" && args[1] === "list") return "id | name\n---\n7 | Space Age 2.1.20 - Test\n";
+		if (args[0] === "mod-pack" && args[1] === "show") return SHOW.replace("(disabled) FluidMustFlow", "FluidMustFlow");
+		if (args[0] === "mod" && args[1] === "list") return "name | version\n---\nsurfexp_gateways | 0.6.12\nFluidMustFlow | 1.5.0\n";
+		if (args[0] === "mod" && args[1] === "show") return `sha1: ${hashes[args[2]]}\n`;
+		if (args[0] === "controller") return 'surface_export.platform_source_of_truth "plugin_history"\ncontroller.default_mod_pack_id 7\n';
+		return "";
+	} };
+	const linked = { ...desired, gatewayLinks: [["fact1", "fact2"], ["fact2", "fact3"]] };
+	const out = { text: "", write(chunk) { this.text += chunk; } };
+	const code = await main(["apply", "--cluster", "vm", "--desired", "d.json", "--yes"], { out, err: out, read: () => linked, run: async (_, fn) => fn(transport), modFile });
+	assert.equal(code, 0, out.text);
+	assert.deepEqual(state.calls.filter(call => call[1] === "set-gateway-links").map(call => call.slice(2)),
+		[["link", "1", "2"], ["link", "2", "3"], ["unlink", "1", "3"]]);
+	assert.deepEqual(state.links, [[1, 2], [2, 3]]);
+	assert.match(out.text, /Configuration: converged/);
 });
 
 test("restart-only controller fields restart instances, empty values block, and colour settings stay structured", () => {

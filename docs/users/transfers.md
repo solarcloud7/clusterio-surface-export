@@ -29,8 +29,9 @@ manually unlocking or deleting anything.
 ## Travel through an in-game gateway
 
 Each instance has one Gateway at the centre of the star map, with a route from every planet.
-It is a space location, not another planet. Every server can reach every other
-server through it; there are no links to configure. Four coloured portals orbit
+It is a space location, not another planet. It reaches the servers an administrator
+has linked to this one; a link works in both directions, and a server without links
+offers no destination. Four coloured portals orbit
 the Gateway: Blue, Green, Orange and Purple. Each colour belongs to one
 server, and that portal leads there from every other server. The transfer dialog
 and route alerts show where a portal leads, for example "Blue → Delta". The
@@ -45,13 +46,13 @@ Your own server's colour is locked. A platform whose schedule stops at a portal 
 sent automatically and continues its schedule on the other server.
 A platform whose next stop is a planet unavailable on this server flies to the
 Gateway by itself, transfers to the server that has that planet and continues to it
-there. This needs exactly one other server to have the planet, that server to be
+there. This needs exactly one linked server to have the planet, that server to be
 online, and the planet to be researched on this server. If the other server has not
 researched the planet, the platform transfers and then waits at that server's
 Gateway with an alert saying so. Otherwise the platform waits with a map alert
 giving the reason. It is checked again when a Gateway update arrives or a research
 finishes on this server, and leaves then if the reason has cleared, for example when
-that server comes back online or the research finishes. If the transfer starts and
+that server comes back online or is linked, or the research finishes. If the transfer starts and
 then fails, the platform stays paused at the Gateway without an alert; unpause it to
 try again.
 

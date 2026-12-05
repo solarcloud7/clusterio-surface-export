@@ -243,10 +243,42 @@ surfaceExportCommands.add(new Command({
 }));
 
 surfaceExportCommands.add(new Command({
-	definition: ["gateways", "Print the coloured portal held by each server, the colours held by servers whose plugin is off, the retired colours and the servers without a colour as JSON; the Gateway reaches every other server"],
+	definition: ["gateways", "Print the gateway links (pairs of instance ids whose Gateways reach each other), the coloured portal held by each server, the colours held by servers whose plugin is off, the retired colours and the servers without a colour as JSON"],
 	handler: async function(_args: Record<string, unknown>, control: ControlLike) {
 		const response = await control.sendTo("controller", new messages.GetGatewaysRequest());
 		control.output.result(response, () => console.log(JSON.stringify(response)));
+	},
+}));
+
+export function parseInstanceId(value: unknown, label: string): number {
+	const text = String(value ?? "");
+	if (!/^-?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+		throw new Error(`${label} must be an instance id, not ${JSON.stringify(value)}`);
+	}
+	return Number(text);
+}
+
+surfaceExportCommands.add(new Command({
+	definition: [
+		"set-gateway-links <action> <instanceA> <instanceB>",
+		"Link two servers so platforms on either reach the other through its Gateway, or unlink them; a link always works in both directions",
+		(yargs: YargsLike) => {
+			yargs.positional("action", { describe: "link or unlink", type: "string", choices: ["link", "unlink"] });
+			yargs.positional("instanceA", { describe: "Instance id", type: "string" });
+			yargs.positional("instanceB", { describe: "Instance id", type: "string" });
+		},
+	],
+	handler: async function(args: { action: string; instanceA: unknown; instanceB: unknown }, control: ControlLike) {
+		if (args.action !== "link" && args.action !== "unlink") throw new Error(`action must be link or unlink, not ${JSON.stringify(args.action)}`);
+		const a = parseInstanceId(args.instanceA, "instanceA");
+		const b = parseInstanceId(args.instanceB, "instanceB");
+		if (a === b) throw new Error(`a server cannot be linked to itself (instance ${a})`);
+		const pair: [number, number] = [a, b];
+		const response = await control.sendTo("controller", new messages.SetGatewayLinkRequest(
+			args.action === "link" ? { link: [pair], unlink: [] } : { link: [], unlink: [pair] })) as messages.SimpleResponse;
+		if (!response.success) throw new Error(response.error || "The gateway link change was refused");
+		const result = { action: args.action, instances: pair, warning: response.error };
+		control.output.result(result, () => console.log(JSON.stringify(result)));
 	},
 }));
 

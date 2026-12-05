@@ -107,7 +107,7 @@ planet, target, reason = Route.resolve(force, {station = "vulcanus"})
 assert(target == nil and reason == "more than one server has this planet")
 disabled.nauvis = true
 planet, target, reason = Route.resolve(force, {station = "nauvis"})
-assert(planet == "nauvis" and target == nil and reason == "no server has this planet")
+assert(planet == "nauvis" and target == nil and reason == "no linked server has this planet")
 disabled.nauvis = nil
 configure(true)
 print("PASS a stop resolves to one online server that has a researched planet, or says why not")
@@ -217,6 +217,23 @@ assert(consumed.paused == false, "a held platform is released by the planet it w
 assert(#locked_waiting.records == 1 and locked_held.paused == true, "a recheck leaves platforms locked for a transfer alone")
 assert(manual.paused == true and elsewhere.paused == false and #elsewhere.records == 1, "platforms the route did not hold are left alone")
 print("PASS a recheck releases platforms that were waiting on a server")
+
+env.storage.surface_export_config = {gateways = {[HUB] = {targets = {server(3, "Gamma", true, {"fulgora", "gleba"}), server(5, "Omega", true, {"aquilo"})}}}}
+local cut_off = platform("nauvis", {"vulcanus"}, 1)
+local arrived = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
+force.platforms = {cut_off, arrived}
+local started_before = #calls
+assert(Route.on_no_path(cut_off) == true and #cut_off.records == 1)
+assert(alerts[#alerts].kind == "no_path" and alerts[#alerts].reason[5] == "no linked server has this planet")
+assert(Route.on_arrival(arrived, start({started = true})) == true and arrived.paused == true and #calls == started_before)
+assert(alerts[#alerts].kind == "held" and alerts[#alerts].reason[5] == "no linked server has this planet")
+Route.recheck()
+assert(#cut_off.records == 1 and arrived.paused == true, "nothing leaves while the planet's server is not linked")
+configure(true)
+Route.recheck()
+assert(#cut_off.records == 2 and cut_off.records[1].station == HUB, "a waiting platform leaves once the planet's server is linked again")
+assert(arrived.paused == false, "a platform held at the Gateway is released once the planet's server is linked again")
+print("PASS a platform bound for an unlinked server's planet says so and leaves by itself once the server is linked again")
 
 local function records(...)
 	local list = {}

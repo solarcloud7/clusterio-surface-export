@@ -136,6 +136,7 @@ function makeTransferHarness() {
 	};
 	activeTransfers.set(transfer.transferId, transfer);
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		logger: { error() {}, warn() {}, info() {}, verbose() {} },
 		activeTransfers,
 		recordTransferStarted: async () => { calls.startRows = (calls.startRows || 0) + 1; },

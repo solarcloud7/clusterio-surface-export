@@ -6,6 +6,14 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Gateway links are back: a server's Gateway offers only the servers an administrator has
+  linked to it, on the Gateways page, with `clusterioctl surface-export set-gateway-links`
+  or with `gatewayLinks` in a reconcile desired-state file, and the controller refuses a
+  transfer between servers that are not linked, except one through the coloured portal
+  that leads to the destination. A link works in both directions. On
+  upgrade, a cluster without `surface_export_gateways.json` has no links and offers no
+  Gateway destination until servers are linked; links saved by 0.11.0-beta.5 or earlier
+  are read again, each one now in both directions.
 - A platform whose planet-stop transfer starts and is then refused or rolled back now
   waits at the Gateway with a map alert that gives the reason when the controller or the
   export supplied one. It is not retried

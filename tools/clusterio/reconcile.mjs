@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// requires: Docker with the development controller container (its /clusterio/seed-data/mods holds the mod ZIPs to upload); a desired-state file such as tools/clusterio/desired/vm.json; for a remote cluster, its entry in tools/clusterio/remote-clusters.local.json
-// produces: `plan`: the exact clusterioctl commands that bring stored mods, the desired mod pack (also as the controller's default mod pack unless the desired file sets `defaultModPack: false` or names `controller.default_mod_pack_id` itself), and controller, host and instance config to the desired state, including the rename of an existing instance that a desired entry names by `instanceId`, with blocked items and the instances that need a restart; `apply --yes`: runs them in order, stops at the first failure, re-plans after success, and reports configuration convergence separately from runtime (restart pending, or restarted and running)
-// does not: configure gateway links or portal colours (every server reaches every other server and the controller assigns each server a portal colour; a desired file that still sets gatewayLinks, serverDestinations, the removed surfexp-gateway-instances or surfexp-gateway-layout setting, or the removed surface_export.gateway_mode controller field is blocked), replace a stored mod version, delete stored mods, other mod packs or instances, create instances or rename one whose desired entry carries no `instanceId`, remove settings, set empty values, restart instances unless --restart is given (and then only running ones), read back what the running games loaded, or authorize a change on a shared cluster
+// requires: Docker with the development controller container (its /clusterio/seed-data/mods holds the mod ZIPs to upload); a desired-state file such as tools/clusterio/desired/vm.json; for a remote cluster, its entry in tools/clusterio/remote-clusters.local.json; when the desired file sets gatewayLinks, the surface_export plugin's `surface-export gateways` and `set-gateway-links` commands
+// produces: `plan`: the exact clusterioctl commands that bring stored mods, the desired mod pack (also as the controller's default mod pack unless the desired file sets `defaultModPack: false` or names `controller.default_mod_pack_id` itself), and controller, host and instance config to the desired state, including the rename of an existing instance that a desired entry names by `instanceId`, and the gateway links (`gatewayLinks`, a list of instance-name pairs, is the complete set: a pair the controller has that is not listed is unlinked), with blocked items and the instances that need a restart; `apply --yes`: runs them in order, stops at the first failure, re-plans after success, and reports configuration convergence separately from runtime (restart pending, or restarted and running)
+// does not: configure portal colours (the controller assigns each server a portal colour; a desired file that still sets serverDestinations, the removed surfexp-gateway-instances or surfexp-gateway-layout setting, or the removed surface_export.gateway_mode controller field is blocked), replace a stored mod version, delete stored mods, other mod packs or instances, create instances or rename one whose desired entry carries no `instanceId`, remove settings, set empty values, restart instances unless --restart is given (and then only running ones), read back what the running games loaded, or authorize a change on a shared cluster
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -125,7 +125,6 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 	if (desired.serverDestinations !== undefined) errors.push("serverDestinations is no longer supported: the controller gives each server one of the four portal colours; remove it from the desired state");
 	if (want?.settings?.startup?.[REMOVED_DESTINATIONS_SETTING] !== undefined) errors.push(`the gateway mod no longer has the ${REMOVED_DESTINATIONS_SETTING} setting; remove it from modPack.settings.startup`);
 	if (want?.settings?.startup?.[REMOVED_LAYOUT_SETTING] !== undefined) errors.push(`the gateway mod no longer has the ${REMOVED_LAYOUT_SETTING} setting: there is one gateway layout; remove it from modPack.settings.startup`);
-	if (desired.gatewayLinks !== undefined) errors.push("gatewayLinks is no longer supported: every server reaches every other server; remove it from the desired state");
 	if (desired.controller?.[REMOVED_GATEWAY_MODE_FIELD] !== undefined) errors.push(`${REMOVED_GATEWAY_MODE_FIELD} is no longer a controller setting: there is one gateway layout; remove it from controller`);
 
 	const modSpecs = [];
@@ -259,7 +258,44 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 		}
 	}
 
+	if (desired.gatewayLinks !== undefined) planGatewayLinks(desired.gatewayLinks, live, actions, errors);
+
 	return { actions, errors, restart: [...restart], exportNeeded: actions.some(action => action.packChanged) };
+}
+
+function planGatewayLinks(gatewayLinks, live, actions, errors) {
+	if (!Array.isArray(gatewayLinks)) { errors.push("gatewayLinks must be a list of [instance, instance] name pairs"); return; }
+	if (live.gateways?.linkError) { errors.push(`the controller cannot read its gateway links: ${live.gateways.linkError}`); return; }
+	const idOf = name => live.instanceRefs?.[name] ?? live.instanceIds?.[name];
+	const nameOf = id => Object.entries(live.instanceIds || {}).find(([, value]) => value === id)?.[0] ?? `instance ${id}`;
+	const keyOf = (a, b) => a < b ? `${a}|${b}` : `${b}|${a}`;
+	const wanted = new Map();
+	const errorsBefore = errors.length;
+	for (const entry of gatewayLinks) {
+		if (!Array.isArray(entry) || entry.length !== 2 || entry.some(name => typeof name !== "string")) {
+			errors.push(`gatewayLinks entry ${JSON.stringify(entry)} is not a pair of instance names`);
+			continue;
+		}
+		const ids = entry.map(idOf);
+		const unknown = entry.filter((_name, index) => !Number.isInteger(ids[index]));
+		if (unknown.length) { errors.push(`gateway link ${entry.join(" - ")}: ${unknown.join(", ")} is not an instance on the cluster`); continue; }
+		if (ids[0] === ids[1]) { errors.push(`gateway link ${entry.join(" - ")} links a server to itself`); continue; }
+		const key = keyOf(ids[0], ids[1]);
+		if (wanted.has(key)) { errors.push(`gateway link ${entry.join(" - ")} is listed twice`); continue; }
+		wanted.set(key, { names: entry, ids });
+	}
+	if (errors.length > errorsBefore) return;
+	const current = new Map((live.gateways?.links || []).map(([a, b]) => [keyOf(a, b), [a, b]]));
+	for (const [key, { names, ids }] of wanted) {
+		if (!current.has(key)) {
+			actions.push({ describe: `link ${names[0]} and ${names[1]}`, argv: ["surface-export", "set-gateway-links", "link", String(ids[0]), String(ids[1])] });
+		}
+	}
+	for (const [key, [a, b]] of current) {
+		if (!wanted.has(key)) {
+			actions.push({ describe: `unlink ${nameOf(a)} and ${nameOf(b)} (not in gatewayLinks)`, argv: ["surface-export", "set-gateway-links", "unlink", String(a), String(b)] });
+		}
+	}
 }
 
 export function readLive(transport, desired) {
@@ -281,9 +317,11 @@ export function readLive(transport, desired) {
 	const matchErrors = {};
 	const instanceRows = parseTable(transport.ctl("instance", "list"), ["name", "status"]);
 	const instanceIds = Object.fromEntries(instanceRows.map(row => [row.name, Number(row.id)]));
+	const instanceRefs = {};
 	for (const [instance, fields] of Object.entries(desired.instances || {})) {
 		const match = matchInstance(instance, fields?.[INSTANCE_ID_FIELD], instanceRows);
 		if (match.error) { matchErrors[instance] = match.error; continue; }
+		instanceRefs[instance] = Number(match.row.id);
 		instances[instance] = parseConfigList(transport.ctl("instance", "config", "list", match.rename ? String(match.row.id) : instance));
 		if (match.rename) renames[instance] = match.rename;
 	}
@@ -292,7 +330,8 @@ export function readLive(transport, desired) {
 	for (const host of Object.keys(desired.hosts || {})) {
 		if (connected.has(host)) hosts[host] = parseConfigList(transport.ctl("host", "config", "list", host));
 	}
-	return { packs, packDetails, mods, modSha1, controller, instances, instanceIds, renames, matchErrors, hosts };
+	const gateways = desired.gatewayLinks !== undefined ? JSON.parse(transport.ctl("surface-export", "gateways").trim().split(/\r?\n/).at(-1)) : undefined;
+	return { packs, packDetails, mods, modSha1, controller, instances, instanceIds, instanceRefs, renames, matchErrors, hosts, gateways };
 }
 
 function printPlan(result, out) {

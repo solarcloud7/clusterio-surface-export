@@ -182,7 +182,7 @@ assert(#aquilo.other_servers == 1 and aquilo.other_servers[1].name == "Omega")
 print("PASS a planet on another server that this force has not researched waits")
 
 local pelagos = planets.pelagos
-assert(pelagos.here == false and #pelagos.other_servers == 0 and pelagos.status == "nowhere" and pelagos.reason == "no server has this planet")
+assert(pelagos.here == false and #pelagos.other_servers == 0 and pelagos.status == "nowhere" and pelagos.reason == "no linked server has this planet")
 print("PASS a planet no server has is nowhere")
 
 local trench = planets.trench
@@ -229,7 +229,7 @@ plain(result, "result")
 assert(result.policy_applied == true and result.directory_present == false and #result.planets == #names and #result.gateway_targets == 0)
 for _, entry in ipairs(result.planets) do assert(#entry.other_servers == 0, entry.planet .. " lists servers without a directory") end
 planets = by_planet(result)
-assert(planets.vulcanus.status == "unknown" and planets.vulcanus.reason == "no server has this planet" and planets.vulcanus.target == nil)
+assert(planets.vulcanus.status == "unknown" and planets.vulcanus.reason == "no linked server has this planet" and planets.vulcanus.target == nil)
 assert(planets.pelagos.status == "unknown" and planets.nauvis.status == "here" and planets.gleba.status == "here_not_researched")
 print("PASS without a Gateway directory a planet this server lacks is unknown and the result says so")
 

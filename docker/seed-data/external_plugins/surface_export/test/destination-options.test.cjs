@@ -29,3 +29,14 @@ test("a selected destination becomes unavailable on disconnect, removal, or miss
 		assert.equal(canSelectDestination(destinationOptions(updated), 3), false);
 	}
 });
+
+test("with the gateway links known, a transfer offers only linked servers and labels the rest", () => {
+	const links = [[1, 3], [2, 4]];
+	const transfers = destinationOptions(tree, 1, links);
+	assert.deepEqual(transfers.map(option => [option.label, option.disabled]),
+		[["Available", false], ["Disconnected (not linked)", true], ["Stopped (not linked)", true]]);
+	assert.equal(canSelectDestination(transfers, 3), true);
+	assert.equal(canSelectDestination(destinationOptions(tree, 3, links), 1), true, "a link works in both directions");
+	assert.equal(canSelectDestination(destinationOptions(tree, 1, []), 3), false, "without links no server is offered");
+	assert.deepEqual(destinationOptions(tree, 1), destinationOptions(tree).filter(option => option.value !== 1), "unknown links are not treated as none");
+});

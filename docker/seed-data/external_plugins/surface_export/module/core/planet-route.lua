@@ -32,7 +32,7 @@ function PlanetRoute.resolve(force, record)
 	local planet = type(record) == "table" and not record.temporary and record.station
 	if not (planet and game.planets[planet] and PlanetPolicy.is_disabled(planet)) then return nil end
 	local owners = PlanetRoute.owners(planet)
-	if #owners == 0 then return planet, nil, "no server has this planet" end
+	if #owners == 0 then return planet, nil, "no linked server has this planet" end
 	if #owners > 1 then return planet, nil, "more than one server has this planet" end
 	if not PlanetPolicy.available_elsewhere(force, planet) then return planet, nil, "it is not researched" end
 	if not owners[1].online then return planet, nil, tostring(owners[1].instanceName) .. " is offline" end

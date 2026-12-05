@@ -6,6 +6,7 @@ import { usePlanetOptions } from "./icons.js";
 import { destinationOptions, canSelectDestination } from "../shared/destination-options.js";
 import { getErrorMessage, getProp } from "./utils.js";
 import type { PlatformActionSource } from "./platform-actions.js";
+import type { GatewayLinkPair } from "../shared/gateway-links.js";
 import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import gatewayArt from "./gateway/assets/gateway-hub-128.png";
 import "./transfer-modal.css";
@@ -16,9 +17,10 @@ type TransferModalProps = {
 	onClose: () => void;
 	plugin: SurfaceExportPlugin;
 	state: SurfaceExportState;
+	links?: readonly GatewayLinkPair[];
 };
 
-export default function TransferModal({ source, presetTargetInstanceId = null, onClose, plugin, state }: TransferModalProps) {
+export default function TransferModal({ source, presetTargetInstanceId = null, onClose, plugin, state, links }: TransferModalProps) {
 	const [targetInstanceId, setTargetInstanceId] = useState<number | null>(null);
 	const [targetPlanet, setTargetPlanet] = useState<string | null>(null);
 	const [pendingSources, setPendingSources] = useState<Set<string>>(new Set());
@@ -33,8 +35,8 @@ export default function TransferModal({ source, presetTargetInstanceId = null, o
 		setTargetPlanet(null);
 	}, [source?.instanceId, source?.platformIndex, presetTargetInstanceId]);
 
-	const instanceOptions = useMemo(() => source ? destinationOptions(state.tree, source.instanceId) : [],
-		[state.tree, source?.instanceId]);
+	const instanceOptions = useMemo(() => source ? destinationOptions(state.tree, source.instanceId, links) : [],
+		[state.tree, source?.instanceId, links]);
 	const targetAvailable = canSelectDestination(instanceOptions, targetInstanceId);
 
 	async function handleSubmit() {

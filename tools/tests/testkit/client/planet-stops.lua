@@ -630,7 +630,7 @@ local function panel_frame(player, position)
 	local frame = player.gui.relative.add{type = "frame", name = "planet_stops_panel_" .. position, caption = "Cluster route (" .. position .. ")", direction = "vertical",
 		anchor = {gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position[position]}}
 	frame.style.width = 280
-	for _, text in ipairs({"1  Nauvis    here", "2  Vulcanus  -> Beta, online", "3  Gleba     -> Delta, offline", "4  Aquilo    no server has this planet"}) do
+	for _, text in ipairs({"1  Nauvis    here", "2  Vulcanus  -> Beta, online", "3  Gleba     -> Delta, offline", "4  Aquilo    no linked server has this planet"}) do
 		frame.add{type = "label", caption = text}
 	end
 	frame.add{type = "button", caption = "+ Add planet"}
