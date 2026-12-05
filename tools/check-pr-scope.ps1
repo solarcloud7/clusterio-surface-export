@@ -1,11 +1,14 @@
-# requires: git with a fetchable origin remote; without -Base, gh for the current branch's open pull request (its base
-#           is used; with no gh, no pull request or a merged or closed one, the base is main)
+# requires: git with a fetchable origin remote; without -Base, an installed and authenticated gh that can reach GitHub
+#           for the current branch's open pull request (its base is used; with no pull request or a merged or closed
+#           one, the base is main)
 # produces: git fetch --prune origin (stale remote-tracking refs are deleted), then the base and where it came from,
 #           HEAD, local and origin base commits, merge base, whether the plugin package-lock.json differs, and the
 #           commits and diff stat against origin/<base>; exit 0 when origin/<base> is an ancestor of HEAD, 1 when it is
-#           not, 2 on a git error, a base missing on origin, unparsable gh JSON or a failed package-lock.json diff
+#           not, 2 on a git error, a base missing on origin or a failed package-lock.json diff, 3 when gh is missing,
+#           fails for any reason other than "no pull requests found for branch", or exits 0 without JSON naming a pull
+#           request's number and state (and base, when open) (rerun with -Base)
 # does not: rebase, merge or push, judge which listed files are unrelated to the change, look at uncommitted work, or
-#           tell a failed gh call from a branch with no pull request (both fall back to main)
+#           call gh when -Base is given
 [CmdletBinding()]
 param([string]$Base)
 
@@ -36,11 +39,23 @@ function Resolve-OptionalCommit {
 }
 
 function Resolve-PullRequestBase {
-    # Deliberately quiet: existence probe for the optional GitHub CLI; without it the base is main.
-    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { return 'main', 'default; gh is not installed' }
+    # Deliberately quiet: existence probe for the GitHub CLI; without it the pull request is unknown and the caller stops.
+    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { return $null, 'gh is not installed' }
     $output = & gh pr view --json 'number,baseRefName,state' 2>&1
-    if ($LASTEXITCODE -ne 0) { return 'main', "default; gh found no pull request for this branch: $(($output -join ' ').Trim())" }
-    $pullRequest = (@($output | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n") | ConvertFrom-Json
+    $ghExit = $LASTEXITCODE
+    $text = ($output -join ' ').Trim()
+    if ($ghExit -ne 0) {
+        if ($text -match '^no pull requests found for branch ') { return 'main', "default; gh found no pull request for this branch: $text" }
+        return $null, "gh pr view failed with exit ${ghExit}: $(if ($text) { $text } else { '(no output)' })"
+    }
+    $json = (@($output | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n").Trim()
+    $shown = if ($json) { $json } else { '(no output)' }
+    try { $pullRequest = $json | ConvertFrom-Json }
+    catch { return $null, "gh pr view exited 0 with output that is not JSON ($($_.Exception.Message)): $shown" }
+    if ($pullRequest -isnot [pscustomobject] -or -not $pullRequest.state -or $null -eq $pullRequest.number -or
+        ($pullRequest.state -eq 'OPEN' -and -not $pullRequest.baseRefName)) {
+        return $null, "gh pr view exited 0 without a pull request number, state and open base: $shown"
+    }
     if ($pullRequest.state -ne 'OPEN') { return 'main', "default; pull request #$($pullRequest.number) is $($pullRequest.state)" }
     return $pullRequest.baseRefName, "pull request #$($pullRequest.number)"
 }
@@ -50,7 +65,13 @@ try {
     Invoke-GitCapture @('-C', $repository, 'fetch', '--prune', 'origin') | Out-Null
 
     $baseSource = 'given with -Base'
-    if (-not $Base) { $Base, $baseSource = Resolve-PullRequestBase }
+    if (-not $Base) {
+        $Base, $baseSource = Resolve-PullRequestBase
+        if (-not $Base) {
+            [Console]::Error.WriteLine("Scope check: ERROR - could not ask GitHub ($baseSource), so this branch's pull request base is unknown. Pass -Base <branch> to compare with a known base without asking GitHub.")
+            exit 3
+        }
+    }
     $Base = $Base -replace '^origin/', ''
     $originBase = "origin/$Base"
 

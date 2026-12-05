@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// requires: an 8-bit RGBA non-interlaced PNG whose width and height divide by the factor, an output path, and optionally --factor=N (default 8); --verify needs the gateway mod's starmap-gateway-<colour>.png and gateway-<colour>.png icon pairs
-// produces: the PNG reduced by an alpha-weighted box average at the output path; --verify compares each committed icon with a fresh downscale of its source and exits 1 above a channel difference of 8/255 or on a missing pair
-// does not: read other PNG formats, accept the factor as a separate argument (only --factor=N), or rewrite the committed icons during --verify
+// requires: an 8-bit RGBA non-interlaced PNG whose width and height divide by the factor, an output path, and optionally --factor N or --factor=N (an integer >= 2, default 8); --verify, given alone, needs the gateway mod's starmap-gateway-<colour>.png and gateway-<colour>.png icon pairs
+// produces: the PNG reduced by an alpha-weighted box average at the output path; --verify compares each committed icon with a fresh downscale of its source and exits 1 above a channel difference of 8/255 or on a missing pair; a usage error and exit 2 for an unknown option, a missing or non-integer factor, a factor below 2, a wrong number of paths or --verify with other arguments
+// does not: read other PNG formats, accept a path beginning with - (it is read as an option), write anything after a usage error, or rewrite the committed icons during --verify
 
 import fs from "node:fs";
 import path from "node:path";
@@ -259,21 +259,48 @@ function verify() {
 }
 
 
+function usage(problem) {
+	if (problem) {
+		console.error(problem);
+	}
+	console.error("usage: downscale-icon.mjs <input.png> <output.png> [--factor N | --factor=N]");
+	console.error("       downscale-icon.mjs --verify");
+	return 2;
+}
+
 function main(argv) {
-	if (argv.includes("--verify")) {
+	const positional = [];
+	let factorText = null;
+	let verifyRequested = false;
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
+		if (arg === "--verify") {
+			verifyRequested = true;
+		} else if (arg === "--factor") {
+			if (i + 1 >= argv.length) {
+				return usage("--factor needs a value");
+			}
+			factorText = argv[++i];
+		} else if (arg.startsWith("--factor=")) {
+			factorText = arg.slice("--factor=".length);
+		} else if (arg.startsWith("-")) {
+			return usage(`unknown option ${arg}`);
+		} else {
+			positional.push(arg);
+		}
+	}
+	if (verifyRequested) {
+		if (positional.length || factorText !== null) {
+			return usage("--verify takes no other arguments");
+		}
 		return verify();
 	}
-	const positional = argv.filter(arg => !arg.startsWith("--"));
 	if (positional.length !== 2) {
-		console.error("usage: downscale-icon.mjs <input.png> <output.png> [--factor 8]");
-		console.error("       downscale-icon.mjs --verify");
-		return 2;
+		return usage();
 	}
-	const factorArg = argv.find(arg => arg.startsWith("--factor="));
-	const factor = factorArg ? Number(factorArg.slice("--factor=".length)) : 8;
-	if (!Number.isInteger(factor) || factor < 2) {
-		console.error(`--factor must be an integer >= 2 (got ${factor})`);
-		return 2;
+	const factor = factorText === null ? 8 : Number(factorText);
+	if (factorText !== null && (!/^\d+$/.test(factorText) || factor < 2)) {
+		return usage(`--factor must be an integer >= 2 (got ${JSON.stringify(factorText)})`);
 	}
 
 	const [input, output] = positional;

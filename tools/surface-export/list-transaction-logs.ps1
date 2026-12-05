@@ -2,31 +2,35 @@
 # requires: Docker and the surface-export-controller container holding the transaction-log store named in
 #           tools/shared/cluster-paths.json
 # produces: one line per stored transfer with start time, platform, source and destination, status, duration and transfer
-#           id, followed by its stored error
-# does not: stop at the ten transfers its banner names (it prints every stored entry), tell an unreadable store from an
-#           empty one (both exit 0), or change the store
+#           id, followed by its stored error, under a banner naming how many it lists (every stored entry); exit 0 for
+#           a readable store that is a JSON array (an empty file counts as an empty one) and for a running controller
+#           whose store file does not exist, reported in its own words; exit 1 when docker cannot reach the controller
+#           or read the file, or the file is not strictly valid JSON with an array at the top level (truncated, an
+#           object, null)
+# does not: limit how many stored transfers it prints, or change the store
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "`n=== Available Transaction Logs ===" -ForegroundColor Cyan
-Write-Host "Showing up to last 10 transfers`n" -ForegroundColor Yellow
 
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
 try {
-    $logs = Get-TransactionLogStore
+    $store = Get-TransactionLogStore
 
-    if ($null -eq $logs) {
-        Write-Host "No transaction logs found yet." -ForegroundColor Yellow
+    if (-not $store.FilePresent) {
+        Write-Host "No transaction logs yet: the store file does not exist at $($store.Path) in $($store.Container); the controller creates it when it records its first transfer." -ForegroundColor Yellow
         exit 0
     }
 
+    $logs = @($store.Logs)
     if ($logs.Count -eq 0) {
-        Write-Host "No transaction logs found." -ForegroundColor Yellow
+        Write-Host "No transaction logs: the store file $($store.Path) holds 0 stored transfers." -ForegroundColor Yellow
         exit 0
     }
 
-    Write-Host "Found $($logs.Count) transaction logs:`n" -ForegroundColor Green
+    $count = $logs.Count
+    Write-Host "Showing all $count stored transfer$(if ($count -ne 1) { 's' }):`n" -ForegroundColor Green
 
     $logs | ForEach-Object {
         $info = $_.transferInfo

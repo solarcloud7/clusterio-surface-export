@@ -168,6 +168,9 @@ function Start-InstanceWithDeadline {
     throw "instance start $InstanceId$(if ($Save) { " --save $Save" }) did not return within ${StartTimeoutSec}s twice; the instance was left as it is. $($diagnoses -join ' ') Nothing was deleted."
 }
 
+$script:StoreFileAbsentExit = 3
+$script:StoreFileAbsentProbeScript = 'test -e "$1" || exit 3'
+
 function Get-TransactionLogStore {
     param(
         [string]$Container,
@@ -185,19 +188,33 @@ function Get-TransactionLogStore {
         if (-not $StorePath) { $StorePath = "/clusterio/data/database/surface_export_transaction_logs.json" }
     }
 
+    $result = [pscustomobject]@{ Container = $Container; Path = $StorePath; FilePresent = $false; Logs = @() }
+
+    $null = docker exec $Container sh -c $script:StoreFileAbsentProbeScript sh $StorePath
+    $probeExit = $LASTEXITCODE
+    if ($probeExit -eq $script:StoreFileAbsentExit) { return $result }
+    if ($probeExit -ne 0) {
+        throw "Could not look for $StorePath in $Container (docker exec exit $probeExit; docker's message is above)."
+    }
+    $result.FilePresent = $true
+
     $raw = docker exec $Container cat $StorePath
-    if ($LASTEXITCODE -ne 0) { return $null }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not read $StorePath in $Container (docker exec exit $LASTEXITCODE; docker's message is above)."
+    }
 
     $json = ($raw -join "`n").Trim()
-    if ([string]::IsNullOrWhiteSpace($json)) { return @() }
+    if ([string]::IsNullOrWhiteSpace($json)) { return $result }
 
-    try {
-        return $json | ConvertFrom-Json
-    } catch {
-        Write-Host "Failed to parse the transaction log store ($StorePath). Content preview:" -ForegroundColor Red
-        Write-Host ($json.Substring(0, [Math]::Min(400, $json.Length))) -ForegroundColor Gray
-        throw
+    # Deliberately quiet: Test-Json's parse error is captured in $jsonErrors and rethrown below with the store's address.
+    $valid = Test-Json -Json $json -ErrorAction SilentlyContinue -ErrorVariable jsonErrors
+    $reason = if (-not $valid) { "$(@($jsonErrors)[0])".Trim().TrimEnd('.') } elseif (-not $json.StartsWith('[')) { 'the top level is not an array' }
+    if ($reason) {
+        $preview = $json.Substring(0, [Math]::Min(200, $json.Length))
+        throw "The transaction log store at $StorePath in $Container is not a JSON array ($reason; $($json.Length) characters, starting: $preview)"
     }
+    $result.Logs = @($json | ConvertFrom-Json)
+    return $result
 }
 
 function Sync-ControllerWebBundle {

@@ -18,21 +18,29 @@ function run(t, overrides = {}) {
 	const calls = path.join(root, "calls.jsonl");
 	writeFileSync(config, JSON.stringify({ root, head: "a".repeat(40), local: "b".repeat(40),
 		origin: "c".repeat(40), lockExit: 0, ancestorExit: 0, fetchExit: 0, base: "main", pr: null, prState: "OPEN", baseArg: null,
-		originMissing: false, ...overrides }));
+		originMissing: false, ghError: null, ghMissing: false, ghOutput: null, ...overrides }));
 	const command = `
 $global:scopeResponses = Get-Content -LiteralPath $env:SCOPE_RESPONSES -Raw | ConvertFrom-Json
 $global:scopeFetched = $false
+if ($global:scopeResponses.ghMissing) { $env:PATH = '' } else {
 function global:gh {
  ConvertTo-Json -InputObject (@('gh') + @($args)) -Compress | Add-Content -LiteralPath $env:SCOPE_CALLS
  if (-not $global:scopeFetched) { throw 'pull request base was read before fetching origin' }
  if (($args -join ' ') -ne 'pr view --json number,baseRefName,state') { throw "unexpected gh call: $args" }
- if ($global:scopeResponses.pr) {
+ if ($null -ne $global:scopeResponses.ghError) {
+  $global:LASTEXITCODE = 1
+  $global:scopeResponses.ghError
+ } elseif ($null -ne $global:scopeResponses.ghOutput) {
+  $global:LASTEXITCODE = 0
+  if ($global:scopeResponses.ghOutput) { $global:scopeResponses.ghOutput }
+ } elseif ($global:scopeResponses.pr) {
   $global:LASTEXITCODE = 0
   ConvertTo-Json -InputObject @{ number = 7; baseRefName = $global:scopeResponses.pr; state = $global:scopeResponses.prState } -Compress
  } else {
   $global:LASTEXITCODE = 1
   'no pull requests found for branch "fixture"'
  }
+}
 }
 function global:git {
  $arguments = @($args)
@@ -124,6 +132,41 @@ test("an explicit base wins over the pull request and skips the GitHub lookup", 
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	assert.match(result.stdout, /Base:\s+origin\/release \(given with -Base\)/);
 	assert.equal(result.calls.filter(call => call[0] === "gh").length, 0);
+});
+
+test("a failed GitHub lookup stops with exit 3 instead of comparing with main", { skip: toolSkip }, t => {
+	for (const ghError of ["HTTP 401: Bad credentials (https://api.github.com/graphql)",
+		"error connecting to api.github.com", "API rate limit exceeded", ""]) {
+		const result = run(t, { ghError });
+		assert.equal(result.status, 3, result.stderr || result.stdout);
+		assert.match(result.stderr, /Scope check: ERROR - could not ask GitHub/);
+		assert.match(result.stderr, /-Base <branch>/);
+		if (ghError) assert.ok(result.stderr.includes(ghError), result.stderr);
+		assert.doesNotMatch(result.stdout, /Scope check: PASS|Base:/);
+		assert.deepEqual(result.calls.at(-1), ["gh", "pr", "view", "--json", "number,baseRefName,state"]);
+	}
+});
+
+test("a gh answer that names no pull request stops with exit 3 instead of comparing with main", { skip: toolSkip }, t => {
+	for (const ghOutput of ["", "null", "{", "[]", "{}", '{"number":7}', '{"number":7,"state":"OPEN"}']) {
+		const result = run(t, { ghOutput });
+		assert.equal(result.status, 3, `${JSON.stringify(ghOutput)}: ${result.stderr || result.stdout}`);
+		assert.match(result.stderr, /Scope check: ERROR - could not ask GitHub[\s\S]*-Base <branch>/);
+		assert.doesNotMatch(result.stdout, /Scope check: PASS|Base:/);
+		assert.deepEqual(result.calls.at(-1), ["gh", "pr", "view", "--json", "number,baseRefName,state"]);
+	}
+});
+
+test("a missing gh stops with exit 3 unless -Base is given", { skip: toolSkip }, t => {
+	const missing = run(t, { ghMissing: true });
+	assert.equal(missing.status, 3, missing.stderr || missing.stdout);
+	assert.match(missing.stderr, /could not ask GitHub \(gh is not installed\)[\s\S]*-Base <branch>/);
+	assert.doesNotMatch(missing.stdout, /Scope check: PASS/);
+
+	const offline = run(t, { ghMissing: true, baseArg: "main" });
+	assert.equal(offline.status, 0, offline.stderr || offline.stdout);
+	assert.match(offline.stdout, /Base:\s+origin\/main \(given with -Base\)/);
+	assert.equal(offline.calls.filter(call => call[0] === "gh").length, 0);
 });
 
 test("scope check exits 2 when the base is missing on origin", { skip: toolSkip }, t => {

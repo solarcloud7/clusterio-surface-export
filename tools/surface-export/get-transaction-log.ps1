@@ -2,9 +2,12 @@
 # requires: Docker and the surface-export-controller container holding the transaction-log store named in
 #           tools/shared/cluster-paths.json
 # produces: one transfer's information and event timeline (metrics, payload, phase timing, import counts and errors) for
-#           -TransferId, by default the latest stored transfer; for an unknown id, the stored ids and exit 1
-# does not: tell an unreadable store from an empty one (both report no logs and exit 0), change the store, or turn the
-#           import tick span into elapsed time
+#           -TransferId, by default the latest stored transfer; for an unknown id, the stored ids and exit 1; for a
+#           readable empty store (an empty file or []), a no-logs message and exit 0; for a running controller whose
+#           store file does not exist, exit 0 by default and exit 1 for a named -TransferId, saying the file is absent;
+#           exit 1 when docker cannot reach the controller or read the file, or the file is not strictly valid JSON with
+#           an array at the top level (truncated, an object, null)
+# does not: change the store, or turn the import tick span into elapsed time
 
 param(
     [Parameter(Mandatory=$false)]
@@ -23,15 +26,21 @@ if ($TransferId -eq "latest") {
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
 try {
-    $allLogs = Get-TransactionLogStore
+    $store = Get-TransactionLogStore
 
-    if ($null -eq $allLogs) {
-        Write-Host "No transaction logs found yet. Transfer a platform first." -ForegroundColor Yellow
+    if (-not $store.FilePresent) {
+        $absent = "the store file does not exist at $($store.Path) in $($store.Container); the controller creates it when it records its first transfer"
+        if ($TransferId -ne "latest") {
+            Write-Host "Error: Transfer ID not found: $TransferId ($absent)." -ForegroundColor Red
+            exit 1
+        }
+        Write-Host "No transaction logs yet: $absent. Transfer a platform first." -ForegroundColor Yellow
         exit 0
     }
 
-    if (-not $allLogs -or $allLogs.Count -eq 0) {
-        Write-Host "No transaction logs available yet." -ForegroundColor Yellow
+    $allLogs = @($store.Logs)
+    if ($allLogs.Count -eq 0) {
+        Write-Host "No transaction logs: the store file $($store.Path) holds 0 stored transfers." -ForegroundColor Yellow
         exit 0
     }
 
