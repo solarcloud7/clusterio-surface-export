@@ -90,7 +90,8 @@ Otherwise the platform waits with a map alert giving the reason; see
 [travel through an in-game gateway](../users/transfers.md#travel-through-an-in-game-gateway).
 Other servers use an edited planet setting at once, before the restart applies it;
 a platform that arrives for a planet the server does not have yet is held at its
-Gateway with an alert naming the planet.
+Gateway with an alert naming the planet until someone edits its schedule and
+unpauses it.
 
 Players on an unavailable planetary surface are moved near 0,0 on the default
 planet. Occupants of valid platforms remain aboard. New players use the default
