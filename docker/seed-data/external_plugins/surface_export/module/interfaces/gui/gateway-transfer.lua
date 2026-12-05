@@ -291,7 +291,7 @@ function GatewayTransferGui.on_gui_click(event)
 	end
 end
 
-function GatewayTransferGui.start_transfer(platform, force_name, gateway_name, target, initiator)
+function GatewayTransferGui.start_transfer(platform, force_name, gateway_name, target, initiator, route_stop)
 	local gw_now = Gateway.parked_at_gateway(platform)
 	local aboard_players, char_count = Gateway.collect_passengers(platform)
 	local force = game.forces[force_name]
@@ -311,7 +311,7 @@ function GatewayTransferGui.start_transfer(platform, force_name, gateway_name, t
 	end
 	local job_id
 	guard.start_fn = function()
-		local route_portal = Gateway.is_portal(gateway_name) and gateway_name or nil
+		local route_portal = route_stop or (Gateway.is_portal(gateway_name) and gateway_name or nil)
 		local ok, id, err = pcall(TransferTrigger.start, force, platform.index, target.instanceId, target.targetGateway or gateway_name, route_portal)
 		if not ok then
 			log("[Gateway] transfer start raised: " .. tostring(id))

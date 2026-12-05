@@ -25,6 +25,12 @@ local function research_unlocks(force, name)
 	return false
 end
 
+function Policy.available_elsewhere(force, name)
+	local policy = storage.surface_export_planet_policy
+	local prior = policy and policy.previous[force.index] and policy.previous[force.index][name]
+	return (prior ~= nil and prior.unlocked == true) or research_unlocks(force, name)
+end
+
 function Policy.enforce(force)
 	local policy = storage.surface_export_planet_policy
 	if not policy then return end

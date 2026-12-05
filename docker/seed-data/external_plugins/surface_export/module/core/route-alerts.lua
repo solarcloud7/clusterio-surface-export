@@ -67,6 +67,11 @@ function RouteAlerts.raise(platform, kind, icon, reason)
 	send(record, true)
 end
 
+function RouteAlerts.held_icon(platform)
+	local record = records()[key(platform)]
+	return record and record.kind == "held" and record.icon or nil
+end
+
 function RouteAlerts.clear(platform)
 	local k = key(platform)
 	local record = records()[k]

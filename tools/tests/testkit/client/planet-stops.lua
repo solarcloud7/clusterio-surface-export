@@ -510,6 +510,16 @@ local function schedule_tick(player, elapsed)
 		detour.arrived = game.tick
 		write("schedule.jsonl", {label = "detour-arrived", state = state_name(ship), advanced = detour.advanced, schedule = schedule_view(ship)})
 	end
+	if elapsed == 1000 then
+		attempt("hub-insert-temporary-hub-while-at-hub", ship, function(schedule)
+			local index = schedule.current
+			schedule.add_record{station = HUB, temporary = true, index = {schedule_index = index}}
+			schedule.go_to_station(index)
+			return index
+		end)
+	elseif elapsed == 1001 or elapsed == 1030 then
+		write("schedule.jsonl", {label = "hub-after-insert", state = state_name(ship), paused = ship.paused, schedule = schedule_view(ship)})
+	end
 	if elapsed == 100 then
 		attempt("tags-set", tags, function(schedule) schedule.set_records({tagged(HUB, 111), {station = "nauvis"}, tagged(HUB, 222)}) end)
 	elseif elapsed == 110 then
@@ -613,8 +623,11 @@ local function overlay_tick(player, elapsed)
 end
 
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
+	local schedule = event.platform.get_schedule()
+	local record = schedule and schedule.get_record{schedule_index = schedule.current}
 	write("state-events.jsonl", {platform = event.platform.name, old_state = event.old_state, state = state_name(event.platform),
-		location = event.platform.space_location and event.platform.space_location.name})
+		location = event.platform.space_location and event.platform.space_location.name, current = schedule and schedule.current,
+		current_station = record and record.station, current_temporary = record and record.temporary or false, paused = event.platform.paused})
 end)
 
 script.on_event(defines.events.on_tick, function()

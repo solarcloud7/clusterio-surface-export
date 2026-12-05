@@ -10,6 +10,7 @@ local GatewayTransferGui = require("modules/surface_export/interfaces/gui/gatewa
 local SelectionLab = require("modules/surface_export/interfaces/gui/selection-lab")
 local Gateway = require("modules/surface_export/core/gateway")
 local GatewayRoute = require("modules/surface_export/core/gateway-route")
+local PlanetRoute = require("modules/surface_export/core/planet-route")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 RouteAlerts.sender = function(payload)
 	if clusterio_api and clusterio_api.send_json then clusterio_api.send_json("surface_route_alert", payload) end
@@ -120,7 +121,10 @@ SurfaceExportModule.events = {
 		SourceRecovery.surface_created(event.surface_index)
 		for _, force in pairs(game.forces) do PlanetPolicy.enforce(force) end
 	end,
-	[e.on_research_finished] = function(event) PlanetPolicy.enforce(event.research.force) end,
+	[e.on_research_finished] = function(event)
+		PlanetPolicy.enforce(event.research.force)
+		GameUtils.pcall_warn("[Gateway] planet route recheck", PlanetRoute.recheck)
+	end,
 	[e.on_technology_effects_reset] = function(event) PlanetPolicy.enforce(event.force) end,
 	[e.on_force_created] = function(event)
 		PlanetPolicy.enforce(event.force)
@@ -170,7 +174,9 @@ SurfaceExportModule.events = {
 		if platform.state == sps.on_the_path then
 			GameUtils.pcall_warn("[Gateway] route alert clear", function() RouteAlerts.clear(platform) end)
 		elseif platform.state == sps.no_path then
-			GameUtils.pcall_warn("[Gateway] route no_path alert", function() GatewayRoute.on_no_path(platform) end)
+			GameUtils.pcall_warn("[Gateway] route no_path alert", function()
+				if not PlanetRoute.on_no_path(platform) then GatewayRoute.on_no_path(platform) end
+			end)
 		end
 
 		storage.platform_flight_data = storage.platform_flight_data or {}
@@ -203,7 +209,10 @@ SurfaceExportModule.events = {
 		elseif platform.state == sps.waiting_at_station then
 			storage.platform_flight_data[platform.name] = nil
 
-			local route_ok, routed = pcall(GatewayRoute.on_arrival, platform, GatewayTransferGui.start_transfer)
+			local route_ok, routed = pcall(function()
+				return PlanetRoute.on_arrival(platform, GatewayTransferGui.start_transfer)
+					or GatewayRoute.on_arrival(platform, GatewayTransferGui.start_transfer)
+			end)
 			if not route_ok then
 				log("[Gateway] route arrival failed; offering the manual chooser: " .. tostring(routed))
 				routed = false

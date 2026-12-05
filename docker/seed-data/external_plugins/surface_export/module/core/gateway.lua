@@ -347,6 +347,11 @@ function Gateway.route_schedule(park_target, schedule_payload, route_portal)
 	if not (park_target and Gateway.is_gateway(park_target) and schedule_payload) then
 		return schedule_payload, false
 	end
+	if route_portal ~= nil and prototypes.space_location[route_portal] and not Gateway.is_gateway(route_portal) then
+		local stripped = Gateway.strip_gateway_records(schedule_payload) or schedule_payload
+		local record = (stripped.records or {})[stripped.current]
+		return stripped, type(record) == "table" and record.station == route_portal
+	end
 	if route_portal ~= nil and not Gateway.is_portal(route_portal) then
 		log(string.format("[Gateway] Ignoring route_portal '%s' — not a coloured portal on this instance", tostring(route_portal)))
 		route_portal = nil
