@@ -44,9 +44,11 @@ function ClusterRoute.rows(platform)
 	if not schedule then return rows end
 	local current = schedule.current
 	for index, record in pairs(schedule.get_records() or {}) do
-		local row = ClusterRoute.describe(platform.force, record)
-		row.index, row.station, row.current = index, record.station, index == current
-		rows[#rows + 1] = row
+		if type(record.station) == "string" then
+			local row = ClusterRoute.describe(platform.force, record)
+			row.index, row.station, row.current = index, record.station, index == current
+			rows[#rows + 1] = row
+		end
 	end
 	return rows
 end
@@ -158,7 +160,7 @@ local function fill(frame, rows, choices, owned)
 			caption = {"", "[img=", sprite(choice.planet), "] ", label(choice.planet)}}
 		button.style.horizontally_stretchable = true
 		button.style.horizontal_align = "left"
-		local status = list.add{type = "label", caption = (choice.kind == "routed" or #choice.servers == 1 and choice.text:find(choice.servers[1], 1, true))
+		local status = list.add{type = "label", caption = (choice.kind == "routed" or #choice.servers == 1 and choice.text == choice.servers[1] .. " is offline")
 			and choice.text or table.concat(choice.servers, ", ") .. ": " .. choice.text}
 		status.style.font_color = choice.color
 		status.style.single_line = false
@@ -172,7 +174,7 @@ function ClusterRoute.close(player)
 	if frame then frame.destroy() end
 end
 
-function ClusterRoute.refresh(player)
+local function render(player)
 	if not (player and player.valid) then return end
 	local platform = ClusterRoute.platform_for(player)
 	if not platform then return ClusterRoute.close(player) end
@@ -193,6 +195,11 @@ function ClusterRoute.refresh(player)
 	if frame.tags.signature == wanted then return end
 	fill(frame, rows, choices, owned)
 	frame.tags = {signature = wanted}
+end
+
+function ClusterRoute.refresh(player)
+	local ok, err = pcall(render, player)
+	if not ok then log("[Gateway] Cluster route panel: " .. tostring(err)) end
 end
 
 function ClusterRoute.on_gui_opened(event)

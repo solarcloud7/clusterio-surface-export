@@ -160,5 +160,32 @@
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
+	},
+	{
+		"name": "a record without a station is not a row",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif type(record.station) == \"string\" then\n",
+		"replace": "\t\tif true then\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a rendering error does not reach the event loop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tlocal ok, err = pcall(render, player)\n",
+		"replace": "\tlocal ok, err = true, render(player)\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "only an offline reason drops the server prefix",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "choice.text == choice.servers[1] .. \" is offline\")",
+		"replace": "choice.text:find(choice.servers[1], 1, true))",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
 	}
 ]

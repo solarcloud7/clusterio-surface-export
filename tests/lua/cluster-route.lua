@@ -133,6 +133,11 @@ local ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"},
 local rows = Route.rows(ship)
 assert(#rows == 3 and rows[1].station == "nauvis" and rows[2].kind == "detour" and rows[3].kind == "routed")
 assert(rows[3].current and not rows[1].current and rows[3].index == 3)
+ship.records[4] = {rail = {}}
+ship.records[5] = {station = "fulgora"}
+rows = Route.rows(ship)
+assert(#rows == 4 and rows[4].station == "fulgora" and rows[4].index == 5, "a record without a station is left out and the numbering follows the schedule")
+ship.records[4], ship.records[5] = nil, nil
 
 local choices = Route.choices(force)
 assert(#choices == 4, "only planets this server lacks are offered, a target without planets is tolerated")
@@ -231,6 +236,16 @@ Route.on_gui_opened{player_index = 1}
 assert(who.gui.relative[FRAME] ~= nil, "opening the hub shows the panel")
 Route.on_gui_opened{player_index = 9}
 Route.on_gui_closed{player_index = 9}
+
+configure({server(7, "search", true, {"aquilo"}), server(2, "Sigma", false, {"vulcanus"})})
+who = player(platform({"nauvis", "vulcanus"}, 1).hub)
+Route.refresh(who)
+assert(captioned(who.gui.relative[FRAME], "search: it is not researched"), "only an offline reason stands without its server")
+assert(captioned(who.gui.relative[FRAME], "Sigma is offline") and not captioned(who.gui.relative[FRAME], "Sigma: Sigma is offline"))
+local broken = player(platform({"nauvis", "vulcanus"}, 1).hub)
+broken.gui.relative.add = function() error("style member missing") end
+Route.refresh(broken)
+assert(logged[#logged]:find("Cluster route panel", 1, true) and logged[#logged]:find("style member missing", 1, true), "a rendering error is logged, not raised")
 
 configure({})
 local plain = platform({"nauvis"}, 1)
