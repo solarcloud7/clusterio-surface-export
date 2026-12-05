@@ -12,30 +12,33 @@ local function servers_of(name)
 	return servers
 end
 
-local function status_of(force, name, servers)
-	local routed, target, reason = PlanetRoute.resolve(force, {station = name})
-	if not routed then
-		return force.is_space_location_unlocked(name) and "here" or "here_not_researched"
-	end
+local function status_of(force, name, here, servers, directory_present)
+	local planet, target, reason = PlanetRoute.detour(force, {station = name})
+	if here then return planet and "here_not_researched" or "here", nil, reason end
 	if target then return "routed", tostring(target.instanceName) end
+	if not directory_present then return "unknown", nil, reason end
 	return #servers == 0 and "nowhere" or "waiting", nil, reason
 end
 
 function PlanetDirectory.list(force)
+	if not (force and force.valid) then return {error = "no valid force"} end
 	local policy_applied = storage.surface_export_planet_policy ~= nil
+	local directory_present = Gateway.get_gateway_config(Gateway.HUB) ~= nil
 	local names = {}
 	for name in pairs(game.planets) do names[#names + 1] = name end
 	table.sort(names)
 	local planets = {}
 	for _, name in ipairs(names) do
+		local here = not PlanetPolicy.is_disabled(name)
 		local servers = servers_of(name)
-		local status, target, reason = status_of(force, name, servers)
+		local status, target, reason = status_of(force, name, here, servers, directory_present)
 		planets[#planets + 1] = {
 			planet = name,
-			here = not PlanetPolicy.is_disabled(name),
+			hidden = game.planets[name].prototype.hidden == true,
+			here = here,
 			unlocked = force.is_space_location_unlocked(name),
 			default = policy_applied and name == PlanetPolicy.default_planet(),
-			servers = servers,
+			other_servers = servers,
 			status = status,
 			target = target,
 			reason = reason,
@@ -44,7 +47,7 @@ function PlanetDirectory.list(force)
 	return {
 		force = force.name,
 		policy_applied = policy_applied,
-		directory_received = Gateway.get_gateway_config(Gateway.HUB) ~= nil,
+		directory_present = directory_present,
 		planets = planets,
 	}
 end

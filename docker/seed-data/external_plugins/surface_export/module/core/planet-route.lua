@@ -35,6 +35,17 @@ function PlanetRoute.resolve(force, record)
 	return planet, owners[1]
 end
 
+function PlanetRoute.detour(force, record)
+	local planet, target, reason = PlanetRoute.resolve(force, record)
+	if not planet then
+		local here = type(record) == "table" and not record.temporary and record.station
+		if not (here and game.planets[here]) or force.is_space_location_unlocked(here) then return nil end
+		return here, nil, "it is not researched on this server"
+	end
+	if target and not force.is_space_location_unlocked(Gateway.HUB) then return planet, nil, "the Gateway is not available on this server" end
+	return planet, target, reason
+end
+
 local function owned_by_a_transfer(platform)
 	return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
 end
@@ -49,19 +60,10 @@ function PlanetRoute.on_no_path(platform)
 	if not schedule then return false end
 	local index = schedule.current
 	local record = schedule.get_record{schedule_index = index}
-	local planet, target, reason = PlanetRoute.resolve(platform.force, record)
-	if not planet then
-		local here = type(record) == "table" and not record.temporary and record.station
-		if not (here and game.planets[here]) or platform.force.is_space_location_unlocked(here) then return false end
-		unreachable(platform, here, "it is not researched on this server")
-		return true
-	end
+	local planet, target, reason = PlanetRoute.detour(platform.force, record)
+	if not planet then return false end
 	if not target then
 		unreachable(platform, planet, reason)
-		return true
-	end
-	if not platform.force.is_space_location_unlocked(Gateway.HUB) then
-		unreachable(platform, planet, "the Gateway is not available on this server")
 		return true
 	end
 	schedule.add_record{station = Gateway.HUB, temporary = true, index = {schedule_index = index}}

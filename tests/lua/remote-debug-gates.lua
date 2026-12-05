@@ -127,6 +127,7 @@ for _, mode in ipairs({"missing-storage", "missing-config", "missing-flag", fals
     assert(registered.get_test_roster_summary() == "executed", "read-only roster observation was gated")
     assert(registered.lifecycle_leftovers() == "executed", "cleanup observation was gated")
     assert(registered.get_planet_directory() == "executed", "the planet directory observation was gated")
+    assert(registered.get_planet_directory_json() == "json:executed", "the planet directory JSON observation was gated")
 end
 env.storage = {surface_export_config = {debug_mode = true}}
 for _, name in ipairs(test_commands) do

@@ -134,6 +134,7 @@ RemoteInterface.lifecycle_leftovers = lifecycle.lifecycle_leftovers
 RemoteInterface.get_export_json = Base.json_wrap(get_export)
 RemoteInterface.list_exports_json = Base.json_wrap(list_exports)
 RemoteInterface.list_platforms_json = Base.json_wrap(list_platforms)
+RemoteInterface.get_planet_directory_json = Base.json_wrap(get_planet_directory)
 RemoteInterface.get_validation_result_json = Base.json_wrap(get_validation_result)
 
 function RemoteInterface.register()
@@ -154,6 +155,7 @@ function RemoteInterface.register()
     list_exports_json = Base.json_wrap(list_exports),
     list_platforms = list_platforms,
     list_platforms_json = Base.json_wrap(list_platforms),
+    get_planet_directory_json = Base.json_wrap(get_planet_directory),
     clear_old_exports = clear_old_exports,
     
     import_platform_chunk = import_platform_chunk,
