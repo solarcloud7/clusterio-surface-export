@@ -10,27 +10,27 @@ while true; do
 	case "$action" in
 	drag)
 		echo "$(date -u +%FT%TZ) drag $x1,$y1 -> $x2,$y2" >> "$log"
-		xdotool mousemove --sync "$x1" "$y1"
+		xdotool mousemove "$x1" "$y1"
 		sleep 0.1
 		xdotool mousedown 1
 		sleep 0.1
 		i=1
 		while [ "$i" -le 10 ]; do
-			xdotool mousemove --sync $((x1 + (x2 - x1) * i / 10)) $((y1 + (y2 - y1) * i / 10))
+			xdotool mousemove $((x1 + (x2 - x1) * i / 10)) $((y1 + (y2 - y1) * i / 10))
 			sleep 0.06
 			i=$((i + 1))
 		done
 		xdotool mouseup 1
 		sleep 0.1
-		xdotool mousemove --sync 800 20
+		xdotool mousemove 800 20
 		;;
 	click)
 		echo "$(date -u +%FT%TZ) click $x1,$y1" >> "$log"
-		xdotool mousemove --sync "$x1" "$y1"
+		xdotool mousemove "$x1" "$y1"
 		sleep 0.1
 		xdotool click 1
 		sleep 0.1
-		xdotool mousemove --sync 800 20
+		xdotool mousemove 800 20
 		;;
 	capture)
 		case "$x1" in *[!A-Za-z0-9_.-]*|"") echo "bad capture name: $x1" >> "$log"; exit 1 ;; esac
