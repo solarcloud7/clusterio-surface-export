@@ -149,7 +149,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 	const gatewayLinks = new P.GatewayLinks(quiet);
 	await gatewayLinks.change({ link: links, unlink: [] });
 	controller.gatewayConfig = new P.GatewayConfig(controller.controller, quiet,
-		{ isInstanceOnline: id => controller.isInstanceOnline(id), resolveInstanceName: id => `instance-${id}` }, undefined, gatewayLinks);
+		{ isInstanceOnline: id => controller.isInstanceOnline(id), resolveInstanceName: id => `instance-${id}` }, gatewayLinks);
 	controller.orchestrator = new P.TransferOrchestrator(controller, messages);
 	controller.resolver = controller.createResolver({ snapshotWaitMs: 2000, pollMs: 10 });
 
