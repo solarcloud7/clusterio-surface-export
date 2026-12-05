@@ -123,3 +123,16 @@ test("get-transaction-log shows the latest stored transfer", { skip: toolSkip },
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	assert.match(result.stdout, /Platform:\s+platform-1/);
 });
+
+test("the store-file probe exits 0 for a present file and 3 for an absent one", { skip: spawnSync("sh", ["-c", "exit 0"]).status !== 0 }, t => {
+	const source = readFileSync(new URL("../../tools/shared/cluster-utils.ps1", import.meta.url), "utf8");
+	const probe = source.match(/^\$script:StoreFileAbsentProbeScript = '([^']+)'\r?$/m)?.[1];
+	assert.equal(probe, probeCall[4]);
+	assert.match(source, new RegExp(`^\\$script:StoreFileAbsentExit = ${ABSENT_EXIT}\\r?$`, "m"));
+	const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "transaction-log-probe ")));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const present = path.join(root, "store file.json");
+	writeFileSync(present, "[]");
+	assert.equal(spawnSync("sh", ["-c", probe, "sh", present]).status, 0);
+	assert.equal(spawnSync("sh", ["-c", probe, "sh", path.join(root, "absent.json")]).status, ABSENT_EXIT);
+});
