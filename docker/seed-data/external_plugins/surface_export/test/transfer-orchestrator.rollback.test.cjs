@@ -1848,6 +1848,8 @@ function discardHarness(options = {}) {
 	h.plugin.platformStorage.get = () => ({ exportData: withLineage({ platform: { force: "player" }, platform_uid: "uid:source-3" }),
 		exportMetrics: null, platformName: "test-platform", platformIndex: 3, instanceId: 1, size: 123 });
 	h.orch.tryUnlockSource = async (_id, transfer) => { h.calls.unlockRouteTaken++; h.sends.push("unlock"); transfer.sourceRollback = "succeeded"; return null; };
+	h.durable = [];
+	h.plugin.persistPendingTransfers = async id => { h.durable.push({ ...h.plugin.pendingTransfers.get(id), sendsBefore: [...h.sends] }); };
 	return h;
 }
 
@@ -1873,6 +1875,7 @@ test("a FAILURE whose destination discard failed keeps the source locked and the
 	assert.equal(intent?.rollbackPending, true);
 	assert.equal(intent?.destinationCopy, "pending");
 	assert.equal(intent?.sourcePlatformUid, "uid:source-3");
+	assert.equal(h.durable.at(-1)?.destinationCopy, "pending", "the kept lock was not written durably before the verdict settled");
 	assert.equal(transfer.status, "cleanup_failed");
 	assert.match(transfer.error, /'test-platform'/);
 	assert.match(transfer.error, /instance-2 \(2\)/);
@@ -1893,6 +1896,8 @@ test("recovery retries the destination discard and unlocks the source only after
 	h.discardReply = () => ({ success: true });
 	await h.orch.recoverPendingTransfers();
 	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "gate:discard", "unlock"], "the source was unlocked before the discard was confirmed");
+	assert.deepEqual(h.durable.filter(entry => entry.destinationCopy === "discarded").map(entry => entry.sendsBefore),
+		[["GetSourceTransferLockStateRequest", "gate:discard"]], "the confirmed discard was not written durably before the unlock");
 	assert.equal(h.calls.pendingRemoved, transferId);
 	assert.equal(transfer.status, "failed", "a confirmed discard leaves no copy behind");
 	assert.equal(transfer.error, "item mismatch");
@@ -2046,15 +2051,18 @@ test("an administrator retry discards and unlocks only on confirmation, and an i
 	}
 	assert.match((await h.orch.releaseUndiscardedSource("1:unknown", "uid:source-3")).error, /no destination copy awaiting discard/);
 	assert.deepEqual(h.sends, [], "a refused request reached a server");
+	await h.orch.recoverPendingTransfers();
+	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 1);
 	const unconfirmed = await h.orch.releaseUndiscardedSource(transferId, null);
 	assert.equal(unconfirmed.success, false);
 	assert.match(unconfirmed.error, /Destination evacuation not confirmed/);
-	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 0, "an administrator retry spent an automatic attempt");
+	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 1, "an administrator retry spent an automatic attempt");
 	assert.equal(h.calls.unlockRouteTaken, 0);
 	h.discardReply = () => ({ success: true });
 	const confirmed = await h.orch.releaseUndiscardedSource(transferId, null);
 	assert.equal(confirmed.success, true);
-	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "gate:discard", "GetSourceTransferLockStateRequest", "gate:discard", "unlock"]);
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "gate:discard", "GetSourceTransferLockStateRequest", "gate:discard",
+		"GetSourceTransferLockStateRequest", "gate:discard", "unlock"], "the administrator retry waited for the automatic backoff");
 	assert.equal(transfer.status, "failed");
 	assert.equal(h.calls.pendingRemoved, transferId);
 });
