@@ -26,14 +26,15 @@ local CommunityLinks = require("modules/surface_export/interfaces/gui/community-
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 local PassengerArrival = require("modules/surface_export/core/passenger-arrival")
 
-local function refresh_player(event, use_default)
+local function refresh_player(event, use_default, warn)
 	local player = game.get_player(event.player_index)
 	if not player then return end
 	if not PassengerTransit.owns(player) then PlanetPolicy.ensure_player(player, use_default) end
-	GameUtils.pcall_warn("[Surface Export] instance panel button refresh", function() InstancePanel.refresh_button(player) end)
-	GameUtils.pcall_warn("[Surface Export] debug controls refresh", function() DebugControls.refresh(player) end)
-	GameUtils.pcall_warn("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
-	GameUtils.pcall_warn("[Community] links refresh", function() CommunityLinks.refresh(player) end)
+	warn = warn or GameUtils.pcall_warn
+	warn("[Surface Export] instance panel button refresh", function() InstancePanel.refresh_button(player) end)
+	warn("[Surface Export] debug controls refresh", function() DebugControls.refresh(player) end)
+	warn("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
+	warn("[Community] links refresh", function() CommunityLinks.refresh(player) end)
 end
 
 local SurfaceExportModule = {}
@@ -80,13 +81,13 @@ local e = defines.events
 
 SurfaceExportModule.events = {
 	[e.on_tick] = function()
-		GameUtils.pcall_warn("[Gateway] transfer dialog tick", GatewayTransferGui.on_tick)
+		GameUtils.pcall_warn_limited("[Gateway] transfer dialog tick", GatewayTransferGui.on_tick)
 		for _, player in pairs(game.connected_players) do
-			GameUtils.pcall_warn("[Surface Export] instance panel position", function() InstancePanel.refresh_position(player) end)
+			GameUtils.pcall_warn_limited("[Surface Export] instance panel position", function() InstancePanel.refresh_position(player) end)
 		end
 		if game.tick % 10 == 0 then
 			for _, player in pairs(game.connected_players) do
-				GameUtils.pcall_warn("[Surface Export] instance panel refresh", function() InstancePanel.refresh(player) end)
+				GameUtils.pcall_warn_limited("[Surface Export] instance panel refresh", function() InstancePanel.refresh(player) end)
 			end
 		end
 		if game.tick % 600 == 0 then
@@ -94,14 +95,14 @@ SurfaceExportModule.events = {
 		end
 		if game.tick % 60 == 0 then
 			for player_index in pairs(storage.surface_export_pending_arrivals or {}) do
-				if game.get_player(player_index) then refresh_player{player_index = player_index}
+				if game.get_player(player_index) then refresh_player({player_index = player_index}, nil, GameUtils.pcall_warn_limited)
 				else storage.surface_export_pending_arrivals[player_index] = nil end
 			end
-			GameUtils.pcall_warn("[Teleport] arrival announcements", TeleportGui.flush_announcements)
+			GameUtils.pcall_warn_limited("[Teleport] arrival announcements", TeleportGui.flush_announcements)
 			GameUtils.pcall_warn("[Passenger] transit tick", PassengerTransit.on_tick)
 			GameUtils.pcall_warn("[Passenger] arrival tick", PassengerArrival.process_connected)
 			for _, player in pairs(game.connected_players) do
-				GameUtils.pcall_warn("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
+				GameUtils.pcall_warn_limited("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
 				ClusterRoute.refresh(player)
 			end
 		end

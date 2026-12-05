@@ -1,10 +1,10 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 
-local calls, logs, throwing = {}, {}, {}
+local calls, logs, throwing, generation = {}, {}, {}, 0
 local function fn(name)
 	return function()
 		calls[name] = (calls[name] or 0) + 1
-		if throwing[name] then error(name .. " failed") end
+		if throwing[name] then error(name .. " failed #" .. generation) end
 	end
 end
 local function module(prefix, names)
@@ -59,7 +59,7 @@ local display = {
 	"DebugControls.refresh", "CommunityLinks.refresh",
 }
 local function reset(failing)
-	calls, logs, sent, throwing = {}, {}, {}, {}
+	calls, logs, sent, throwing, generation = {}, {}, {}, {}, generation + 1
 	for _, name in ipairs(failing or {}) do throwing[name] = true end
 end
 local function logged(name)
@@ -111,4 +111,61 @@ ok, err = pcall(events.on_player_clicked_gps_tag, {player_index = 1, surface = "
 assert(ok, "a throwing route alert connect prompt escaped the gps handler: " .. tostring(err))
 assert(logged("RouteAlerts.connect_from_gps"), "the connect prompt failure was not logged")
 
+local GameUtils = modules["modules/surface_export/utils/game-utils"]
+local function count_logs(text)
+	local count = 0
+	for _, message in ipairs(logs) do
+		if message:find(text, 1, true) then count = count + 1 end
+	end
+	return count
+end
+
+reset({"InstancePanel.refresh_position"})
+env.storage = {}
+for step = 1, 1000 do
+	env.game.tick = step * 10 + 1
+	ok, err = pcall(events.on_tick)
+	assert(ok, "a repeating display failure escaped on_tick: " .. tostring(err))
+end
+assert(calls["InstancePanel.refresh_position"] == 1000 and calls["AsyncProcessor.process_tick"] == 1000, "a repeating display failure stopped later tick work")
+local repeated = count_logs("InstancePanel.refresh_position failed")
+assert(repeated >= 1 and repeated <= 3, "a display failure on 1000 consecutive ticks wrote " .. repeated .. " log lines")
+throwing = {["AsyncProcessor.process_tick"] = true}
+ok, err = pcall(events.on_tick)
+assert(not ok and tostring(err):find("AsyncProcessor.process_tick failed", 1, true), "the transfer queue failure no longer stops on_tick")
+
+reset({"RouteAlerts.connect_from_gps"})
+for _ = 1, 5 do assert(pcall(events.on_player_clicked_gps_tag, {player_index = 1, surface = "surfexp-server-2"})) end
+assert(count_logs("RouteAlerts.connect_from_gps failed") == 5, "an event-driven display failure was rate limited")
+
+reset()
+for _ = 1, 1000 do GameUtils.pcall_warn("[test] shared", function() error("same", 0) end) end
+assert(#logs == 1000, "the shared pcall_warn must log every failure; it logged " .. #logs .. " of 1000")
+
+reset()
+GameUtils.pcall_warn_limited("[test] repeat", function() error("same", 0) end)
+assert(#logs == 1 and logs[1] == "[test] repeat: same", "the first limited failure was not logged")
+for _ = 2, 1000 do GameUtils.pcall_warn_limited("[test] repeat", function() error("same", 0) end) end
+assert(#logs == 2 and logs[2]:find("1000 failures so far", 1, true), "1000 repeats of one failure wrote " .. #logs .. " log lines")
+
+reset()
+for i = 1, 1000 do GameUtils.pcall_warn_limited("[test] varying", function() error("distinct " .. i, 0) end) end
+assert(#logs > 1 and #logs <= 11, "1000 distinct messages from one context wrote " .. #logs .. " log lines")
+
+reset()
+for _ = 1, 150 do GameUtils.pcall_warn_limited("[test] change", function() error("first", 0) end) end
+assert(#logs == 1, "a steady failure logged more than once in 150 failures")
+GameUtils.pcall_warn_limited("[test] change", function() error("second", 0) end)
+assert(#logs == 2 and logs[2]:find("second", 1, true), "a changed message after a quiet stretch was not logged at once")
+for _ = 1, 99 do GameUtils.pcall_warn_limited("[test] change", function() error("third", 0) end) end
+assert(#logs == 2, "a changed message right after a logged one was not held back")
+GameUtils.pcall_warn_limited("[test] change", function() error("third", 0) end)
+assert(#logs == 3 and logs[3]:find("third", 1, true), "a persisting changed message was never logged")
+
+for _, warn in ipairs({GameUtils.pcall_warn, GameUtils.pcall_warn_limited}) do
+	assert(select("#", warn("[test] success", function() return 1 end)) == 0, "a warn wrapper returned a value on success")
+	assert(select("#", warn("[test] failure", function() error("boom") end)) == 0, "a warn wrapper returned a value on failure")
+end
+
 print("PASS control.lua display refreshes log their failures while transfer, lock and relocation failures still stop the handler")
+print("PASS per-tick display failures are rate limited by context; event-driven sites and the shared pcall_warn log every failure")

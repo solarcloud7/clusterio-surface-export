@@ -172,6 +172,30 @@ function GameUtils.pcall_warn(context, fn)
   end
 end
 
+local LIMITED_WARN_EVERY_FAILURES = 1000
+local LIMITED_WARN_CHANGED_MESSAGE_EVERY_FAILURES = 100
+local limited_warnings = {}
+
+function GameUtils.pcall_warn_limited(context, fn)
+  local ok, err = pcall(fn)
+  if ok then return end
+  local message = tostring(err)
+  local state = limited_warnings[context]
+  if not state then
+    limited_warnings[context] = {count = 1, message = message, logged_at = 1}
+    log(string.format("%s: %s", context, message))
+    return
+  end
+  state.count = state.count + 1
+  if state.count % LIMITED_WARN_EVERY_FAILURES == 0 then
+    state.message, state.logged_at = message, state.count
+    log(string.format("%s: %s (%d failures so far)", context, message, state.count))
+  elseif message ~= state.message and state.count - state.logged_at >= LIMITED_WARN_CHANGED_MESSAGE_EVERY_FAILURES then
+    state.message, state.logged_at = message, state.count
+    log(string.format("%s: %s (%d failures so far)", context, message, state.count))
+  end
+end
+
 function GameUtils.delete_platform(platform)
   if not (platform and platform.valid) then return false end
   local surface = platform.surface
