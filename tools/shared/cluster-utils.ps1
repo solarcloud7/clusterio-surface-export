@@ -186,7 +186,9 @@ function Get-TransactionLogStore {
     }
 
     $raw = docker exec $Container cat $StorePath
-    if ($LASTEXITCODE -ne 0) { return $null }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not read $StorePath in $Container (docker exec exit $LASTEXITCODE; docker's message is above). The controller writes this file when it records its first transfer."
+    }
 
     $json = ($raw -join "`n").Trim()
     if ([string]::IsNullOrWhiteSpace($json)) { return @() }

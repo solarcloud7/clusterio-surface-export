@@ -2,14 +2,14 @@
 # requires: Docker and the surface-export-controller container holding the transaction-log store named in
 #           tools/shared/cluster-paths.json
 # produces: one line per stored transfer with start time, platform, source and destination, status, duration and transfer
-#           id, followed by its stored error
-# does not: stop at the ten transfers its banner names (it prints every stored entry), tell an unreadable store from an
-#           empty one (both exit 0), or change the store
+#           id, followed by its stored error, under a banner naming how many it lists (every stored entry); exit 0 for
+#           a readable store, empty or not, and 1 when docker cannot read the store (including a missing file, which a
+#           controller that has not yet recorded a transfer does not have) or its JSON does not parse
+# does not: limit how many stored transfers it prints, or change the store
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "`n=== Available Transaction Logs ===" -ForegroundColor Cyan
-Write-Host "Showing up to last 10 transfers`n" -ForegroundColor Yellow
 
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
@@ -26,7 +26,8 @@ try {
         exit 0
     }
 
-    Write-Host "Found $($logs.Count) transaction logs:`n" -ForegroundColor Green
+    $count = @($logs).Count
+    Write-Host "Showing all $count stored transfer$(if ($count -ne 1) { 's' }):`n" -ForegroundColor Green
 
     $logs | ForEach-Object {
         $info = $_.transferInfo
