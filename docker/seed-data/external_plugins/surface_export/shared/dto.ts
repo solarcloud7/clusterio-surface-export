@@ -128,9 +128,7 @@ export interface InstanceNodeModel {
 	connected: boolean;
 	platforms: PlatformModel[];
 	platformError: string | null;
-	defaultPlanet: string;
-	disabledPlanets: string[];
-	enabledPlanets: string[];
+	planets: string[] | null;
 	modPackId: number | null;
 	portal: import("./portals.js").PortalAssignment | null;
 }

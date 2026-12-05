@@ -31,19 +31,18 @@ async function nodes(tree) {
 	return (await tree.buildPlatformTree("player")).hosts[0].instances;
 }
 
-test("each server carries its configured default planet and its unavailable planets", async () => {
+test("each server carries the planets its game applied, not its configuration, and none before it reports", async () => {
 	const tree = makeTree({ instances: [
-		[1, { "surface_export.default_planet": " vulcanus ", "surface_export.disabled_planets": " gleba, ,aquilo ,, " }],
-		[2, { "surface_export.default_planet": "", "surface_export.disabled_planets": "" }],
+		[1, { "surface_export.planets": "vulcanus" }],
+		[2, { "surface_export.planets": "gleba,aquilo" }],
 		[3, {}],
-		[4, { "surface_export.planets": " gleba, aquilo ", "surface_export.default_planet": "nauvis", "surface_export.disabled_planets": "gleba" }],
 	] });
-	assert.deepEqual((await nodes(tree)).map(node => [node.defaultPlanet, node.disabledPlanets, node.enabledPlanets]), [
-		["vulcanus", ["gleba", "aquilo"], []],
-		["nauvis", [], []],
-		["nauvis", [], []],
-		["gleba", [], ["gleba", "aquilo"]],
-	]);
+	const applied = new Map([[1, ["fulgora"]], [3, ["nauvis", "gleba"]]]);
+	tree.plugin.gatewayConfig = { portalOf: () => null, appliedPlanetsOf: id => applied.get(id) ?? null };
+	assert.deepEqual((await nodes(tree)).map(node => node.planets), [["fulgora"], null, ["nauvis", "gleba"]]);
+	assert.equal(Object.hasOwn((await nodes(tree))[0], "defaultPlanet"), false, "no planet field is derived from the configuration");
+	tree.plugin.gatewayConfig = undefined;
+	assert.deepEqual((await nodes(tree)).map(node => node.planets), [null, null, null]);
 });
 
 test("each server carries the mod pack its instance config names, so its card draws icons from that pack", async () => {
@@ -57,7 +56,7 @@ test("each server carries the mod pack its instance config names, so its card dr
 
 test("a server's portal colour and label come from the controller's portal assignment", async () => {
 	const tree = makeTree({ instances: [[1, {}], [2, {}], [3, {}]] });
-	tree.plugin.gatewayConfig = { portalOf: id => id === 3 ? null : { slot: id, colour: id === 1 ? "blue" : "green", label: `instance-${id}` } };
+	tree.plugin.gatewayConfig = { portalOf: id => id === 3 ? null : { slot: id, colour: id === 1 ? "blue" : "green", label: `instance-${id}` }, appliedPlanetsOf: () => null };
 	assert.deepEqual((await nodes(tree)).map(node => node.portal), [
 		{ slot: 1, colour: "blue", label: "instance-1" },
 		{ slot: 2, colour: "green", label: "instance-2" },
@@ -68,8 +67,8 @@ test("a server's portal colour and label come from the controller's portal assig
 test("an unreadable portal assignment leaves the portal empty and is logged", async () => {
 	const warnings = [];
 	const tree = makeTree({ instances: [[1, {}]], warnings });
-	tree.plugin.gatewayConfig = { portalOf() { throw new Error("assignment unavailable"); } };
-	assert.equal((await nodes(tree))[0].portal, null);
+	tree.plugin.gatewayConfig = { portalOf() { throw new Error("assignment unavailable"); }, appliedPlanetsOf: () => ["gleba"] };
+	assert.deepEqual([(await nodes(tree))[0].portal, (await nodes(tree))[0].planets], [null, ["gleba"]], "the planets survive an unreadable portal");
 	assert.match(warnings.join("\n"), /portal colour of instance 1: assignment unavailable/);
 });
 

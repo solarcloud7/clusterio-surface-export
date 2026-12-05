@@ -17,6 +17,18 @@ sees; internal refactors are omitted. Pull request numbers refer to
   `/plugin-import-file` keeps importing a platform from a file.
 - Platform listings no longer carry a flight-time estimate. It was never computed and
   the web interface never showed it.
+- The `surface_export.default_planet` and `surface_export.disabled_planets` instance
+  settings are removed, and values stored for them are ignored. A server whose
+  `surface_export.planets` list is empty has every planet, with Nauvis first, whatever
+  the old settings said; set `surface_export.planets` to restrict it. Update the
+  controller and every host together.
+- Other servers and the web map now see the planets a server's game applied at its last
+  start, not its configuration, so an edited list changes nothing until a restart. A
+  listed hidden planet is offered only when it is the default. A server with an empty
+  list offers every visible planet, so two such servers both have each planet and a trip
+  to one of them waits with "more than one server". After a controller restart a server
+  offers no planets until it reconnects and reports them again; the web map shows such a
+  server as not reported.
 
 ## 0.13.0-beta.2
 

@@ -201,8 +201,8 @@ test("restart-only controller fields restart instances, empty values block, and 
 	const enabled = () => { const live = liveWith(); live.packDetails[7].mods.FluidMustFlow.enabled = true; return live; };
 	const policy = planChanges({ ...desired, controller: { "surface_export.platform_source_of_truth": "save_game" } }, enabled(), { modFile });
 	assert.deepEqual(policy.restart, ["fact1"], "the platform source of truth applies only after a restart");
-	const empty = planChanges({ ...desired, instances: { fact1: { "surface_export.disabled_planets": "" } } }, enabled(), { modFile });
-	assert.match(empty.errors.join("\n"), /fact1 surface_export\.disabled_planets: an empty value cannot be set through clusterioctl/);
+	const empty = planChanges({ ...desired, instances: { fact1: { "surface_export.planets": "" } } }, enabled(), { modFile });
+	assert.match(empty.errors.join("\n"), /fact1 surface_export\.planets: an empty value cannot be set through clusterioctl/);
 	const colour = { r: 1, g: 0.5, b: 0, a: 1 };
 	const live = enabled();
 	live.packDetails[7].settings.startup.tint = { ...colour };

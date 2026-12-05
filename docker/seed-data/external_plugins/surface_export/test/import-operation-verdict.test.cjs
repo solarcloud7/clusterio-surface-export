@@ -676,7 +676,7 @@ test("a starting instance is offline until its save recovery finishes", async ()
 	assert.equal(plugin.isInstanceOnline(2), false, "running before recovery begins");
 	await plugin.handleRecoveryPolicyRequest({ instanceId: 2, epoch: "e1", action: "begin" }, { id: 2 });
 	assert.equal(plugin.isInstanceOnline(2), false, "while recovery runs");
-	await plugin.handleRecoveryPolicyRequest({ instanceId: 2, epoch: "e1", action: "finish" }, { id: 2 });
+	await plugin.handleRecoveryPolicyRequest({ instanceId: 2, epoch: "e1", action: "finish", planets: ["nauvis"] }, { id: 2 });
 	assert.equal(plugin.isInstanceOnline(2), true, "after recovery finishes");
 	plugin.trackStarting(2, "starting");
 	plugin.trackStarting(2, "stopped");

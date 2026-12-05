@@ -2,7 +2,7 @@ import React from "react";
 import { FactorioIcon, useDefaultModPack, useExportPrototypeMetadata, useModPacks } from "@clusterio/web_ui";
 import type { PrototypeMetadataEntry } from "@clusterio/web_ui";
 import { hasIconExport, selectIconPack } from "../shared/icon-pack.js";
-import { selectNavigableLocationNames, selectPlanetNames, selectStarMapPlanets } from "../shared/planets.js";
+import { selectNavigableLocationNames, selectPlanetNames } from "../shared/planets.js";
 import type { SpaceConnectionLike } from "../shared/planets.js";
 
 type Metadata = Map<string, Map<string, PrototypeMetadataEntry>> | undefined;
@@ -132,15 +132,6 @@ export const PlanetIcon = (props: IconProps) => <ProtoIcon preferTypes={["planet
 export const ItemIcon = (props: IconProps) => <ProtoIcon preferTypes={["item"]} {...props} />;
 export const FluidIcon = (props: IconProps) => <ProtoIcon preferTypes={["fluid"]} {...props} />;
 export const EntityIcon = (props: IconProps) => <ProtoIcon {...props} />;
-
-export function usePlanetNames(): string[] {
-	const { metadata } = useProtoLookup();
-	const navigable = useNavigableLocationNames();
-	return React.useMemo(() => {
-		const planets = selectPlanetNames([...(metadata?.values() ?? [])].map(typeMap => typeMap.values()));
-		return selectStarMapPlanets(planets, navigable);
-	}, [metadata, navigable]);
-}
 
 export function usePlanetOptions() {
 	const { metadata } = useProtoLookup();

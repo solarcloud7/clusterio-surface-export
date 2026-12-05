@@ -24,9 +24,7 @@ export type InstanceLike = {
 	status?: string;
 	connected?: boolean;
 	autoPause?: boolean;
-	defaultPlanet?: string;
-	disabledPlanets?: string[];
-	enabledPlanets?: string[];
+	planets?: string[] | null;
 	modPackId?: number | null;
 	portal?: Portal | null;
 	platforms?: PlatformLike[];
@@ -168,17 +166,21 @@ export function gatewayFromHandleId(handleId: string | null | undefined): string
 }
 
 
-export function activePlanets(installed: readonly string[], defaultPlanet: string, disabled: readonly string[], enabled: readonly string[] = []): string[] {
-	const off = new Set(disabled);
-	const on = new Set(enabled);
-	const names = installed.includes(defaultPlanet) ? [...installed] : [defaultPlanet, ...installed];
-	return names.filter(name => name === defaultPlanet || (on.size ? on.has(name) : !off.has(name)));
-}
-
 export interface TrafficRouteModel {
 	sourceInstanceId: number;
 	targetInstanceId: number;
 	platforms: Array<{ platformIndex: number; platformName: string }>;
+}
+
+export type PlanetFooterNote = { text: string; title: string };
+
+export function planetFooterNote(planets: readonly string[] | null | undefined): PlanetFooterNote | null {
+	if (planets === null || planets === undefined) {
+		return { text: "planets not reported",
+			title: "This server has not reported its planets since the controller started, so other servers see no planets on it" };
+	}
+	if (planets.length === 0) return { text: "no planets", title: "This server reported no planets" };
+	return null;
 }
 
 export function portalHolders(instances: readonly InstanceLike[]): Map<number, number> {
@@ -365,9 +367,7 @@ export function buildGraph(
 					hostKey: column.key,
 					hostName: column.name,
 					platforms,
-					defaultPlanet: instance.defaultPlanet || "nauvis",
-					disabledPlanets: instance.disabledPlanets || [],
-					enabledPlanets: instance.enabledPlanets || [],
+					planets: instance.planets ?? null,
 					modPackId: instance.modPackId ?? null,
 					portal: instance.portal ?? null,
 					peers: peerPortalsFor(instance.instanceId, everyInstance),

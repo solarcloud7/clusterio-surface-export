@@ -45,13 +45,8 @@ import * as messages from "./messages.js";
 import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId, parseCanonicalTransferId } from "./helpers.js";
 
 const PLUGIN_NAME = "surface_export";
-const GATEWAY_INSTANCE_CONFIG_FIELDS = new Set(["instance.name", `${PLUGIN_NAME}.planets`, `${PLUGIN_NAME}.default_planet`, `${PLUGIN_NAME}.disabled_planets`]);
-const TREE_INSTANCE_CONFIG_FIELDS = new Set([
-	`${PLUGIN_NAME}.default_planet`,
-	`${PLUGIN_NAME}.disabled_planets`,
-	`${PLUGIN_NAME}.planets`,
-	"instance.name",
-]);
+const GATEWAY_INSTANCE_CONFIG_FIELDS = new Set(["instance.name"]);
+const TREE_INSTANCE_CONFIG_FIELDS = new Set(["instance.name"]);
 
 export class ControllerPlugin {
 	private static readonly instances = new WeakMap<Controller, ControllerPlugin>();
@@ -112,6 +107,7 @@ export class ControllerPlugin {
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	pendingTransfersLoadError: string | null = null;
 	startingInstances = new Set<number>();
+	private planetReportWarned?: Set<number>;
 	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
 	lineageRegistry!: LineageRegistry;
 	resolver!: LineageResolver;
@@ -221,6 +217,7 @@ export class ControllerPlugin {
 		const gateways = new GatewayConfig(this.c, this.logger, {
 			isInstanceOnline: id => this.isInstanceOnline(id),
 			resolveInstanceName: id => this.platformTree.resolveInstanceName(id),
+			appliedPlanetsChanged: () => this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player"),
 		}, portalSlots);
 		this.gatewayConfig = gateways;
 		await gateways.settle();
@@ -324,12 +321,25 @@ export class ControllerPlugin {
 		}
 		const session = this.recoveryReservations.get(request.instanceId);
 		if (request.action !== "finish" || session?.epoch !== request.epoch) throw new Error("Recovery session changed; restart the instance");
+		if (request.planets !== undefined && this.gatewayConfig?.recordAppliedPlanets(request.instanceId, request.planets)) {
+			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
+		}
+		if (request.planets === undefined) this.unreportedPlanets(request.instanceId);
 		this.recoveryReservations.delete(request.instanceId);
 		this.startingInstances?.delete(request.instanceId);
 		this.clusterPause?.onRecoveryFinished(request.instanceId);
 		this.clusterPauseHoldsChanged();
 		this.refreshGatewaysAfterRecovery(request.instanceId);
 		return session;
+	}
+
+	private unreportedPlanets(instanceId: number) {
+		if (this.gatewayConfig?.forgetAppliedPlanets(instanceId)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
+		const warned = this.planetReportWarned ??= new Set();
+		if (warned.has(instanceId)) return;
+		warned.add(instanceId);
+		this.logger.warn(`Instance ${instanceId} finished startup without reporting its planets, so other servers see no planets on it. `
+			+ "Its host runs an older Surface Export; update every host to the controller's version.");
 	}
 
 	async handleLineageClassifyRequest(request: messages.LineageClassifyRequest, source?: { id: number }) {

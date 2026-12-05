@@ -108,39 +108,51 @@ function Policy.ensure_player(player, use_default)
 	return false
 end
 
+function Policy.applied_planets()
+	local policy = storage.surface_export_planet_policy
+	if not policy then return nil end
+	local names = {}
+	for name, planet in pairs(game.planets) do
+		if name ~= policy.default_planet and not policy.disabled[name] and not planet.prototype.hidden then names[#names + 1] = name end
+	end
+	table.sort(names)
+	table.insert(names, 1, policy.default_planet)
+	return names
+end
+
 function Policy.apply(request)
-	assert(type(request) == "table" and request.version == 1, "Unsupported planet policy protocol")
+	assert(type(request) == "table" and request.version == 2, "Unsupported planet policy protocol")
 	assert(type(request.epoch) == "string" and request.epoch == storage.source_recovery_epoch, "Planet policy belongs to a different instance startup")
-	assert(type(request.defaultPlanet) == "string" and game.planets[request.defaultPlanet], "Default planet is not installed")
-	assert(type(request.disabledPlanets) == "table", "Disabled planets must be an array")
 	assert(type(request.instanceName) == "string", "Missing instance name")
-	local disabled = {}
-	for key, name in pairs(request.disabledPlanets) do
-		assert(type(key) == "number" and key >= 1 and key % 1 == 0 and type(name) == "string" and game.planets[name], "Disabled planet is not installed")
-		disabled[name] = true
-	end
-	local listed = request.enabledPlanets or {}
-	assert(type(listed) == "table", "Planets on this server must be an array")
-	local enabled = {}
-	for key, name in pairs(listed) do
+	assert(type(request.planets) == "table", "Planets on this server must be an array")
+	local listed, count = {}, 0
+	for key, name in pairs(request.planets) do
 		assert(type(key) == "number" and key >= 1 and key % 1 == 0 and type(name) == "string" and game.planets[name], "Planet on this server is not installed: " .. tostring(name))
-		enabled[name] = true
+		assert(not listed[name], "Planet on this server is listed twice: " .. name)
+		listed[name] = true
+		count = count + 1
 	end
-	if next(enabled) then
-		assert(next(disabled) == nil and listed[1] == request.defaultPlanet, "The first planet on this server must be its default and replaces the unavailable list")
+	local requested = {}
+	for index = 1, count do
+		assert(request.planets[index] ~= nil, "Planets on this server must be an array")
+		requested[index] = request.planets[index]
+	end
+	local default_planet = requested[1] or "nauvis"
+	assert(game.planets[default_planet], "Default planet is not installed")
+	local disabled = {}
+	if count > 0 then
 		for name, planet in pairs(game.planets) do
-			if not enabled[name] and not planet.prototype.hidden then disabled[name] = true end
+			if not listed[name] and not planet.prototype.hidden then disabled[name] = true end
 		end
 	end
-	assert(not disabled[request.defaultPlanet], "The default planet must be enabled")
-	local planet = game.planets[request.defaultPlanet]
+	local planet = game.planets[default_planet]
 	local surface = planet.surface or planet.create_surface()
 	surface.request_to_generate_chunks({0, 0}, 2)
 	surface.force_generate_chunk_requests()
 	assert(surface.find_non_colliding_position("character", {0, 0}, 64, 0.5), "Default planet has no safe arrival position near 0,0")
 	local old = storage.surface_export_planet_policy
 	storage.surface_export_planet_policy = {
-		default_planet = request.defaultPlanet, disabled = disabled, instance_name = request.instanceName,
+		default_planet = default_planet, disabled = disabled, instance_name = request.instanceName, requested = requested,
 		previous = old and old.previous or {},
 	}
 	for _, force in pairs(game.forces) do
@@ -150,7 +162,7 @@ function Policy.apply(request)
 	for _, player in pairs(game.players) do
 		Policy.ensure_player(player)
 	end
-	return {success = true, version = 1, defaultPlanet = request.defaultPlanet, disabledPlanets = request.disabledPlanets, enabledPlanets = listed, instanceName = request.instanceName, epoch = request.epoch}
+	return {success = true, version = 2, planets = requested, applied = Policy.applied_planets(), instanceName = request.instanceName, epoch = request.epoch}
 end
 
 return Policy

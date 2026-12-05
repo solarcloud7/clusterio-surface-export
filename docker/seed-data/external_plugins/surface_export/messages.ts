@@ -39,6 +39,7 @@ export {
 	ONE_GATE_NAMES,
 } from "./shared/dto.js";
 import type { TimingRecord, OperationTiming } from "./shared/timing.js";
+import { APPLIED_PLANETS_SCHEMA as SHARED_APPLIED_PLANETS_SCHEMA } from "./shared/planets.js";
 const PLUGIN_NAME = "surface_export";
 
 export class OperationTimingEvent {
@@ -141,6 +142,8 @@ export class ExportPlatformRequest {
 	};
 }
 
+const APPLIED_PLANETS_SCHEMA = SHARED_APPLIED_PLANETS_SCHEMA as unknown as JsonSchema;
+
 export class RecoveryPolicyRequest {
 	declare ["constructor"]: typeof RecoveryPolicyRequest;
 	static plugin = PLUGIN_NAME;
@@ -148,17 +151,19 @@ export class RecoveryPolicyRequest {
 	static src = "instance" as const;
 	static dst = "controller" as const;
 	static jsonSchema: JsonSchema = {
-		type: "object", properties: { instanceId: { type: "integer" }, epoch: { type: "string" }, action: { type: "string" } },
+		type: "object", properties: { instanceId: { type: "integer" }, epoch: { type: "string" }, action: { type: "string" }, planets: APPLIED_PLANETS_SCHEMA },
 		required: ["instanceId", "epoch", "action"], additionalProperties: false,
 	};
 	instanceId: number;
 	epoch: string;
 	action: string;
-	constructor(json: { instanceId: number; epoch: string; action: string }) {
+	planets?: string[];
+	constructor(json: { instanceId: number; epoch: string; action: string; planets?: string[] }) {
 		this.instanceId = json.instanceId; this.epoch = json.epoch; this.action = json.action;
+		if (json.planets !== undefined) this.planets = json.planets;
 	}
-	static fromJSON(json: { instanceId: number; epoch: string; action: string }) { return new RecoveryPolicyRequest(json); }
-	toJSON() { return { instanceId: this.instanceId, epoch: this.epoch, action: this.action }; }
+	static fromJSON(json: { instanceId: number; epoch: string; action: string; planets?: string[] }) { return new RecoveryPolicyRequest(json); }
+	toJSON() { return { instanceId: this.instanceId, epoch: this.epoch, action: this.action, planets: this.planets }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { mode: { type: "string" }, allowAdoption: { type: "boolean" },
 			protectedSourceIndexes: {type: "array", items: {type: "integer"}} }, required: ["mode", "allowAdoption"] } as JsonSchema,
@@ -1247,19 +1252,21 @@ export class GetGatewayConfigRequest {
 	static dst = "controller" as const;
 	static jsonSchema: JsonSchema = {
 		type: "object",
-		properties: { instanceId: { type: "integer" } },
+		properties: { instanceId: { type: "integer" }, planets: APPLIED_PLANETS_SCHEMA },
 		required: ["instanceId"],
 		additionalProperties: false,
 	};
 
 	instanceId: number;
+	planets?: string[];
 
-	constructor(json: { instanceId: number }) {
+	constructor(json: { instanceId: number; planets?: string[] }) {
 		this.instanceId = json.instanceId;
+		if (json.planets !== undefined) this.planets = json.planets;
 	}
 
-	static fromJSON(json: { instanceId: number }) { return new GetGatewayConfigRequest(json); }
-	toJSON() { return { instanceId: this.instanceId }; }
+	static fromJSON(json: { instanceId: number; planets?: string[] }) { return new GetGatewayConfigRequest(json); }
+	toJSON() { return { instanceId: this.instanceId, planets: this.planets }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, ownGatewayName: { type: "string" }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } }, required: ["gateways"] } as JsonSchema,
@@ -1985,7 +1992,10 @@ export interface IControllerPlugin {
 		error(msg: string): void;
 		verbose(msg: string): void;
 	};
-	gatewayConfig?: { portalOf(instanceId: number): import("./shared/portals.js").PortalAssignment | null };
+	gatewayConfig?: {
+		portalOf(instanceId: number): import("./shared/portals.js").PortalAssignment | null;
+		appliedPlanetsOf(instanceId: number): string[] | null;
+	};
 	platformStorage: Map<string, StoredExport>;
 	platformTree: {
 		resolvePlatformUid(instanceId: number, platformIndex: number, forceName: string, expectedUid?: string): Promise<string>;

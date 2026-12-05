@@ -288,7 +288,7 @@ test("background recovery visits all 500 identities before finish and reports a 
 				: { mode: "plugin_history", allowAdoption: true } };
 		plugin.ensureLuaConsoleUnlocked = async () => {};
 		plugin.retirementJournal = { snapshot: () => ({ id: "journal", retirements: [{ platformUid: "u499", exportId: "retired" }] }) };
-		plugin.lua = { uploads: {initialize: async () => {}, stop() {}}, configurePlanetPolicy: async () => calls.push(["planets"]), sourceRecovery: async (action, ...args) => {
+		plugin.lua = { uploads: {initialize: async () => {}, stop() {}}, configurePlanetPolicy: async () => { calls.push(["planets"]); return ["nauvis"]; }, sourceRecovery: async (action, ...args) => {
 			calls.push([action, ...args]);
 			await new Promise(resolve => setImmediate(resolve));
 			if (action === "begin") return JSON.stringify(refuse ? { success: false, error: "wrong journal" }

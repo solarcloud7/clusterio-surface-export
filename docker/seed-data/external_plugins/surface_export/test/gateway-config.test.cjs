@@ -162,20 +162,53 @@ test("the Discord invite rides the gateway push and pull, trimmed, and an unset 
 	assert.equal(sends.at(-1).message.toJSON().discordInvite, "https://discord.gg/example");
 });
 
-test("a hub target lists the planets its server has, falling back to its default planet", async () => {
+test("a hub target lists the planets its server's game applied, nothing before it reports, and never its configuration", async () => {
 	const { plugin, controller } = addressFixture();
-	const settings = {
-		2: { "surface_export.planets": " vulcanus , fulgora,vulcanus" },
-		3: { "surface_export.default_planet": "gleba", "surface_export.disabled_planets": "nauvis" },
-	};
+	const settings = { 2: { "surface_export.planets": "vulcanus,fulgora" }, 3: { "surface_export.planets": "gleba" } };
 	for (const [id, values] of Object.entries(settings)) {
 		const inst = controller.instances.get(Number(id));
 		const assigned = inst.config.get("instance.assigned_host");
 		inst.config = { get: key => key === "instance.assigned_host" ? assigned : values[key] };
 	}
-	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
-	assert.deepEqual(view.gateways[0].targets.map(entry => [entry.instanceId, entry.planets]), [[2, ["vulcanus", "fulgora"]], [3, ["gleba"]]]);
-	const other = await plugin.handleGetGatewayConfigRequest({ instanceId: 2 });
-	assert.deepEqual(other.gateways[0].targets.map(entry => [entry.instanceId, entry.planets]), [[1, ["nauvis"]], [3, ["gleba"]]],
-		"a server with neither setting has Nauvis");
+	const planetsSeenBy = async id => (await plugin.handleGetGatewayConfigRequest({ instanceId: id })).gateways[0].targets.map(entry => [entry.instanceId, entry.planets]);
+	assert.deepEqual(await planetsSeenBy(1), [[2, []], [3, []]], "a configured but unreported list is not advertised");
+	assert.equal(plugin.recordAppliedPlanets(2, ["fulgora", "vulcanus"]), true);
+	assert.deepEqual(await planetsSeenBy(1), [[2, ["fulgora", "vulcanus"]], [3, []]]);
+	assert.deepEqual(await planetsSeenBy(2), [[1, []], [3, []]]);
+	assert.equal(plugin.recordAppliedPlanets(2, ["fulgora", "vulcanus"]), false, "an identical report is not a change");
+	assert.equal(plugin.recordAppliedPlanets(2, ["vulcanus"]), true);
+	assert.deepEqual(await planetsSeenBy(1), [[2, ["vulcanus"]], [3, []]]);
+	const copy = plugin.appliedPlanetsOf(2);
+	copy.push("changed");
+	assert.deepEqual(plugin.appliedPlanetsOf(2), ["vulcanus"], "callers get a copy");
+	assert.equal(plugin.appliedPlanetsOf(3), null);
+	for (const invalid of [[], ["gleba", "gleba"], ["gleba", ""], "gleba", undefined]) {
+		assert.throws(() => plugin.recordAppliedPlanets(3, invalid), /invalid applied planet list/);
+	}
+	assert.equal(plugin.appliedPlanetsOf(3), null, "a refused report records nothing");
+	controller.instances.get(2).isDeleted = true;
+	assert.deepEqual(await planetsSeenBy(1), [[3, []]]);
+});
+
+test("a gateway pull may report the requester's applied planets; a change re-pushes every server and tells the tree", async () => {
+	const { plugin, sends } = addressFixture();
+	const changed = [];
+	plugin.context.appliedPlanetsChanged = id => changed.push(id);
+	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba"] }, { id: 3 }), /identity mismatch/);
+	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba"] }), /identity mismatch/);
+	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: [] }, { id: 2 }), /invalid applied planet list/);
+	assert.equal(plugin.appliedPlanetsOf(2), null);
+	assert.deepEqual(changed, []);
+	await plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba", "aquilo"] }, { id: 2 });
+	assert.deepEqual(plugin.appliedPlanetsOf(2), ["gleba", "aquilo"]);
+	assert.deepEqual(changed, [2]);
+	for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(sends.map(send => send.target), [{ instanceId: 1 }, { instanceId: 2 }, { instanceId: 3 }]);
+	assert.deepEqual(sends[0].message.gateways[0].targets.find(entry => entry.instanceId === 2).planets, ["gleba", "aquilo"]);
+	await plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba", "aquilo"] }, { id: 2 });
+	await plugin.handleGetGatewayConfigRequest({ instanceId: 2 }, { id: 2 });
+	for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(changed, [2], "an identical report and a pull without planets change nothing");
+	assert.equal(sends.length, 3);
+	assert.deepEqual(plugin.appliedPlanetsOf(2), ["gleba", "aquilo"], "a pull without planets keeps the last report");
 });

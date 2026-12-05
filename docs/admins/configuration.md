@@ -32,16 +32,14 @@ See [save recovery](../technical/transfers.md).
 ## Instance settings
 
 [InstancePlugin.sendConfigurationToLua](../../docker/seed-data/external_plugins/surface_export/instance.ts)
-sends these settings, except `planets`, `disabled_planets` and `default_planet`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
-applies them to Lua storage. The planet settings are applied as described in
+sends these settings, except `planets`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
+applies them to Lua storage. The planet setting is applied as described in
 [planets on each instance](#planets-on-each-instance). Changing the configuration
 requires restarting the instance before its Lua behavior changes.
 
 | Field | Default | Behavior |
 |---|---|---|
-| `planets` | Empty | Comma-separated installed planet names this instance has. The first is the default planet: new players, displaced passengers and imports with no requested destination arrive there, so it must have a safe arrival position near 0,0. Every other planet is unavailable. Empty uses the two older settings below. |
-| `disabled_planets` | Empty | Older setting, used only while `planets` is empty. Comma-separated installed planet names unavailable on this instance. Empty enables all planets; normal research still controls discovery. |
-| `default_planet` | `nauvis` | Older setting, used only while `planets` is empty. The default planet. |
+| `planets` | Empty | Comma-separated installed planet names this instance has. The first is the default planet: new players, displaced passengers and imports with no requested destination arrive there, so it must have a safe arrival position near 0,0. Every other planet is unavailable. Empty makes every planet available with Nauvis the default; normal research still controls discovery. |
 | `batch_size` | 50 | Entities processed per batch; not a time limit on a callback. |
 | `max_concurrent_jobs` | 1 | Combined import/export job steps advanced per tick. |
 | `belt_batch_size` | 500 | Target stacks or belt lines per restoration batch. A lane group remains indivisible and can exceed the target. |
@@ -69,12 +67,13 @@ Set `planets` in that instance's Clusterio configuration, then restart it. For
 example, `fulgora` makes a Fulgora instance and `gleba,aquilo` an instance with
 both, whose default planet is Gleba. Every planet that is not listed is unavailable,
 including a planet from a mod added later. A planet the mod itself hides, such as
-the Maraxsis trench, is left as it is. Names must match installed planets; invalid
+the Maraxsis trench, is left as it is; other servers see it on this server only when
+it is the default planet. Names must match installed planets; invalid
 configuration prevents startup recovery from releasing platforms.
 
-While `planets` is empty the instance uses the two older settings: `default_planet`
-and `disabled_planets`, a list of the planets to turn off. The default cannot be
-disabled. Once `planets` is set, those two are ignored.
+The older `default_planet` and `disabled_planets` settings are removed, and values
+stored for them are ignored. While `planets` is empty the instance has every planet,
+with Nauvis first, whatever the old settings said; set `planets` to restrict it.
 
 The checked planet-policy exchange runs before the startup recovery gate opens;
 it is separate from `configure.lua`. These are runtime restrictions, so instances
@@ -85,15 +84,17 @@ Disabled planets are hidden from the surface list and locked against new journey
 Prototypes, surfaces, factories and schedule stops are left as they are. A platform
 whose next stop is an unavailable planet goes there through the Gateway when exactly
 one other server has that planet, that server is online and the force has researched
-the planet on this server; a server on the two older settings counts as having only
-its default planet. If the other server has not researched the planet, the platform
+the planet on this server. A server has the planets its game applied at its last
+start, as it reported them to the controller. After a controller restart a server
+has none until it reconnects and reports them again; the web map shows it as not
+reported. If the other server has not researched the planet, the platform
 transfers and then waits at that server's Gateway with an alert saying so. Otherwise
 the platform waits on this server with a map alert giving the reason; see
 [travel through an in-game gateway](../users/transfers.md#travel-through-an-in-game-gateway).
-Other servers use an edited planet setting at once, before the restart applies it;
-a platform that arrives for a planet the server does not have yet is held at that
-server's Gateway with an alert naming the planet until someone edits its schedule
-and unpauses it.
+An edited planet setting changes nothing, here or on other servers, until the
+instance restarts and its game applies it. A platform already on its way to a server
+that restarts without the planet it is heading for is held at that server's Gateway
+with an alert naming the planet until someone edits its schedule and unpauses it.
 
 Players on an unavailable planetary surface are moved near 0,0 on the default
 planet. Occupants of valid platforms remain aboard. New players use the default
