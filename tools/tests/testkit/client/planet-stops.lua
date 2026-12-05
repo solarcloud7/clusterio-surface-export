@@ -568,8 +568,8 @@ local overlay_steps = {
 	[420] = "capture overlay-after-click.png 0 0 0",
 	[460] = "drag 700 207 560 150",
 	[560] = "capture overlay-after-drag.png 0 0 0",
-	[600] = "click 220 500 0 0",
-	[680] = "capture overlay-after-native-click.png 0 0 0",
+	[600] = "click 1380 420 0 0",
+	[680] = "capture overlay-after-control-click.png 0 0 0",
 }
 
 local function overlay_tick(player, elapsed)
@@ -592,7 +592,9 @@ local function overlay_tick(player, elapsed)
 		frame.style.height = 472
 		frame.location = {1028, 228}
 		frame.add{type = "label", caption = "Drawn over the schedule column"}
-		frame.add{type = "button", name = "planet_stops_overlay_button", caption = "Click target"}.style.height = 300
+		local button = frame.add{type = "button", name = "planet_stops_overlay_button", caption = "Click target"}
+		button.style.height = 300
+		button.style.width = 396
 		frame.bring_to_front()
 		overlay_state(player, "overlay-created")
 	end
@@ -605,6 +607,7 @@ local function overlay_tick(player, elapsed)
 	end
 	if elapsed == 740 then
 		overlay_state(player, "end")
+		assert(storage.overlay_clicks == 1, "the control click on the uncovered part of the button was not counted exactly once")
 		return storage.captures
 	end
 end
