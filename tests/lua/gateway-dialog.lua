@@ -200,8 +200,8 @@ gateway_targets = {}
 assert(not dialog.offer(player), "a gateway without destinations should not be offered")
 assert(not dialog.open(player, platform, "surfexp_gateway_hub") and not player.gui.screen[FRAME],
 	"a gateway without destinations should not open the dialog")
-assert(player.printed[#player.printed] == "No other server is linked to this one; an administrator links servers on the Gateways page.",
-	"a Gateway without links says so and names where servers are linked")
+assert(player.printed[#player.printed] == "No linked server is available; an administrator links servers on the Gateways page.",
+	"a Gateway without an available linked server says so and names where servers are linked")
 assert(not dialog.open(player, platform, "surfexp_gateway_1") and not player.gui.screen[FRAME])
 assert(player.printed[#player.printed] == "No other servers are available right now.", "a portal without a destination does not point at links")
 player.physical_surface_index = 71

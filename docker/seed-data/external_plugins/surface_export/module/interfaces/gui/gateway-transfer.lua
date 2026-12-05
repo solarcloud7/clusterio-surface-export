@@ -189,7 +189,7 @@ function GatewayTransferGui.open(player, platform, gateway_name)
 	local targets = (cfg and cfg.targets) or {}
 	if #targets == 0 then
 		player.print(Gateway.is_portal(gateway_name) and "No other servers are available right now."
-			or "No other server is linked to this one; an administrator links servers on the Gateways page.")
+			or "No linked server is available; an administrator links servers on the Gateways page.")
 		return false
 	end
 	local state = {

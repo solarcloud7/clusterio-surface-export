@@ -270,6 +270,7 @@ function planGatewayLinks(gatewayLinks, live, actions, errors) {
 	const nameOf = id => Object.entries(live.instanceIds || {}).find(([, value]) => value === id)?.[0] ?? `instance ${id}`;
 	const keyOf = (a, b) => a < b ? `${a}|${b}` : `${b}|${a}`;
 	const wanted = new Map();
+	const errorsBefore = errors.length;
 	for (const entry of gatewayLinks) {
 		if (!Array.isArray(entry) || entry.length !== 2 || entry.some(name => typeof name !== "string")) {
 			errors.push(`gatewayLinks entry ${JSON.stringify(entry)} is not a pair of instance names`);
@@ -283,6 +284,7 @@ function planGatewayLinks(gatewayLinks, live, actions, errors) {
 		if (wanted.has(key)) { errors.push(`gateway link ${entry.join(" - ")} is listed twice`); continue; }
 		wanted.set(key, { names: entry, ids });
 	}
+	if (errors.length > errorsBefore) return;
 	const current = new Map((live.gateways?.links || []).map(([a, b]) => [keyOf(a, b), [a, b]]));
 	for (const [key, { names, ids }] of wanted) {
 		if (!current.has(key)) {

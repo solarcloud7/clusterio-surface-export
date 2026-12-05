@@ -217,7 +217,9 @@ test("an unknown server, a self-link, a pair listed twice, the old shape or unre
 	const unreadable = planChanges({ ...desired, gatewayLinks: [["fact1", "fact2"]] },
 		liveWith({ instanceIds: { fact1: 1, fact2: 2 }, gateways: { links: [], linkError: "Gateway links in x are unreadable" } }), { modFile });
 	assert.match(unreadable.errors.join("\n"), /the controller cannot read its gateway links: Gateway links in x are unreadable/);
-	for (const result of [plan([["fact1", "fact9"]]), unreadable]) {
+	const partial = planChanges({ ...desired, gatewayLinks: [["fact1", "fact9"]] },
+		liveWith({ instanceIds: { fact1: 1, fact2: 2 }, gateways: { links: [[1, 2]] } }), { modFile });
+	for (const result of [plan([["fact1", "fact9"]]), unreadable, partial]) {
 		assert.equal(result.actions.some(action => action.argv.includes("set-gateway-links")), false);
 	}
 });

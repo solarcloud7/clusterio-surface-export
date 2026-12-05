@@ -1887,6 +1887,23 @@ test("a link removed while the source exports refuses the hand-off and unlocks t
 	assert.equal(h.calls.importSends, 0);
 });
 
+test("a replay of a handed-off transfer after its link is removed is refused by the handoff guard, never with source unlock", async t => {
+	const h = makeHarness(() => ({ success: true }));
+	t.after(() => h.orch.stop());
+	const start = await h.orch.transferPlatform("1:handed-off", 2);
+	assert.equal(start.success, true);
+	clearTimeout(onlyTransfer(h.activeTransfers).validationTimeout);
+	h.activeTransfers.clear();
+	let checked = 0;
+	h.plugin.gatewayConfig = { transferRefusal: () => { checked += 1; return "fact1 (instance 1) is not linked to fact2 (instance 2)."; } };
+	const replay = await h.orch.transferPlatform("1:handed-off", 2);
+	assert.equal(replay.success, false);
+	assert.equal(replay.safeToUnlockSource, false);
+	assert.match(replay.error, /already belongs to a handoff/);
+	assert.equal(checked, 0, "the link check runs only after every replay guard");
+	assert.equal(h.calls.importSends, 1);
+});
+
 test("without loaded gateway links a transfer is refused, not allowed", async t => {
 	const h = makeHarness(() => { throw Error("must not import"); });
 	t.after(() => h.orch.stop());
