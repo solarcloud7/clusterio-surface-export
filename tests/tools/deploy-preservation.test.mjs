@@ -167,7 +167,7 @@ test("preserving cluster volumes also preserves the selected version", { skip },
 const psQuote = s => `'${s.replace(/'/g, "''")}'`;
 const NEGATIVE_RCON = "-140462620.552 Info RemoteCommandProcessor.cpp:119: Starting RCON interface at IP ADDR:({0.0.0.0:64865})";
 
-function retainedCluster(t, { configured = "2.1.17", stale = false, flags = [], stoppedLog = null, recovers = true, startHangs = 0, running = [], listExit = 0 } = {}) {
+function retainedCluster(t, { configured = "2.1.17", stale = false, flags = [], stoppedLog = null, recovers = true, startHangs = 0, running = [], listExit = 0, probeFailures = [] } = {}) {
 	const { dir, put } = fixture(t, "deploy-cluster");
 	copyFileSync(new URL("../../tools/shared/version-utils.ps1", import.meta.url), join(dir, "tools/shared/version-utils.ps1"));
 	copyFileSync(new URL("../../tools/shared/instance-identity.ps1", import.meta.url), join(dir, "tools/shared/instance-identity.ps1"));
@@ -191,6 +191,7 @@ function Stop-Job {}
 function Remove-Job {}
 $global:started = ${stoppedLog === null ? "$true" : "$false"}
 $global:hangs = ${startHangs}
+$global:probeFailures = [Collections.Generic.List[string]]::new([string[]]@(${probeFailures.map(psQuote).join(", ")}))
 function docker {
  $global:calls.Add('docker ' + ($args -join ' ')); $global:LASTEXITCODE=0
  if ($args[0] -eq 'ps') { return @(${running.map(psQuote).join(", ")}) }
@@ -205,6 +206,7 @@ function docker {
  if (($args -join ' ') -match 'instance config list') { return 'factorio.version "${configured}"' }
  if (($args -join ' ') -match 'host list --output json$') { return '[{"name":"clusterio-host-1","id":379776037}]' }
  if (($args -join ' ') -match 'instance list --output json$') { $global:LASTEXITCODE = ${listExit}; return (ConvertTo-Json -Compress @(, @{name='Dev One';id=836570928;assignedHost=379776037;gamePort=34100;status=$(if ($global:started) { 'running' } else { 'stopped' })})) }
+ if (($args -join ' ') -match 'send-rcon' -and $global:probeFailures.Count) { $failure = $global:probeFailures[0]; $global:probeFailures.RemoveAt(0); $global:LASTEXITCODE = 1; return $failure }
  if (($args -join ' ') -match 'send-rcon') { return '{"version":"1.0.0","buildId":"${(stale ? "b" : "a").repeat(32)}"}' }
 }
 `);
@@ -223,6 +225,19 @@ for (const stale of [false, true]) {
 		assert.equal(result.calls.includes("docker compose down -v"), false);
 	});
 }
+
+test("cluster deployment retries the build probe while the server is starting, and fails at once on any other error", { skip }, t => {
+	const init = "[error] Error sending request:\nError: Expected state running,stopping but state is init";
+	const probes = calls => calls.filter(c => c.includes(" instance send-rcon 836570928 ")).length;
+	const starting = retainedCluster(t, { probeFailures: [init, "[error] Error sending request:\nError: Connection closed"] });
+	assert.equal(starting.error, null, JSON.stringify(starting));
+	assert.equal(probes(starting.calls), 3);
+	assert.ok(starting.calls.includes("sync-client"));
+	const other = retainedCluster(t, { probeFailures: ["[error] Error sending request: Host containing instance is not connected"] });
+	assert.match(other.error || "", /^Dev One \(instance 836570928\): instance send-rcon failed \(exit 1\) with an error that is not a startup condition/);
+	assert.equal(probes(other.calls), 1);
+	assert.equal(other.calls.includes("sync-client"), false);
+});
 
 test("a running cluster's instances are stopped and reported stopped before compose down", { skip }, t => {
 	const result = retainedCluster(t, { running: ["surface-export-controller", "fixture-host"] });

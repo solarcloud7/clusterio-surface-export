@@ -65,7 +65,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Host restart failed; backups and existing save
 node "$PSScriptRoot/../tests/cluster-readiness.mjs" --runtime --compare $evidence
 if ($LASTEXITCODE -ne 0) { throw "Preserving reload did not pass verification. Before-state: $evidence. Existing saves and backups are retained." }
 foreach ($instance in $instances) {
-    $loaded = Invoke-Control instance send-rcon $instance.Id (Get-ModuleDeploymentProbe)
+    $loaded = Invoke-RconWhenReady -InstanceId $instance.Id -InstanceName $instance.Name -Command (Get-ModuleDeploymentProbe)
     if (-not (Test-ModuleDeploymentResponse $loaded $expectedVersion $moduleBuildId)) {
         throw "$($instance.Name): expected Lua build $moduleBuildId was not loaded. Existing saves and backups are retained."
     }

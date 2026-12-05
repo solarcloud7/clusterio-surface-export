@@ -347,6 +347,45 @@ function Send-RCON {
     return $out
 }
 
+function Get-RconNotReadyReason {
+    param([AllowEmptyString()][string]$Output)
+    if ($Output -cmatch 'Expected state running,stopping but state is init\b') { return 'Factorio server still in init' }
+    if ($Output -cmatch '(?m)\bError: RCON connection lost\s*$') { return 'RCON connection lost' }
+    if ($Output -cmatch '(?m)\bError: Connection closed\s*$') { return 'RCON connection closed' }
+    if ($Output -cmatch '(?m)\bError sending request: Instance is not running\.\s*$') { return 'instance not running' }
+    return $null
+}
+
+function Invoke-RconWhenReady {
+    param(
+        [Parameter(Mandatory)][string]$InstanceId,
+        [Parameter(Mandatory)][string]$InstanceName,
+        [Parameter(Mandatory)][string]$Command,
+        [ValidateRange(1, 3600)][int]$TimeoutSec = 120,
+        [ValidateRange(1, 60)][int]$RetryIntervalSec = 2
+    )
+    $started = Get-Date
+    $deadline = $started.AddSeconds($TimeoutSec)
+    $attempt = 0
+    while ($true) {
+        $attempt++
+        $out = docker exec surface-export-controller npx clusterioctl --config $script:ControlConfig --log-level error instance send-rcon $InstanceId $Command 2>&1
+        $code = $LASTEXITCODE
+        $text = ($out | Out-String).Trim()
+        if ($code -eq 0) { return $text }
+        $reason = Get-RconNotReadyReason $text
+        if (-not $reason) {
+            throw "$InstanceName (instance $InstanceId): instance send-rcon failed (exit $code) with an error that is not a startup condition, so it was not retried: $text"
+        }
+        $now = Get-Date
+        if ($now -ge $deadline) {
+            throw "$InstanceName (instance $InstanceId) did not accept RCON within ${TimeoutSec}s ($attempt attempts); last error ($reason, exit $code): $text"
+        }
+        Write-Host "  $InstanceName is not ready for RCON ($reason); retrying after $([int]($now - $started).TotalSeconds)s of ${TimeoutSec}s" -ForegroundColor DarkYellow
+        Start-Sleep -Seconds $RetryIntervalSec
+    }
+}
+
 function Get-SeededInstances {
     $hostsDir = Join-Path $script:RepoRoot "docker/seed-data/hosts"
     if (-not (Test-Path $hostsDir)) { throw "No seed-data hosts directory at $hostsDir." }

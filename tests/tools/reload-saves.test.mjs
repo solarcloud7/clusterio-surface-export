@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const skip = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0;
 const repo = new URL("../../", import.meta.url);
@@ -24,14 +25,16 @@ function Sync-ControllerWebBundle { $global:calls.Add(@('sync-web')) }
 `);
 	put("tools/shared/version-utils.ps1", `. "$PSScriptRoot/version-utils.real.ps1"
 function Update-ModuleBuildStamp { return ('a' * 32) }
-function Test-ModuleDeploymentResponse { return $true }
 `);
 	put("tools/shared/workflow-lock.ps1", "function Invoke-WorkflowLock { param([scriptblock]$Action) & $Action }");
 	put("docker/seed-data/external_plugins/surface_export/module/module.json", '{"version":"1.0.0"}');
 	return dir;
 }
 
-function run(dir, { stopIgnored = false } = {}) {
+const LOADED = `{"version":"1.0.0","buildId":"${"a".repeat(32)}"}`;
+const INIT = "[error] Error sending request:\nError: Expected state running,stopping but state is init\n    at FactorioServer._check (file:///clusterio/node_modules/@clusterio/host/dist/node/src/server.js:726:19)";
+
+function run(dir, { stopIgnored = false, probes = {} } = {}) {
 	const command = `
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
@@ -55,14 +58,24 @@ function docker {
  if ($j -match 'host list --output json$') { return '[{"name":"clusterio-host-1","id":379776037},{"name":"clusterio-host-2","id":814790840}]' }
  if ($j -match 'instance list --output json$') { return (ConvertTo-Json -Compress @(@{name='Dev One';id=${IDS[1]};assignedHost=379776037;gamePort=34100;status=(Get-StubState '${IDS[1]}')}, @{name='Dev Two';id=${IDS[2]};assignedHost=814790840;gamePort=34200;status=(Get-StubState '${IDS[2]}')})) }
  if ($j -match 'stat -c') { return '1048576' }
+ if ($j -match 'send-rcon (\\d+) /sc local i=remote\\.interfaces') {
+  $queue = $global:probes[$Matches[1]]
+  $reply = if ($queue -and $queue.Count) { $queue[0] } else { @{ exit = 0; out = $env:SE_LOADED } }
+  if ($queue -and $queue.Count -gt 1) { $queue.RemoveAt(0) }
+  $global:LASTEXITCODE = [int]$reply.exit; return $reply.out
+ }
  if ($j -match 'send-rcon') { return '' }
 }
+$global:probes = @{}
+foreach ($entry in (ConvertFrom-Json $env:SE_PROBES -AsHashtable).GetEnumerator()) { $global:probes[$entry.Key] = [Collections.Generic.List[object]]::new([object[]]@($entry.Value)) }
 $failure=$null
-try { & $env:RS_SCRIPT *>&1 | Out-Null } catch { $failure=$_.Exception.Message }
-@{calls=@($global:calls | ForEach-Object { ,@($_) });error=$failure} | ConvertTo-Json -Compress -Depth 5
+$global:output=[Collections.Generic.List[string]]::new()
+try { & $env:RS_SCRIPT *>&1 | ForEach-Object { $global:output.Add("$_") } } catch { $failure=$_.Exception.Message }
+@{calls=@($global:calls | ForEach-Object { ,@($_) });error=$failure;output=@($global:output)} | ConvertTo-Json -Compress -Depth 5
 `;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", command], { cwd: dir, encoding: "utf8", timeout: 60_000,
-		env: { ...process.env, RS_SCRIPT: join(dir, "tools/clusterio/reload-saves.ps1"), SE_STOP_IGNORED: stopIgnored ? "1" : "0" } });
+		env: { ...process.env, RS_SCRIPT: join(dir, "tools/clusterio/reload-saves.ps1"), SE_STOP_IGNORED: stopIgnored ? "1" : "0",
+			SE_LOADED: LOADED, SE_PROBES: JSON.stringify(Object.fromEntries(Object.entries(probes).map(([host, replies]) => [IDS[host], replies]))) } });
 	assert.equal(result.status, 0, result.stderr);
 	return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
 }
@@ -90,4 +103,67 @@ test("a stop that never completes fails the reload before any host restart", { s
 	assert.match(result.error || "", /did not stop within 420s/);
 	const calls = joined(result.calls);
 	assert.equal(calls.some(c => c.startsWith("restart") || c === "sync-web"), false, JSON.stringify(calls));
+});
+
+const probesOf = (calls, id) => joined(calls).filter(c => c.includes(`send-rcon ${id} /sc local i=remote.interfaces`));
+const reply = (exit, out) => ({ exit, out });
+
+test("the build probe retries an instance whose server is still starting, then checks its build", { skip }, t => {
+	const result = run(fixture(t), { probes: { 1: [reply(1, INIT), reply(1, "[error] Error sending request: Instance is not running."), reply(0, LOADED)] } });
+	assert.equal(result.error, null, JSON.stringify(result.output));
+	assert.equal(probesOf(result.calls, IDS[1]).length, 3);
+	assert.equal(probesOf(result.calls, IDS[2]).length, 1);
+	const calls = joined(result.calls);
+	assert.ok(calls.indexOf(probesOf(result.calls, IDS[1])[0]) > calls.indexOf("restart surface-export-host-1 surface-export-host-2"));
+	const retries = result.output.filter(line => line.includes("Dev One is not ready for RCON"));
+	assert.equal(retries.length, 2, JSON.stringify(result.output));
+	assert.match(retries[0], /\(Factorio server still in init\); retrying after \d+s of 120s/);
+	assert.match(retries[1], /\(instance not running\)/);
+});
+
+test("a server that never leaves init fails after the budget, naming the instance and the last error", { skip }, t => {
+	const result = run(fixture(t), { probes: { 2: [reply(1, INIT)] } });
+	assert.match(result.error || "", new RegExp(`^Dev Two \\(instance ${IDS[2]}\\) did not accept RCON within 120s \\(\\d+ attempts\\); last error \\(Factorio server still in init, exit 1\\): \\[error\\] Error sending request:`));
+	assert.ok(result.error.includes("but state is init"), result.error);
+	const attempts = probesOf(result.calls, IDS[2]).length;
+	assert.ok(attempts > 1 && attempts <= 25, `bounded by the budget, not by a count: ${attempts}`);
+});
+
+test("a probe error that is not a startup condition fails at once without a retry", { skip }, t => {
+	const result = run(fixture(t), { probes: { 1: [reply(1, "[error] Error sending request: Host containing instance is not connected")] } });
+	assert.match(result.error || "", new RegExp(`^Dev One \\(instance ${IDS[1]}\\): instance send-rcon failed \\(exit 1\\) with an error that is not a startup condition, so it was not retried: .*Host containing instance is not connected`));
+	assert.equal(probesOf(result.calls, IDS[1]).length, 1);
+	assert.equal(probesOf(result.calls, IDS[2]).length, 0);
+});
+
+for (const [label, out] of [
+	["another build", `{"version":"1.0.0","buildId":"${"b".repeat(32)}"}`],
+	["another version", `{"version":"1.0.1","buildId":"${"a".repeat(32)}"}`],
+	["no build record", "plugin-missing"],
+]) {
+	test(`a probe that answers with ${label} fails at once without a retry`, { skip }, t => {
+		const result = run(fixture(t), { probes: { 1: [reply(0, out)] } });
+		assert.match(result.error || "", /^Dev One: expected Lua build a{32} was not loaded/);
+		assert.equal(probesOf(result.calls, IDS[1]).length, 1);
+	});
+}
+
+test("only Clusterio's server-not-ready replies are classified as retryable", { skip }, () => {
+	const cases = [
+		[INIT, "Factorio server still in init"],
+		["[error] Error sending request:\nError: RCON connection lost\n    at FactorioServer.sendRcon (server.js:1317:19)", "RCON connection lost"],
+		["[error] Error sending request:\nError: Connection closed\n    at Socket.<anonymous> (rcon.js:1:1)", "RCON connection closed"],
+		["[error] Error sending request: Instance is not running.", "instance not running"],
+		["[error] Error running command: No instance named 1", null],
+		["[error] Error sending request: Host containing instance is not connected", null],
+		["[error] Error sending request:\nError: Expected state running,stopping but state is create", null],
+		["[error] Error sending request:\nError: Attempted to use script command while disabled. See config factorio.enable_script_commands.", null],
+		["Cannot execute command. Error: Connection closed by peer", null],
+		["", null],
+	];
+	const result = spawnSync("pwsh", ["-NoProfile", "-Command",
+		". $env:CLUSTER_UTILS; ConvertTo-Json -Compress @($env:RCON_CASES | ConvertFrom-Json | ForEach-Object { $r = Get-RconNotReadyReason $_; if ($null -eq $r) { 'none' } else { $r } })"],
+	{ encoding: "utf8", env: { ...process.env, CLUSTER_UTILS: fileURLToPath(new URL("tools/shared/cluster-utils.ps1", repo)), RCON_CASES: JSON.stringify(cases.map(([output]) => output)) } });
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout.trim()), cases.map(([, reason]) => reason ?? "none"));
 });
