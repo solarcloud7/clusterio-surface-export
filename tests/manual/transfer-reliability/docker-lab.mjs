@@ -222,9 +222,19 @@ export class DockerLab {
       this.preflight[host].autoStart=configured["instance.auto_start"];
       this.preflight[host].config=this.lua(host,"return {success=true,config=storage.surface_export_config}").result.config;
     }
+    this.links = this.linkServers();
     await this.persistedAssignments();
-    return {runtime,controllerImage:this.image,hostImage:this.hostImage,ids:this.ids,preflight:this.preflight,stagedHashes:this.stagedHashes,
+    return {runtime,controllerImage:this.image,hostImage:this.hostImage,ids:this.ids,links:this.links,preflight:this.preflight,stagedHashes:this.stagedHashes,
       images:JSON.parse(this.docker(["image","inspect",this.image,this.hostImage])).map(i=>({id:i.Id,digests:i.RepoDigests}))};
+  }
+  linkServers() {
+    const pair = [this.ids[1], this.ids[2]];
+    assert.ok(pair.every(id => Number.isSafeInteger(id) && id > 0), "both lab instance ids are known before linking");
+    this.ctl("surface-export", "set-gateway-links", "link", String(pair[0]), String(pair[1]));
+    const listing = JSON.parse(this.ctl("surface-export", "gateways").trim().split(/\r?\n/).at(-1));
+    const [a, b] = [...pair].sort((x, y) => x - y);
+    assert.ok((listing.links || []).some(link => link[0] === a && link[1] === b), "the two lab servers are linked");
+    return listing.links;
   }
   async persistedAssignments() {
     return this.until(()=>{
