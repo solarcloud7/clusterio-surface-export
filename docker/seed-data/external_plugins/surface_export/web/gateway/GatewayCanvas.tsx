@@ -189,7 +189,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	const [pluginOffPortals, setPluginOffPortals] = useState<PortalListingResponse["pluginOff"]>([]);
 	const [links, setLinks] = useState<GatewayLinkPair[] | null>(null);
 	const [linkError, setLinkError] = useState<string | null>(null);
-	const [draft, setDraft] = useState<string[] | null>(null);
+	const [edits, setEdits] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 	const [saving, setSaving] = useState(false);
 	const [listingRequest, setListingRequest] = useState(0);
 	useEffect(() => {
@@ -207,21 +207,29 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	}, [plugin, tree?.revision, listingRequest]);
 
 	const savedKeys = useMemo(() => (links ?? []).map(([a, b]) => linkKey(a, b)), [links]);
-	const linkKeys = useMemo(() => draft ?? savedKeys, [draft, savedKeys]);
+	const linkKeys = useMemo(() => {
+		const keys = new Set(savedKeys);
+		for (const [key, linked] of edits) {
+			if (linked) keys.add(key);
+			else keys.delete(key);
+		}
+		return [...keys].sort();
+	}, [edits, savedKeys]);
 	const pending = useMemo(() => ({
-		link: savablePairs(linkKeys.filter(key => !savedKeys.includes(key))),
-		unlink: savablePairs(savedKeys.filter(key => !linkKeys.includes(key))),
-	}), [linkKeys, savedKeys]);
+		link: savablePairs([...edits].filter(([key, linked]) => linked && !savedKeys.includes(key)).map(([key]) => key)),
+		unlink: savablePairs([...edits].filter(([key, linked]) => !linked && savedKeys.includes(key)).map(([key]) => key)),
+	}), [edits, savedKeys]);
 	const pendingCount = pending.link.length + pending.unlink.length;
 	const stageLinks = useCallback((pairs: ReadonlyArray<readonly [number, number]>, linked: boolean) => {
-		const keys = new Set(linkKeys);
-		for (const [a, b] of pairs) {
-			if (a === b || isMockInstanceId(a) !== isMockInstanceId(b)) continue;
-			if (linked) keys.add(linkKey(a, b));
-			else keys.delete(linkKey(a, b));
-		}
-		setDraft([...keys].sort());
-	}, [linkKeys]);
+		setEdits(current => {
+			const next = new Map(current);
+			for (const [a, b] of pairs) {
+				if (a === b || isMockInstanceId(a) !== isMockInstanceId(b)) continue;
+				next.set(linkKey(a, b), linked);
+			}
+			return next;
+		});
+	}, []);
 
 	const effectiveTree = useMemo(
 		() => (scenario ? scenarioToTree(scenario) : withMockInstances(tree, debug)),
@@ -549,7 +557,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			for (const [a, b] of pending.link) saved.add(linkKey(a, b));
 			for (const [a, b] of pending.unlink) saved.delete(linkKey(a, b));
 			setLinks([...saved].map(parseLinkKey).filter((pair): pair is GatewayLinkPair => pair !== null));
-			setDraft(null);
+			setEdits(new Map());
 			setListingRequest(request => request + 1);
 			if (response.error) {
 				antMessage.warning(response.error, 15);
@@ -563,7 +571,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		}
 	}, [plugin, pending, pendingCount, savedKeys]);
 
-	const revert = useCallback(() => setDraft(null), []);
+	const revert = useCallback(() => setEdits(new Map()), []);
 
 	const liveRef = useRef({ debug, scenario, graph, summaries: state?.transferSummaries });
 	liveRef.current = { debug, scenario, graph, summaries: state?.transferSummaries };
@@ -768,7 +776,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 						{linkError ? (
 							<Text type="danger" style={{ fontSize: 12, display: "block", maxWidth: 260, textAlign: "right" }}>{linkError}</Text>
 						) : null}
-						{canEdit && (pendingCount > 0 || (interactive && selectedInstanceIds.length >= 2)) ? (
+						{canEdit && (edits.size > 0 || (interactive && selectedInstanceIds.length >= 2)) ? (
 							<Space size="small" wrap style={{ justifyContent: "flex-end", display: "flex", marginBottom: 4 }}>
 								{interactive && selectedInstanceIds.length >= 2 ? (
 									<>
@@ -780,13 +788,11 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 										</Tooltip>
 									</>
 								) : null}
+								{edits.size > 0 ? <Button size="small" onClick={revert} disabled={saving}>Revert</Button> : null}
 								{pendingCount > 0 ? (
-									<>
-										<Button size="small" onClick={revert} disabled={saving}>Revert</Button>
-										<Button size="small" type="primary" loading={saving} onClick={() => void save()}>
-											{`Save ${pendingCount} link change${pendingCount === 1 ? "" : "s"}`}
-										</Button>
-									</>
+									<Button size="small" type="primary" loading={saving} onClick={() => void save()}>
+										{`Save ${pendingCount} link change${pendingCount === 1 ? "" : "s"}`}
+									</Button>
 								) : null}
 							</Space>
 						) : null}
