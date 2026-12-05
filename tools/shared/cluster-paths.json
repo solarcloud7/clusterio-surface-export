@@ -13,7 +13,7 @@
   "transactionLogStore": {
     "container": "surface-export-controller",
     "path": "/clusterio/data/database/surface_export_transaction_logs.json",
-    "readRule": "docker exec <container> cat <path> — NEVER merge stderr (2>&1). Docker's stderr warnings interleave into the JSON and break the parse; the exit code is the success signal. Use argv (no sh -c) unless globbing is required.",
+    "readRule": "docker exec <container> cat <path> — NEVER merge stderr (2>&1). Docker's stderr warnings interleave into the JSON and break the parse; the exit code is the success signal. Use argv (no sh -c) unless globbing is required. The one sanctioned sh -c is the existence probe before the read, sh -c 'test -e \"$1\" || exit 3' sh <path>: docker exec itself exits 1 for a missing container, the same code test -e gives for a missing file, so an absent file must report a sentinel (3) that docker does not produce.",
     "shape": "A JSON array. Each element: { transferId, transferInfo, summary, events, savedAt }."
   },
   "instanceScriptOutput": {

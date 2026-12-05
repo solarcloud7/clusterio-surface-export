@@ -206,14 +206,15 @@ function Get-TransactionLogStore {
     $json = ($raw -join "`n").Trim()
     if ([string]::IsNullOrWhiteSpace($json)) { return $result }
 
-    try {
-        $result.Logs = @($json | ConvertFrom-Json)
-        return $result
-    } catch {
-        Write-Host "Failed to parse the transaction log store ($StorePath). Content preview:" -ForegroundColor Red
-        Write-Host ($json.Substring(0, [Math]::Min(400, $json.Length))) -ForegroundColor Gray
-        throw
+    # Deliberately quiet: Test-Json's parse error is captured in $jsonErrors and rethrown below with the store's address.
+    $valid = Test-Json -Json $json -ErrorAction SilentlyContinue -ErrorVariable jsonErrors
+    $reason = if (-not $valid) { "$(@($jsonErrors)[0])".Trim().TrimEnd('.') } elseif (-not $json.StartsWith('[')) { 'the top level is not an array' }
+    if ($reason) {
+        $preview = $json.Substring(0, [Math]::Min(200, $json.Length))
+        throw "The transaction log store at $StorePath in $Container is not a JSON array ($reason; $($json.Length) characters, starting: $preview)"
     }
+    $result.Logs = @($json | ConvertFrom-Json)
+    return $result
 }
 
 function Sync-ControllerWebBundle {

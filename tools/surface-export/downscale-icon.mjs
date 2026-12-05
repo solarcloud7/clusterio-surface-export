@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: an 8-bit RGBA non-interlaced PNG whose width and height divide by the factor, an output path, and optionally --factor N or --factor=N (an integer >= 2, default 8); --verify, given alone, needs the gateway mod's starmap-gateway-<colour>.png and gateway-<colour>.png icon pairs
 // produces: the PNG reduced by an alpha-weighted box average at the output path; --verify compares each committed icon with a fresh downscale of its source and exits 1 above a channel difference of 8/255 or on a missing pair; a usage error and exit 2 for an unknown option, a missing or non-integer factor, a factor below 2, a wrong number of paths or --verify with other arguments
-// does not: read other PNG formats, write anything after a usage error, or rewrite the committed icons during --verify
+// does not: read other PNG formats, accept a path beginning with - (it is read as an option), write anything after a usage error, or rewrite the committed icons during --verify
 
 import fs from "node:fs";
 import path from "node:path";

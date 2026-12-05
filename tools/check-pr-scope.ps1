@@ -4,8 +4,9 @@
 # produces: git fetch --prune origin (stale remote-tracking refs are deleted), then the base and where it came from,
 #           HEAD, local and origin base commits, merge base, whether the plugin package-lock.json differs, and the
 #           commits and diff stat against origin/<base>; exit 0 when origin/<base> is an ancestor of HEAD, 1 when it is
-#           not, 2 on a git error, a base missing on origin, unparsable gh JSON or a failed package-lock.json diff, 3
-#           when gh is missing or fails for any reason other than "no pull requests found for branch" (rerun with -Base)
+#           not, 2 on a git error, a base missing on origin or a failed package-lock.json diff, 3 when gh is missing,
+#           fails for any reason other than "no pull requests found for branch", or exits 0 without JSON naming a pull
+#           request's number and state (and base, when open) (rerun with -Base)
 # does not: rebase, merge or push, judge which listed files are unrelated to the change, look at uncommitted work, or
 #           call gh when -Base is given
 [CmdletBinding()]
@@ -47,7 +48,14 @@ function Resolve-PullRequestBase {
         if ($text -match '^no pull requests found for branch ') { return 'main', "default; gh found no pull request for this branch: $text" }
         return $null, "gh pr view failed with exit ${ghExit}: $(if ($text) { $text } else { '(no output)' })"
     }
-    $pullRequest = (@($output | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n") | ConvertFrom-Json
+    $json = (@($output | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join "`n").Trim()
+    $shown = if ($json) { $json } else { '(no output)' }
+    try { $pullRequest = $json | ConvertFrom-Json }
+    catch { return $null, "gh pr view exited 0 with output that is not JSON ($($_.Exception.Message)): $shown" }
+    if ($pullRequest -isnot [pscustomobject] -or -not $pullRequest.state -or $null -eq $pullRequest.number -or
+        ($pullRequest.state -eq 'OPEN' -and -not $pullRequest.baseRefName)) {
+        return $null, "gh pr view exited 0 without a pull request number, state and open base: $shown"
+    }
     if ($pullRequest.state -ne 'OPEN') { return 'main', "default; pull request #$($pullRequest.number) is $($pullRequest.state)" }
     return $pullRequest.baseRefName, "pull request #$($pullRequest.number)"
 }

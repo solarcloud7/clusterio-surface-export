@@ -24,7 +24,7 @@ const { container, path: storePath } = paths.transactionLogStore;
 const probeCall = ["exec", container, "sh", "-c", "test -e \"$1\" || exit 3", "sh", storePath];
 const readCall = ["exec", container, "cat", storePath];
 const ABSENT_EXIT = 3;
-const absentWording = /has no store file at .* because the controller has not recorded a transfer/;
+const absentWording = /the store file does not exist at \S+ in \S+; the controller creates it when it records its first transfer/;
 const emptyWording = /holds 0 stored transfers/;
 
 function run(t, script, { store = null, probeExit = 0, catExit = 0, args = [] } = {}) {
@@ -90,10 +90,23 @@ for (const [name, script] of [["list-transaction-logs", listScript], ["get-trans
 		}
 	});
 
+	test(`${name} exits 1 for a store that is not a complete JSON array`, { skip: toolSkip }, t => {
+		const first = JSON.stringify(entry(0));
+		const second = JSON.stringify(entry(1));
+		for (const store of [`[${first},${second}`, `[${first},${second.slice(0, 40)}`, first, "null", "{}"]) {
+			const result = run(t, script, { store });
+			assert.equal(result.status, 1, `${store.slice(0, 30)}: ${result.stdout}`);
+			assert.ok(result.stdout.includes(`store at ${storePath} in ${container} is not a JSON array`), result.stdout);
+			assert.doesNotMatch(result.stdout, /Showing all|No transaction logs|Platform:/);
+			assert.deepEqual(result.calls, [probeCall, readCall]);
+		}
+	});
+
 	test(`${name} reports an absent store file as no transfer recorded yet with exit 0`, { skip: toolSkip }, t => {
 		const result = run(t, script, { probeExit: ABSENT_EXIT });
 		assert.equal(result.status, 0, result.stderr || result.stdout);
 		assert.match(result.stdout, absentWording);
+		assert.doesNotMatch(result.stdout, /because/);
 		assert.doesNotMatch(result.stdout, emptyWording);
 		assert.doesNotMatch(result.stdout, /Could not/);
 		assert.deepEqual(result.calls, [probeCall]);

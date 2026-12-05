@@ -18,7 +18,7 @@ function run(t, overrides = {}) {
 	const calls = path.join(root, "calls.jsonl");
 	writeFileSync(config, JSON.stringify({ root, head: "a".repeat(40), local: "b".repeat(40),
 		origin: "c".repeat(40), lockExit: 0, ancestorExit: 0, fetchExit: 0, base: "main", pr: null, prState: "OPEN", baseArg: null,
-		originMissing: false, ghError: null, ghMissing: false, ...overrides }));
+		originMissing: false, ghError: null, ghMissing: false, ghOutput: null, ...overrides }));
 	const command = `
 $global:scopeResponses = Get-Content -LiteralPath $env:SCOPE_RESPONSES -Raw | ConvertFrom-Json
 $global:scopeFetched = $false
@@ -30,6 +30,9 @@ function global:gh {
  if ($null -ne $global:scopeResponses.ghError) {
   $global:LASTEXITCODE = 1
   $global:scopeResponses.ghError
+ } elseif ($null -ne $global:scopeResponses.ghOutput) {
+  $global:LASTEXITCODE = 0
+  if ($global:scopeResponses.ghOutput) { $global:scopeResponses.ghOutput }
  } elseif ($global:scopeResponses.pr) {
   $global:LASTEXITCODE = 0
   ConvertTo-Json -InputObject @{ number = 7; baseRefName = $global:scopeResponses.pr; state = $global:scopeResponses.prState } -Compress
@@ -139,6 +142,16 @@ test("a failed GitHub lookup stops with exit 3 instead of comparing with main", 
 		assert.match(result.stderr, /Scope check: ERROR - could not ask GitHub/);
 		assert.match(result.stderr, /-Base <branch>/);
 		if (ghError) assert.ok(result.stderr.includes(ghError), result.stderr);
+		assert.doesNotMatch(result.stdout, /Scope check: PASS|Base:/);
+		assert.deepEqual(result.calls.at(-1), ["gh", "pr", "view", "--json", "number,baseRefName,state"]);
+	}
+});
+
+test("a gh answer that names no pull request stops with exit 3 instead of comparing with main", { skip: toolSkip }, t => {
+	for (const ghOutput of ["", "null", "{", "[]", "{}", '{"number":7}', '{"number":7,"state":"OPEN"}']) {
+		const result = run(t, { ghOutput });
+		assert.equal(result.status, 3, `${JSON.stringify(ghOutput)}: ${result.stderr || result.stdout}`);
+		assert.match(result.stderr, /Scope check: ERROR - could not ask GitHub[\s\S]*-Base <branch>/);
 		assert.doesNotMatch(result.stdout, /Scope check: PASS|Base:/);
 		assert.deepEqual(result.calls.at(-1), ["gh", "pr", "view", "--json", "number,baseRefName,state"]);
 	}

@@ -3,9 +3,10 @@
 #           tools/shared/cluster-paths.json
 # produces: one line per stored transfer with start time, platform, source and destination, status, duration and transfer
 #           id, followed by its stored error, under a banner naming how many it lists (every stored entry); exit 0 for
-#           a readable store, empty or not, and for a running controller with no store file (no transfer recorded yet,
-#           reported in its own words); exit 1 when docker cannot reach the controller, cannot read the file, or its
-#           JSON does not parse
+#           a readable store that is a JSON array (an empty file counts as an empty one) and for a running controller
+#           whose store file does not exist, reported in its own words; exit 1 when docker cannot reach the controller
+#           or read the file, or the file is not strictly valid JSON with an array at the top level (truncated, an
+#           object, null)
 # does not: limit how many stored transfers it prints, or change the store
 
 $ErrorActionPreference = "Stop"
@@ -18,7 +19,7 @@ try {
     $store = Get-TransactionLogStore
 
     if (-not $store.FilePresent) {
-        Write-Host "No transaction logs yet: $($store.Container) has no store file at $($store.Path) because the controller has not recorded a transfer." -ForegroundColor Yellow
+        Write-Host "No transaction logs yet: the store file does not exist at $($store.Path) in $($store.Container); the controller creates it when it records its first transfer." -ForegroundColor Yellow
         exit 0
     }
 

@@ -3,9 +3,10 @@
 #           tools/shared/cluster-paths.json
 # produces: one transfer's information and event timeline (metrics, payload, phase timing, import counts and errors) for
 #           -TransferId, by default the latest stored transfer; for an unknown id, the stored ids and exit 1; for a
-#           readable empty store, a no-logs message and exit 0; for a running controller with no store file (no
-#           transfer recorded yet), exit 0 by default and exit 1 for a named -TransferId, saying the file is absent;
-#           exit 1 when docker cannot reach the controller, cannot read the file, or its JSON does not parse
+#           readable empty store (an empty file or []), a no-logs message and exit 0; for a running controller whose
+#           store file does not exist, exit 0 by default and exit 1 for a named -TransferId, saying the file is absent;
+#           exit 1 when docker cannot reach the controller or read the file, or the file is not strictly valid JSON with
+#           an array at the top level (truncated, an object, null)
 # does not: change the store, or turn the import tick span into elapsed time
 
 param(
@@ -28,7 +29,7 @@ try {
     $store = Get-TransactionLogStore
 
     if (-not $store.FilePresent) {
-        $absent = "$($store.Container) has no store file at $($store.Path) because the controller has not recorded a transfer"
+        $absent = "the store file does not exist at $($store.Path) in $($store.Container); the controller creates it when it records its first transfer"
         if ($TransferId -ne "latest") {
             Write-Host "Error: Transfer ID not found: $TransferId ($absent)." -ForegroundColor Red
             exit 1
