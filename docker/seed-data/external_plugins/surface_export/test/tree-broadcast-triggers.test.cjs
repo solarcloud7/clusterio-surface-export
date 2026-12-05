@@ -56,7 +56,12 @@ test("planet policy and renames rebroadcast the tree, and a rename re-pushes gat
 	}
 	const body = methodBody(controllerSource, "onInstanceConfigFieldChanged");
 	assert.match(body, /TREE_INSTANCE_CONFIG_FIELDS\.has\(field\)[^\n]*queueTreeBroadcast\(/);
-	assert.match(body, /field !== "instance\.name"[^\n]*return;\n\t\tconst results = await gateways\.pushGatewayConfigToAllSources\(\)/,
-		"transfer dialogs and alerts show server names, so a rename reaches every server");
+	const pushed = controllerSource.match(/GATEWAY_INSTANCE_CONFIG_FIELDS = new Set\(\[([^\]]*)\]\)/);
+	assert.ok(pushed, "the instance config fields every server is told about must be listed");
+	for (const field of ["instance.name", ".planets`", "default_planet", "disabled_planets"]) {
+		assert.ok(pushed[1].includes(field), `${field} reaches every server`);
+	}
+	assert.match(body, /!GATEWAY_INSTANCE_CONFIG_FIELDS\.has\(field\)[^\n]*return;\n\t\tconst results = await gateways\.pushGatewayConfigToAllSources\(\)/,
+		"transfer dialogs, alerts and routes use server names and planets, so a change reaches every server");
 	assert.doesNotMatch(controllerSource, /onModPacksUpdated|mod_pack_id/, "portal colours no longer come from a mod pack setting");
 });

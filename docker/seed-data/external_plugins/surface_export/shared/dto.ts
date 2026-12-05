@@ -27,6 +27,7 @@ export interface ResolvedGatewayTarget {
 	targetGateway: string;
 	online: boolean;
 	address?: string;
+	planets?: string[];
 }
 
 export interface ResolvedGateway {

@@ -45,6 +45,7 @@ import * as messages from "./messages.js";
 import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId, parseCanonicalTransferId } from "./helpers.js";
 
 const PLUGIN_NAME = "surface_export";
+const GATEWAY_INSTANCE_CONFIG_FIELDS = new Set(["instance.name", `${PLUGIN_NAME}.planets`, `${PLUGIN_NAME}.default_planet`, `${PLUGIN_NAME}.disabled_planets`]);
 const TREE_INSTANCE_CONFIG_FIELDS = new Set([
 	`${PLUGIN_NAME}.default_planet`,
 	`${PLUGIN_NAME}.disabled_planets`,
@@ -575,10 +576,10 @@ export class ControllerPlugin {
 	async onInstanceConfigFieldChanged(_instance: InstanceRecord, field: string) {
 		if (TREE_INSTANCE_CONFIG_FIELDS.has(field)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		const gateways = this.gatewayConfig;
-		if (field !== "instance.name" || !gateways) return;
+		if (!GATEWAY_INSTANCE_CONFIG_FIELDS.has(field) || !gateways) return;
 		const results = await gateways.pushGatewayConfigToAllSources();
 		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Gateway name refresh for instance ${sourceInstanceId} failed: ${error}`);
+			if (error) this.logger.warn(`Gateway refresh for instance ${sourceInstanceId} failed: ${error}`);
 		}
 	}
 
