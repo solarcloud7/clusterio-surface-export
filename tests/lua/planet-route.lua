@@ -199,7 +199,7 @@ local function records(...)
 	for i, station in ipairs({...}) do list[i] = {station = station} end
 	return list
 end
-routed, arrival = nil, nil
+local routed, arrival
 do
 	local unavailable, stopped = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")
 	assert(stopped == false and unavailable.current == 1, "a server whose running policy does not have the planet does not resume toward it")
