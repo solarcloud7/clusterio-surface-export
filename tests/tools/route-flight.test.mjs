@@ -33,7 +33,7 @@ const entry = (io, id, name) => io.state.precheck[id].directory.planets.find(pla
 
 function world(script = {}) {
 	const state = {
-		clock: 1_000_000, calls: [], ctl: [], status: { [FROM.id]: "running", [TO.id]: "running" },
+		clock: 1_000_000, calls: [], bare: [], ctl: [], status: { [FROM.id]: "running", [TO.id]: "running" },
 		precheck: { [FROM.id]: precheck(FROM.id, script.fromPrecheck), [TO.id]: precheck(TO.id, script.toPrecheck) },
 		source: null, destination: null, transfers: script.transfers ?? [], step: 0,
 		flight: script.flight ?? ["inserted", "flying", "hub", "locked", "gone"],
@@ -100,20 +100,20 @@ function world(script = {}) {
 			}
 			throw new Error(`unexpected ctl ${args.join(" ")}`);
 		},
+		lua: async (instance, body) => {
+			state.bare.push({ instance, body });
+			throw new Error(`bare io.lua(${instance}): a game must be addressed by id through luaById`);
+		},
 		luaById: async (instance, body) => {
-			assert.match(String(instance), /^\d+$/);
+			assert.equal(typeof instance, "string");
+			assert.match(instance, /^\d+$/);
 			const id = Number(instance);
 			state.calls.push({ id, body, byId: true });
 			state.clock += 100;
-			assert.ok(body.includes('kind = "precheck"'), "only the precheck is addressed through luaById");
-			const reply = state.precheck[id];
-			return reply.success === true && typeof reply.directory !== "string" ? { ...reply, directory: JSON.stringify(reply.directory) } : reply;
-		},
-		lua: async (instance, body) => {
-			const id = Number(instance);
-			state.calls.push({ id, body });
-			state.clock += 100;
-			if (body.includes('kind = "precheck"')) throw new Error("the precheck must address its instance by id through luaById");
+			if (body.includes('kind = "precheck"')) {
+				const reply = state.precheck[id];
+				return reply.success === true && typeof reply.directory !== "string" ? { ...reply, directory: JSON.stringify(reply.directory) } : reply;
+			}
 			if (body.includes("delete_surface")) {
 				if (state.cleanupRefused || (id === FROM.id && script.sourceCleanupRefused)) return { success: false, swept: 0, errors: [{ index: 4, error: "Probe platform is locked; preserve it" }] };
 				if (id === FROM.id) state.source = null;
@@ -164,6 +164,7 @@ async function runMain(argv, io, extra = {}) {
 		run: async (cluster, fn) => { runs.push(cluster); return fn(io); }, ...extra,
 	});
 	const record = c.text.out ? JSON.parse(c.text.out) : null;
+	assert.deepEqual(io.state.bare.map(call => `${call.instance}: ${call.body.slice(0, 60)}`), [], "every game command must be addressed by id through luaById");
 	return { code, record, text: c.text, runs };
 }
 
@@ -600,7 +601,8 @@ test("--yes on a cluster other than dev is refused before any connection unless 
 
 test("cleanup refuses a platform without the route-flight prefix or with another run's name before any command is sent", async () => {
 	const calls = [];
-	const io = { lua: async (...args) => { calls.push(args); return { success: true, swept: 1 }; } };
+	const io = { lua: async (...args) => { calls.push(["bare", ...args]); throw new Error("a game must be addressed by id through luaById"); },
+		luaById: async (...args) => { calls.push(args); return { success: true, swept: 1 }; } };
 	const platform = name => ({ platform_index: 3, surface_index: 9, platform_uid: "uid-x", platform_name: name, force_name: "player" });
 	await assert.rejects(guardedCleanup(io, FROM, platform("lab-omnibus-state-v1"), "lab-omnibus-state-v1"), /not a route-flight- platform/);
 	await assert.rejects(guardedCleanup(io, FROM, platform("route-flight-ffffffff"), NAME), /not this run's platform/);
