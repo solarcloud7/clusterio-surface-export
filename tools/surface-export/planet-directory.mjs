@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances whose surface_export module has the get_planet_directory_json remote, and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule); for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied default and unavailable planets and the Gateway targets as read from that directory, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when its game applied no policy, another default planet, keeps a configured planet unavailable or lacks it, or (disabled_planets form) has another unavailable set (edited but not restarted); duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
-// does not: change configuration or game state, evaluate planet policy, research or routing itself (the game's directory is the only source), flag a planets-form game that keeps an unlisted planet available, show a Gateway target that lists no planet installed in that game, print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
+// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule); for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied default and unavailable planets and the Gateway targets as read from that directory, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when the policy read from its game's directory differs from its configuration (edited but not restarted), it applied none, or it lacks a configured planet; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
+// does not: change configuration or game state, evaluate research or routing itself (the game's directory is the only source of a planet's status), compare the instance name the game's policy recorded, show a Gateway target that lists no planet installed in that game, print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
 import { listedPlanets, planetList, planetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
@@ -145,22 +145,19 @@ export function policyDifferences(entry) {
 	if (game.policy.defaultPlanet !== settings.defaultPlanet) {
 		differences.push(`default planet is ${settings.defaultPlanet} in the configuration but ${game.policy.defaultPlanet} in the game`);
 	}
-	const byName = new Map(game.planets.map(planet => [planet.name, planet]));
-	const listed = listedPlanets(settings);
-	const unavailable = listed.filter(name => byName.get(name)?.here === false);
-	if (unavailable.length) differences.push(`configured planets unavailable in the game: ${unavailable.join(", ")}`);
-	if (!settings.enabledPlanets.length) {
-		const expected = [...new Set(settings.disabledPlanets)];
-		if (!sameSet(expected, game.policy.disabled)) {
-			const missing = expected.filter(name => !game.policy.disabled.includes(name));
-			const extra = game.policy.disabled.filter(name => !expected.includes(name));
-			differences.push(`unavailable planets differ from the configuration (${[
-				missing.length ? `configured but available in the game: ${missing.join(", ")}` : null,
-				extra.length ? `unavailable in the game but not configured: ${extra.join(", ")}` : null,
-			].filter(Boolean).join("; ")})`);
-		}
+	const expected = settings.enabledPlanets.length
+		? game.planets.filter(planet => !planet.hidden && !settings.enabledPlanets.includes(planet.name)).map(planet => planet.name)
+		: [...new Set(settings.disabledPlanets)];
+	if (!sameSet(expected, game.policy.disabled)) {
+		const missing = expected.filter(name => !game.policy.disabled.includes(name));
+		const extra = game.policy.disabled.filter(name => !expected.includes(name));
+		differences.push(`unavailable planets differ from the configuration (${[
+			missing.length ? `configured but available in the game: ${missing.join(", ")}` : null,
+			extra.length ? `unavailable in the game but not configured: ${extra.join(", ")}` : null,
+		].filter(Boolean).join("; ")})`);
 	}
-	const absent = listed.filter(name => !byName.has(name));
+	const installed = new Set(game.planets.map(planet => planet.name));
+	const absent = listedPlanets(settings).filter(name => !installed.has(name));
 	if (absent.length) differences.push(`configured planets not installed in the game: ${absent.join(", ")}`);
 	return differences;
 }
