@@ -1,12 +1,9 @@
-"use strict";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
-const path = require("node:path");
-
-const repoRoot = path.resolve(__dirname, "..", "..", "..", "..", "..");
-const modulePath = path.join(repoRoot, "tests", "integration", "lib", "TestBase.psm1");
+const modulePath = fileURLToPath(new URL("../integration/lib/TestBase.psm1", import.meta.url));
 const requiredToolsAvailable = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"], { stdio: "ignore" }).status === 0;
 const toolSkip = requiredToolsAvailable ? false : "requires pwsh";
 

@@ -1,13 +1,12 @@
-"use strict";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
-const { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync } = require("node:fs");
-const { tmpdir } = require("node:os");
-const path = require("node:path");
-
-const script = path.resolve(__dirname, "..", "..", "..", "..", "..", "tools", "check-pr-scope.ps1");
+const script = fileURLToPath(new URL("../../tools/check-pr-scope.ps1", import.meta.url));
 const toolSkip = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"],
 	{ stdio: "ignore" }).status === 0 ? false : "requires pwsh";
 
