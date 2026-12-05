@@ -657,3 +657,31 @@ test("standalone export and import refuse an auto-paused or frozen instance befo
 		assert.equal(sends, 0, kind);
 	}
 });
+
+test("a starting instance is offline until its save recovery finishes", async () => {
+	const plugin = Object.create(ControllerPlugin.prototype);
+	plugin.recoveryReservations = new Map();
+	plugin.startingInstances = new Set();
+	plugin.lineageRegistry = {};
+	plugin.orchestrator = { requestQueue: {} };
+	plugin.pendingTransfers = new Map();
+	plugin.activeTransfers = new Map();
+	plugin.clusterPauseHoldsChanged = () => {};
+	plugin.refreshGatewaysAfterRecovery = () => {};
+	const instance = { status: "running", config: { get: key => key === "surface_export.load_plugin" ? true : key === "surface_export.platform_source_of_truth" ? "plugin_history" : 0 } };
+	plugin.controller = { instances: new Map([[2, instance]]), hosts: new Map([[0, { connected: true }]]), config: instance.config };
+	assert.equal(plugin.isInstanceOnline(2), true, "an instance seen running without a start stays online");
+	plugin.trackStarting(2, "starting");
+	plugin.trackStarting(2, "running");
+	assert.equal(plugin.isInstanceOnline(2), false, "running before recovery begins");
+	await plugin.handleRecoveryPolicyRequest({ instanceId: 2, epoch: "e1", action: "begin" }, { id: 2 });
+	assert.equal(plugin.isInstanceOnline(2), false, "while recovery runs");
+	await plugin.handleRecoveryPolicyRequest({ instanceId: 2, epoch: "e1", action: "finish" }, { id: 2 });
+	assert.equal(plugin.isInstanceOnline(2), true, "after recovery finishes");
+	plugin.trackStarting(2, "starting");
+	plugin.trackStarting(2, "stopped");
+	instance.config = { get: key => key === "surface_export.load_plugin" ? false : 0 };
+	plugin.trackStarting(2, "starting");
+	plugin.trackStarting(2, "running");
+	assert.equal(plugin.isInstanceOnline(2), true, "an instance that does not load the plugin never recovers and is not held offline");
+});

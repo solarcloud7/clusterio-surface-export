@@ -161,3 +161,21 @@ test("the Discord invite rides the gateway push and pull, trimmed, and an unset 
 	await plugin.pushGatewayConfigToInstance(1);
 	assert.equal(sends.at(-1).message.toJSON().discordInvite, "https://discord.gg/example");
 });
+
+test("a hub target lists the planets its server has, falling back to its default planet", async () => {
+	const { plugin, controller } = addressFixture();
+	const settings = {
+		2: { "surface_export.planets": " vulcanus , fulgora,vulcanus" },
+		3: { "surface_export.default_planet": "gleba", "surface_export.disabled_planets": "nauvis" },
+	};
+	for (const [id, values] of Object.entries(settings)) {
+		const inst = controller.instances.get(Number(id));
+		const assigned = inst.config.get("instance.assigned_host");
+		inst.config = { get: key => key === "instance.assigned_host" ? assigned : values[key] };
+	}
+	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
+	assert.deepEqual(view.gateways[0].targets.map(entry => [entry.instanceId, entry.planets]), [[2, ["vulcanus", "fulgora"]], [3, ["gleba"]]]);
+	const other = await plugin.handleGetGatewayConfigRequest({ instanceId: 2 });
+	assert.deepEqual(other.gateways[0].targets.map(entry => [entry.instanceId, entry.planets]), [[1, ["nauvis"]], [3, ["gleba"]]],
+		"a server with neither setting has Nauvis");
+});

@@ -19,7 +19,7 @@ async function fixture(t, prepare = async () => {}) {
 		recoveryReservations: new Map(),
 		controller: {
 			config: {get: key => config.get(key)},
-			instances: new Map([1, 2].map(id => [id, {id, status: "running", config: {get: key => key === "instance.name" ? `fact${id}` : 1}}])),
+			instances: new Map([1, 2].map(id => [id, {id, status: "running", config: {get: key => key === "instance.name" ? `fact${id}` : key.includes("planet") ? undefined : 1}}])),
 			hosts: new Map([[1, {connected: true}]]),
 			handle: (type, handler) => handlers.set(type, handler),
 			async sendTo(target, message) {
@@ -47,9 +47,9 @@ test("registered gateway handlers lead every server to every other server with r
 	plugin.recoveryReservations.set(2, {});
 	const view = await call(messages.GetGatewayConfigRequest, {instanceId: 1});
 	assert.deepEqual(view.gateways[0], {gatewayName: messages.ONE_GATE_NAME, targets: [{instanceId: 2, instanceName: "Destination",
-		targetGateway: messages.ONE_GATE_NAME, online: false, address: ""}]}, "the hub offers every other server");
+		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: ["nauvis"]}]}, "the hub offers every other server");
 	assert.deepEqual(view.gateways[1], {gatewayName: "surfexp_gateway_2", targets: [{instanceId: 2, instanceName: "Destination",
-		targetGateway: messages.ONE_GATE_NAME, online: false, address: ""}]}, "the other server's colour leads to its hub");
+		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: ["nauvis"]}]}, "the other server's colour leads to its hub");
 	assert.equal(view.gateways.length, 2, "a server's own colour does not lead to itself");
 	assert.deepEqual(view.activeGatewayNames, [messages.ONE_GATE_NAME, "surfexp_gateway_2"]);
 	assert.equal(view.ownGatewayName, "surfexp_gateway_1");

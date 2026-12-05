@@ -3,6 +3,7 @@ local Util = require("modules/surface_export/utils/util")
 local Gateway = require("modules/surface_export/core/gateway")
 local DebugControls = require("modules/surface_export/interfaces/gui/debug-controls")
 local GatewayTransferGui = require("modules/surface_export/interfaces/gui/gateway-transfer")
+local PlanetRoute = require("modules/surface_export/core/planet-route")
 
 local function configure(config)
   if not storage.surface_export_config then
@@ -109,6 +110,8 @@ local function configure(config)
       for _ in pairs(decoded) do n = n + 1 end
       log(string.format("[FactorioSurfaceExport] Gateway config updated: %d gateway(s)", n))
       GatewayTransferGui.refresh_open()
+      local rechecked, recheck_err = pcall(PlanetRoute.recheck)
+      if not rechecked then log("[Gateway] planet route recheck failed: " .. tostring(recheck_err)) end
     else
       log("[FactorioSurfaceExport] configure: gateways_json did not decode to a table")
     end

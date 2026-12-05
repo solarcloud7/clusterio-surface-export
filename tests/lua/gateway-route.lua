@@ -177,8 +177,8 @@ assert(arrival == true and routed.current == 2 and #routed.records == 3, "a port
 routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", route_loop())
 assert(arrival == false and #routed.records == 1 and routed.records[1].station == "nauvis",
 	"a manual or older transfer without a reached portal keeps the legacy strip")
-routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", {current = 1, records = records("vulcanus", "surfexp_gateway_3", "nauvis")}, "vulcanus")
-assert(arrival == false and #routed.records == 2 and routed.records[1].station == "vulcanus", "a reached portal that is not a portal here is ignored")
+routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", {current = 1, records = records("vulcanus", "surfexp_gateway_3", "nauvis")}, "surfexp_gateway_9")
+assert(arrival == false and #routed.records == 2 and routed.records[1].station == "vulcanus", "a reached portal that is not a location here is ignored")
 local lone = {current = 1, records = records("surfexp_gateway_3")}
 routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", lone, "surfexp_gateway_2")
 assert(arrival == false and routed == lone, "a gateway-only schedule is kept")

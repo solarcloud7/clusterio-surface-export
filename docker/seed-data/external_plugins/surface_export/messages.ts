@@ -1084,6 +1084,7 @@ const RESOLVED_TARGET_SCHEMA: JsonSchema = {
 		targetGateway: { type: "string" },
 		online: { type: "boolean" },
 		address: { type: "string" },
+		planets: { type: "array", items: { type: "string" } },
 	},
 	required: ["instanceId", "instanceName", "targetGateway", "online"],
 	additionalProperties: false,

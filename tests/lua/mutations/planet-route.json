@@ -1,0 +1,236 @@
+[
+	{
+		"name": "a planet this server has is never routed away",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not (planet and game.planets[planet] and PlanetPolicy.is_disabled(planet)) then return nil end",
+		"replace": "if not (planet and game.planets[planet]) then return nil end",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a temporary stop is not routed",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "local planet = type(record) == \"table\" and not record.temporary and record.station",
+		"replace": "local planet = type(record) == \"table\" and record.station",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a planet on several servers is not sent to the first",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if #owners > 1 then return planet, nil, \"more than one server has this planet\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "an unresearched planet is not a destination",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not PlanetPolicy.available_elsewhere(force, planet) then return planet, nil, \"it is not researched\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "an offline server is not a destination",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not owners[1].online then return planet, nil, tostring(owners[1].instanceName) .. \" is offline\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "only a temporary Gateway stop triggers a transfer",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not (record and record.temporary and record.station == Gateway.HUB) then return nil end",
+		"replace": "if not (record and record.station == Gateway.HUB) then return nil end",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the platform must be at the Gateway",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not (location and location.name == Gateway.HUB) then return nil end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the platform is paused before the transfer starts",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tplatform.paused = true\n\tif not target then",
+		"replace": "\tif not target then",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the detour needs the Gateway to be available",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not platform.force.is_space_location_unlocked(Gateway.HUB) then",
+		"replace": "if false then",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the platform is pointed at the inserted stop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tschedule.go_to_station(index)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the transfer carries the planet it is heading for",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "start_transfer(platform, platform.force.name, Gateway.HUB, target, nil, planet)",
+		"replace": "start_transfer(platform, platform.force.name, Gateway.HUB, target, nil)",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a platform owned by a destination hold is left alone",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.is_locked(platform.index)",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a platform locked for a transfer is left alone",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a detour checks who owns the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "function PlanetRoute.on_no_path(platform)\n\tif owned_by_a_transfer(platform) then return false end",
+		"replace": "function PlanetRoute.on_no_path(platform)",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "an arrival checks who owns the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tif not next_record then return false end\n\tif owned_by_a_transfer(platform) then return false end",
+		"replace": "\tif not next_record then return false end",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a recheck checks who owns the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not platform.valid or owned_by_a_transfer(platform) then",
+		"replace": "if not platform.valid then",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a held platform is released only when its server is reachable",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if target then platform.paused = false end",
+		"replace": "platform.paused = false",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a platform the route did not hold stays paused",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "elseif held and game.planets[held] then",
+		"replace": "elseif platform.paused then\n\t\t\t\theld = held or \"vulcanus\"",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the transfer start forwards the planet to the export",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/gateway-transfer.lua",
+		"find": "local route_portal = route_stop or (Gateway.is_portal(gateway_name) and gateway_name or nil)",
+		"replace": "local route_portal = Gateway.is_portal(gateway_name) and gateway_name or nil",
+		"tests": [
+			"tests/lua/gateway-dialog.lua"
+		]
+	},
+	{
+		"name": "an arrival resumes only when heading for the named planet",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
+		"find": "local heading = type(record) == \"table\" and record.station == route_portal",
+		"replace": "local heading = true",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a server without the planet names it for the hold",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
+		"find": "return stripped, heading, heading and PlanetPolicy.is_disabled(route_portal) and route_portal or nil",
+		"replace": "return stripped, heading, nil",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the hold alert names the planet this server does not have",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua",
+		"find": "hold.route_hold_planet\n\t\t\t\tand {",
+		"replace": "false\n\t\t\t\tand {",
+		"tests": [
+			"tests/lua/destination-transfer-gate.lua"
+		]
+	},
+	{
+		"name": "an arrival for a planet this server does not have does not resume",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/import-pipeline.lua",
+		"find": "resume_route = unavailable_planet == nil and Gateway.can_resume(imported_schedule)",
+		"replace": "resume_route = Gateway.can_resume(imported_schedule)",
+		"tests": [
+			"tests/lua/import-setup-cleanup.lua"
+		]
+	},
+	{
+		"name": "the held planet reaches the destination hold",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/import-pipeline.lua",
+		"find": "\t\t\troute_hold_planet = unavailable_planet,\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/import-setup-cleanup.lua"
+		]
+	},
+	{
+		"name": "a planet on this server that is unlocked raises no alert",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not (here and game.planets[here]) or platform.force.is_space_location_unlocked(here) then return false end",
+		"replace": "if not (here and game.planets[here]) then return false end",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a locked planet on this server is explained",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\t\tunreachable(platform, here, \"it is not researched on this server\")\n\t\treturn true\n",
+		"replace": "\t\treturn false\n",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	}
+]

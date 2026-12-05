@@ -45,6 +45,7 @@ import * as messages from "./messages.js";
 import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId, parseCanonicalTransferId } from "./helpers.js";
 
 const PLUGIN_NAME = "surface_export";
+const GATEWAY_INSTANCE_CONFIG_FIELDS = new Set(["instance.name", `${PLUGIN_NAME}.planets`, `${PLUGIN_NAME}.default_planet`, `${PLUGIN_NAME}.disabled_planets`]);
 const TREE_INSTANCE_CONFIG_FIELDS = new Set([
 	`${PLUGIN_NAME}.default_planet`,
 	`${PLUGIN_NAME}.disabled_planets`,
@@ -110,6 +111,7 @@ export class ControllerPlugin {
 	pendingTransfersPath!: string;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	pendingTransfersLoadError: string | null = null;
+	startingInstances = new Set<number>();
 	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
 	lineageRegistry!: LineageRegistry;
 	resolver!: LineageResolver;
@@ -323,6 +325,7 @@ export class ControllerPlugin {
 		const session = this.recoveryReservations.get(request.instanceId);
 		if (request.action !== "finish" || session?.epoch !== request.epoch) throw new Error("Recovery session changed; restart the instance");
 		this.recoveryReservations.delete(request.instanceId);
+		this.startingInstances?.delete(request.instanceId);
 		this.clusterPause?.onRecoveryFinished(request.instanceId);
 		this.clusterPauseHoldsChanged();
 		this.refreshGatewaysAfterRecovery(request.instanceId);
@@ -562,6 +565,7 @@ export class ControllerPlugin {
 	async onInstanceStatusChanged(instance?: InstanceStatusChange) {
 		if (instance) this.clusterPause?.onInstanceStatus(instance.id, instance.status,
 			this.c.instances.get(instance.id)?.config.get("surface_export.load_plugin") !== false);
+		if (instance) this.trackStarting(instance.id, instance.status);
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		if (instance && instance.status === "running" && this.routeAlerts) await this.routeAlerts.replayTo(instance.id);
 		const gateways = this.gatewayConfig;
@@ -575,10 +579,10 @@ export class ControllerPlugin {
 	async onInstanceConfigFieldChanged(_instance: InstanceRecord, field: string) {
 		if (TREE_INSTANCE_CONFIG_FIELDS.has(field)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		const gateways = this.gatewayConfig;
-		if (field !== "instance.name" || !gateways) return;
+		if (!GATEWAY_INSTANCE_CONFIG_FIELDS.has(field) || !gateways) return;
 		const results = await gateways.pushGatewayConfigToAllSources();
 		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Gateway name refresh for instance ${sourceInstanceId} failed: ${error}`);
+			if (error) this.logger.warn(`Gateway refresh for instance ${sourceInstanceId} failed: ${error}`);
 		}
 	}
 
@@ -1301,8 +1305,14 @@ export class ControllerPlugin {
 		return this.clusterPause ? this.clusterPause.track(work) : work();
 	}
 
+	trackStarting(instanceId: number, status: string | undefined): void {
+		const loaded = this.c.instances.get(instanceId)?.config.get("surface_export.load_plugin") !== false;
+		if (status === "starting" && loaded) this.startingInstances.add(instanceId);
+		else if (status !== "running") this.startingInstances.delete(instanceId);
+	}
+
 	isInstanceOnline(instanceId: number): boolean {
-		if (this.recoveryReservations.has(instanceId)) return false;
+		if (this.recoveryReservations.has(instanceId) || this.startingInstances?.has(instanceId)) return false;
 		const inst = this.c.instances.get(instanceId);
 		if (!inst || inst.isDeleted) {
 			return false;
