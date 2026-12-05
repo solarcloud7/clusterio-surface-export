@@ -1900,6 +1900,7 @@ test("recovery retries the destination discard and unlocks the source only after
 		[["GetSourceTransferLockStateRequest", "gate:discard"]], "the confirmed discard was not written durably before the unlock");
 	assert.equal(h.calls.pendingRemoved, transferId);
 	assert.equal(transfer.status, "failed", "a confirmed discard leaves no copy behind");
+	assert.equal(transfer.timingPendingRecovery, false, "a confirmed discard and unlock leave nothing unresolved");
 	assert.equal(transfer.error, "item mismatch");
 	assert.equal(transfer.jobObservation, undefined);
 	assert.ok(h.calls.events.includes("destination_discarded"));
@@ -2050,6 +2051,18 @@ test("an administrator retry discards and unlocks only on confirmation, and an i
 		assert.match(refused.error, /identity does not match/);
 	}
 	assert.match((await h.orch.releaseUndiscardedSource("1:unknown", "uid:source-3")).error, /no destination copy awaiting discard/);
+	const other = { ...PENDING_DISCARD, transferId: "1:other", sourceExportId: "other", sourcePlatformUid: "uid:source-3" };
+	h.activeTransfers.set(other.transferId, { transferId: other.transferId, operationType: "transfer", status: "awaiting_validation",
+		sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 196, forceName: "player", platformName: "p", sourceExportId: "other" });
+	for (const shape of [{ rollbackPending: undefined, destinationCopy: undefined }, { destinationCopy: undefined }, { destinationCopy: "discarded" }, { destinationCopy: "released" }]) {
+		h.plugin.pendingTransfers.set(other.transferId, { ...other, ...shape });
+		for (const uid of [null, "uid:source-3"]) {
+			const refused = await h.orch.releaseUndiscardedSource(other.transferId, uid);
+			assert.match(refused.error, /no destination copy awaiting discard/, JSON.stringify(shape));
+		}
+	}
+	h.plugin.pendingTransfers.delete(other.transferId);
+	h.activeTransfers.delete(other.transferId);
 	assert.deepEqual(h.sends, [], "a refused request reached a server");
 	await h.orch.recoverPendingTransfers();
 	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 1);
