@@ -101,8 +101,8 @@
 	{
 		"name": "a failing neighbour walk fails the capture instead of falling back",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)",
-		"replace": "local partition_ok, root_of, walked, compared = true, partition_lines(belt_pairs)",
+		"find": "local states = {}\n    local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)",
+		"replace": "local states = {}\n    local partition_ok, root_of, walked, compared = true, partition_lines(belt_pairs)",
 		"tests": [
 			"tests/lua/belt-line-groups.lua"
 		]
@@ -110,8 +110,8 @@
 	{
 		"name": "group order follows the partition, not the belt list",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "local key = root_of(bp.entity, li)",
-		"replace": "local key = root_of(bp.entity, li) if bp.entity.unit_number % 2 == 0 then key = -key end",
+		"find": "local line = bp.entity.get_transport_line(li)\n            local key = root_of(bp.entity, li)",
+		"replace": "local line = bp.entity.get_transport_line(li)\n            local key = root_of(bp.entity, li) if bp.entity.unit_number % 2 == 0 then key = -key end",
 		"tests": [
 			"tests/lua/belt-line-groups.lua"
 		]
