@@ -231,6 +231,16 @@ local function pairwise_partition(belt_pairs)
     return function(entity, li) return keys[entity.unit_number * LINE_KEY_STRIDE + li] end
 end
 
+local function partition_side_lines(belt_pairs)
+    local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)
+    if partition_ok then
+        return root_of, string.format("%d walked, %d line comparisons", walked, compared), true
+    end
+    log(string.format("[BeltRestoration] connected-belt line partition failed (%s); using the pairwise search",
+        tostring(root_of)))
+    return pairwise_partition(belt_pairs), "pairwise search", false
+end
+
 local function collect_groups(belt_pairs, cache, root_of, states)
     local groups, index_of, group_of_item = {}, {}, {}
     for _, bp in ipairs(belt_pairs) do
@@ -278,28 +288,18 @@ local function collect_groups(belt_pairs, cache, root_of, states)
 end
 
 local function collect_side_groups(belt_pairs, cache)
-    local groups, how, disagreement
     local states = {}
-    local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)
-    if partition_ok then
-        groups, disagreement = collect_groups(belt_pairs, cache, root_of, states)
-        if groups then
-            how = string.format("%d walked, %d line comparisons", walked, compared)
-        else
-            log(string.format("[BeltRestoration] connected-belt line partition disagreed with the engine (%s); using the pairwise search",
-                tostring(disagreement)))
-        end
-    else
-        log(string.format("[BeltRestoration] connected-belt line partition failed (%s); using the pairwise search",
-            tostring(root_of)))
+    local root_of, how, walked = partition_side_lines(belt_pairs)
+    local groups, disagreement = collect_groups(belt_pairs, cache, root_of, states)
+    if not groups and walked then
+        log(string.format("[BeltRestoration] connected-belt line partition disagreed with the engine (%s); using the pairwise search",
+            tostring(disagreement)))
+        groups, disagreement = collect_groups(belt_pairs, cache, pairwise_partition(belt_pairs), states)
+        how = "pairwise search"
     end
     if not groups then
-        groups, disagreement = collect_groups(belt_pairs, cache, pairwise_partition(belt_pairs), states)
-        if not groups then
-            error(string.format("[BeltRestoration] belt side partition refused: %s in the pairwise search too; capturing it would duplicate that item",
-                tostring(disagreement)), 0)
-        end
-        how = "pairwise search"
+        error(string.format("[BeltRestoration] belt side partition refused: %s in the pairwise search too; capturing it would duplicate that item",
+            tostring(disagreement)), 0)
     end
     local out = {}
     local stateful = 0
@@ -315,16 +315,7 @@ local function collect_side_groups(belt_pairs, cache)
 end
 
 function BeltRestoration.partition_side_groups(belt_pairs)
-    local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)
-    local how
-    if partition_ok then
-        how = string.format("%d walked, %d line comparisons", walked, compared)
-    else
-        log(string.format("[BeltRestoration] connected-belt line partition failed (%s); using the pairwise search",
-            tostring(root_of)))
-        root_of = pairwise_partition(belt_pairs)
-        how = "pairwise search"
-    end
+    local root_of, how = partition_side_lines(belt_pairs)
     local groups, index_of, line_group = {}, {}, {}
     for _, bp in ipairs(belt_pairs) do
         for li = 1, bp.entity.get_max_transport_line_index() do
