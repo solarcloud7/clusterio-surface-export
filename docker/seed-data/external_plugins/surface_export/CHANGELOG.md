@@ -25,6 +25,7 @@ sees; internal refactors are omitted. Pull request numbers refer to
   `/plugin-import-file` keeps importing a platform from a file.
 - Platform listings no longer carry a flight-time estimate. It was never computed and
   the web interface never showed it.
+- Platform listings no longer carry a departure tick or departure time; nothing showed them.
 - The `surface_export.default_planet` and `surface_export.disabled_planets` instance
   settings are removed, and values stored for them are ignored. A server whose
   `surface_export.planets` list is empty has every planet, with Nauvis first, whatever

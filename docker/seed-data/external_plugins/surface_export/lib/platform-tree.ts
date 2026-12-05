@@ -209,11 +209,6 @@ export class PlatformTree {
 					node.recovery = recovery;
 					node.platforms = this.applyActiveTransferState(platforms, instanceId)
 						.sort((a, b) => a.platformName.localeCompare(b.platformName));
-					for (const platform of node.platforms) {
-						if (platform.departureTick != null) {
-							platform.departureDateMs = this.plugin.platformDepartureTimes.get(platform.platformName) ?? null;
-						}
-					}
 					node.platformError = error;
 				})());
 			}
