@@ -340,8 +340,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 	local duration_ticks = game.tick - job.started_tick
 	local validation_result_id = job.transfer_id or job.job_id
 	local frozen_states = job.frozen_states or {}
-	local _dbg_cfg = storage.surface_export_config
-	local defer_clone = _dbg_cfg and _dbg_cfg.debug_mode and _dbg_cfg.test_defer_clone_activation
 	-- Keep injection, the exact cargo gate and activation in one callback: fluid
 	-- temperatures and amounts may change if the simulation advances between them.
 	PhaseRecorder.start(job, "fluids")
@@ -353,8 +351,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")
-	elseif defer_clone then
-		log("[Import][TEST] test_defer_clone_activation set — clone left DEACTIVATED with frozen fluids restored")
 	else
 		PhaseRecorder.start(job, "activation")
 		ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states)
