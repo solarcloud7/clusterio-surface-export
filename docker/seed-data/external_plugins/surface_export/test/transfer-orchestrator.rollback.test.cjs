@@ -963,9 +963,10 @@ test("a failed DESTINATION discard is cleanup_failed — a platform was left beh
 
 	assert.equal(transfer.status, "cleanup_failed");
 	assert.match(String(transfer.error), /delete_platform failed/);
-	assert.equal(calls.pendingRemoved, res.transferId,
-		"the SOURCE is resolved (unlocked), so the intent is dropped — the orphan is on the target "
-		+ "side and stays visible through the cleanup_failed record itself");
+	assert.equal(calls.unlockRouteTaken, 0, "the source stays locked until the destination confirms its copy is discarded");
+	assert.equal(calls.pendingRemoved, undefined, "the recovery intent is kept while the destination copy is unconfirmed");
+	assert.equal(calls.pendingPersisted?.destinationCopy, "pending");
+	assert.equal(calls.pendingPersisted?.rollbackPending, true);
 });
 
 test("preflight: an offline destination is refused BEFORE any record exists", async () => {
@@ -1835,4 +1836,260 @@ test("a routing rejection of the export request fails the start; any other throw
 		assert.equal(operation.jobObservation?.state, rejected ? undefined : "unavailable", label);
 		assert.equal(h.calls.importSends, 0, label);
 	}
+});
+
+const CLEANUP_FAILED = { success: false, mismatchDetails: "item mismatch", cleanup_failed: true, cleanup_error: "GameUtils.delete_platform failed: returned false" };
+
+const REFUSED_DISCARD = { success: false, error: "Destination evacuation not confirmed: passengers may remain aboard" };
+
+function discardHarness(options = {}) {
+	const h = rollbackHarness({ gate: msg => h.discardReply(msg), ...options });
+	h.discardReply = () => REFUSED_DISCARD;
+	h.plugin.platformStorage.get = () => ({ exportData: withLineage({ platform: { force: "player" }, platform_uid: "uid:source-3" }),
+		exportMetrics: null, platformName: "test-platform", platformIndex: 3, instanceId: 1, size: 123 });
+	h.orch.tryUnlockSource = async (_id, transfer) => { h.calls.unlockRouteTaken++; h.sends.push("unlock"); transfer.sourceRollback = "succeeded"; return null; };
+	return h;
+}
+
+async function failWithCleanupFailed(h) {
+	const res = await h.orch.transferPlatform("1:export_1", 2);
+	const transfer = onlyTransfer(h.activeTransfers);
+	clearTimeout(transfer.validationTimeout);
+	h.sends.length = 0;
+	await h.orch.handleTransferValidation({ transferId: res.transferId, success: false, validation: { ...CLEANUP_FAILED } });
+	const verdictSends = h.sends.splice(0);
+	return { transferId: res.transferId, transfer, verdictSends };
+}
+
+const releasingSends = sends => sends.filter(s => s.startsWith("gate:") || s === "DeleteSourcePlatformRequest" || s === "unlock" || s === "ImportPlatformRequest");
+
+test("a FAILURE whose destination discard failed keeps the source locked and the intent marked until the discard is confirmed", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer, verdictSends } = await failWithCleanupFailed(h);
+	assert.equal(h.calls.unlockRouteTaken, 0, "the source was unlocked while its failed copy may remain on the destination");
+	assert.equal(h.calls.pendingRemoved, undefined, "the recovery intent was released");
+	const intent = h.plugin.pendingTransfers.get(transferId);
+	assert.equal(intent?.rollbackPending, true);
+	assert.equal(intent?.destinationCopy, "pending");
+	assert.equal(intent?.sourcePlatformUid, "uid:source-3");
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.match(transfer.error, /'test-platform'/);
+	assert.match(transfer.error, /instance-2 \(2\)/);
+	assert.match(transfer.error, /instance-1 \(1\)/);
+	assert.ok(h.calls.events.includes("source_kept_locked"));
+	assert.deepEqual(releasingSends(verdictSends), []);
+	assert.deepEqual([...new Set(h.orch.requestQueue.hooks.busyInstances())].sort(), [1, 2], "both instances stay reserved");
+	const logger = new TransactionLogger({ transactionLogs: new Map(), activeTransfers: new Map(), persistedTransactionLogs: [], platformStorage: new Map(),
+		auditIndex: new Map(), auditRevisions: new Map(), platformTree: { resolveInstanceName: id => `instance-${id}` },
+		controller: { config: { get: () => undefined } }, logger: { info() {}, warn() {}, error() {}, verbose() {} } });
+	assert.equal(logger.buildTransferSummary(transferId, transfer).platformUid, "uid:source-3", "list-transfers does not show the identity the release needs");
+});
+
+test("recovery retries the destination discard and unlocks the source only after the discard is confirmed", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	h.discardReply = () => ({ success: true });
+	await h.orch.recoverPendingTransfers();
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "gate:discard", "unlock"], "the source was unlocked before the discard was confirmed");
+	assert.equal(h.calls.pendingRemoved, transferId);
+	assert.equal(transfer.status, "failed", "a confirmed discard leaves no copy behind");
+	assert.equal(transfer.error, "item mismatch");
+	assert.equal(transfer.jobObservation, undefined);
+	assert.ok(h.calls.events.includes("destination_discarded"));
+});
+
+test("an unconfirmed discard is retried with backoff a bounded number of times, then the source stays locked and the record asks for an administrator", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	await h.orch.recoverPendingTransfers();
+	await h.orch.recoverPendingTransfers();
+	assert.equal(h.sends.filter(s => s === "gate:discard").length, 1, "an immediate second pass waits for the backoff");
+	assert.match(transfer.jobObservation?.reason, /attempt 1 of 5\): Destination evacuation not confirmed/);
+	for (let pass = 0; pass < 8; pass++) {
+		h.orch.rollbackRetries.clear();
+		await h.orch.recoverPendingTransfers();
+	}
+	assert.equal(h.sends.filter(s => s === "gate:discard").length, 5, "the retry is not bounded");
+	assert.equal(h.calls.unlockRouteTaken, 0, "the retry loop released the source");
+	const intent = h.plugin.pendingTransfers.get(transferId);
+	assert.deepEqual([intent.destinationCopy, intent.discardAttempts, intent.rollbackPending], ["pending", 5, true]);
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.match(transfer.jobObservation?.reason, /the copy of 'test-platform' on instance-2 \(2\) was not confirmed after 5 attempts/);
+	assert.match(transfer.jobObservation?.reason, /administrator/);
+	assert.equal(h.calls.pendingRemoved, undefined);
+});
+
+const PENDING_DISCARD = { ...ROLLBACK_INTENT, destinationCopy: "pending", discardAttempts: 0, sourcePlatformUid: "uid:source-196" };
+const discardPrior = () => failedPrior({ transferInfo: { status: "cleanup_failed", sourceRollback: undefined,
+	error: "TEST: forced validation failure; delete refused; a copy of 'belt-roundtrip' may remain on instance-2 (2)" },
+summary: { validation: { success: false, mismatchDetails: "TEST: forced validation failure", cleanup_failed: true, cleanup_error: "delete refused" } } });
+
+test("after a controller restart an exhausted discard stays locked and visible, and a partly retried one resumes", async t => {
+	for (const [attempts, expected] of [[5, ["GetSourceTransferLockStateRequest"]], [2, ["GetSourceTransferLockStateRequest", "gate:discard"]]]) {
+		const h = discardHarness();
+		t.after(() => h.orch.stop());
+		h.plugin.pendingTransfers.set(ROLLBACK_INTENT.transferId, { ...PENDING_DISCARD, discardAttempts: attempts });
+		h.plugin.persistedTransactionLogs = [discardPrior()];
+		await h.orch.recoverPendingTransfers();
+		const transfer = onlyTransfer(h.activeTransfers);
+		assert.deepEqual(h.sends, expected, `attempts ${attempts}`);
+		assert.equal(transfer.status, "cleanup_failed");
+		assert.equal(transfer.platformUid, "uid:source-196", "the source identity is restored from the intent");
+		assert.equal(h.calls.unlockRouteTaken, 0);
+		assert.equal(h.calls.pendingRemoved, undefined);
+		assert.match(transfer.jobObservation?.reason, attempts === 5 ? /administrator/ : /attempt 3 of 5/);
+	}
+});
+
+test("a restart between a confirmed discard and the unlock unlocks without discarding again and settles as failed", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	h.plugin.pendingTransfers.set(ROLLBACK_INTENT.transferId, { ...PENDING_DISCARD, destinationCopy: "discarded" });
+	h.plugin.persistedTransactionLogs = [discardPrior()];
+	await h.orch.recoverPendingTransfers();
+	const transfer = onlyTransfer(h.activeTransfers);
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "unlock"]);
+	assert.equal(transfer.status, "failed");
+	assert.equal(h.calls.pendingRemoved, ROLLBACK_INTENT.transferId);
+});
+
+test("a lost discard acknowledgement keeps the source locked and never imports again; a later missing hold is not a confirmation", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	h.discardReply = () => { throw sessionLost(); };
+	await h.orch.recoverPendingTransfers();
+	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 1);
+	assert.match(transfer.jobObservation?.reason, /Session Closed/);
+	h.discardReply = () => ({ success: false, error: "No destination hold for transfer_id 1:export_1" });
+	h.orch.rollbackRetries.clear();
+	await h.orch.recoverPendingTransfers();
+	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 2);
+	assert.equal(h.calls.unlockRouteTaken, 0, "an unconfirmed discard unlocked the source");
+	assert.equal(h.calls.importSends, 1, "recovery imported again");
+	assert.deepEqual(h.sends.filter(s => s !== "GetSourceTransferLockStateRequest"), ["gate:discard", "gate:discard"]);
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.equal(h.calls.pendingRemoved, undefined);
+});
+
+test("duplicate and late verdicts after the kept lock change nothing", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	const intent = h.plugin.pendingTransfers.get(transferId);
+	await h.orch.handleTransferValidation({ transferId, success: false, validation: { ...CLEANUP_FAILED } });
+	await h.orch.handleTransferValidation({ transferId, success: true, validation: { success: true } });
+	await h.orch.handleTransferValidation({ transferId, success: false, validation: { success: false, mismatchDetails: "item mismatch" } });
+	assert.deepEqual(releasingSends(h.sends), []);
+	assert.equal(h.calls.unlockRouteTaken, 0);
+	assert.equal(h.plugin.pendingTransfers.get(transferId), intent, "a late verdict rewrote the kept intent");
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.equal(h.calls.events.filter(e => e === "validation_after_settle").length, 3);
+});
+
+test("the discard waits for an offline destination without spending an attempt", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	h.calls.offlineInstances = new Set([2]);
+	await h.orch.recoverPendingTransfers();
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest"]);
+	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 0);
+	assert.match(transfer.jobObservation?.reason, /waits for that server/);
+	assert.equal(h.calls.unlockRouteTaken, 0);
+});
+
+for (const state of ["committed", "source_gone_matching_transfer", "identity_mismatch"]) {
+	test(`a ${state} source is never followed by a destination discard`, async t => {
+		const h = discardHarness({ lockState: () => ({ state }) });
+		t.after(() => h.orch.stop());
+		await failWithCleanupFailed(h);
+		await h.orch.recoverPendingTransfers();
+		assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest"], "the destination copy was discarded while the source may be gone");
+		assert.equal(h.calls.unlockRouteTaken, 0);
+	});
+}
+
+test("a source unlocked outside the controller releases the intent and keeps the destination warning", async t => {
+	const h = discardHarness({ lockState: () => ({ state: "unlocked" }) });
+	t.after(() => h.orch.stop());
+	h.plugin.pendingTransfers.set(ROLLBACK_INTENT.transferId, { ...PENDING_DISCARD });
+	h.plugin.persistedTransactionLogs = [discardPrior()];
+	await h.orch.recoverPendingTransfers();
+	const transfer = onlyTransfer(h.activeTransfers);
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest"]);
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.equal(h.calls.pendingRemoved, ROLLBACK_INTENT.transferId);
+});
+
+test("a legacy rollback intent without the discard marker keeps retrying only the source unlock", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	h.plugin.pendingTransfers.set(ROLLBACK_INTENT.transferId, { ...ROLLBACK_INTENT });
+	h.plugin.persistedTransactionLogs = [discardPrior()];
+	await h.orch.recoverPendingTransfers();
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "unlock"]);
+	assert.equal(onlyTransfer(h.activeTransfers).status, "cleanup_failed");
+});
+
+test("an administrator retry discards and unlocks only on confirmation, and an identity mismatch changes nothing", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	for (const uid of ["uid:other", "", "uid:source-3 "]) {
+		const refused = await h.orch.releaseUndiscardedSource(transferId, uid);
+		assert.equal(refused.success, false, JSON.stringify(uid));
+		assert.match(refused.error, /identity does not match/);
+	}
+	assert.match((await h.orch.releaseUndiscardedSource("1:unknown", "uid:source-3")).error, /no destination copy awaiting discard/);
+	assert.deepEqual(h.sends, [], "a refused request reached a server");
+	const unconfirmed = await h.orch.releaseUndiscardedSource(transferId, null);
+	assert.equal(unconfirmed.success, false);
+	assert.match(unconfirmed.error, /Destination evacuation not confirmed/);
+	assert.equal(h.plugin.pendingTransfers.get(transferId).discardAttempts, 0, "an administrator retry spent an automatic attempt");
+	assert.equal(h.calls.unlockRouteTaken, 0);
+	h.discardReply = () => ({ success: true });
+	const confirmed = await h.orch.releaseUndiscardedSource(transferId, null);
+	assert.equal(confirmed.success, true);
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "gate:discard", "GetSourceTransferLockStateRequest", "gate:discard", "unlock"]);
+	assert.equal(transfer.status, "failed");
+	assert.equal(h.calls.pendingRemoved, transferId);
+});
+
+test("an administrator release with the source identity unlocks after an unconfirmed discard and keeps the warning", async t => {
+	for (const offline of [false, true]) {
+		const h = discardHarness();
+		t.after(() => h.orch.stop());
+		const { transferId, transfer } = await failWithCleanupFailed(h);
+		h.plugin.persistPendingTransfer({ ...h.plugin.pendingTransfers.get(transferId), discardAttempts: 5 });
+		if (offline) h.calls.offlineInstances = new Set([2]);
+		const released = await h.orch.releaseUndiscardedSource(transferId, "uid:source-3");
+		assert.equal(released.success, true);
+		assert.match(released.message, /not confirmed discarded/);
+		assert.deepEqual(h.sends, offline ? ["GetSourceTransferLockStateRequest", "unlock"]
+			: ["GetSourceTransferLockStateRequest", "gate:discard", "unlock"], "the release skipped the discard attempt or unlocked first");
+		assert.equal(transfer.status, "cleanup_failed", "the destination warning disappeared");
+		assert.ok(h.calls.events.includes("source_released_by_administrator"));
+		assert.equal(h.calls.pendingRemoved, transferId);
+	}
+});
+
+test("a refused unlock after an administrator release keeps the decision and the automatic loop retries only the unlock", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId, transfer } = await failWithCleanupFailed(h);
+	h.orch.tryUnlockSource = async () => { h.calls.unlockRouteTaken++; h.sends.push("unlock"); return "Unlock refused: TEST"; };
+	const released = await h.orch.releaseUndiscardedSource(transferId, "uid:source-3");
+	assert.equal(released.success, false);
+	assert.equal(h.plugin.pendingTransfers.get(transferId).destinationCopy, "released");
+	h.sends.length = 0;
+	h.orch.rollbackRetries.clear();
+	h.orch.tryUnlockSource = async (_id, current) => { h.calls.unlockRouteTaken++; h.sends.push("unlock"); current.sourceRollback = "succeeded"; return null; };
+	await h.orch.recoverPendingTransfers();
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "unlock"]);
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.equal(h.calls.pendingRemoved, transferId);
 });

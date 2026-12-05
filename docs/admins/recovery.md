@@ -201,6 +201,16 @@ through the normal cleanup path when participants are available. A missing reply
 can mean an action already happened. Do not clear journals, remove holds, delete
 surfaces or use a generic unlock to bypass that uncertainty.
 
+When a destination rejects a transfer and reports that it could not discard its
+failed copy, the source stays locked and the transfer shows `cleanup_failed`, naming
+the platform and both servers. The controller retries the discard up to five times
+and unlocks the source only when the destination confirms it. After that,
+`clusterioctl surface-export release-transfer-source <transferId>` retries the
+discard once. Adding the source's `platformUid` from `list-transfers` releases the
+source even if the discard stays unconfirmed, for example when the destination
+server was deleted; the transfer stays `cleanup_failed` because a copy may remain
+there. Both need `surface_export.recovery.resolve`.
+
 Transfer-owned locks and destination holds have no ordinary age-based release.
 Only eligible orphan standalone-export locks use the expiry scan. A delayed job
 status check does not cancel Lua work. See [records and repair](../technical/records.md)

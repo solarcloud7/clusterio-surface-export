@@ -29,6 +29,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
   to one of them waits with "more than one server". After a controller restart a server
   offers no planets until it reconnects and reports them again; the web map shows such a
   server as not reported.
+- A rejected transfer whose destination could not discard its failed copy now keeps the
+  source locked until a retried discard succeeds or an administrator releases it with
+  `release-transfer-source`. Before, the source was unlocked at once.
 
 ## 0.13.0-beta.2
 

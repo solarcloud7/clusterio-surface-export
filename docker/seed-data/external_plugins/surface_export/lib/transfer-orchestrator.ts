@@ -17,6 +17,7 @@ import type { IControllerPlugin, ActiveTransfer, SimpleResponse, TransferValidat
 
 const ROLLBACK_RETRY_INITIAL_MS = 30_000;
 const ROLLBACK_RETRY_MAX_MS = 10 * 60_000;
+const DISCARD_RETRY_LIMIT = 5;
 
 type TransferStartResult = {
 	success: boolean; error?: string; transferId?: string; message?: string;
@@ -203,7 +204,7 @@ export class TransferOrchestrator {
 					transfer = createOperationRecord("transfer", {
 						operationId: intent.transferId, sourceInstanceId: intent.sourceInstanceId,
 						targetInstanceId: intent.targetInstanceId, platformIndex: intent.sourcePlatformIndex,
-						platformName: intent.sourcePlatformName, forceName: intent.forceName,
+						platformName: intent.sourcePlatformName, forceName: intent.forceName, platformUid: intent.sourcePlatformUid,
 						exportId: intent.exportId, sourceExportId: intent.sourceExportId || id.sourceJobId,
 						startedAt: intent.startedAt, status: prior?.transferInfo.status === "cleanup_failed" ? "cleanup_failed" : rollback ? "failed" : "awaiting_validation",
 					});
@@ -611,18 +612,7 @@ export class TransferOrchestrator {
 		transfer.status = "awaiting_validation";
 		this.scheduleValidationTimeout(transferId);
 		this.updateTransfer(transfer);
-		this.plugin.persistPendingTransfer({
-			transferId,
-			sourceExportId: transfer.sourceExportId,
-			sourceInstanceId: transfer.sourceInstanceId,
-			sourcePlatformIndex: transfer.platformIndex,
-			sourcePlatformName: transfer.platformName,
-			forceName: transfer.forceName || "player",
-			targetInstanceId: Number(transfer.targetInstanceId),
-			startedAt: transfer.startedAt,
-			exportId: transfer.exportId ?? null,
-			...(transfer.lineage ? { lineage: transfer.lineage, lineageGeneration: transfer.lineageGeneration ?? null } : {}),
-		});
+		this.plugin.persistPendingTransfer(this.recoveryIntent(transfer, transferId));
 	}
 
 	getValidationTimeoutMs(): number {
@@ -1032,13 +1022,26 @@ export class TransferOrchestrator {
 		this.txLogger.logTransactionEvent(transferId, "validation_failed",
 			`Validation failed: ${errorMsg}`, { validation });
 
-		const rollbackError = await this.tryUnlockSource(transferId, transfer);
-		if (!rollbackError && !destinationCleanupError) transfer.timingPendingRecovery = false;
-		const intent = rollbackError ? this.plugin.pendingTransfers?.get(transferId) : undefined;
-		if (intent && !intent.rollbackPending) this.plugin.persistPendingTransfer({ ...intent, rollbackPending: true });
+		let rollbackError: string | null = null;
+		let sourceKept: string | null = null;
+		if (destinationCleanupError) {
+			const intent = this.plugin.pendingTransfers?.get(transferId) ?? this.recoveryIntent(transfer, transferId);
+			const sourcePlatformUid = intent.sourcePlatformUid || transfer.platformUid;
+			this.plugin.persistPendingTransfer({ ...intent, rollbackPending: true, destinationCopy: "pending", discardAttempts: 0,
+				...(sourcePlatformUid ? { sourcePlatformUid } : {}) });
+			await this.plugin.persistPendingTransfers(transferId);
+			sourceKept = `a copy of '${transfer.platformName}' may remain on ${this.instanceLabel(transfer.targetInstanceId)}; `
+				+ `the source on ${this.instanceLabel(transfer.sourceInstanceId)} stays locked until the destination confirms that copy is discarded`;
+			this.txLogger.logTransactionEvent(transferId, "source_kept_locked", sourceKept, { destinationCleanupError });
+		} else {
+			rollbackError = await this.tryUnlockSource(transferId, transfer);
+			if (!rollbackError) transfer.timingPendingRecovery = false;
+			const intent = rollbackError ? this.plugin.pendingTransfers?.get(transferId) : undefined;
+			if (intent && !intent.rollbackPending) this.plugin.persistPendingTransfer({ ...intent, rollbackPending: true });
+		}
 
 		transfer.status = destinationCleanupError ? "cleanup_failed" : "failed";
-		transfer.error = [errorMsg, rollbackError, destinationCleanupError].filter(Boolean).join("; ");
+		transfer.error = [errorMsg, rollbackError, destinationCleanupError, sourceKept].filter(Boolean).join("; ");
 		await this.broadcastTransferAbort(transfer, transfer.error);
 		transfer.completedAt = Date.now();
 		this.txLogger.logTransactionEvent(transferId, "transfer_failed",
@@ -1049,10 +1052,104 @@ export class TransferOrchestrator {
 			});
 		this.updateTransfer(transfer);
 		await this.txLogger.persistTransactionLog(transferId);
-		return { sourceResolved: !rollbackError };
+		return { sourceResolved: !rollbackError && !sourceKept };
 	}
 
-	private async recoverRollback(intent: PendingTransferIntent, transfer: ActiveTransfer): Promise<{ sourceResolved: boolean }> {
+	private instanceLabel(instanceId: number) {
+		const name = this.plugin.platformTree.resolveInstanceName(instanceId);
+		return name ? `${name} (${instanceId})` : `instance ${instanceId}`;
+	}
+
+	private recoveryIntent(transfer: ActiveTransfer, transferId: string): PendingTransferIntent {
+		return {
+			transferId,
+			sourceExportId: transfer.sourceExportId,
+			sourceInstanceId: transfer.sourceInstanceId,
+			sourcePlatformIndex: transfer.platformIndex,
+			sourcePlatformName: transfer.platformName,
+			forceName: transfer.forceName || "player",
+			targetInstanceId: Number(transfer.targetInstanceId),
+			startedAt: transfer.startedAt,
+			exportId: transfer.exportId ?? null,
+			...(transfer.lineage ? { lineage: transfer.lineage, lineageGeneration: transfer.lineageGeneration ?? null } : {}),
+			...(transfer.platformUid ? { sourcePlatformUid: transfer.platformUid } : {}),
+		};
+	}
+
+	async releaseUndiscardedSource(transferId: string, platformUid: string | null): Promise<SimpleResponse & { message?: string }> {
+		const intent = this.plugin.pendingTransfers?.get(transferId);
+		if (intent?.destinationCopy !== "pending") {
+			return { success: false, error: `Transfer ${transferId} has no destination copy awaiting discard; nothing was changed` };
+		}
+		if (platformUid !== null && (!intent.sourcePlatformUid || platformUid !== intent.sourcePlatformUid)) {
+			return { success: false, error: `The platform identity does not match the source of transfer ${transferId}; nothing was changed` };
+		}
+		const transfer = this.plugin.activeTransfers.get(transferId);
+		if (!transfer || this.settlingTransfers.has(transferId)) {
+			return { success: false, error: `Transfer ${transferId} is being recovered; retry shortly. Nothing was changed` };
+		}
+		let sourceResolved = false;
+		const work = (async () => {
+			({ sourceResolved } = await this.recoverRollback(intent, transfer, platformUid === null ? "retry" : "release"));
+			if (sourceResolved) this.plugin.removePendingTransfer(transferId);
+		})();
+		this.settlingTransfers.set(transferId, work);
+		try { await work; } finally { this.settlingTransfers.delete(transferId); }
+		if (!sourceResolved) return { success: false, error: transfer.jobObservation?.reason || transfer.error || "The source stays locked" };
+		return { success: true, message: transfer.status === "cleanup_failed"
+			? `Source released; the destination copy was not confirmed discarded: ${transfer.error}`
+			: "The destination copy was discarded and the source released" };
+	}
+
+	private async discardDestinationCopy(intent: PendingTransferIntent, transfer: ActiveTransfer, mode: "auto" | "retry" | "release") {
+		const transferId = intent.transferId;
+		const attempts = intent.discardAttempts ?? 0;
+		const copy = `the copy of '${transfer.platformName}' on ${this.instanceLabel(transfer.targetInstanceId)}`;
+		const persist = async (change: Partial<PendingTransferIntent>) => {
+			this.plugin.persistPendingTransfer({ ...(this.plugin.pendingTransfers?.get(transferId) ?? intent), ...change });
+			await this.plugin.persistPendingTransfers(transferId);
+		};
+		if (mode === "auto" && attempts >= DISCARD_RETRY_LIMIT) {
+			return this.rollbackWaiting(transferId, transfer, `Discard of ${copy} was not confirmed after ${attempts} attempts; `
+				+ "the source stays locked until an administrator retries the discard or releases the source");
+		}
+		const online = this.plugin.isInstanceOnline(transfer.targetInstanceId);
+		if (!online && mode !== "release") {
+			return this.rollbackWaiting(transferId, transfer, `Discard of ${copy} waits for that server; the source stays locked`);
+		}
+		let error: string | null = "the destination server is offline";
+		if (online) {
+			try {
+				const reply = await timed("Destination transfer gate round trip", "round-trip", () => this.plugin.controller.sendTo(
+					{ instanceId: transfer.targetInstanceId }, new this.messages.DestinationTransferGateRequest({ transferId, action: "discard" })));
+				error = reply?.success === true ? null : String(reply?.error || "Destination gate refused");
+			} catch (err: unknown) {
+				error = getErrorMessage(err);
+			}
+			if (error === null) {
+				await persist({ destinationCopy: "discarded" });
+				this.txLogger.logTransactionEvent(transferId, "destination_discarded", `Destination confirmed ${copy} is discarded`, {});
+				return null;
+			}
+			if (mode === "auto") await persist({ discardAttempts: attempts + 1 });
+			this.txLogger.logTransactionEvent(transferId, "destination_discard_failed", `Discard of ${copy} not confirmed: ${error}`, { error });
+		}
+		if (mode === "release") {
+			await persist({ destinationCopy: "released" });
+			this.txLogger.logTransactionEvent(transferId, "source_released_by_administrator",
+				`An administrator released the source although ${copy} was not confirmed discarded (${error})`, { error });
+			return null;
+		}
+		if (mode === "auto") {
+			const retry = this.rollbackRetries.get(transferId);
+			const delayMs = Math.min(retry ? retry.delayMs * 2 : ROLLBACK_RETRY_INITIAL_MS, ROLLBACK_RETRY_MAX_MS);
+			this.rollbackRetries.set(transferId, { dueAt: performance.now() + delayMs, delayMs });
+		}
+		return this.rollbackWaiting(transferId, transfer, `Discard of ${copy} not confirmed`
+			+ `${mode === "auto" ? ` (attempt ${attempts + 1} of ${DISCARD_RETRY_LIMIT})` : ""}: ${error}; the source stays locked`);
+	}
+
+	private async recoverRollback(intent: PendingTransferIntent, transfer: ActiveTransfer, mode: "auto" | "retry" | "release" = "auto"): Promise<{ sourceResolved: boolean }> {
 		const transferId = intent.transferId;
 		if (!hasRecordedOutcome(transfer.status)) {
 			transfer.status = "failed";
@@ -1071,7 +1168,11 @@ export class TransferOrchestrator {
 			return this.rollbackWaiting(transferId, transfer, `Source lock state ${source.state}${source.error ? `: ${source.error}` : ""}`);
 		}
 		const retry = this.rollbackRetries.get(transferId);
-		if (retry && performance.now() < retry.dueAt) return { sourceResolved: false };
+		if (mode === "auto" && retry && performance.now() < retry.dueAt) return { sourceResolved: false };
+		if (intent.destinationCopy === "pending") {
+			const waiting = await this.discardDestinationCopy(intent, transfer, mode);
+			if (waiting) return waiting;
+		}
 		const error = await this.tryUnlockSource(transferId, transfer);
 		if (!error) return this.settleRollback(transferId, transfer);
 		const delayMs = Math.min(retry ? retry.delayMs * 2 : ROLLBACK_RETRY_INITIAL_MS, ROLLBACK_RETRY_MAX_MS);
@@ -1101,8 +1202,9 @@ export class TransferOrchestrator {
 	}
 
 	private async settleRollback(transferId: string, transfer: ActiveTransfer): Promise<{ sourceResolved: true }> {
-		const destinationCleanupError = transfer.validationResult?.cleanup_failed === true;
-		if (transfer.status !== "cleanup_failed" && !destinationCleanupError) {
+		const discarded = this.plugin.pendingTransfers?.get(transferId)?.destinationCopy === "discarded";
+		const destinationCleanupError = !discarded && transfer.validationResult?.cleanup_failed === true;
+		if (discarded || (transfer.status !== "cleanup_failed" && !destinationCleanupError)) {
 			transfer.status = "failed";
 			transfer.error = String(transfer.validationResult?.mismatchDetails || "Validation failed");
 		}

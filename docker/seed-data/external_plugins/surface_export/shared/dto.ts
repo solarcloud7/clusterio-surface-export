@@ -62,6 +62,7 @@ export interface TransferSummaryModel {
 	snapshotTimestamp?: number | null;
 	restoreUnavailableReason?: string | null;
 	platformName: string;
+	platformUid?: string;
 	sourceInstanceId: number;
 	sourceInstanceName: string | null;
 	targetInstanceId: number;
