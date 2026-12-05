@@ -353,6 +353,20 @@ jobs:
           echo "Both instances are RCON/plugin ready"
           $CTL instance list
 
+      # A cluster starts without gateway links, and the controller refuses a transfer between
+      # servers that are not linked, so the suites need the two test servers linked first.
+      - name: Link the two test servers
+        run: |
+          CTL="docker exec surface-export-controller npx clusterioctl --config=/clusterio/tokens/config-control.json --log-level error"
+          ids=$($CTL instance list --output json | node -e '
+            const rows = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const ids = ["Dev One", "Dev Two"].map(name => rows.find(row => row.name === name)?.id);
+            if (!ids.every(Number.isInteger)) { console.error("instance ids not found: " + JSON.stringify(rows)); process.exit(1); }
+            console.log(ids.join(" "));
+          ')
+          $CTL surface-export set-gateway-links link $ids
+          $CTL surface-export gateways
+
       # The repo-root package.json, which the plugin's `npm ci` above does not cover. The canvas
       # suites need a REAL browser — jsdom returns zeros from getBoundingClientRect, which is the
       # geometry they assert on.
