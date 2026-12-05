@@ -224,6 +224,32 @@ do
 end
 
 do
+    local broken = belt(97, {line("cut-1", {{uid = 970, pos = 0.5, name = "iron-plate"}}), line("cut-2")})
+    broken.belt_neighbours = nil
+    setmetatable(broken, {__index = function(_, key) if key == "belt_neighbours" then error("belt_neighbours is not available") end end})
+    local partner = belt(98, {line("cut-3", {{uid = 970, pos = 0.5, name = "iron-plate"}}), line("cut-4")})
+    local contents_reads = 0
+    for _, b in ipairs({broken, partner}) do
+        for _, l in ipairs(b.lines) do
+            local read = l.get_detailed_contents
+            l.get_detailed_contents = function() contents_reads = contents_reads + 1 return read() end
+        end
+    end
+    logs = {}
+    compared = 0
+    local ok, err = pcall(restorer.capture_side_groups, pairs_of({broken, partner}))
+    local trace = table.concat(logs, "\n")
+    assert(not ok and tostring(err):find("item 970 (iron-plate) is on the line of group 1 and of group 3 in the pairwise search too", 1, true),
+        "a failed walk whose pairwise search still finds an item on two groups' lines must refuse: " .. tostring(err))
+    assert(trace:find("connected-belt line partition failed", 1, true), "the failed walk was not logged: " .. trace)
+    assert(not trace:find("disagreed", 1, true), "a failed walk has no walked partition to disagree with: " .. trace)
+    assert(compared == 1 + 6, "the walk compares the broken belt's two lanes once, then one pairwise search compares four distinct lines 0+1+2+3 times; got "
+        .. compared .. " comparisons")
+    assert(contents_reads == 3, "one pairwise pass reads the line views once each up to the partner's first lane, where it stops; got " .. contents_reads .. " reads")
+    print("PASS a failed walk whose pairwise search finds an item on two groups' lines refuses after one pairwise pass")
+end
+
+do
     local lines = {}
     for i = 1, 8 do lines[i] = line("split-" .. i) end
     local splitter = belt(61, lines, "splitter")
