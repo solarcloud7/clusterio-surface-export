@@ -82,8 +82,18 @@ can share the same mod pack and startup settings. They do not filter the pre-gam
 map generator or remove planet prototypes, surfaces, factories or schedule stops.
 
 Disabled planets are hidden from the surface list and locked against new journeys.
-Prototypes, surfaces, factories and schedule stops are left as they are; a schedule
-stop that names a disabled planet is the operator's to adjust.
+Prototypes, surfaces, factories and schedule stops are left as they are. A platform
+whose next stop is an unavailable planet goes there through the Gateway when exactly
+one other server has that planet, that server is online and the force has researched
+the planet on this server; a server on the two older settings counts as having only
+its default planet. If the other server has not researched the planet, the platform
+transfers and then waits at that server's Gateway with an alert saying so. Otherwise
+the platform waits on this server with a map alert giving the reason; see
+[travel through an in-game gateway](../users/transfers.md#travel-through-an-in-game-gateway).
+Other servers use an edited planet setting at once, before the restart applies it;
+a platform that arrives for a planet the server does not have yet is held at that
+server's Gateway with an alert naming the planet until someone edits its schedule
+and unpauses it.
 
 Players on an unavailable planetary surface are moved near 0,0 on the default
 planet. Occupants of valid platforms remain aboard. New players use the default

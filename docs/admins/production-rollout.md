@@ -21,7 +21,7 @@ Hosts: `clusterio-host-1` and `clusterio-host-2`, two servers each. Every server
 reaches every other server through the coloured portals; the controller assigns
 the colours. The file also carries the mod pack (the Space Age and
 `surfexp_gateways` versions and the other mods), each server's public settings,
-`debug_mode` off, and the controller's Discord invite and bridge channel.
+`debug_mode` off, and the controller's Discord invite.
 
 Host assignment and game ports are not in the file. The public cluster already
 runs two servers on each host and keeps them: ports 34100 and 34101 on
