@@ -35,7 +35,7 @@ import {
 	sourceHandleId,
 	targetHandleId,
 } from "./gateway-graph.js";
-import { DEFAULT_EDGE_COLOUR, LINK_COLOUR } from "./gateway-colours.js";
+import { LINK_COLOUR } from "./gateway-colours.js";
 import { appliedLinkKeys, linkKey, parseLinkKey, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
 import { getErrorMessage } from "../utils.js";
@@ -349,10 +349,11 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 						...dimStyle(pair.sourceInstanceId, pair.targetInstanceId),
 						strokeDasharray: "6 4",
 					},
-					markerEnd: pair.forward ? { type: MarkerType.ArrowClosed, color: DEFAULT_EDGE_COLOUR } : isLinked ? reachable : undefined,
-					markerStart: pair.reverse ? { type: MarkerType.ArrowClosed, color: DEFAULT_EDGE_COLOUR } : isLinked ? reachable : undefined,
+					markerEnd: pair.forward || isLinked ? reachable : undefined,
+					markerStart: pair.reverse || isLinked ? reachable : undefined,
 					data: {
 						transient: true,
+						colour: LINK_COLOUR,
 						shape: edgeShape,
 						sourceInstanceId: pair.sourceInstanceId,
 						transfers: pair.ships,
