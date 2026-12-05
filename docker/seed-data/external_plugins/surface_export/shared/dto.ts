@@ -63,6 +63,7 @@ export interface TransferSummaryModel {
 	restoreUnavailableReason?: string | null;
 	platformName: string;
 	platformUid?: string;
+	platformIndex?: number;
 	sourceInstanceId: number;
 	sourceInstanceName: string | null;
 	targetInstanceId: number;

@@ -209,7 +209,14 @@ and unlocks the source only when the destination confirms it. After that,
 discard once. Adding the source's `platformUid` from `list-transfers` releases the
 source even if the discard stays unconfirmed, for example when the destination
 server was deleted; the transfer stays `cleanup_failed` because a copy may remain
-there. Both need `surface_export.recovery.resolve`.
+there. Both need `surface_export.recovery.resolve`. The command cannot act while the
+source does not report this transfer's lock, or release without a saved `platformUid`;
+the remaining exit is an in-game unlock on the source server with the `platformIndex`
+from `list-transfers` and the job ID after the colon in the transfer ID:
+`/sc remote.call("surface_export", "unlock_platform", <platformIndex>, nil, "<jobId>")`.
+Recovery then ends the transfer as `cleanup_failed`. That unlock is refused when the
+lock belongs to another job or the platform changed identity, and nothing clears the
+transfer if the source server was deleted.
 
 Transfer-owned locks and destination holds have no ordinary age-based release.
 Only eligible orphan standalone-export locks use the expiry scan. A delayed job

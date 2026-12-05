@@ -771,6 +771,7 @@ export class TransferOrchestrator {
 	private async reconcileInterruptedSourceMeasured(transfer: ActiveTransfer) {
 		if (this.requestQueue.admissionError) return;
 		const canonical = makeCanonicalTransferId(transfer.sourceInstanceId, transfer.sourceExportId!);
+		if ([transfer.transferId, canonical].some(id => this.plugin.pendingTransfers?.get(id)?.rollbackPending)) return;
 		const binding = this.requestQueue.handoffs.get(canonical);
 		if (this.startingTransfers.has(canonical) && binding?.cancelledBy !== transfer.transferId) return;
 		if (binding && binding.cancelledBy !== transfer.transferId) {
@@ -1078,6 +1079,10 @@ export class TransferOrchestrator {
 
 	async releaseUndiscardedSource(transferId: string, platformUid: string | null): Promise<SimpleResponse & { message?: string }> {
 		const intent = this.plugin.pendingTransfers?.get(transferId);
+		if (intent?.rollbackPending && intent.destinationCopy === "released") {
+			const reason = this.plugin.activeTransfers.get(transferId)?.jobObservation?.reason;
+			return { success: false, error: `A release of transfer ${transferId} is already recorded; the source unlock is being retried${reason ? ` (${reason})` : ""}` };
+		}
 		if (intent?.destinationCopy !== "pending") {
 			return { success: false, error: `Transfer ${transferId} has no destination copy awaiting discard; nothing was changed` };
 		}
@@ -1085,20 +1090,26 @@ export class TransferOrchestrator {
 			return { success: false, error: `The platform identity does not match the source of transfer ${transferId}; nothing was changed` };
 		}
 		const transfer = this.plugin.activeTransfers.get(transferId);
-		if (!transfer || this.settlingTransfers.has(transferId)) {
-			return { success: false, error: `Transfer ${transferId} is being recovered; retry shortly. Nothing was changed` };
+		if (!transfer) {
+			return { success: false, error: `Transfer ${transferId} is not restored yet; recovery restores it once its source server `
+				+ `${this.instanceLabel(intent.sourceInstanceId)} is online${this.plugin.isInstanceOnline(intent.sourceInstanceId) ? " (it is, so within 30 seconds)" : " (it is offline)"}. Nothing was changed` };
+		}
+		if (this.settlingTransfers.has(transferId)) {
+			return { success: false, error: `Recovery of transfer ${transferId} is running now; retry when it finishes. Nothing was changed` };
 		}
 		let sourceResolved = false;
+		let decision: PendingTransferIntent["destinationCopy"];
 		const work = (async () => {
 			({ sourceResolved } = await this.recoverRollback(intent, transfer, platformUid === null ? "retry" : "release"));
+			decision = this.plugin.pendingTransfers?.get(transferId)?.destinationCopy;
 			if (sourceResolved) this.plugin.removePendingTransfer(transferId);
 		})();
 		this.settlingTransfers.set(transferId, work);
 		try { await work; } finally { this.settlingTransfers.delete(transferId); }
 		if (!sourceResolved) return { success: false, error: transfer.jobObservation?.reason || transfer.error || "The source stays locked" };
-		return { success: true, message: transfer.status === "cleanup_failed"
-			? `Source released; the destination copy was not confirmed discarded: ${transfer.error}`
-			: "The destination copy was discarded and the source released" };
+		return { success: true, message: decision === "discarded"
+			? "The destination copy was discarded and the source released"
+			: `Source released; the destination copy was not confirmed discarded and may remain: ${transfer.error}` };
 	}
 
 	private async discardDestinationCopy(intent: PendingTransferIntent, transfer: ActiveTransfer, mode: "auto" | "retry" | "release") {
@@ -1155,6 +1166,7 @@ export class TransferOrchestrator {
 			transfer.status = "failed";
 			transfer.awaitingLateVerdict = false;
 		}
+		if (intent.destinationCopy === "pending" || intent.destinationCopy === "released") this.markCopyMayRemain(transfer);
 		const sourceJobId = transfer.sourceExportId || intent.sourceExportId || parseCanonicalTransferId(transferId)?.sourceJobId;
 		const source: SourceTransferLockStateResponse = sourceJobId ? await this.querySourceLockState(transfer, sourceJobId)
 			: { state: "identity_mismatch", transferId, error: "source job identity unavailable" };
@@ -1201,14 +1213,22 @@ export class TransferOrchestrator {
 		return { sourceResolved: false };
 	}
 
+	private markCopyMayRemain(transfer: ActiveTransfer) {
+		const warning = `a copy of '${transfer.platformName}' may remain on ${this.instanceLabel(transfer.targetInstanceId)}`;
+		transfer.status = "cleanup_failed";
+		if (!transfer.error?.includes(warning)) transfer.error = [transfer.error, warning].filter(Boolean).join("; ");
+	}
+
 	private async settleRollback(transferId: string, transfer: ActiveTransfer): Promise<{ sourceResolved: true }> {
-		const discarded = this.plugin.pendingTransfers?.get(transferId)?.destinationCopy === "discarded";
-		const destinationCleanupError = !discarded && transfer.validationResult?.cleanup_failed === true;
-		if (discarded || (transfer.status !== "cleanup_failed" && !destinationCleanupError)) {
+		const copy = this.plugin.pendingTransfers?.get(transferId)?.destinationCopy;
+		const copyMayRemain = copy === "pending" || copy === "released";
+		const destinationCleanupError = copyMayRemain || (copy !== "discarded" && transfer.validationResult?.cleanup_failed === true);
+		if (copyMayRemain) this.markCopyMayRemain(transfer);
+		else if (copy === "discarded" || (transfer.status !== "cleanup_failed" && !destinationCleanupError)) {
 			transfer.status = "failed";
 			transfer.error = String(transfer.validationResult?.mismatchDetails || "Validation failed");
 		}
-		if (!destinationCleanupError) transfer.timingPendingRecovery = false;
+		if (!destinationCleanupError || copy !== undefined) transfer.timingPendingRecovery = false;
 		transfer.awaitingLateVerdict = false;
 		delete transfer.jobObservation;
 		this.rollbackRetries.delete(transferId);

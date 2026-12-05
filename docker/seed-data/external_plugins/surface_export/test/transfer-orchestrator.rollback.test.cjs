@@ -1886,7 +1886,9 @@ test("a FAILURE whose destination discard failed keeps the source locked and the
 	const logger = new TransactionLogger({ transactionLogs: new Map(), activeTransfers: new Map(), persistedTransactionLogs: [], platformStorage: new Map(),
 		auditIndex: new Map(), auditRevisions: new Map(), platformTree: { resolveInstanceName: id => `instance-${id}` },
 		controller: { config: { get: () => undefined } }, logger: { info() {}, warn() {}, error() {}, verbose() {} } });
-	assert.equal(logger.buildTransferSummary(transferId, transfer).platformUid, "uid:source-3", "list-transfers does not show the identity the release needs");
+	const summary = logger.buildTransferSummary(transferId, transfer);
+	assert.equal(summary.platformUid, "uid:source-3", "list-transfers does not show the identity the release needs");
+	assert.equal(summary.platformIndex, 3, "list-transfers does not show the index the in-game unlock needs");
 });
 
 test("recovery retries the destination discard and unlocks the source only after the discard is confirmed", async t => {
@@ -2058,7 +2060,8 @@ test("an administrator retry discards and unlocks only on confirmation, and an i
 		h.plugin.pendingTransfers.set(other.transferId, { ...other, ...shape });
 		for (const uid of [null, "uid:source-3"]) {
 			const refused = await h.orch.releaseUndiscardedSource(other.transferId, uid);
-			assert.match(refused.error, /no destination copy awaiting discard/, JSON.stringify(shape));
+			assert.match(refused.error, shape.destinationCopy === "released" ? /release of transfer 1:other is already recorded/ : /no destination copy awaiting discard/,
+				JSON.stringify(shape));
 		}
 	}
 	h.plugin.pendingTransfers.delete(other.transferId);
@@ -2107,10 +2110,141 @@ test("a refused unlock after an administrator release keeps the decision and the
 	assert.equal(released.success, false);
 	assert.equal(h.plugin.pendingTransfers.get(transferId).destinationCopy, "released");
 	h.sends.length = 0;
+	const repeated = await h.orch.releaseUndiscardedSource(transferId, "uid:source-3");
+	assert.match(repeated.error, /release of transfer 1:export_1 is already recorded; the source unlock is being retried \(Source unlock refused: Unlock refused: TEST\)/);
+	assert.deepEqual(h.sends, [], "a repeated release reached a server");
 	h.orch.rollbackRetries.clear();
 	h.orch.tryUnlockSource = async (_id, current) => { h.calls.unlockRouteTaken++; h.sends.push("unlock"); current.sourceRollback = "succeeded"; return null; };
 	await h.orch.recoverPendingTransfers();
 	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "unlock"]);
 	assert.equal(transfer.status, "cleanup_failed");
 	assert.equal(h.calls.pendingRemoved, transferId);
+});
+
+const noVerdictPrior = status => ({ transferId: ROLLBACK_INTENT.transferId, savedAt: 2,
+	transferInfo: { status, operationType: "transfer", sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 196, platformName: "belt-roundtrip",
+		forceName: "player", sourceExportId: "job_225", exportId: "1:job_225", error: null }, events: [] });
+
+test("a restart in the window before the verdict was logged cannot let the interrupted-source path unlock a source awaiting discard", async t => {
+	const fs = require("node:fs/promises"), os = require("node:os");
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-discard-window-"));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, "queue.json");
+	await fs.writeFile(file, JSON.stringify({ v: 2, handoffs: [], entries: [] }));
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	await h.orch.requestQueue.init(file);
+	const id = ROLLBACK_INTENT.transferId;
+	h.plugin.pendingTransfers.set(id, { ...PENDING_DISCARD });
+	h.plugin.persistedTransactionLogs = [noVerdictPrior("preparing")];
+	h.orch.restoreImportObservations();
+	const restored = onlyTransfer(h.activeTransfers);
+	assert.equal(restored.status, "preparing");
+	assert.equal(h.orch.interruptedSources.has(id), true);
+	h.orch.observationDue.set(id, 0);
+	h.orch.observer.poll = async () => ({ version: 1, epoch: "runtime", jobs: [{ jobId: "job_225", state: "completed" }] });
+	await h.orch.observeJobs();
+	assert.equal(h.calls.unlockRouteTaken, 0, "the export job's completion unlocked a source whose destination copy may remain");
+	await h.orch.recoverPendingTransfers();
+	assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "gate:discard"]);
+	assert.equal(h.calls.unlockRouteTaken, 0);
+	assert.equal(restored.status, "cleanup_failed");
+	assert.match(restored.error, /a copy of 'belt-roundtrip' may remain on instance-2 \(2\)/);
+	assert.equal(h.calls.pendingRemoved, undefined);
+});
+
+for (const [label, lockState, uid] of [["an administrator release", "pre_commit", "uid:source-196"],
+	["an administrator retry after an out-of-band source unlock", "unlocked", null], ["an out-of-band source unlock", "unlocked", undefined]]) {
+	test(`${label} after a restart that lost the verdict record keeps the warning and frees both servers`, async t => {
+		const h = discardHarness({ lockState: () => ({ state: lockState }) });
+		t.after(() => h.orch.stop());
+		const id = ROLLBACK_INTENT.transferId;
+		h.plugin.pendingTransfers.set(id, { ...PENDING_DISCARD });
+		h.plugin.persistedTransactionLogs = [noVerdictPrior("awaiting_validation")];
+		h.orch.restoreImportObservations();
+		const transfer = onlyTransfer(h.activeTransfers);
+		assert.equal(transfer.timingPendingRecovery, true);
+		assert.equal(transfer.validationResult, undefined);
+		if (lockState === "pre_commit" || uid === undefined) await h.orch.recoverPendingTransfers();
+		if (uid !== undefined) {
+			const released = await h.orch.releaseUndiscardedSource(id, uid);
+			assert.equal(released.success, true);
+			assert.match(released.message, /not confirmed discarded and may remain/, "the reply claimed a discard that was not confirmed");
+		}
+		assert.equal(transfer.status, "cleanup_failed", "the destination warning was lost");
+		assert.match(transfer.error, /a copy of 'belt-roundtrip' may remain on instance-2 \(2\)/);
+		assert.equal(transfer.timingPendingRecovery, false);
+		assert.equal(h.calls.pendingRemoved, id);
+		assert.deepEqual(h.orch.requestQueue.hooks.busyInstances(), [], "both servers stay reserved after the source was released");
+	});
+}
+
+test("release replies say what they wait for when the transfer is not restored", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const id = ROLLBACK_INTENT.transferId;
+	h.plugin.pendingTransfers.set(id, { ...PENDING_DISCARD });
+	h.calls.offlineInstances = new Set([1]);
+	assert.match((await h.orch.releaseUndiscardedSource(id, "uid:source-196")).error,
+		/not restored yet; recovery restores it once its source server instance-1 \(1\) is online \(it is offline\)/);
+	h.calls.offlineInstances.clear();
+	assert.match((await h.orch.releaseUndiscardedSource(id, null)).error, /\(it is, so within 30 seconds\)/);
+	assert.deepEqual(h.sends, []);
+});
+
+test("an administrator request while recovery of that transfer is running is refused and sends nothing", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const { transferId } = await failWithCleanupFailed(h);
+	h.orch.settlingTransfers.set(transferId, new Promise(() => {}));
+	for (const uid of [null, "uid:source-3"]) {
+		const refused = await h.orch.releaseUndiscardedSource(transferId, uid);
+		assert.match(refused.error, /is running now; retry when it finishes/);
+	}
+	h.orch.settlingTransfers.delete(transferId);
+	assert.deepEqual(h.sends, [], "the request ran beside the recovery");
+	assert.equal(h.calls.unlockRouteTaken, 0);
+});
+
+for (const [state, reply] of [["committed", () => ({ state: "committed" })], ["identity_mismatch", () => ({ state: "identity_mismatch", error: "platform identity mismatch" })],
+	["offline", () => { throw sessionLost(); }]]) {
+	test(`an administrator retry or release against a ${state} source sends no discard and no unlock`, async t => {
+		const h = discardHarness({ lockState: reply });
+		t.after(() => h.orch.stop());
+		const { transferId } = await failWithCleanupFailed(h);
+		for (const uid of [null, "uid:source-3"]) {
+			const refused = await h.orch.releaseUndiscardedSource(transferId, uid);
+			assert.equal(refused.success, false);
+			assert.match(refused.error, /Source lock state/);
+		}
+		assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "GetSourceTransferLockStateRequest"], "a forced release discarded or unlocked without a pre_commit source");
+		assert.equal(h.plugin.pendingTransfers.get(transferId).destinationCopy, "pending");
+	});
+}
+
+test("a late SUCCESS after a restart reaches handleValidationSuccess and is refused for a kept lock", async t => {
+	const h = discardHarness({ gate: () => ({ success: true }) });
+	t.after(() => h.orch.stop());
+	const id = ROLLBACK_INTENT.transferId;
+	h.plugin.pendingTransfers.set(id, { ...PENDING_DISCARD });
+	h.plugin.persistedTransactionLogs = [noVerdictPrior("awaiting_validation")];
+	h.orch.restoreImportObservations();
+	const transfer = onlyTransfer(h.activeTransfers);
+	assert.equal(transfer.awaitingLateVerdict, true);
+	await h.orch.handleTransferValidation({ transferId: id, success: true, validation: { success: true } });
+	assert.deepEqual(releasingSends(h.sends), [], "a late success verified, deleted or activated beside a kept lock");
+	assert.equal(h.calls.pendingRemoved, undefined);
+	assert.equal(h.plugin.pendingTransfers.get(id).destinationCopy, "pending");
+});
+
+test("the queue interruption hook does not restore a transfer whose destination discard is pending", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const id = ROLLBACK_INTENT.transferId;
+	h.plugin.persistedTransactionLogs = [];
+	h.plugin.pendingTransfers.set(id, { ...PENDING_DISCARD });
+	await h.orch.requestQueue.hooks.interrupted({ id: "request:stale", request: { sourceInstanceId: 1, sourcePlatformIndex: 196, targetInstanceId: 2 },
+		operation: { transferId: id, operationType: "transfer", status: "transporting", sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 196, forceName: "player" } });
+	assert.equal(h.activeTransfers.has(id), false);
+	assert.equal(h.orch.interruptedSources.has(id), false);
 });
