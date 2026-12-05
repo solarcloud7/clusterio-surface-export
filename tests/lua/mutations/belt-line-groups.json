@@ -232,5 +232,14 @@
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
+	},
+	{
+		"name": "the shared walk reports a failed walk as successful",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "return pairwise_partition(belt_pairs), \"pairwise search\", false",
+		"replace": "return pairwise_partition(belt_pairs), \"pairwise search\", true",
+		"tests": [
+			"tests/lua/belt-line-groups.lua"
+		]
 	}
 ]
