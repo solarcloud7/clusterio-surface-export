@@ -93,6 +93,7 @@ env.require = function(name)
 end
 local api = assert(loadfile(root .. "interfaces/remote-interface.lua", "t", env))()
 api.register() -- registration must work before storage initialization
+for key in pairs(api) do assert(key == "register", "remote-interface exports " .. tostring(key) .. " outside the registered interface") end
 assert(registered.get_module_version() == "fixture-version")
 assert(registered.get_module_build_id() == "fixture-build")
 local test_commands = {
@@ -114,7 +115,6 @@ for _, mode in ipairs({"missing-storage", "missing-config", "missing-flag", fals
         assert(registered[name], "unregistered test entry: " .. name)
         local entry_points = {registered[name]}
         if registered[name .. "_json"] then entry_points[#entry_points + 1] = registered[name .. "_json"] end
-        if api[name] then entry_points[#entry_points + 1] = api[name] end
         for _, fn in ipairs(entry_points) do
             local before = #calls
             local ok, err = pcall(fn, 1, nil, 3)
@@ -137,5 +137,5 @@ for _, name in ipairs(test_commands) do
 end
 env.storage.surface_export_config.debug_mode = false
 assert(not pcall(registered.belt_side_restore_selftest), "guard captured stale debug=true at registration")
-assert(not pcall(api.test_runner.run_tests), "direct test-runner export bypassed the guard")
+assert(not pcall(registered.run_tests), "registered test runner bypassed the guard")
 print("PASS all test commands and JSON aliases refuse before implementation unless debug_mode is true")
