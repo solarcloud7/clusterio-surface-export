@@ -18,7 +18,7 @@ function config(fields) {
 
 function game(policy, overrides = {}) {
 	return { success: true, tick: 10, version: "0.13.0", players: 1, gateway_installed: true, gateway_unlocked: true, planets: PLANETS, policy,
-		directory: [{ instance_name: "Other", instance_id: 2, online: true, planets: ["vulcanus"], has_planets: true }], ...overrides };
+		directory: [{ instance_name: "Other", instance_id: 202, online: true, planets: ["vulcanus"], has_planets: true }], ...overrides };
 }
 
 function fakeRun({ list, configs, games, calls = [] }) {
@@ -34,7 +34,8 @@ function fakeRun({ list, configs, games, calls = [] }) {
 			}
 			throw new Error(`unexpected ctl ${args.join(" ")}`);
 		},
-		lua: (address, body) => {
+		lua: () => { throw new Error("a game must be addressed by id through luaById"); },
+		luaById: (address, body) => {
 			calls.push(["lua", address]);
 			assert.equal(body, gameLua());
 			const reply = games[address];
@@ -44,13 +45,13 @@ function fakeRun({ list, configs, games, calls = [] }) {
 	});
 }
 
-const LIST = "name | id | status\n---\nHome | 1 | running\nOther | 2 | running\n";
+const LIST = "name | id | status\n---\nHome | 101 | running\nOther | 202 | running\n";
 const GOOD = {
 	list: LIST,
-	configs: { 1: config({ name: "Home", id: 1, planets: "nauvis, gleba" }), 2: config({ name: "Other", id: 2, planets: "vulcanus,fulgora,aquilo" }) },
+	configs: { 101: config({ name: "Home", id: 101, planets: "nauvis, gleba" }), 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora,aquilo" }) },
 	games: {
-		1: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home" }),
-		2: game({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"], instance_name: "Other" }),
+		101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home" }),
+		202: game({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"], instance_name: "Other" }),
 	},
 };
 
@@ -70,6 +71,7 @@ test("planet-directory arguments: defaults, values and refusals", () => {
 
 test("the planet rule and the hub name come from the plugin's own shared sources", () => {
 	assert.equal(planetSettings, sharedPlanets.planetSettings, "no copy of the controller rule to drift");
+	assert.equal(listedPlanets, sharedPlanets.listedPlanets, "the planets a server lists come from the rule GatewayConfig uses");
 	assert.equal(GATEWAY_HUB, ONE_GATE_NAME);
 	assert.deepEqual(planetSettings(" vulcanus , fulgora,vulcanus", "nauvis", "gleba"), { defaultPlanet: "vulcanus", disabledPlanets: [], enabledPlanets: ["vulcanus", "fulgora"] });
 	assert.deepEqual(planetSettings("", " vulcanus ", " gleba, ,aquilo ,, "), { defaultPlanet: "vulcanus", disabledPlanets: ["gleba", "aquilo"], enabledPlanets: [] });
@@ -110,7 +112,7 @@ test("a consistent cluster exits 0, addresses games by id and carries no other s
 	const out = sink();
 	const code = await main(["--json"], { out, err: sink(), read: cluster => readDirectory(cluster, { run: fakeRun({ ...GOOD, calls }) }) });
 	assert.equal(code, 0, out.text());
-	assert.deepEqual(calls.filter(call => call[0] === "lua").map(call => call[1]), ["1", "2"]);
+	assert.deepEqual(calls.filter(call => call[0] === "lua").map(call => call[1]), ["101", "202"]);
 	assert.ok(!out.text().includes(SECRET), "a server password must never reach the output");
 	const report = JSON.parse(out.text());
 	assert.deepEqual(report.summary.planets.map(planet => [planet.name, planet.listedBy, planet.flag]), [
@@ -118,27 +120,27 @@ test("a consistent cluster exits 0, addresses games by id and carries no other s
 	const home = report.instances[0].game;
 	assert.equal(home.planets.find(planet => planet.name === "nauvis").research, "no technology");
 	assert.equal(home.planets.find(planet => planet.name === "gleba").research, "researched");
-	assert.deepEqual(home.directory, [{ instanceName: "Other", instanceId: 2, online: true, planets: ["vulcanus"] }]);
+	assert.deepEqual(home.directory, [{ instanceName: "Other", instanceId: 202, online: true, planets: ["vulcanus"] }]);
 });
 
 test("instances sharing a name are each paired with their own configuration and game", async () => {
-	const fake = { list: "name | id | status\nTwin | 1 | running\nTwin | 2 | running\n",
-		configs: { 1: config({ name: "Twin", id: 1, planets: "nauvis" }), 2: config({ name: "Twin", id: 2, planets: "vulcanus" }) },
-		games: { 1: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba", "vulcanus"], instance_name: "Twin" }),
-			2: game({ default_planet: "vulcanus", disabled: ["aquilo", "fulgora", "gleba", "nauvis"], instance_name: "Twin" }) } };
+	const fake = { list: "name | id | status\nTwin | 101 | running\nTwin | 202 | running\n",
+		configs: { 101: config({ name: "Twin", id: 101, planets: "nauvis" }), 202: config({ name: "Twin", id: 202, planets: "vulcanus" }) },
+		games: { 101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba", "vulcanus"], instance_name: "Twin" }),
+			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "fulgora", "gleba", "nauvis"], instance_name: "Twin" }) } };
 	const result = await runMain(["--json"], fake);
 	const report = JSON.parse(result.out);
-	assert.deepEqual(report.instances.map(entry => [entry.id, entry.settings.defaultPlanet, entry.game.policy.defaultPlanet]), [["1", "nauvis", "nauvis"], ["2", "vulcanus", "vulcanus"]]);
+	assert.deepEqual(report.instances.map(entry => [entry.id, entry.settings.defaultPlanet, entry.game.policy.defaultPlanet]), [["101", "nauvis", "nauvis"], ["202", "vulcanus", "vulcanus"]]);
 	assert.deepEqual(report.summary.servers, [], "neither instance is compared with the other's game");
-	assert.deepEqual(report.summary.planets.find(planet => planet.name === "vulcanus").listedBy, ["Twin (2)"]);
-	assert.deepEqual(report.notes, ["instance name Twin is used by ids 1, 2"]);
+	assert.deepEqual(report.summary.planets.find(planet => planet.name === "vulcanus").listedBy, ["Twin (202)"]);
+	assert.deepEqual(report.notes, ["instance name Twin is used by ids 101, 202"]);
 });
 
 test("a planet listed by no server or by several is flagged and exits 3", async () => {
-	const fake = { ...GOOD, configs: { 1: config({ name: "Home", id: 1, planets: "nauvis,vulcanus" }), 2: config({ name: "Other", id: 2, planets: "vulcanus,fulgora" }) },
+	const fake = { ...GOOD, configs: { 101: config({ name: "Home", id: 101, planets: "nauvis,vulcanus" }), 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora" }) },
 		games: {
-			1: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba"], instance_name: "Home" }),
-			2: game({ default_planet: "vulcanus", disabled: ["aquilo", "gleba", "nauvis"], instance_name: "Other" }),
+			101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba"], instance_name: "Home" }),
+			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "gleba", "nauvis"], instance_name: "Other" }),
 		} };
 	const result = await runMain([], fake);
 	assert.equal(result.code, EXIT_FLAGGED);
@@ -180,30 +182,30 @@ test("a server whose plugin is not loaded lists no planet", () => {
 
 test("a game without the module is unreadable while the plugin is loaded, and only noted while it is not", async () => {
 	const missing = { success: false, module_missing: true, error: "the surface_export module is not loaded in this game" };
-	const loaded = await runMain([], { ...GOOD, games: { ...GOOD.games, 2: missing } });
+	const loaded = await runMain([], { ...GOOD, games: { ...GOOD.games, 202: missing } });
 	assert.equal(loaded.code, 1);
-	assert.match(loaded.out, /PROBLEM: Other \(2\): game query failed: the surface_export module is not loaded in this game/);
-	const disabled = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 2: config({ name: "Other", id: 2, planets: "vulcanus,fulgora,aquilo", load: false }) }, games: { ...GOOD.games, 2: missing } });
+	assert.match(loaded.out, /PROBLEM: Other \(202\): game query failed: the surface_export module is not loaded in this game/);
+	const disabled = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora,aquilo", load: false }) }, games: { ...GOOD.games, 202: missing } });
 	assert.doesNotMatch(disabled.out, /PROBLEM/);
 	assert.match(disabled.out, /game: UNAVAILABLE \(the surface_export module is not loaded, and surface_export.load_plugin is false\)/);
 });
 
 test("a stopped instance, a failing game and an unreadable configuration exit 1 with the reason", async () => {
-	const stopped = await runMain([], { ...GOOD, list: "name | id | status\nHome | 1 | running\nOther | 2 | stopped\n" });
+	const stopped = await runMain([], { ...GOOD, list: "name | id | status\nHome | 101 | running\nOther | 202 | stopped\n" });
 	assert.equal(stopped.code, 1);
-	assert.match(stopped.out, /Other \(id 2, stopped\)\n {2}configured: .*\n {2}game: UNAVAILABLE \(instance stopped\)/);
-	assert.match(stopped.out, /PROBLEM: Other \(2\): instance stopped; its game was not read/);
-	const failing = await runMain(["--json"], { ...GOOD, games: { 2: { success: false, error: "attempt to index nil" }, 1: new Error("rcon timeout") } });
+	assert.match(stopped.out, /Other \(id 202, stopped\)\n {2}configured: .*\n {2}game: UNAVAILABLE \(instance stopped\)/);
+	assert.match(stopped.out, /PROBLEM: Other \(202\): instance stopped; its game was not read/);
+	const failing = await runMain(["--json"], { ...GOOD, games: { 202: { success: false, error: "attempt to index nil" }, 101: new Error("rcon timeout") } });
 	assert.equal(failing.code, 1);
-	assert.deepEqual(JSON.parse(failing.out).problems, ["Home (1): game query failed: rcon timeout", "Other (2): game query failed: attempt to index nil"]);
-	const thrown = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 2: new Error("permission denied") } });
+	assert.deepEqual(JSON.parse(failing.out).problems, ["Home (101): game query failed: rcon timeout", "Other (202): game query failed: attempt to index nil"]);
+	const thrown = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 202: new Error("permission denied") } });
 	assert.equal(thrown.code, 1);
-	assert.match(thrown.out, /PROBLEM: Other \(2\): configuration unreadable: permission denied/);
+	assert.match(thrown.out, /PROBLEM: Other \(202\): configuration unreadable: permission denied/);
 	for (const reply of ["", "{}", "instance.name \"Other\"\nsurface_export.planets \"vulcanus\" (inherited)"]) {
-		const unparsed = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 2: reply } });
+		const unparsed = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 202: reply } });
 		assert.equal(unparsed.code, 1, JSON.stringify(reply));
-		assert.match(unparsed.out, /PROBLEM: Other \(2\): configuration unreadable/);
-		assert.doesNotMatch(unparsed.out, /Other \(id 2, running\)\n {2}configured:/, "defaults are never shown as its configuration");
+		assert.match(unparsed.out, /PROBLEM: Other \(202\): configuration unreadable/);
+		assert.doesNotMatch(unparsed.out, /Other \(id 202, running\)\n {2}configured:/, "defaults are never shown as its configuration");
 	}
 });
 
@@ -215,11 +217,11 @@ test("an empty instance list is a failure, not an empty success", async () => {
 
 test("a Gateway directory distinguishes no directory, an empty one and a target without planets", async () => {
 	const games = { ...GOOD.games,
-		1: game(GOOD.games[1].policy, { directory: [{ instance_name: "Other", instance_id: 2, online: false, has_planets: false }] }),
-		2: game(GOOD.games[2].policy, { directory: undefined }) };
+		101: game(GOOD.games[101].policy, { directory: [{ instance_name: "Other", instance_id: 202, online: false, has_planets: false }] }),
+		202: game(GOOD.games[202].policy, { directory: undefined }) };
 	const result = await runMain([], { ...GOOD, games });
-	assert.match(result.out, /Gateway -> Other \(2\) OFFLINE: no planets field/);
+	assert.match(result.out, /Gateway -> Other \(202\) OFFLINE: no planets field/);
 	assert.match(result.out, /Gateway directory: none received/);
-	const empty = await runMain([], { ...GOOD, games: { ...GOOD.games, 1: game(GOOD.games[1].policy, { directory: {} }) } });
+	const empty = await runMain([], { ...GOOD, games: { ...GOOD.games, 101: game(GOOD.games[101].policy, { directory: {} }) } });
 	assert.match(empty.out, /Gateway directory: empty/);
 });

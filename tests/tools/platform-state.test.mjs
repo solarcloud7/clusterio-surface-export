@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createClusterTransport } from "../../tools/shared/cluster-transport.mjs";
 import { cargoLua, effectiveExpiry, effectivePhase, formatReport, localised, main, MAX_LUA_BYTES, parseArgs, platformsLua, readPlatforms, stateName } from "../../tools/surface-export/platform-state.mjs";
 
 function sink() { const parts = []; return { write: text => parts.push(text), text: () => parts.join("") }; }
@@ -19,7 +20,8 @@ function listing(platforms, tick = 100) { return { success: true, tick, states: 
 function fakeRun({ list = LIST, platforms = {}, cargo = {}, calls = [] } = {}) {
 	return async (_cluster, fn) => fn({
 		ctl: (...args) => { calls.push(["ctl", ...args]); return list; },
-		lua: (address, body) => {
+		lua: () => { throw new Error("a game must be addressed by id through luaById"); },
+		luaById: (address, body) => {
 			calls.push(["lua", address, body]);
 			const reply = body === platformsLua()
 				? platforms[address] ?? listing({})
@@ -120,7 +122,7 @@ test("a full read reports state name, lock, holds, alert and cargo", async () =>
 	const [ship] = report.instances.find(entry => entry.name === "Alpha").platforms;
 	assert.equal(ship.state, "no_path");
 	assert.equal(ship.locked, true);
-	assert.deepEqual(ship.lock, { identity: "matches", kind: "transfer", phase: "pre_commit", jobId: "job-7", lockedTick: 50,
+	assert.deepEqual(ship.lock, { identityStatus: "matches", identity: "matches", kind: "transfer", phase: "pre_commit", jobId: "job-7", lockedTick: 50,
 		expires: "never (transfer locks do not expire)", platformName: null, surfaceIndex: null, quarantine: null, resolutionRequestId: null });
 	assert.deepEqual(ship.destinationHolds, ["11:job-3", "11:job-4"], "every matching hold is reported");
 	assert.equal(ship.routeAlert.source, "stored record");
@@ -146,6 +148,43 @@ test("a lock whose identity does not match is shown as another platform's lock, 
 	assert.equal(ship.lock, null);
 	assert.equal(ship.unmatchedLock.identity, "platform identity differs");
 	assert.match(formatReport(report), /ANOTHER PLATFORM'S LOCK at this index \(platform identity differs; for ghost surface 3\): transfer committed job old/);
+	for (const [code, text] of [["index", "platform index differs"], ["surface", "surface differs"], ["uid_differs", "platform identity differs"]]) {
+		const differs = await onePlatform({ lock: { identity: code, kind: "transfer" } });
+		assert.equal(differs.ship.lock, null, code);
+		assert.equal(differs.ship.unmatchedLock.identityStatus, "differs", code);
+		assert.match(formatReport(differs.report), new RegExp(`ANOTHER PLATFORM'S LOCK at this index \\(${text};`), code);
+	}
+});
+
+test("a lock whose identity cannot be checked stays this index's lock, marked unverified with the reason", async () => {
+	for (const [code, reason] of [["no_uid", "lock has no platform identity"], ["uid_unknown", "platform identity unavailable"], ["unreadable", "unreadable lock record"]]) {
+		const { ship, report } = await onePlatform({ lock: { identity: code, kind: "startup", locked_tick: 5 } });
+		assert.equal(ship.locked, true, code);
+		assert.equal(ship.unmatchedLock, null, code);
+		assert.equal(ship.lock.identityStatus, "unverified", code);
+		assert.equal(ship.lock.identity, `unverified (${reason})`, code);
+		const text = formatReport(report);
+		assert.match(text, new RegExp(`LOCK AT THIS INDEX, identity unverified \\(${reason}\\): startup`), code);
+		assert.doesNotMatch(text, /ANOTHER PLATFORM'S LOCK/, code);
+	}
+	const matched = await onePlatform({ lock: { identity: "ok", kind: "transfer" } });
+	assert.equal(matched.ship.lock.identityStatus, "matches");
+	assert.doesNotMatch(formatReport(matched.report), /LOCK AT THIS INDEX|ANOTHER PLATFORM'S LOCK/);
+});
+
+test("the real development transport addresses luaById by instance id even when the id equals a seeded host number", () => {
+	const calls = [];
+	const exec = (program, args) => { calls.push(args); return `${JSON.stringify({ success: true, tick: 1 })}\n`; };
+	const transport = createClusterTransport({ exec, hosts: { 1: { instance: "seed-one" }, 2: { instance: "seed-two" } },
+		instances: { forHost: () => { throw new Error("a host lookup must not happen"); }, byNameOrId: () => { throw new Error("no lookup"); } } });
+	assert.deepEqual(transport.luaById("1", "return {success = true}"), { success: true, tick: 1 });
+	assert.equal(calls.length, 1, "no instance or host list is read");
+	const at = calls[0].indexOf("send-rcon");
+	assert.ok(at > 0);
+	assert.equal(calls[0][at + 1], "1", "instance id 1, not host 1's instance");
+	assert.match(calls[0][at + 2], /^\/sc local ok,result=pcall\(function\(\) return \{success = true\} end\)/);
+	assert.throws(() => transport.lua("1", "return {}"), /a host lookup must not happen/, "the host-number path is unchanged for other callers");
+	assert.throws(() => transport.luaById("Dev One", "return {}"), /Not an instance id/);
 });
 
 test("lock phase and expiry follow the module's rules", () => {

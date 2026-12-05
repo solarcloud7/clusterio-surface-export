@@ -4,13 +4,13 @@
 // does not: change configuration or game state, print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
-import { planetList, planetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
+import { listedPlanets, planetList, planetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
 import { ONE_GATE_NAME } from "../../docker/seed-data/external_plugins/surface_export/shared/dto.ts";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 import { array } from "./platform-transfer.mjs";
 import { flat, instanceAddress, listInstances, MODULE_CHECK } from "./platform-state.mjs";
 
-export { planetList, planetSettings };
+export { listedPlanets, planetList, planetSettings };
 export const EXIT_FLAGGED = 3;
 export const GATEWAY_HUB = ONE_GATE_NAME;
 const KEPT_SETTINGS = ["instance.name", "surface_export.load_plugin", "surface_export.planets", "surface_export.default_planet", "surface_export.disabled_planets"];
@@ -40,10 +40,6 @@ export function parseArgs(argv) {
 		options[name.slice(2)] = value;
 	}
 	return options;
-}
-
-export function listedPlanets(settings) {
-	return settings.enabledPlanets.length ? settings.enabledPlanets : [settings.defaultPlanet];
 }
 
 export function keptSettings(config) {
@@ -225,7 +221,7 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 				continue;
 			}
 			let raw;
-			try { raw = await io.lua(address, gameLua()); }
+			try { raw = await io.luaById(address, gameLua()); }
 			catch (error) { raw = { success: false, error: message(error) }; }
 			if (raw?.success !== true) {
 				entry.gameReason = `game query failed: ${raw?.error ?? "the game returned no result"}`;

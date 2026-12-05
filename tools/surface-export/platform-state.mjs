@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // requires: a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json) whose running instances load the surface_export module; the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: for every player-force platform on every running instance (or the --instance and --platform named): name, index, surface index, state by its defines.space_platform_state name, paused, location, space connection and distance, scheduled-for-deletion tick, the schedule's current index and records (station, temporary, wait-condition count); the lock stored at its index, attached as its lock only when the lock's platform index, surface and platform identity match the way SurfaceLock.matches_platform does (otherwise shown as another platform's lock), with kind, phase as the module reads it, job id, quarantine owner and reason, resolution request and effective expiry; every destination hold that owns it; its stored route alert, marked stale where the module's next refresh drops or clears it; and, unless --no-cargo, the entity count, cargo pods still on its surface and item totals per item and quality across entity inventories including those pods; a table, or JSON with --json and in --out; duplicate instance names are reported; exit 1 when an instance is unknown or not running, its game lacks the surface_export module, a query or the game's Lua fails, the controller lists no instances, or a named platform is found on no instance
+// produces: for every player-force platform on every running instance (or the --instance and --platform named): name, index, surface index, state by its defines.space_platform_state name, paused, location, space connection and distance, scheduled-for-deletion tick, the schedule's current index and records (station, temporary, wait-condition count); the lock stored at its index (always counted as locked, as the module's index lookup does), checked against the platform the way SurfaceLock.matches_platform does: shown as another platform's lock only when its platform index, surface or platform identity positively differs, and as this index's lock with its identity marked unverified, and why, when the lock or the platform carries no readable identity (a startup lock may legally have none), with kind, phase as the module reads it, job id, quarantine owner and reason, resolution request and effective expiry; every destination hold that owns it; its stored route alert, marked stale where the module's next refresh drops or clears it; and, unless --no-cargo, the entity count, cargo pods still on its surface and item totals per item and quality across entity inventories including those pods; a table, or JSON with --json and in --out; duplicate instance names are reported; exit 1 when an instance is unknown or not running, its game lacks the surface_export module, a query or the game's Lua fails, the controller lists no instances, or a named platform is found on no instance
 // does not: change game state, count items on belts, in inserter hands, on the ground, in cargo pods that already left the platform surface, or fluids, read instances at the same instant (each is read in turn, and a platform moving between instances mid-run can be seen twice or not at all), avoid the game stall of the cargo count (one full entity scan per platform in a single tick; --no-cargo skips it), read lock, hold or alert state through a module interface (it reads storage, which can lag the module's own refresh), or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
@@ -190,9 +190,18 @@ export const LOCK_IDENTITY = {
 	uid_unknown: "platform identity unavailable", uid_differs: "platform identity differs", unreadable: "unreadable lock record",
 };
 
+export const LOCK_MISMATCH = new Set(["index", "surface", "uid_differs"]);
+
+export function identityStatus(code) {
+	if (code === "ok") return "matches";
+	return LOCK_MISMATCH.has(code) ? "differs" : "unverified";
+}
+
 export function normalizeLock(raw) {
+	const reason = LOCK_IDENTITY[raw.identity] ?? `unknown identity check ${raw.identity}`;
+	const status = identityStatus(raw.identity);
 	return {
-		identity: LOCK_IDENTITY[raw.identity] ?? `unknown (${raw.identity})`, kind: raw.kind ?? null, phase: effectivePhase(raw), jobId: raw.job_id ?? null,
+		identityStatus: status, identity: status === "unverified" ? `unverified (${reason})` : reason, kind: raw.kind ?? null, phase: effectivePhase(raw), jobId: raw.job_id ?? null,
 		lockedTick: raw.locked_tick ?? null, expires: effectiveExpiry(raw),
 		platformName: raw.platform_name ?? null, surfaceIndex: raw.surface_index ?? null,
 		quarantine: raw.quarantine ? { reason: raw.quarantine.reason ?? null, ownerJobId: raw.quarantine.owner_job_id ?? null,
@@ -233,8 +242,8 @@ export function normalizePlatform(raw, states) {
 		scheduledForDeletion: raw.scheduled_for_deletion ?? 0,
 		schedule,
 		locked: lock !== null,
-		lock: lock && lock.identity === "matches" ? lock : null,
-		unmatchedLock: lock && lock.identity !== "matches" ? lock : null,
+		lock: lock && lock.identityStatus !== "differs" ? lock : null,
+		unmatchedLock: lock && lock.identityStatus === "differs" ? lock : null,
 		destinationHolds: array(raw.holds ?? []),
 		routeAlert: alert,
 	};
@@ -277,7 +286,7 @@ export async function readPlatforms(cluster, { instance = null, platform = null,
 				continue;
 			}
 			let listed;
-			try { listed = await io.lua(instanceAddress(row), platformsLua()); }
+			try { listed = await io.luaById(instanceAddress(row), platformsLua()); }
 			catch (error) { listed = { success: false, error: message(error) }; }
 			const listFailure = failure(listed, "platform query");
 			if (listFailure) {
@@ -296,7 +305,7 @@ export async function readPlatforms(cluster, { instance = null, platform = null,
 				found += 1;
 				if (!cargo) continue;
 				let counted;
-				try { counted = Number.isSafeInteger(raw.surface_index) ? await io.lua(instanceAddress(row), cargoLua(raw.index, raw.surface_index)) : { success: false, error: "the platform has no valid surface" }; }
+				try { counted = Number.isSafeInteger(raw.surface_index) ? await io.luaById(instanceAddress(row), cargoLua(raw.index, raw.surface_index)) : { success: false, error: "the platform has no valid surface" }; }
 				catch (error) { counted = { success: false, error: message(error) }; }
 				const cargoFailure = failure(counted, "cargo count");
 				if (cargoFailure) {
@@ -343,6 +352,7 @@ export function lockLabel(p) {
 		lock.resolutionRequestId && `resolving ${lock.resolutionRequestId}`,
 		`expires ${lock.expires}`, lock.unreadable && `unreadable ${lock.unreadable}`,
 	].filter(Boolean).join(" ");
+	if (p.lock && p.lock.identityStatus === "unverified") return `LOCK AT THIS INDEX, identity ${p.lock.identity}: ${describe(p.lock)}`;
 	if (p.lock) return describe(p.lock);
 	if (p.unmatchedLock) return `ANOTHER PLATFORM'S LOCK at this index (${p.unmatchedLock.identity}; for ${p.unmatchedLock.platformName ?? "?"} surface ${p.unmatchedLock.surfaceIndex ?? "?"}): ${describe(p.unmatchedLock)}`;
 	return "-";
