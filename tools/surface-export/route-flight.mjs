@@ -430,7 +430,8 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 		if (record.cargo.differences.length === 0) observe("cargo_matched", to.name, after.tick, { itemKinds: Object.keys(after.items ?? {}).length });
 		else fail(`item totals differ: ${record.cargo.differences.map(d => `${d.item} ${d.source} -> ${d.destination}`).join(", ")}`);
 	} catch (error) {
-		fail(error.message);
+		record.failures.push(error.message);
+		err.write(`FAIL ${error.message}\n`);
 	}
 	if (created && !seen.arrived_at_gateway) {
 		try {
