@@ -89,7 +89,6 @@ script.on_event(defines.events.on_tick, function()
 	local capture
 	if run.scenario == "starmap" then
 		if elapsed == 30 then
-			for slot = 1, 4 do game.forces.player.unlock_space_location("surfexp_gateway_" .. slot) end
 			player.set_controller{type = defines.controllers.remote, surface = game.surfaces.nauvis}
 			game.forces.player.unlock_space_location("surfexp_gateway_hub")
 			local ship = assert(game.forces.player.create_space_platform{name = "Route test", planet = "fulgora", starter_pack = "space-platform-starter-pack"})

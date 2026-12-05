@@ -1,8 +1,4 @@
-local GATEWAY_COLOURS = { "blue", "green", "orange", "purple" }
-local GATEWAY_COUNT = #GATEWAY_COLOURS
 local HUB_NAME = "surfexp_gateway_hub"
-local PORTAL_ROUTE_LENGTH = 1000
-local PORTAL_RING_DISTANCE = 3.5
 
 local locations = {}
 local connections = {}
@@ -25,44 +21,6 @@ local hub = {
 	label_orientation = 0,
 }
 locations[#locations + 1] = hub
-
-local function polar(origin, distance, orientation)
-	local angle = orientation * 2 * math.pi
-	return { x = origin.x + distance * math.sin(angle), y = origin.y - distance * math.cos(angle) }
-end
-
-local hub_position = polar({ x = 0, y = 0 }, hub.distance, hub.orientation)
-for i, colour in ipairs(GATEWAY_COLOURS) do
-	local name = "surfexp_gateway_" .. i
-	local orientation = (i - 0.5) / GATEWAY_COUNT
-	locations[#locations + 1] = {
-		type = "space-location",
-		name = name,
-		hidden = false,
-		draw_orbit = true,
-		icon = "__surfexp_gateways__/graphics/icons/gateway-" .. colour .. ".png",
-		starmap_icon = "__surfexp_gateways__/graphics/icons/starmap-gateway-" .. colour .. ".png",
-		starmap_icon_size = 512,
-		subgroup = "planets",
-		order = "z[surfexp-gateway]-" .. i,
-		gravity_pull = -10,
-		origin = hub_position,
-		distance = PORTAL_RING_DISTANCE,
-		orientation = orientation,
-		magnitude = 0.5,
-		label_orientation = orientation,
-	}
-	connections[#connections + 1] = {
-		type = "space-connection",
-		name = "surfexp_gateway_link_" .. i,
-		subgroup = "planet-connections",
-		from = HUB_NAME,
-		to = name,
-		order = "z[surfexp-gateway]-" .. i,
-		length = PORTAL_ROUTE_LENGTH,
-		shape = "line",
-	}
-end
 
 connections[#connections + 1] = {
 	type = "space-connection",
