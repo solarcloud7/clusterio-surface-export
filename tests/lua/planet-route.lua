@@ -26,7 +26,9 @@ env.require = function(name)
 			held_icon = function(p) return held_icons[p] end,
 		}
 	end
-	if name:find("surface-lock", 1, true) then return {destination_hold_owns_surface = function(_, p) return p.held == true end} end
+	if name:find("surface-lock", 1, true) then
+		return {destination_hold_owns_surface = function(_, p) return p.held == true end, is_locked = function(index) return index == 99 end}
+	end
 	return {}
 end
 env.Gateway = assert(loadfile(root .. "core/gateway.lua", "t", env))()
@@ -47,7 +49,7 @@ local hub_unlocked = true
 local force = {name = "player", index = 1, is_space_location_unlocked = function(name) return name ~= HUB or hub_unlocked end, platforms = {}}
 env.game.forces = {force}
 local function platform(location, stations, current, state)
-	local p = {valid = true, name = "Hauler", paused = false, state = state or states.no_path, space_location = location and {name = location}, force = force}
+	local p = {valid = true, name = "Hauler", index = 1, paused = false, state = state or states.no_path, space_location = location and {name = location}, force = force}
 	p.records = {}
 	for i, station in ipairs(stations) do p.records[i] = type(station) == "table" and station or {station = station} end
 	p.schedule = {current = current, calls = {}}
@@ -105,6 +107,9 @@ assert(Route.on_no_path(own) == false and #own.records == 1 and #alerts == 0, "a
 local owned = platform("nauvis", {"vulcanus"}, 1)
 owned.held = true
 assert(Route.on_no_path(owned) == false and #owned.records == 1, "a platform owned by a destination hold is left alone")
+local exporting = platform("nauvis", {"vulcanus"}, 1)
+exporting.index = 99
+assert(Route.on_no_path(exporting) == false and #exporting.records == 1, "a platform locked for a transfer is left alone")
 
 local unresearched = platform("nauvis", {"aquilo"}, 1)
 assert(Route.on_no_path(unresearched) == true and #unresearched.records == 1)
@@ -148,6 +153,10 @@ end
 local held = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
 held.held = true
 assert(Route.on_arrival(held, start({started = true})) == false and held.paused == false and #calls == 1)
+local locked = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
+locked.index = 99
+assert(Route.on_arrival(locked, start({started = true})) == false and locked.paused == false and #calls == 1,
+	"a platform locked for a transfer is not paused or started again")
 
 configure(false)
 local late = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
@@ -164,7 +173,15 @@ local stuck = platform("nauvis", {"vulcanus"}, 1)
 local elsewhere = platform("nauvis", {"nauvis"}, 1, states.waiting_at_station)
 local manual = platform(HUB, {"nauvis", "vulcanus"}, 1, states.paused)
 manual.paused = true
-force.platforms = {stuck, elsewhere, late, manual}
+local consumed = platform(HUB, {"vulcanus"}, 1, states.paused)
+consumed.paused = true
+held_icons[consumed] = "vulcanus"
+local locked_waiting = platform("nauvis", {"vulcanus"}, 1)
+locked_waiting.index = 99
+local locked_held = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.paused)
+locked_held.index, locked_held.paused = 99, true
+held_icons[locked_held] = "vulcanus"
+force.platforms = {stuck, elsewhere, late, manual, consumed, locked_waiting, locked_held}
 configure(false)
 Route.recheck()
 assert(#stuck.records == 1 and late.paused == true, "nothing moves while the server is still offline")
@@ -172,6 +189,8 @@ configure(true)
 Route.recheck()
 assert(#stuck.records == 2 and stuck.records[1].station == HUB, "a waiting platform leaves when its server is back")
 assert(late.paused == false, "a platform held at the Gateway is released when its server is back")
+assert(consumed.paused == false, "a held platform is released by the planet it was held for, with or without the inserted stop")
+assert(#locked_waiting.records == 1 and locked_held.paused == true, "a recheck leaves platforms locked for a transfer alone")
 assert(manual.paused == true and elsewhere.paused == false and #elsewhere.records == 1, "platforms the route did not hold are left alone")
 print("PASS a recheck releases platforms that were waiting on a server")
 
@@ -180,7 +199,13 @@ local function records(...)
 	for i, station in ipairs({...}) do list[i] = {station = station} end
 	return list
 end
-local routed, arrival = Gateway.route_schedule(HUB, {current = 2, records = records("nauvis", HUB, "vulcanus", "gleba"), interrupts = {{name = "refuel"}}, group = "loop"}, "vulcanus")
+routed, arrival = nil, nil
+do
+	local unavailable, stopped = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")
+	assert(stopped == false and unavailable.current == 1, "a server whose running policy does not have the planet does not resume toward it")
+end
+disabled.vulcanus = nil
+routed, arrival = Gateway.route_schedule(HUB, {current = 2, records = records("nauvis", HUB, "vulcanus", "gleba"), interrupts = {{name = "refuel"}}, group = "loop"}, "vulcanus")
 assert(arrival == true and #routed.records == 3 and routed.current == 2 and routed.records[2].station == "vulcanus", "the arriving platform continues at the planet it was heading for")
 assert(routed.interrupts[1].name == "refuel" and routed.group == "loop" and Gateway.can_resume(routed))
 routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")

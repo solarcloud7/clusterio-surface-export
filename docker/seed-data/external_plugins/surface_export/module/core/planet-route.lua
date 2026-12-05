@@ -35,12 +35,16 @@ function PlanetRoute.resolve(force, record)
 	return planet, owners[1]
 end
 
+local function owned_by_a_transfer(platform)
+	return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
+end
+
 local function unreachable(platform, planet, reason)
 	RouteAlerts.raise(platform, "no_path", planet, {"", "cannot reach ", label(planet), ": ", reason})
 end
 
 function PlanetRoute.on_no_path(platform)
-	if SurfaceLock.destination_hold_owns_surface(platform.surface, platform) then return false end
+	if owned_by_a_transfer(platform) then return false end
 	local schedule = platform.get_schedule()
 	if not schedule then return false end
 	local index = schedule.current
@@ -76,7 +80,7 @@ end
 function PlanetRoute.on_arrival(platform, start_transfer)
 	local next_record = PlanetRoute.reached_gateway(platform)
 	if not next_record then return false end
-	if SurfaceLock.destination_hold_owns_surface(platform.surface, platform) then return false end
+	if owned_by_a_transfer(platform) then return false end
 	local planet, target, reason = PlanetRoute.resolve(platform.force, next_record)
 	if not planet then return false end
 	platform.paused = true
@@ -99,11 +103,13 @@ end
 function PlanetRoute.recheck()
 	for _, force in pairs(game.forces) do
 		for _, platform in pairs(force.platforms) do
-			if platform.valid and platform.state == defines.space_platform_state.no_path then
+			local held = platform.valid and platform.paused and RouteAlerts.held_icon(platform)
+			if not platform.valid or owned_by_a_transfer(platform) then
+				held = nil
+			elseif platform.state == defines.space_platform_state.no_path then
 				PlanetRoute.on_no_path(platform)
-			elseif platform.valid and platform.paused and game.planets[RouteAlerts.held_icon(platform) or ""] then
-				local schedule = platform.get_schedule()
-				local _, target = PlanetRoute.resolve(force, schedule and schedule.get_record{schedule_index = schedule.current + 1})
+			elseif held and game.planets[held] then
+				local _, target = PlanetRoute.resolve(force, {station = held})
 				if target then platform.paused = false end
 			end
 		end
