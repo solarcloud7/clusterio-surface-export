@@ -192,6 +192,8 @@ assert(captioned(frame, "on Sigma") and captioned(frame, "Add a stop on another 
 assert(add_button(frame, "aquilo").tags.planet == "aquilo")
 assert(flat(add_button(frame, "aquilo").caption):find("utility/questionmark", 1, true), "an invalid sprite falls back")
 assert(not add_button(frame, "nauvis"))
+assert(captioned(frame, "Omega: it is not researched") and captioned(frame, "Omega, Kappa: more than one server has this planet"), "a waiting choice names its servers")
+assert(not captioned(frame, "Theta: Theta is offline"), "a reason that names the server is not prefixed with it again")
 local clears = frame.clears
 Route.refresh(who)
 assert(frame.clears == clears and who.gui.relative[FRAME] == frame, "an unchanged panel is not rebuilt")

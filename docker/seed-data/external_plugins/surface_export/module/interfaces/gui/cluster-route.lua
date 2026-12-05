@@ -158,7 +158,8 @@ local function fill(frame, rows, choices, owned)
 			caption = {"", "[img=", sprite(choice.planet), "] ", label(choice.planet)}}
 		button.style.horizontally_stretchable = true
 		button.style.horizontal_align = "left"
-		local status = list.add{type = "label", caption = choice.kind == "routed" and choice.text or table.concat(choice.servers, ", ") .. ": " .. choice.text}
+		local status = list.add{type = "label", caption = (choice.kind == "routed" or #choice.servers == 1 and choice.text:find(choice.servers[1], 1, true))
+			and choice.text or table.concat(choice.servers, ", ") .. ": " .. choice.text}
 		status.style.font_color = choice.color
 		status.style.single_line = false
 		status.style.maximal_width = WIDTH - 76
