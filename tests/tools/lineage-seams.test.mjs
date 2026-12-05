@@ -12,17 +12,23 @@ const usable = copies => copies.filter(copy => copy.usable).length;
 
 async function rolledBackSource({ lineageBeforeSave = true, keepDestinationCopy = true } = {}) {
 	const c = await createCluster({ binary });
-	const index = await c.create(1, "ship");
-	if (lineageBeforeSave) await c.restart(1);
-	await c.save(1, "before-transfer");
-	await c.save(2, "empty");
-	const { transfer } = await c.transfer(1, index, 2);
-	assert.equal(transfer.status, "completed", "setup transfer A->B did not complete");
-	const lineage = transfer.lineage;
-	const destination = await c.find(2, "ship");
-	await c.load(1, "before-transfer");
-	if (!keepDestinationCopy) await c.load(2, "empty");
-	return { c, index, lineage, destination };
+	try {
+		const index = await c.create(1, "ship");
+		if (lineageBeforeSave) await c.restart(1);
+		await c.save(1, "before-transfer");
+		await c.save(2, "empty");
+		const { started, transfer } = await c.transfer(1, index, 2);
+		assert.ok(transfer, `setup transfer A->B was refused: ${started.error}`);
+		assert.equal(transfer.status, "completed", "setup transfer A->B did not complete");
+		const lineage = transfer.lineage;
+		const destination = await c.find(2, "ship");
+		await c.load(1, "before-transfer");
+		if (!keepDestinationCopy) await c.load(2, "empty");
+		return { c, index, lineage, destination };
+	} catch (error) {
+		await c.close();
+		throw error;
+	}
 }
 
 async function conflictFor(c, instanceId, platformIndex) {

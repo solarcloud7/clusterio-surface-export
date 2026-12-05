@@ -16,6 +16,7 @@ function loadPlugin() {
 		...require(path.join(DIST, "instance.js")), ...require(path.join(DIST, "controller.js")),
 		...require(path.join(DIST, "lib", "lua-interface.js")), ...require(path.join(DIST, "lib", "source-retirement-journal.js")),
 		...require(path.join(DIST, "lib", "lineage-registry.js")), ...require(path.join(DIST, "lib", "transfer-orchestrator.js")),
+		...require(path.join(DIST, "shared", "gateway-links.js")),
 		messages: require(path.join(DIST, "messages.js")), timing: require(path.join(PLUGIN, "test", "timing-harness.cjs")),
 	};
 }
@@ -72,6 +73,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 	const { messages } = P;
 	const dir = mkdtempSync(path.join(os.tmpdir(), "lineage-seams-"));
 	const online = new Set(ids);
+	const links = ids.flatMap((a, index) => ids.slice(index + 1).map(b => [a, b]));
 	const worlds = new Map(), instances = new Map();
 	const controller = Object.create(P.ControllerPlugin.prototype);
 	const registry = new P.LineageRegistry();
@@ -138,6 +140,8 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 		persistPendingTransfers: async () => {},
 		removePendingTransfer(id) { this.pendingTransfers.delete(id); },
 		autoPauseRefusal: async () => null,
+		gatewayConfig: { transferRefusal: (source, target) => P.mayReach(links, source, target) ? null : `instance ${source} is not linked to instance ${target}`,
+			pushGatewayConfigToAllSources: async () => new Map(), forgetAppliedPlanets: () => false },
 		persistStorage: async () => {},
 		recordTransferStarted: async () => {},
 		isInstanceOnline: id => online.has(id) && !controller.recoveryReservations.has(id),
