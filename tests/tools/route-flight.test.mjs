@@ -56,7 +56,8 @@ function world(script = {}) {
 		const completed = state.transferStatus === "completed";
 		if (completed) {
 			state.destination = { index: 4, uid: "uid-dest", name: state.source.name };
-			state.source = null;
+			if (script.sourceStays) state.source.locked = false;
+			else state.source = null;
 		} else state.source.locked = false;
 		state.transfers = [{ ...state.transfers[0], status: state.transferStatus, completedAt: completed ? state.clock : null,
 			error: completed ? null : "destination validation failed" }];
@@ -119,7 +120,7 @@ function world(script = {}) {
 					return { success: true, kind: "view", absent: false, tick: 900, locked: false, ...advance() };
 				}
 				return state.destination
-					? { success: true, kind: "view", absent: false, tick: 50, state: "on_the_path", connection: "surfexp_gateway_link_hub_vulcanus", current_station: "vulcanus", current_temporary: false }
+					? { success: true, kind: "view", absent: false, tick: 50, state: "on_the_path", connection: "surfexp_gateway_link_hub_vulcanus", current_station: script.destinationStop ?? "vulcanus", current_temporary: script.destinationStop === GATEWAY_HUB }
 					: { success: true, kind: "view", absent: true, tick: 50 };
 			}
 			if (body.includes("destination_live")) {
@@ -317,6 +318,34 @@ test("a failed transfer is reported and never retried; the platform is left alon
 	assert.ok(record.failures.some(f => /failed: destination validation failed/.test(f)));
 	assert.ok(!io.state.calls.some(call => call.body.includes("export_platform") || call.body.includes("delete_surface")));
 	assert.equal(record.cleanup.action, "left");
+});
+
+test("a destination copy whose current stop is not the planet fails the run", async () => {
+	const io = world({ destinationStop: GATEWAY_HUB });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.ok(record.failures.some(f => /has a temporary stop surfexp_gateway_hub as current stop, not vulcanus/.test(f)));
+	assert.ok(record.missing.includes("present_on_destination"));
+	assert.equal(record.cleanup.action, "removed");
+});
+
+test("a source copy still listed after completion fails the run and neither copy is removed", async () => {
+	const io = world({ sourceStays: true });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.ok(record.failures.some(f => /still listed on Dev One/.test(f)));
+	assert.equal(record.cleanup.action, "left");
+	assert.match(record.cleanup.reason, /listed more than once/);
+	assert.ok(!io.state.calls.some(call => call.body.includes("delete_surface")));
+});
+
+test("without --shorten-flight the distance is never written and the record says so", async () => {
+	const io = world();
+	const { code, record } = await runMain(YES.filter(arg => arg !== "--shorten-flight"), io);
+	assert.equal(code, EXIT_PASS);
+	assert.equal(record.shortenFlight, false);
+	assert.equal(record.flightShortened, false);
+	assert.ok(!io.state.calls.some(call => call.body.includes('kind = "shorten"')));
 });
 
 test("a refused cleanup fails the run and names the platform and its instance", async () => {
