@@ -83,15 +83,11 @@ function ClusterRoute.may_edit(player)
 	return not group or group.allows_action(defines.input_action.add_train_station)
 end
 
-function ClusterRoute.owned_by_a_transfer(platform)
-	return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
-end
-
 function ClusterRoute.add(player, planet)
 	local platform = ClusterRoute.platform_for(player)
 	if not platform then return false, "open a platform hub first" end
 	if not ClusterRoute.may_edit(player) then return false, "your permission group cannot edit schedules" end
-	if ClusterRoute.owned_by_a_transfer(platform) then return false, "this platform is being transferred" end
+	if SurfaceLock.owned_by_transfer(platform) then return false, "this platform is being transferred" end
 	local offered = false
 	for _, choice in ipairs(ClusterRoute.choices(platform.force)) do
 		if choice.planet == planet then offered = true end
@@ -187,7 +183,7 @@ local function render(player)
 		if row.kind == "routed" or row.kind == "waiting" or row.kind == "detour" then routed = true end
 	end
 	if not routed then return ClusterRoute.close(player) end
-	local owned = ClusterRoute.owned_by_a_transfer(platform)
+	local owned = SurfaceLock.owned_by_transfer(platform)
 	local frame = player.gui.relative[FRAME]
 	if not frame then
 		frame = player.gui.relative.add{type = "frame", name = FRAME, caption = "Cluster route", direction = "vertical",

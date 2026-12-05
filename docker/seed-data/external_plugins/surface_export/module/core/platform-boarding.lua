@@ -16,8 +16,7 @@ function Boarding.available(platform)
 	return platform and platform.valid and platform.surface and platform.surface.valid
 		and platform.hub and platform.hub.valid and not platform.paused and not platform.hidden
 		and platform.space_location ~= nil and platform.space_connection == nil
-		and not SurfaceLock.is_locked(platform.index)
-		and not SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
+		and not SurfaceLock.owned_by_transfer(platform)
 		and identity(platform) ~= nil
 end
 

@@ -13,8 +13,10 @@ local env = setmetatable({storage = {source_recovery_ready = true}, settings = {
 env.require = function(name)
 	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
 	assert(name:find("surface-lock", 1, true))
-	return {is_locked = function(index) return force.platforms[index].locked end,
-		destination_hold_owns_surface = function(_, p) return p.held end}
+	local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
+	lock.is_locked = function(index) return force.platforms[index].locked end
+	lock.destination_hold_owns_surface = function(_, p) return p.held end
+	return lock
 end
 local boarding = assert(loadfile(root .. "core/platform-boarding.lua", "t", env))()
 local calls = 0

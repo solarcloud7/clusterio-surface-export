@@ -722,6 +722,10 @@ function SurfaceLock.is_locked(platform_index)
     return storage.locked_platforms[platform_index] ~= nil
 end
 
+function SurfaceLock.owned_by_transfer(platform)
+    return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
+end
+
 function SurfaceLock.get_lock_data(platform_index)
     if not storage.locked_platforms then
         return nil

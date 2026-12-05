@@ -67,8 +67,10 @@ env.require = function(name)
 	if name:find("planet-directory", 1, true) then return env.PlanetDirectory end
 	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
 	if name:find("surface-lock", 1, true) then
-		return {is_locked = function(index) return index == locked_index end,
-			destination_hold_owns_surface = function(_, platform) return platform == held_platform end}
+		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
+		lock.is_locked = function(index) return index == locked_index end
+		lock.destination_hold_owns_surface = function(_, platform) return platform == held_platform end
+		return lock
 	end
 	return {}
 end
@@ -333,5 +335,40 @@ plain.records[2] = {station = "vulcanus"}
 Route.refresh(who)
 assert(who.gui.relative[FRAME] and captioned(who.gui.relative[FRAME], "no server has this planet") and
 	not captioned(who.gui.relative[FRAME], "Add a stop on another server"), "a stop that cannot be routed is still explained")
+
+local function traced(p)
+	local trace, inner = {}, p.schedule
+	local proxy = setmetatable({}, {__index = function(_, key)
+		local value = inner[key]
+		if type(value) ~= "function" then
+			trace[#trace + 1] = key .. "=" .. tostring(value)
+			return value
+		end
+		return function(data)
+			local keys, parts = {}, {}
+			for name in pairs(data) do keys[#keys + 1] = name end
+			table.sort(keys)
+			for _, name in ipairs(keys) do parts[#parts + 1] = name .. "=" .. tostring(data[name]) end
+			trace[#trace + 1] = key .. "({" .. table.concat(parts, ",") .. "})"
+			return value(data)
+		end
+	end})
+	p.get_schedule = function() trace[#trace + 1] = "get_schedule" return proxy end
+	return function() return table.concat(trace, " ") end
+end
+configure(default_targets())
+local traced_ship = platform({"nauvis"}, 1)
+who = player(traced_ship.hub)
+local trace = traced(traced_ship)
+locked_index = traced_ship.index
+assert(not Route.add(who, "vulcanus") and trace() == "", "a locked platform's schedule is not read")
+locked_index, held_platform = nil, traced_ship
+assert(not Route.add(who, "vulcanus") and trace() == "", "a held platform's schedule is not read")
+held_platform = nil
+assert(Route.add(who, "vulcanus") and trace() == "get_schedule add_record({station=vulcanus})", "a stop is appended with one plain record: " .. trace())
+traced_ship.get_schedule = function() return nil end
+ok, reason = Route.add(who, "vulcanus")
+assert(not ok and reason == "this platform has no schedule" and #traced_ship.records == 2)
+print("PASS adding a stop is one engine call, and none for an owned or unscheduled platform")
 
 print("PASS cluster-route")

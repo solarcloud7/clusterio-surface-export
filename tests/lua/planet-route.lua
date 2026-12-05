@@ -36,7 +36,10 @@ env.require = function(name)
 		end}
 	end
 	if name:find("surface-lock", 1, true) then
-		return {destination_hold_owns_surface = function(_, p) return p.held == true end, is_locked = function(index) return index == 99 or env.locked_now[index] == true end}
+		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
+		lock.destination_hold_owns_surface = function(_, p) return p.held == true end
+		lock.is_locked = function(index) return index == 99 or env.locked_now[index] == true end
+		return lock
 	end
 	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
 	if name:find("transfer-receipts", 1, true) then
@@ -388,3 +391,65 @@ Route.watch_transfers()
 assert(#alerts == before and #env.warnings == warnings_before, "a delivered, deleted, replaced, moving or missing platform raises nothing")
 assert(next(tracked()) == nil, "and is no longer watched")
 print("PASS a transfer that completed, or a platform that changed, is not reported as stopped")
+
+local function encode(value)
+	if type(value) ~= "table" then return tostring(value) end
+	local keys, parts = {}, {}
+	for key in pairs(value) do keys[#keys + 1] = key end
+	table.sort(keys)
+	for _, key in ipairs(keys) do parts[#parts + 1] = key .. "=" .. encode(value[key]) end
+	return "{" .. table.concat(parts, ",") .. "}"
+end
+local function traced(p)
+	local trace, inner = {}, p.schedule
+	local proxy = setmetatable({}, {__index = function(_, key)
+		local value = inner[key]
+		if type(value) ~= "function" then
+			trace[#trace + 1] = key .. "=" .. tostring(value)
+			return value
+		end
+		return function(...)
+			local args = {}
+			for i = 1, select("#", ...) do args[i] = encode((select(i, ...))) end
+			trace[#trace + 1] = key .. "(" .. table.concat(args, ",") .. ")"
+			return value(...)
+		end
+	end})
+	p.get_schedule = function() trace[#trace + 1] = "get_schedule" return proxy end
+	return function() return table.concat(trace, " ") end
+end
+configure(true)
+hub_unlocked = true
+local detour = platform("nauvis", {"nauvis", "vulcanus", "gleba"}, 2)
+detour.index = 31
+local trace = traced(detour)
+assert(Route.on_no_path(detour) == true)
+assert(trace() == "get_schedule current=2 get_record({schedule_index=2}) add_record({index={schedule_index=2},station=" .. HUB
+	.. ",temporary=true}) go_to_station(2)", "a detour reads the current record, inserts the Gateway stop there and goes to it: " .. trace())
+for _, mark in ipairs({"held", "locked"}) do
+	local owned_detour = platform("nauvis", {"vulcanus"}, 1)
+	if mark == "held" then owned_detour.held = true else owned_detour.index = 99 end
+	trace = traced(owned_detour)
+	assert(Route.on_no_path(owned_detour) == false and trace() == "", mark .. ": an owned platform's schedule is not read: " .. trace())
+end
+local unscheduled = platform("nauvis", {"vulcanus"}, 1)
+unscheduled.index = 31
+unscheduled.get_schedule = function() return nil end
+assert(Route.on_no_path(unscheduled) == false, "a platform without a schedule is not detoured")
+local unscheduled_arrival = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
+unscheduled_arrival.index = 31
+unscheduled_arrival.get_schedule = function() return nil end
+assert(Route.reached_gateway(unscheduled_arrival) == nil and Route.on_arrival(unscheduled_arrival, function() error("started") end) == false)
+local gateway_stop = platform(HUB, {"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 2, states.waiting_at_station)
+trace = traced(gateway_stop)
+assert(Route.reached_gateway(gateway_stop).station == "vulcanus")
+assert(trace() == "get_schedule current=2 get_record({schedule_index=2}) get_record({schedule_index=3})", trace())
+local plain_stop = platform(HUB, {{station = HUB}, "vulcanus"}, 1, states.waiting_at_station)
+trace = traced(plain_stop)
+assert(Route.reached_gateway(plain_stop) == nil and trace() == "get_schedule current=1 get_record({schedule_index=1})", trace())
+local held_arrival = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
+held_arrival.held = true
+trace = traced(held_arrival)
+assert(Route.on_arrival(held_arrival, function() error("started") end) == false and held_arrival.paused == false)
+assert(trace() == "get_schedule current=1 get_record({schedule_index=1}) get_record({schedule_index=2})", trace())
+print("PASS the route reads and edits a schedule with these engine calls in this order, and not at all for an owned or unscheduled platform")
