@@ -424,6 +424,129 @@ local function starmap_tick(player, elapsed)
 	if elapsed == 30 + STARMAP_TICKS * #starmap_arms + 10 then return storage.captures end
 end
 
+local HUB = "surfexp_gateway_hub"
+
+local function tagged(station, server)
+	return {station = station, wait_conditions = {{type = "circuit", compare_type = "and",
+		condition = {first_signal = {type = "virtual", name = "signal-S"}, comparator = "=", constant = server}}}}
+end
+
+local function schedule_view(ship)
+	local schedule = ship.get_schedule()
+	local out = {current = schedule.current, changed = schedule.tick_of_last_schedule_change, records = {}}
+	for index, record in ipairs(schedule.get_records() or {}) do
+		local condition = record.wait_conditions and record.wait_conditions[1]
+		out.records[index] = {station = record.station, temporary = record.temporary or false,
+			conditions = record.wait_conditions and #record.wait_conditions or 0,
+			tag = condition and condition.condition and condition.condition.constant,
+			signal = condition and condition.condition and condition.condition.first_signal and condition.condition.first_signal.name}
+	end
+	return out
+end
+
+local function attempt(label, ship, action)
+	local ok, result = pcall(action, ship.get_schedule())
+	write("schedule.jsonl", {label = label, call_ok = ok, result = ok and (type(result) == "table" and "table" or result) or tostring(result), schedule = schedule_view(ship)})
+end
+
+script.on_event(defines.events.on_gui_opened, function(event)
+	if not (storage.intercept and event.entity and event.entity.valid and event.entity.name == "space-platform-hub") then return end
+	local player = game.get_player(event.player_index)
+	if player.gui.screen.planet_stops_override then player.gui.screen.planet_stops_override.destroy() end
+	local frame = player.gui.screen.add{type = "frame", name = "planet_stops_override", caption = "Override window", direction = "vertical"}
+	frame.add{type = "label", caption = "This window replaced the hub screen for " .. event.entity.surface.platform.name}
+	frame.auto_center = true
+	player.opened = frame
+	write("schedule.jsonl", {label = "intercepted", gui_type = event.gui_type, opened_is_frame = player.opened == frame, opened_gui_type = player.opened_gui_type})
+end)
+
+local function schedule_tick(player, elapsed)
+	local force = player.force
+	if elapsed == 10 then
+		assert(prototypes.space_location[HUB], "the gateway mod is not loaded")
+		force.unlock_space_location(HUB)
+		force.lock_space_location("vulcanus")
+		force.unlock_space_location("gleba")
+		local detour = flyer(force, "Detour", "vulcanus")
+		detour.ship.schedule = {current = 1, records = {{station = "vulcanus"}, {station = "gleba"}}}
+		detour.ship.paused = false
+		storage.detour = detour
+		local tags = assert(force.create_space_platform{name = "Tags", planet = "nauvis", starter_pack = "space-platform-starter-pack"})
+		tags.apply_starter_pack()
+		tags.paused = true
+		storage.tags = tags
+		storage.captures = {}
+		write("schedule.jsonl", {label = "setup", locations = locations(force)})
+	end
+	if elapsed < 10 then return end
+	local detour, tags = storage.detour, storage.tags
+	local ship = detour.ship
+	if elapsed % 30 == 0 then
+		detour.thruster.insert_fluid{name = "thruster-fuel", amount = 500}
+		detour.thruster.insert_fluid{name = "thruster-oxidizer", amount = 500}
+		write("schedule.jsonl", {label = "sample", state = state_name(ship), location = ship.space_location and ship.space_location.name,
+			connection = ship.space_connection and ship.space_connection.name, distance = ship.distance, schedule = schedule_view(ship)})
+	end
+	if not detour.inserted and elapsed >= 60 and ship.state == defines.space_platform_state.no_path then
+		detour.inserted = game.tick
+		attempt("detour-insert-temporary-hub", ship, function(schedule)
+			return schedule.add_record{station = HUB, temporary = true, index = {schedule_index = schedule.current}}
+		end)
+	end
+	if detour.inserted and game.tick == detour.inserted + 30 and ship.state == defines.space_platform_state.no_path then
+		attempt("detour-go-to-inserted-stop", ship, function(schedule) return schedule.go_to_station(schedule.current - 1) end)
+	end
+	if detour.inserted and game.tick == detour.inserted + 31 then
+		write("schedule.jsonl", {label = "detour-after-go-to", state = state_name(ship), schedule = schedule_view(ship)})
+	end
+	if detour.inserted and game.tick == detour.inserted + 1 then
+		write("schedule.jsonl", {label = "detour-next-tick", state = state_name(ship), schedule = schedule_view(ship)})
+	end
+	if ship.space_connection and not detour.advanced and elapsed >= 600 then
+		detour.advanced = {tick = game.tick, connection = ship.space_connection.name, before = ship.distance}
+		ship.distance = ship.space_connection.to.name == HUB and 0.97 or 0.03
+	end
+	if not detour.arrived and ship.space_location and ship.space_location.name == HUB then
+		detour.arrived = game.tick
+		write("schedule.jsonl", {label = "detour-arrived", state = state_name(ship), advanced = detour.advanced, schedule = schedule_view(ship)})
+	end
+	if elapsed == 100 then
+		attempt("tags-set", tags, function(schedule) schedule.set_records({tagged(HUB, 111), {station = "nauvis"}, tagged(HUB, 222)}) end)
+	elseif elapsed == 110 then
+		attempt("tags-drag-1-to-3", tags, function(schedule) return schedule.drag_record(1, 3) end)
+	elseif elapsed == 120 then
+		attempt("tags-copy-1", tags, function(schedule) return schedule.copy_record(schedule, 1, 2) end)
+	elseif elapsed == 130 then
+		attempt("tags-json-round-trip", tags, function(schedule)
+			local json = helpers.table_to_json(schedule.get_records())
+			schedule.set_records(helpers.json_to_table(json))
+			return #json
+		end)
+	elseif elapsed == 140 then
+		attempt("tags-large-constant", tags, function(schedule) schedule.set_records({tagged(HUB, 2147483647), {station = "nauvis"}}) end)
+	elseif elapsed == 150 then
+		attempt("tags-final", tags, function(schedule) schedule.set_records({tagged(HUB, 111), {station = "nauvis"}, tagged(HUB, 222)}) end)
+	elseif elapsed == 200 then
+		assert(player.enter_space_platform(tags), "the player did not board the tagged platform")
+	elseif elapsed == 220 then
+		player.opened = tags.hub
+	elseif elapsed == 300 then
+		pointer("capture schedule-native.png 0 0 0")
+		storage.captures[#storage.captures + 1] = "schedule-native.png"
+	elseif elapsed == 340 then
+		player.opened = nil
+		storage.intercept = true
+	elseif elapsed == 360 then
+		player.opened = tags.hub
+	elseif elapsed == 440 then
+		write("schedule.jsonl", {label = "after-intercept", opened_gui_type = player.opened_gui_type,
+			override_present = player.gui.screen.planet_stops_override ~= nil, opened_is_override = player.opened == player.gui.screen.planet_stops_override})
+		pointer("capture schedule-override.png 0 0 0")
+		storage.captures[#storage.captures + 1] = "schedule-override.png"
+	end
+	if elapsed == 1500 then return storage.captures end
+end
+
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
 	write("state-events.jsonl", {platform = event.platform.name, old_state = event.old_state, state = state_name(event.platform),
 		location = event.platform.space_location and event.platform.space_location.name})
@@ -441,6 +564,7 @@ script.on_event(defines.events.on_tick, function()
 	elseif run.scenario == "planet-stops-arrival" then done = arrival_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-resume" then done = resume_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-starmap" then done = starmap_tick(player, game.tick - storage.started)
+	elseif run.scenario == "planet-stops-schedule" then done = schedule_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-pathing" then done = pathing_tick(player, game.tick - storage.started) and {"pathing-end.png"}
 	else error("unknown planet-stops scenario " .. tostring(run.scenario)) end
 	if done then
