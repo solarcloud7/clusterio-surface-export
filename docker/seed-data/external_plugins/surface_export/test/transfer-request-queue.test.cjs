@@ -259,7 +259,7 @@ test("a request to an unlinked server is refused before queue admission and a li
 	const refused = await orchestrator.handleStartPlatformTransferRequest(request);
 	assert.equal(refused.success, false);
 	assert.match(refused.error, /instance-1 \(instance 1\) is not linked to instance-2 \(instance 2\)\. Nothing was locked or exported\./);
-	assert.deepEqual(routes, [[1, 2, "direct"]]);
+	assert.deepEqual(routes, [[1, 2, null]]);
 	assert.equal(orchestrator.requestQueue.entries.size, 0);
 	assert.equal(plugin.activeTransfers.size, 0);
 	linked = true;

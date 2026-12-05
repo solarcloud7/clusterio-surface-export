@@ -2035,7 +2035,7 @@ export interface IControllerPlugin {
 	gatewayConfig?: {
 		portalOf(instanceId: number): import("./shared/portals.js").PortalAssignment | null;
 		appliedPlanetsOf(instanceId: number): string[] | null;
-		transferRefusal(sourceInstanceId: number, targetInstanceId: number, route: "gateway" | "direct"): string | null;
+		transferRefusal(sourceInstanceId: number, targetInstanceId: number, viaPortal: string | null): string | null;
 	};
 	platformStorage: Map<string, StoredExport>;
 	platformTree: {

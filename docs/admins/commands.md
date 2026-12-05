@@ -61,7 +61,8 @@ once and push it to every running server. See [portals](configuration.md#portals
 `set-gateway-links link <instanceA> <instanceB>` lets the Gateways of two servers,
 given by instance id, reach each other; `unlink` removes that link in both directions.
 A server's Gateway offers only the servers it is linked to, and the controller refuses
-a transfer between servers that are not linked. A cluster without links offers no
+a transfer between servers that are not linked, except one a platform makes through the
+coloured portal that leads to its destination. A cluster without links offers no Gateway
 destination. The command needs `surface_export.exports.transfer`, saves the links at
 once and pushes them to both servers, without a restart.
 

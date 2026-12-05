@@ -341,9 +341,9 @@ export class TransferOrchestrator {
 
 
 
-	private linkRefusal(sourceInstanceId: number, targetInstanceId: number, route: "gateway" | "direct"): string | null {
+	private linkRefusal(sourceInstanceId: number, targetInstanceId: number, viaPortal: string | null): string | null {
 		const gateways = this.plugin.gatewayConfig;
-		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId, route) : "Gateway links are not loaded yet; retry in a moment.";
+		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId, viaPortal) : "Gateway links are not loaded yet; retry in a moment.";
 	}
 
 	async transferPlatform(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null = null, transferStartedAt: number | null = null, targetPlanet: string | null = null): Promise<TransferStartResult> {
@@ -410,7 +410,8 @@ export class TransferOrchestrator {
 				&& entry.operation.sourceExportId === sourceExportId);
 		const clusterPaused = admitted ? null : this.plugin.clusterPauseRefusal?.([exportData.instanceId, targetInstanceId]);
 		if (clusterPaused) return { success: false, safeToUnlockSource: true, error: `${clusterPaused} The source platform is unchanged.` };
-		const unlinked = this.linkRefusal(exportData.instanceId, targetInstanceId, admitted ? "direct" : "gateway");
+		const routePortal = (exportData.exportData as { platform?: { route_portal?: unknown } } | undefined)?.platform?.route_portal;
+		const unlinked = this.linkRefusal(exportData.instanceId, targetInstanceId, !admitted && typeof routePortal === "string" ? routePortal : null);
 		if (unlinked) return { success: false, safeToUnlockSource: true, error: `${unlinked} The source platform is unchanged.` };
 		if (!this.plugin.isInstanceOnline(targetInstanceId)) {
 			const name = this.plugin.platformTree.resolveInstanceName(targetInstanceId);
@@ -1175,7 +1176,7 @@ export class TransferOrchestrator {
 		}
 		const pausedSinceCheck = this.plugin.clusterPauseRefusal?.([source.id, target.id]);
 		if (pausedSinceCheck) return reject(`${pausedSinceCheck} Nothing was locked or exported.`);
-		const unlinked = this.linkRefusal(source.id, target.id, "direct");
+		const unlinked = this.linkRefusal(source.id, target.id, null);
 		if (unlinked) return reject(`${unlinked} Nothing was locked or exported.`);
 		if ([...this.plugin.activeTransfers.values()].some(operation => operation.sourceInstanceId === source.id
 			&& operation.platformIndex === request.sourcePlatformIndex && operation.forceName === (request.forceName || "player")
@@ -1283,7 +1284,7 @@ export class TransferOrchestrator {
 			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
 			if (refusal) return { success: false, error: `${refusal} Nothing was locked or exported.` };
 		}
-		const unlinked = this.linkRefusal(sourceInstanceId, resolvedTarget.id, "direct");
+		const unlinked = this.linkRefusal(sourceInstanceId, resolvedTarget.id, null);
 		if (unlinked) return { success: false, error: `${unlinked} Nothing was locked or exported.` };
 
 		let sourceJobId: string | undefined;

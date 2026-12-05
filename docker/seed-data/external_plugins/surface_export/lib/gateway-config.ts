@@ -136,13 +136,14 @@ export class GatewayConfig {
 		return mayReach(this.links.pairs(), sourceInstanceId, targetInstanceId);
 	}
 
-	portalLeadsTo(sourceInstanceId: number, targetInstanceId: number): boolean {
-		return sourceInstanceId !== targetInstanceId && this.assignedPortals().some(portal => portal.instanceId === targetInstanceId);
+	portalLeadsTo(gatewayName: string, sourceInstanceId: number, targetInstanceId: number): boolean {
+		return sourceInstanceId !== targetInstanceId
+			&& this.assignedPortals().some(portal => portal.instanceId === targetInstanceId && portalGatewayName(portal.slot) === gatewayName);
 	}
 
-	transferRefusal(sourceInstanceId: number, targetInstanceId: number, route: "gateway" | "direct"): string | null {
+	transferRefusal(sourceInstanceId: number, targetInstanceId: number, viaPortal: string | null): string | null {
 		if (this.mayReach(sourceInstanceId, targetInstanceId)) return null;
-		if (route === "gateway" && this.portalLeadsTo(sourceInstanceId, targetInstanceId)) return null;
+		if (viaPortal !== null && this.portalLeadsTo(viaPortal, sourceInstanceId, targetInstanceId)) return null;
 		if (this.links.loadError) return `No server reaches another while the gateway links are unreadable: ${this.links.loadError}.`;
 		return `${this.instanceName(sourceInstanceId)} (instance ${sourceInstanceId}) is not linked to ${this.instanceName(targetInstanceId)} `
 			+ `(instance ${targetInstanceId}); an administrator links servers on the Gateways page.`;

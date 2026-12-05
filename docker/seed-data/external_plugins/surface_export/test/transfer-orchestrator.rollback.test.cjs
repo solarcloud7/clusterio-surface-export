@@ -1851,9 +1851,40 @@ test("a Gateway transfer to an unlinked server is refused before import and the 
 	assert.equal(result.success, false);
 	assert.equal(result.safeToUnlockSource, true);
 	assert.match(result.error, /is not linked to fact2 \(instance 2\).*The source platform is unchanged\./);
-	assert.deepEqual(routes, [[1, 2, "gateway"]]);
+	assert.deepEqual(routes, [[1, 2, null]], "a Gateway dialog transfer names no portal, so it needs a link");
 	assert.equal(h.calls.importSends, 0);
 	assert.equal(h.activeTransfers.size, 0);
+});
+
+test("a transfer exported at a coloured portal names that portal to the link check", async t => {
+	const h = makeHarness(() => ({ success: true }));
+	t.after(() => h.orch.stop());
+	const stored = h.plugin.platformStorage.get();
+	h.plugin.platformStorage.get = () => ({ ...stored, exportData: { ...stored.exportData, platform: { ...stored.exportData.platform, route_portal: "surfexp_gateway_2" } } });
+	const routes = [];
+	h.plugin.gatewayConfig = { transferRefusal: (source, target, viaPortal) => { routes.push([source, target, viaPortal]); return null; } };
+	const result = await h.orch.transferPlatform("1:portal", 2);
+	clearTimeout(onlyTransfer(h.activeTransfers).validationTimeout);
+	assert.equal(result.success, true);
+	assert.deepEqual(routes, [[1, 2, "surfexp_gateway_2"]]);
+});
+
+test("a link removed while the source exports refuses the hand-off and unlocks the source through the existing rollback", async t => {
+	const h = makeHarness(() => { throw Error("must not import"); }, () => ({ success: true, exportId: "unlinked-mid-export" }));
+	t.after(() => h.orch.stop());
+	h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
+	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
+	let linked = true;
+	h.plugin.gatewayConfig = { transferRefusal: () => linked ? null : "fact1 (instance 1) is not linked to fact2 (instance 2)." };
+	h.orch.waitForStoredExport = async () => { linked = false; return {}; };
+	const unlocks = [];
+	h.orch.sendUnlockRequest = async (...args) => { unlocks.push(args); return null; };
+	const result = await h.orch.handleStartPlatformTransferRequestMeasured({ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, "request:unlinked-mid-export");
+	assert.equal(result.success, false);
+	assert.equal(result.safeToUnlockSource, true);
+	assert.match(result.error, /is not linked.*The source platform is unchanged\./);
+	assert.deepEqual(unlocks, [[1, 3, "player", undefined, "unlinked-mid-export"]]);
+	assert.equal(h.calls.importSends, 0);
 });
 
 test("without loaded gateway links a transfer is refused, not allowed", async t => {
@@ -1894,7 +1925,7 @@ test("a queued request whose link is removed before export is refused with nothi
 	t.after(() => h.orch.stop());
 	h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
 	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
-	h.plugin.gatewayConfig = { transferRefusal: (_source, _target, route) => route === "direct" ? "fact1 (instance 1) is not linked to fact2 (instance 2)." : null };
+	h.plugin.gatewayConfig = { transferRefusal: () => "fact1 (instance 1) is not linked to fact2 (instance 2)." };
 	const result = await h.orch.handleStartPlatformTransferRequestMeasured({ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, "request:unlinked");
 	assert.equal(result.success, false);
 	assert.match(result.error, /is not linked.*Nothing was locked or exported\./);
