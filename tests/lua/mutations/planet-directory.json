@@ -1,0 +1,201 @@
+[
+	{
+		"name": "a planet here that is not researched says so",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "return force.is_space_location_unlocked(name) and \"here\" or \"here_not_researched\"",
+		"replace": "return \"here\"",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the route decides which planets are this server's",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "\tif not routed then\n",
+		"replace": "\tif not target then\n",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a routed planet names its server",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "if target then return \"routed\", tostring(target.instanceName) end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a planet no server has is nowhere",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "return #servers == 0 and \"nowhere\" or \"waiting\", nil, reason",
+		"replace": "return \"waiting\", nil, reason",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a waiting planet carries the route's reason",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "return #servers == 0 and \"nowhere\" or \"waiting\", nil, reason",
+		"replace": "return #servers == 0 and \"nowhere\" or \"waiting\"",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the servers are the route's owners",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "for _, target in ipairs(PlanetRoute.owners(name)) do",
+		"replace": "for _, target in ipairs({}) do",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a server's online state is reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "online = target.online == true}",
+		"replace": "online = true}",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a server is identified by its instance id",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "{id = target.instanceId,",
+		"replace": "{id = 0,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "here follows the applied policy",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "here = not PlanetPolicy.is_disabled(name),",
+		"replace": "here = true,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "unlocked is read from the force",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "unlocked = force.is_space_location_unlocked(name),",
+		"replace": "unlocked = true,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "no planet is the default before a policy is applied",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "default = policy_applied and name == PlanetPolicy.default_planet(),",
+		"replace": "default = name == PlanetPolicy.default_planet(),",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "only the policy's default planet is the default",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "default = policy_applied and name == PlanetPolicy.default_planet(),",
+		"replace": "default = policy_applied,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the result says whether a policy was applied",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "local policy_applied = storage.surface_export_planet_policy ~= nil",
+		"replace": "local policy_applied = true",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the result says whether the Gateway directory arrived",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "directory_received = Gateway.get_gateway_config(Gateway.HUB) ~= nil,",
+		"replace": "directory_received = true,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "planets are sorted by name",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "\ttable.sort(names)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the result names the force",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "force = force.name,",
+		"replace": "force = \"player\",",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "an unknown force is refused without throwing",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/remote/get-planet-directory.lua",
+		"find": "if not force then",
+		"replace": "if false then",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the remote member is registered",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/remote-interface.lua",
+		"find": "    get_planet_directory = get_planet_directory,\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-directory.lua",
+			"tests/lua/remote-debug-gates.lua"
+		]
+	},
+	{
+		"name": "the directory follows the route's offline check",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not owners[1].online then return planet, nil, tostring(owners[1].instanceName) .. \" is offline\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the directory follows the route's research check",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not PlanetPolicy.available_elsewhere(force, planet) then return planet, nil, \"it is not researched\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the directory follows the route's several-servers check",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if #owners > 1 then return planet, nil, \"more than one server has this planet\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the directory follows the route's policy check",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not (planet and game.planets[planet] and PlanetPolicy.is_disabled(planet)) then return nil end",
+		"replace": "if not (planet and game.planets[planet]) then return nil end",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	}
+]

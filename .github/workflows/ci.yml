@@ -86,6 +86,7 @@ jobs:
           lua5.2 tests/lua/gateway-portal.lua
           lua5.2 tests/lua/gateway-route.lua
           lua5.2 tests/lua/planet-route.lua
+          lua5.2 tests/lua/planet-directory.lua
           lua5.2 tests/lua/cluster-route.lua
           lua5.2 tests/lua/community-links.lua
           lua5.2 tests/lua/teleport-window.lua
