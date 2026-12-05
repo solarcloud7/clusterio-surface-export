@@ -155,7 +155,7 @@
 	{
 		"name": "the result says whether a Gateway directory is present",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
-		"find": "local directory_present = Gateway.get_gateway_config(Gateway.HUB) ~= nil",
+		"find": "local directory_present = hub ~= nil",
 		"replace": "local directory_present = true",
 		"tests": [
 			"tests/lua/planet-directory.lua"
@@ -312,6 +312,51 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
 		"find": "\t\treturn here, nil, \"it is not researched on this server\"\n",
 		"replace": "\t\treturn nil\n",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the applied policy's instance name is reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "instance_name = policy_applied and storage.surface_export_planet_policy.instance_name or nil,",
+		"replace": "instance_name = nil,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "every Gateway target is reported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "gateway_targets = targets_of(hub),",
+		"replace": "gateway_targets = {},",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a Gateway target's online flag is reported as received",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "online = received.online == true, planets = planets}",
+		"replace": "online = true, planets = planets}",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a Gateway target without a planet list is told apart from one with an empty list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "local planets = nil",
+		"replace": "local planets = {}",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "a Gateway target is identified by its instance id",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "{id = received.instanceId, name",
+		"replace": "{id = 0, name",
 		"tests": [
 			"tests/lua/planet-directory.lua"
 		]

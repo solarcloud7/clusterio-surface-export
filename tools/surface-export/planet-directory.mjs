@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances whose surface_export module has the get_planet_directory_json remote, and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule); for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied default and unavailable planets and the Gateway targets as read from that directory, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when the policy read from its game's directory differs from its configuration (edited but not restarted), it applied none, or it lacks a configured planet; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
-// does not: change configuration or game state, evaluate research or routing itself (the game's directory is the only source of a planet's status), compare the instance name the game's policy recorded, show a Gateway target that lists no planet installed in that game, print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
+// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule); for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when the policy read from its game's directory differs from its configuration (edited but not restarted), it applied none, its policy names another instance, or it lacks a configured planet; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
+// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status), print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
 import { listedPlanets, planetList, planetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
@@ -68,9 +68,25 @@ export const DIRECTORY_CALL = `remote.call("surface_export", "get_planet_directo
 export function gameLua() {
 	return flat(`${MODULE_CHECK.replace("success = false,", "success = false, module_missing = true,")}
 ${DIRECTORY_CHECK}
-local result = {success = true, tick = game.tick, players = #game.connected_players, directory = ${DIRECTORY_CALL},
+local f = game.forces.player
+local research = {}
+for _, t in pairs(f.technologies) do
+for _, e in pairs(t.prototype.effects) do
+if e.type == "unlock-space-location" then
+local list = research[e.space_location] or {}
+research[e.space_location] = list
+list[#list + 1] = {name = t.name, researched = t.researched}
+end
+end
+end
+local prior = {}
+local pol = storage.surface_export_planet_policy
+if pol and pol.previous and pol.previous[f.index] then
+for name, record in pairs(pol.previous[f.index]) do prior[name] = record.unlocked == true end
+end
+local result = {success = true, tick = game.tick, players = #game.connected_players, research = research, prior = prior, directory = ${DIRECTORY_CALL},
 gateway_installed = prototypes.space_location["${GATEWAY_HUB}"] ~= nil}
-if result.gateway_installed then result.gateway_unlocked = game.forces.player.is_space_location_unlocked("${GATEWAY_HUB}") end
+if result.gateway_installed then result.gateway_unlocked = f.is_space_location_unlocked("${GATEWAY_HUB}") end
 local ok, version = pcall(remote.call, "surface_export", "get_module_version")
 if ok then result.version = version else result.version_error = tostring(version) end
 return result`);
@@ -102,12 +118,32 @@ function targetsOf(planets) {
 	return [...targets.values()];
 }
 
+function researchOf(raw, name) {
+	const research = raw.research && typeof raw.research === "object" && !Array.isArray(raw.research) ? raw.research : {};
+	const technologies = Object.hasOwn(research, name) ? array(research[name]).map(technology => ({ name: technology.name, researched: technology.researched === true })) : [];
+	const prior = raw.prior && typeof raw.prior === "object" && !Array.isArray(raw.prior) ? raw.prior : {};
+	return {
+		research: technologies.length === 0 ? "no technology" : technologies.some(technology => technology.researched) ? "researched" : "not researched",
+		technologies,
+		priorUnlocked: Object.hasOwn(prior, name) ? prior[name] === true : null,
+	};
+}
+
+function receivedTargets(directory) {
+	if (directory.directory_present !== true || !Array.isArray(directory.gateway_targets)) return null;
+	return directory.gateway_targets.map(target => ({
+		instanceName: target.name ?? null, instanceId: target.id ?? null, online: target.online === true,
+		planets: Array.isArray(target.planets) ? target.planets : null,
+	}));
+}
+
 export function normalizeGame(raw) {
 	const directory = parseDirectory(raw.directory);
 	const planets = directory.planets.map(planet => ({
 		name: planet.planet, hidden: planet.hidden === true, here: planet.here === true, unlocked: planet.unlocked === true, default: planet.default === true,
 		status: planet.status ?? null, target: planet.target ?? null, reason: planet.reason ?? null,
 		otherServers: array(planet.other_servers ?? []).map(server => ({ id: server.id ?? null, name: server.name ?? null, online: server.online === true })),
+		...researchOf(raw, planet.planet),
 	})).sort((a, b) => a.name.localeCompare(b.name));
 	const policyApplied = directory.policy_applied === true;
 	const directoryPresent = directory.directory_present === true;
@@ -124,8 +160,10 @@ export function normalizeGame(raw) {
 		policy: policyApplied ? {
 			defaultPlanet: planets.find(planet => planet.default)?.name ?? null,
 			disabled: planets.filter(planet => !planet.here).map(planet => planet.name),
+			instanceName: directory.instance_name ?? null,
 		} : null,
-		directory: directoryPresent ? targetsOf(planets) : null,
+		directory: receivedTargets(directory),
+		installedTargets: directoryPresent ? targetsOf(planets) : null,
 	};
 }
 
@@ -155,6 +193,9 @@ export function policyDifferences(entry) {
 			missing.length ? `configured but available in the game: ${missing.join(", ")}` : null,
 			extra.length ? `unavailable in the game but not configured: ${extra.join(", ")}` : null,
 		].filter(Boolean).join("; ")})`);
+	}
+	if (game.policy.instanceName !== null && entry.name !== null && game.policy.instanceName !== entry.name) {
+		differences.push(`the game's policy names instance ${game.policy.instanceName}`);
 	}
 	const installed = new Set(game.planets.map(planet => planet.name));
 	const absent = listedPlanets(settings).filter(name => !installed.has(name));
@@ -241,12 +282,20 @@ export function formatReport(report) {
 		lines.push(`  game: tick ${g.tick}, module ${g.version ?? `unknown (${g.versionError})`}, ${g.players} player${g.players === 1 ? "" : "s"} connected, Gateway ${gatewayLabel(g)}`);
 		lines.push(g.policy ? `  applied policy: default ${g.policy.defaultPlanet}, unavailable ${g.policy.disabled.join(", ") || "none"}` : "  applied policy: NONE");
 		for (const planet of g.planets) {
-			lines.push(`    ${planet.name}${planet.hidden ? " (hidden)" : ""}: ${planet.unlocked ? "unlocked" : "locked"}${planet.here ? "" : ", unavailable here"}, ${planet.status}${planet.target ? ` to ${planet.target}` : ""}${planet.reason ? ` (${planet.reason})` : ""}`);
+			const others = planet.otherServers.length ? `; other servers: ${planet.otherServers.map(server => `${server.name} (${server.id})`).join(", ")}` : "";
+			const research = planet.technologies.length
+				? `; ${planet.research} (${planet.technologies.map(technology => `${technology.name} ${technology.researched ? "researched" : "not researched"}`).join(", ")})`
+				: "; no technology unlocks this planet";
+			lines.push(`    ${planet.name}${planet.hidden ? " (hidden)" : ""}: ${planet.unlocked ? "unlocked" : "locked"}${planet.here ? "" : ", unavailable here"}, ${planet.status}${planet.target ? ` to ${planet.target}` : ""}${planet.reason ? ` (${planet.reason})` : ""}${others}${research}${planet.priorUnlocked !== null ? `; unlocked before the policy: ${planet.priorUnlocked}` : ""}`);
 		}
-		if (g.directory === null) lines.push("  Gateway directory: none received");
-		else if (g.directory.length === 0) lines.push("  Gateway directory: no other server lists a planet installed here");
-		else for (const target of g.directory) {
-			lines.push(`  Gateway -> ${target.instanceName} (${target.instanceId}) ${target.online ? "online" : "OFFLINE"}: ${target.planets.join(", ")}`);
+		if (!g.directoryPresent) lines.push("  Gateway directory: none received");
+		else if (g.directory === null) lines.push("  Gateway directory: received, but this build does not report its targets");
+		else if (g.directory.length === 0) lines.push("  Gateway directory: empty");
+		else {
+			lines.push(`  Gateway directory: ${g.directory.length} target${g.directory.length === 1 ? "" : "s"}`);
+			for (const target of g.directory) {
+				lines.push(`  Gateway -> ${target.instanceName} (${target.instanceId}) ${target.online ? "online" : "OFFLINE"}: ${target.planets === null ? "no planets field" : target.planets.join(", ") || "no planets"}`);
+			}
 		}
 	}
 	lines.push("planets:");

@@ -108,7 +108,7 @@
 		]
 	},
 	{
-		"name": "an unresearched planet on this server is not shown as here",
+		"name": "a verdict with a route reason waits with that reason instead of reading as here",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\tif reason then return {kind = \"waiting\", text = tostring(reason), color = WAIT} end\n",
 		"replace": "",

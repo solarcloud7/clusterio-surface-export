@@ -152,7 +152,6 @@ assert(shown({station = "maraxsis", temporary = true}) == "waiting|it is not res
 assert(shown({station = "vulcanus", temporary = true}) == "waiting||" .. WAIT, "a temporary stop at a planet this server lacks waits without a reason")
 unlocked[HUB] = false
 assert(shown({station = "vulcanus"}) == "waiting|the Gateway is not available on this server|" .. WAIT, "a locked Gateway holds the stop as the route does")
-assert(offered_now and true or true)
 unlocked[HUB] = true
 
 local ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 3)
