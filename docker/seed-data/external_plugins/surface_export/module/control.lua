@@ -46,7 +46,6 @@ local function initialize_storage()
 	storage.surface_export = storage.surface_export or {}
 	storage.surface_export_config = storage.surface_export_config or { debug_mode = true }
 	storage.surface_export_config.gateways = storage.surface_export_config.gateways or {}
-	storage.platform_flight_data = storage.platform_flight_data or {}
 	AsyncProcessor.init()
 end
 
@@ -193,14 +192,7 @@ SurfaceExportModule.events = {
 			end)
 		end
 
-		storage.platform_flight_data = storage.platform_flight_data or {}
-		if platform.state == sps.on_the_path then
-			storage.platform_flight_data[platform.name] = {
-				departure_tick = game.tick,
-			}
-		elseif platform.state == sps.waiting_at_station then
-			storage.platform_flight_data[platform.name] = nil
-
+		if platform.state == sps.waiting_at_station then
 			local route_ok, routed = pcall(function()
 				return PlanetRoute.on_arrival(platform, GatewayTransferGui.start_transfer)
 					or GatewayRoute.on_arrival(platform, GatewayTransferGui.start_transfer)

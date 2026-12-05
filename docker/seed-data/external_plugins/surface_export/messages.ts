@@ -1994,7 +1994,6 @@ export interface IControllerPlugin {
 		resolveTargetInstance: (target: unknown) => { id: number; instance: unknown } | null;
 		requestInstancePlatforms: (instanceId: number, forceName?: string) => Promise<{ platforms: Array<Record<string, unknown>>; autoPause?: boolean; tickPaused?: boolean | null; error: string | null }>;
 	};
-	platformDepartureTimes: Map<string, number>;
 	activeTransfers: Map<string, ActiveTransfer>;
 	surfaceExportSubscriptions: Map<{ send: (event: unknown) => void; user: { checkPermission: (permission: string) => void } }, SubscriptionState>;
 	transactionLogs: Map<string, TransactionLogEntryModel[]>;

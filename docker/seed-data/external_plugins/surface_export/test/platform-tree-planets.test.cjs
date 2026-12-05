@@ -21,7 +21,6 @@ function makeTree({ instances, controllerConfig = {}, warnings = [] }) {
 			async sendTo() { throw new Error("stopped instances are not polled"); },
 		},
 		activeTransfers: new Map(),
-		platformDepartureTimes: new Map(),
 		logger: { info() {}, verbose() {}, warn: message => warnings.push(message) },
 	};
 	return new PlatformTree(plugin, { InstanceListPlatformsRequest: class {} });

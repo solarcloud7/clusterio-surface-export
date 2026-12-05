@@ -17,6 +17,7 @@ sees; internal refactors are omitted. Pull request numbers refer to
   `/plugin-import-file` keeps importing a platform from a file.
 - Platform listings no longer carry a flight-time estimate. It was never computed and
   the web interface never showed it.
+- Platform listings no longer carry a departure tick or departure time; nothing showed them.
 
 ## 0.13.0-beta.2
 
