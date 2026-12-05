@@ -66,10 +66,8 @@ local function fixture()
 	return env, directory, policy, player, enemy, changes, logs
 end
 
-local function apply_policy(env, policy, enabled)
-	local request = {version = 1, epoch = "boot", defaultPlanet = "nauvis", instanceName = "Alpha",
-		disabledPlanets = enabled and {} or {"vulcanus", "fulgora", "aquilo", "pelagos"}, enabledPlanets = enabled}
-	assert(policy.apply(request).success)
+local function apply_policy(env, policy, planets)
+	assert(policy.apply({version = 2, epoch = "boot", instanceName = "Alpha", planets = planets or {"nauvis", "gleba"}}).success)
 end
 
 local function configure(env, beta_online)
@@ -124,6 +122,11 @@ assert(dump(directory.list(player)) == dump(result), "two listings of the same s
 plain(result, "result")
 assert(result.force == "player" and result.policy_applied == true and result.directory_present == true and result.error == nil)
 assert(result.instance_name == "Alpha", "the instance name the applied policy recorded is reported")
+assert(table.concat(result.applied_planets, ",") == "nauvis,gleba" and table.concat(result.requested_planets, ",") == "nauvis,gleba",
+	"the directory reports the applied list and the list it was applied from")
+result.requested_planets[1] = "changed"
+assert(env.storage.surface_export_planet_policy.requested[1] == "nauvis", "the directory hands out a copy of the requested list")
+result = directory.list(player)
 local function targets(listing)
 	local parts = {}
 	for _, target in ipairs(listing.gateway_targets) do
@@ -183,8 +186,8 @@ assert(pelagos.here == false and #pelagos.other_servers == 0 and pelagos.status 
 print("PASS a planet no server has is nowhere")
 
 local trench = planets.trench
-assert(trench.hidden == true and trench.here == true and trench.status == "here_not_researched", "a hidden planet the unavailable list omits stays here")
-print("PASS a hidden planet is listed and flagged under the unavailable-planets form")
+assert(trench.hidden == true and trench.here == true and trench.status == "here_not_researched", "a hidden planet the list omits stays here")
+print("PASS a hidden planet is listed and flagged")
 
 configure(env, false)
 vulcanus = by_planet(directory.list(player)).vulcanus
@@ -231,13 +234,18 @@ assert(planets.pelagos.status == "unknown" and planets.nauvis.status == "here" a
 print("PASS without a Gateway directory a planet this server lacks is unknown and the result says so")
 
 env, directory, policy, player = fixture()
-apply_policy(env, policy, {"nauvis", "gleba"})
+apply_policy(env, policy, {})
 configure(env, true)
-planets = by_planet(directory.list(player))
-assert(planets.trench.hidden == true and planets.trench.here == true, "the planets-on-this-server form never disables a hidden planet")
-assert(planets.pelagos.hidden == false and planets.pelagos.here == false and planets.pelagos.status == "nowhere")
-assert(planets.vulcanus.here == false and planets.vulcanus.status == "routed" and planets.gleba.here == true)
-print("PASS a hidden planet is listed and flagged under the planets-on-this-server form")
+result = directory.list(player)
+planets = by_planet(result)
+for _, entry in ipairs(result.planets) do assert(entry.here == true, entry.planet .. " is unavailable under an empty list") end
+assert(planets.nauvis.default == true and table.concat(result.applied_planets, ",") == "nauvis,aquilo,fulgora,gleba,pelagos,vulcanus",
+	"an empty list applies every visible planet, Nauvis first: " .. table.concat(result.applied_planets, ","))
+assert(next(result.requested_planets) == nil)
+env.storage.surface_export_planet_policy.requested = nil
+result = directory.list(player)
+assert(result.requested_planets == nil and result.applied_planets[1] == "nauvis", "a policy saved by an older build reports no requested list")
+print("PASS an empty list applies every visible planet with Nauvis the default, and an older policy reports no requested list")
 
 env, directory, policy, player = fixture()
 configure(env, true)
@@ -245,6 +253,7 @@ result = directory.list(player)
 plain(result, "result")
 assert(result.policy_applied == false and result.directory_present == true and #result.planets == #names)
 assert(result.instance_name == nil, "no instance name is reported before a policy is applied")
+assert(result.applied_planets == nil and result.requested_planets == nil, "no applied list is reported before a policy is applied")
 planets = by_planet(result)
 for _, entry in ipairs(result.planets) do
 	assert(entry.here == true and entry.default == false and entry.target == nil, entry.planet .. " without a policy")

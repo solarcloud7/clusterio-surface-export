@@ -33,6 +33,13 @@ local function targets_of(hub)
 	return targets
 end
 
+local function copy_names(names)
+	if type(names) ~= "table" then return nil end
+	local copy = {}
+	for index, name in ipairs(names) do copy[index] = name end
+	return copy
+end
+
 function PlanetDirectory.list(force)
 	if not (force and force.valid) then return {error = "no valid force"} end
 	local policy_applied = storage.surface_export_planet_policy ~= nil
@@ -62,6 +69,8 @@ function PlanetDirectory.list(force)
 		force = force.name,
 		policy_applied = policy_applied,
 		instance_name = policy_applied and storage.surface_export_planet_policy.instance_name or nil,
+		applied_planets = PlanetPolicy.applied_planets(),
+		requested_planets = policy_applied and copy_names(storage.surface_export_planet_policy.requested) or nil,
 		directory_present = directory_present,
 		gateway_targets = targets_of(hub),
 		planets = planets,

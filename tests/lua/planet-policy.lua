@@ -27,16 +27,19 @@ local function fixture()
 	local policy = assert(loadfile(root .. "core/planet-policy.lua", "t", env))()
 	return env, policy, force, unlocked, hidden, visible
 end
-local function request(disabled, default)
-	return {version = 1, epoch = "boot", disabledPlanets = disabled or {"nauvis", "gleba"}, defaultPlanet = default or "fulgora", instanceName = "One"}
+local function request(planets)
+	return {version = 2, epoch = "boot", planets = planets or {"fulgora"}, instanceName = "One"}
 end
 local env, policy, force, unlocked, hidden = fixture()
-assert(policy.apply(request()).success)
+local reply = policy.apply(request())
+assert(reply.success and reply.version == 2 and reply.epoch == "boot" and reply.instanceName == "One")
+assert(table.concat(reply.planets, ",") == "fulgora" and table.concat(reply.applied, ",") == "fulgora", "the reply echoes the request and names what was applied")
 assert(not unlocked.nauvis and not unlocked.gleba and unlocked.fulgora)
 assert(hidden.nauvis and hidden.gleba and not hidden.fulgora and force.spawn == "fulgora")
 local checkpoint = env.storage.surface_export_planet_policy
-for _, invalid in ipairs({request({"nauvis"}, "nauvis"), request({"missing"}), request({}, "missing"), {version = 2},
-	{version = 1, epoch = "old", defaultPlanet = "nauvis", disabledPlanets = {}, instanceName = "One"}}) do
+for _, invalid in ipairs({request({"missing"}), request({"fulgora", "missing"}), request({"fulgora", "fulgora"}), request({[1] = "fulgora", [3] = "gleba"}),
+	request({fulgora = "fulgora"}), request("fulgora"), {version = 2, epoch = "boot", instanceName = "One"}, {version = 2, epoch = "boot", planets = {"fulgora"}},
+	{version = 1, epoch = "boot", planets = {"fulgora"}, instanceName = "One"}, {version = 2, epoch = "old", planets = {"fulgora"}, instanceName = "One"}}) do
 	assert(not pcall(policy.apply, invalid))
 	assert(env.storage.surface_export_planet_policy == checkpoint)
 end
@@ -44,7 +47,7 @@ unlocked.nauvis, unlocked.gleba, unlocked.fulgora = true, true, false
 policy.enforce(force)
 assert(not unlocked.nauvis and not unlocked.gleba and unlocked.fulgora)
 force.technologies.discovery = {researched = true, prototype = {effects = {{type = "unlock-space-location", space_location = "gleba"}}}}
-assert(policy.apply(request({}, "fulgora")).success)
+assert(policy.apply(request({"fulgora", "nauvis", "gleba"})).success)
 assert(unlocked.nauvis and unlocked.gleba and not hidden.nauvis)
 assert(policy.apply(request()).success)
 local body = {valid = true, name = "character"}
@@ -63,43 +66,59 @@ assert(not policy.ensure_player(player))
 assert(env.storage.surface_export_pending_arrivals[1])
 player.teleport = function(_, surface) player.physical_surface_index = surface.index; return true end
 assert(policy.ensure_player(player) and not env.storage.surface_export_pending_arrivals[1])
-assert(policy.apply(request({}, "fulgora")).success)
+assert(policy.apply(request({"fulgora", "nauvis", "gleba"})).success)
 player.physical_surface_index = 1
 assert(policy.ensure_player(player) and player.physical_surface_index == 1)
 player.controller_type = 9
 assert(not policy.ensure_player(player, true))
 player.controller_type = 1
 assert(policy.ensure_player(player) and player.physical_surface_index == 2)
-assert(policy.apply(request({}, "nauvis")).success)
+assert(policy.apply(request({})).success)
 assert(not unlocked.fulgora, "former default bypassed ordinary research after changing default")
 local env2, policy2, force2, _, _, visible2 = fixture()
 force2.set_script_visible({name = "nauvis"}, false)
 assert(policy2.apply(request()).success)
-assert(policy2.apply(request({}, "fulgora")).success)
+assert(policy2.apply(request({"fulgora", "nauvis", "gleba"})).success)
 assert(visible2.nauvis == false, "re-enabling erased a pre-existing script visibility override")
 local env3, policy3, _, unlocked3, hidden3 = fixture()
 local trench_surface = {valid = true, index = 4, name = "trench"}
+trench_surface.find_non_colliding_position = function() return {1, 1} end
+trench_surface.request_to_generate_chunks = function() end
+trench_surface.force_generate_chunk_requests = function() end
 env3.game.planets.trench = {name = "trench", surface = trench_surface, prototype = {localised_name = "trench", hidden = true}}
 trench_surface.planet = env3.game.planets.trench
-local function listed(enabled, default, disabled)
-	return {version = 1, epoch = "boot", enabledPlanets = enabled, disabledPlanets = disabled or {}, defaultPlanet = default, instanceName = "One"}
+local function listed(planets)
+	return request(planets)
 end
-local reply = policy3.apply(listed({"fulgora"}, "fulgora"))
-assert(reply.success and reply.enabledPlanets[1] == "fulgora" and next(reply.disabledPlanets) == nil)
+reply = policy3.apply(listed({"fulgora"}))
+assert(reply.success and reply.planets[1] == "fulgora" and #reply.planets == 1)
 local applied = env3.storage.surface_export_planet_policy
 assert(applied.default_planet == "fulgora" and applied.disabled.nauvis and applied.disabled.gleba, "every unlisted planet is unavailable")
 assert(not applied.disabled.fulgora and not applied.disabled.trench, "a hidden planet is left as it is")
 assert(not unlocked3.nauvis and not unlocked3.gleba and unlocked3.fulgora and hidden3.nauvis and not hidden3.trench)
-for _, invalid in ipairs({listed({"missing"}, "missing"), listed({"fulgora", "missing"}, "fulgora"), listed({"gleba", "fulgora"}, "fulgora"), listed({"fulgora"}, "fulgora", {"gleba"}), listed("fulgora", "fulgora")}) do
+for _, invalid in ipairs({listed({"missing"}), listed({"fulgora", "missing"}), listed("fulgora")}) do
 	assert(not pcall(policy3.apply, invalid))
 	assert(env3.storage.surface_export_planet_policy == applied)
 end
-assert(policy3.apply(listed({"gleba", "nauvis"}, "gleba")).success)
+reply = policy3.apply(listed({"gleba", "nauvis"}))
+assert(table.concat(reply.applied, ",") == "gleba,nauvis", "the applied list starts with the default, then the rest by name")
 applied = env3.storage.surface_export_planet_policy
 assert(applied.default_planet == "gleba" and applied.disabled.fulgora and not applied.disabled.nauvis and not applied.disabled.gleba)
-assert(policy3.apply(listed({}, "nauvis", {"gleba"})).success)
+reply = policy3.apply(listed({}))
 applied = env3.storage.surface_export_planet_policy
-assert(applied.disabled.gleba and not applied.disabled.fulgora, "an empty planets list uses the unavailable list")
+assert(applied.default_planet == "nauvis" and next(applied.disabled) == nil, "an empty list makes every planet available with Nauvis the default")
+assert(next(reply.planets) == nil and table.concat(reply.applied, ",") == "nauvis,fulgora,gleba", "an empty list applies every visible planet, Nauvis first")
+assert(next(applied.requested) == nil and table.concat(policy3.applied_planets(), ",") == "nauvis,fulgora,gleba")
+reply = policy3.apply(listed({"trench", "gleba"}))
+assert(env3.storage.surface_export_planet_policy.default_planet == "trench" and table.concat(reply.applied, ",") == "trench,gleba",
+	"a listed hidden planet leads the applied list only as the default")
+reply = policy3.apply(listed({"gleba", "trench"}))
+assert(table.concat(reply.applied, ",") == "gleba", "a listed hidden planet that is not the default is not in the applied list")
+assert(table.concat(env3.storage.surface_export_planet_policy.requested, ",") == "gleba,trench", "the request is kept as sent")
+env3.storage.surface_export_planet_policy.requested = nil
+assert(table.concat(policy3.applied_planets(), ",") == "gleba", "a policy saved by an older build still yields its applied list")
+env3.storage.surface_export_planet_policy = nil
+assert(policy3.applied_planets() == nil, "no policy applies no list")
 print("PASS planet policy rejection, research reconciliation, re-enable, player relocation and listed-planet decisions")
 
 local SPACE_AGE = {"nauvis", "vulcanus", "fulgora", "gleba", "aquilo", "maraxsis", "maraxsis-trench"}
@@ -128,7 +147,8 @@ local DESIRED = {{"nauvis", "maraxsis"}, {"vulcanus"}, {"fulgora"}, {"gleba", "a
 local offered = {}
 for _, list in ipairs(DESIRED) do
 	local env4, policy4 = space_age()
-	assert(policy4.apply(listed(list, list[1])).success)
+	reply = policy4.apply(listed(list))
+	assert(reply.success and table.concat(reply.applied, ",") == table.concat(list, ","), "the applied list is the desired list: " .. table.concat(reply.applied, ","))
 	local sorted = {}
 	for index, name in ipairs(list) do sorted[index] = name end
 	table.sort(sorted, function(a, b)
