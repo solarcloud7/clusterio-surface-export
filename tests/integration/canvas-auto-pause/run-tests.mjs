@@ -104,8 +104,10 @@ try {
 			],
 			routes: [[0, 1], [1, 0], [0, 2]],
 		}));
-		await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge").length === 3
+		await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge").length === 2
 			&& document.querySelectorAll(".surface-export-autopause-badge").length === 1, null, { timeout: 10_000 });
+		assert.deepEqual((await geometry(page)).edges.map(edge => edge.id).filter(id => String(id).includes("link:")), [],
+			"the scenario's servers are not linked, so only its two traffic lines are drawn");
 		await page.locator(".react-flow__controls-fitview").click();
 		await page.waitForTimeout(400);
 		await settle(page);

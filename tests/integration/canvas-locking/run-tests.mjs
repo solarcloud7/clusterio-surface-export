@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// canvas-locking — the padlock stops server cards moving, and no edge renders the fallback blue.
+// canvas-locking — the padlock stops server cards moving and links being removed, and no edge renders the fallback blue.
 // requires: a live cluster (controller on localhost:8080) with >= 2 instances, built dist/web
 // produces: PASS/FAIL per check on stdout; exit 1 on any failure
-// does not: save anything to the controller (card positions are browser-local), assert edge
+// does not: save anything to the controller (it stages its own link changes and reverts them; card positions are browser-local), assert edge
 //           geometry, or prove the lock survives a reload — it is deliberately per-session UI state
 
 import { execFileSync } from "node:child_process";
@@ -105,11 +105,29 @@ try {
 	);
 
 	const edges = page.locator(".react-flow__edge-path");
+	const linkLines = page.locator('.react-flow__edge[data-id^="link:"]');
+	const panelText = async () => (await page.locator(".react-flow__panel.top.right").innerText()).trim();
 
+	if (!await linkLines.count()) {
+		const nodeCount = await nodes.count();
+		if (nodeCount < 2) {
+			throw new Error(`need 2 instances to stage a link, found ${nodeCount}`);
+		}
+		const from = await centreOf(nodes.nth(0).locator(".surface-export-gw-cover").first());
+		const to = await centreOf(nodes.nth(1).locator(".surface-export-gw-cover").first());
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		for (let step = 1; step <= 8; step += 1) {
+			await page.mouse.move(from.x + (to.x - from.x) * step / 8, from.y + (to.y - from.y) * step / 8);
+			await page.waitForTimeout(20);
+		}
+		await page.mouse.up();
+		await page.waitForTimeout(800);
+	}
 	const edgeCount = await edges.count();
-	check(edgeCount >= 1, "every pair of servers is joined by a line to act on", `found ${edgeCount}`);
-	if (!edgeCount) {
-		throw new Error("no line between servers — the canvas needs at least two instances");
+	check(await linkLines.count() >= 1, "there is a gateway link on the canvas to act on", `found ${edgeCount} lines, none a link`);
+	if (!await linkLines.count()) {
+		throw new Error("could not obtain a gateway link line — neither saved nor stageable");
 	}
 
 	const colours = await page.evaluate(() => {
@@ -133,6 +151,30 @@ try {
 		"that edge's own arrowhead is drawn in its colour, not React Flow's grey default",
 		`edge ${colours.edge}, arrow ${colours.arrow}`,
 	);
+
+	const removeLink = async () => {
+		await linkLines.first().dispatchEvent("click");
+		await page.waitForTimeout(200);
+		await page.keyboard.press("Delete");
+		await page.waitForTimeout(400);
+	};
+	const linksBefore = await linkLines.count();
+	await lock.click();
+	await page.waitForTimeout(300);
+	await removeLink();
+	check(await linkLines.count() === linksBefore, "selecting a link and pressing Delete while LOCKED removes nothing",
+		`link lines went from ${linksBefore} to ${await linkLines.count()}`);
+	await lock.click();
+	await page.waitForTimeout(300);
+	await removeLink();
+	check(await linkLines.count() === linksBefore - 1, "the same Delete UNLOCKED stages the unlink (control arm for the locked check)",
+		`link lines went from ${linksBefore} to ${await linkLines.count()}`);
+	const revert = page.locator(".react-flow__panel.top.right button", { hasText: /revert/i });
+	if (await revert.count()) {
+		await revert.first().click();
+		await page.waitForTimeout(500);
+	}
+	check(!/Save \d+ link change|Revert/.test(await panelText()), "nothing was left staged, nothing saved", await panelText());
 
 	const drawnShips = () => page.evaluate(() => ({
 		markers: document.querySelectorAll(".surface-export-edge-status").length,
