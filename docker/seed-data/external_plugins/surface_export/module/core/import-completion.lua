@@ -603,7 +603,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				assert(held, hold_or_error)
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
-					if job.route_hold then hold_or_error.route_hold = true end
+					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end
 				end
 				result.destinationHeld = true
 				LatchRearm.schedule(job)

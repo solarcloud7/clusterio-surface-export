@@ -100,6 +100,11 @@ blocked_hold.route_hold = true
 assert(holds.go_live("route-blocked"))
 assert(platform.paused == true and env.route_alert and env.route_alert.icon == "surfexp_gateway_hub", "an arrival that cannot continue stays parked and raises an alert")
 assert(env.route_alert.reason[3] == "Green", "the held alert names this server's own portal")
+platform.paused = true
+local _, planet_hold = holds.stage("route-planet", platform, force, true)
+planet_hold.route_hold, planet_hold.route_hold_planet = true, "gleba"
+assert(holds.go_live("route-planet"))
+assert(platform.paused == true and env.route_alert.reason[3][1] == "space-location-name.gleba", "an arrival for a planet this server does not have stays parked and names the planet")
 force.print = noop
 platform.paused = true
 local _, passenger_hold = holds.stage("route-passengers", platform, force, true)

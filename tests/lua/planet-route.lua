@@ -201,11 +201,12 @@ local function records(...)
 end
 local routed, arrival
 do
-	local unavailable, stopped = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")
-	assert(stopped == false and unavailable.current == 1, "a server whose running policy does not have the planet does not resume toward it")
+	local unavailable, heading, blocked = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")
+	assert(heading == true and blocked == "vulcanus" and unavailable.current == 1, "a server whose running policy does not have the planet names it so the arrival is held")
 end
 disabled.vulcanus = nil
 routed, arrival = Gateway.route_schedule(HUB, {current = 2, records = records("nauvis", HUB, "vulcanus", "gleba"), interrupts = {{name = "refuel"}}, group = "loop"}, "vulcanus")
+assert(arrival == true and select(3, Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus")}, "vulcanus")) == nil, "a planet this server has is not held")
 assert(arrival == true and #routed.records == 3 and routed.current == 2 and routed.records[2].station == "vulcanus", "the arriving platform continues at the planet it was heading for")
 assert(routed.interrupts[1].name == "refuel" and routed.group == "loop" and Gateway.can_resume(routed))
 routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")

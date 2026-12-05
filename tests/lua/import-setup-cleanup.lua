@@ -229,9 +229,10 @@ assert(retry_delete==2 and not missing_platform.valid and not missing.env.storag
     'exact setup references did not permit cleanup after a missing-hub failure')
 print('PASS missing-hub setup deletion retries across reload through exact saved job references')
 
-local function routed_job(platform_meta, records, config)
+local function routed_job(platform_meta, records, config, policy)
     local routed=fixture(nil,'success',true)
     routed.env.storage.surface_export_config=config
+    if policy then routed.modules['core/planet-policy']={is_disabled=function(name) return policy.disabled[name]==true end} end
     local input=payload('route')
     platform_meta.schedule={current=1,records=records}
     input.platform=platform_meta
@@ -257,6 +258,11 @@ job=routed_job({gateway_target='surfexp_gateway_hub',route_portal='surfexp_gatew
     {gateways={surfexp_gateway_1={targets={},own=true}}})
 assert(job.imported_schedule.current==2 and job.resume_route==false and job.route_hold==true,
     'a route arrival whose next stop is this server holds at release')
+job=routed_job({gateway_target='surfexp_gateway_hub',route_portal='nauvis'},stops('nauvis','surfexp_gateway_1'))
+assert(job.resume_route==true and job.route_hold==false and job.route_hold_planet==nil, 'a planet arrival this server has resumes at release')
+job=routed_job({gateway_target='surfexp_gateway_hub',route_portal='nauvis'},stops('nauvis','surfexp_gateway_1'),nil,{default_planet='vulcanus',disabled={nauvis=true}})
+assert(job.resume_route==false and job.route_hold==true and job.route_hold_planet=='nauvis',
+    'a planet arrival this server does not have holds at release and names the planet')
 print('PASS a route arrival reaches the import job with its loop, park target and resume flags')
 
 local relay=fixture(nil,'success')
