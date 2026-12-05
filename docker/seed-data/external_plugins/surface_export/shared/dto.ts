@@ -109,7 +109,6 @@ export interface PlatformModel {
 	speed?: number;
 	state?: string | null;
 	departureTick?: number | null;
-	estimatedDurationTicks?: number | null;
 	departureDateMs?: number | null;
 	transferId?: string | null;
 	transferStatus?: string;
