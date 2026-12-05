@@ -50,10 +50,34 @@ test("the ctl entrypoint attaches the command tree to the addCommands hook under
 	assert.ok(commandsOf(root).some(command => command.name === "gateways"));
 });
 
-test("gateway links cannot be written from the command line", () => {
-	assert.equal(registered.some(c => String(c.definition[0]).startsWith("set-gateway-links")), false);
-	assert.equal(messages.SetGatewayLinkRequest, undefined);
-	assert.equal(control.parseGatewayTargets, undefined);
+const setLinks = registered.find(c => String(c.definition[0]).startsWith("set-gateway-links"));
+
+test("set-gateway-links sends one pair to link or unlink and prints the result", async () => {
+	assert.ok(setLinks, "the set-gateway-links command must be registered");
+	const linked = await invoke(setLinks, { action: "link", instanceA: "2", instanceB: "1" }, { success: true });
+	assert.equal(linked.sent.length, 1);
+	assert.ok(linked.sent[0].message instanceof messages.SetGatewayLinkRequest);
+	assert.deepEqual(linked.sent[0].message.toJSON(), { link: [[2, 1]], unlink: [] });
+	assert.deepEqual(JSON.parse(linked.printed[0]), { action: "link", instances: [2, 1] });
+	const unlinked = await invoke(setLinks, { action: "unlink", instanceA: 1, instanceB: 3 }, { success: true, error: "Saved, but still running the previous gateway config: instance 3 (offline)" });
+	assert.deepEqual(unlinked.sent[0].message.toJSON(), { link: [], unlink: [[1, 3]] });
+	assert.match(JSON.parse(unlinked.printed[0]).warning, /Saved, but/);
+});
+
+test("set-gateway-links refuses a self-link, a name instead of an id and an unknown action before sending", async () => {
+	for (const args of [
+		{ action: "link", instanceA: 1, instanceB: 1 },
+		{ action: "link", instanceA: "fact1", instanceB: 2 },
+		{ action: "toggle", instanceA: 1, instanceB: 2 },
+	]) {
+		const sent = [];
+		await assert.rejects(invoke(setLinks, args, { success: true }, sent));
+		assert.deepEqual(sent, [], `${JSON.stringify(args)} must not reach the controller`);
+	}
+});
+
+test("a refused link change fails the command with the controller's reason", async () => {
+	await assert.rejects(invoke(setLinks, { action: "link", instanceA: 1, instanceB: 9 }, { success: false, error: "Unknown instance 9" }), /Unknown instance 9/);
 });
 
 test("portal assign and release send the administrator's request unchanged and print the listing", async () => {

@@ -41,13 +41,15 @@ async function fixture(t, prepare = async () => {}) {
 	return {plugin, config, warnings, sends, dir, call: (type, value) => handlers.get(type)(value)};
 }
 
-test("registered gateway handlers lead every server to every other server with recovery-aware availability", async t => {
+test("registered gateway handlers offer a linked server with recovery-aware availability", async t => {
 	const {plugin, call, dir} = await fixture(t);
-	assert.equal(messages.SetGatewayLinkRequest, undefined, "gateway links are not configurable");
+	assert.deepEqual((await call(messages.GetGatewayConfigRequest, {instanceId: 1})).gateways[0],
+		{gatewayName: messages.ONE_GATE_NAME, targets: []}, "an unlinked server is not offered");
 	plugin.recoveryReservations.set(2, {});
+	assert.deepEqual(await call(messages.SetGatewayLinkRequest, {link: [[1, 2]], unlink: []}), {success: true});
 	const view = await call(messages.GetGatewayConfigRequest, {instanceId: 1});
 	assert.deepEqual(view.gateways[0], {gatewayName: messages.ONE_GATE_NAME, targets: [{instanceId: 2, instanceName: "Destination",
-		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: []}]}, "the hub offers every other server, with no planets before it reports what its game applied");
+		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: []}]}, "the hub offers the linked server, with no planets before it reports what its game applied");
 	assert.deepEqual(view.gateways[1], {gatewayName: "surfexp_gateway_2", targets: [{instanceId: 2, instanceName: "Destination",
 		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: []}]}, "the other server's colour leads to its hub");
 	assert.equal(view.gateways.length, 2, "a server's own colour does not lead to itself");
@@ -60,19 +62,36 @@ test("registered gateway handlers lead every server to every other server with r
 	assert.deepEqual(await call(messages.GetGatewaysRequest, {}), {portals: [
 		{slot: 1, colour: "blue", gatewayName: "surfexp_gateway_1", instanceId: 1, instanceName: "1"},
 		{slot: 2, colour: "green", gatewayName: "surfexp_gateway_2", instanceId: 2, instanceName: "Destination"},
-	], pluginOff: [], unassigned: [], retired: []});
+	], pluginOff: [], unassigned: [], retired: [], links: [[1, 2]]});
 	await plugin.gatewayConfig.slots.flush();
 	assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "surface_export_portal_slots.json"), "utf8")), {version: 1, slots: [[1, 1], [2, 2]], released: []},
 		"colour assignments are kept in the controller database directory");
 });
 
-test("a gateway link file left by an older version is neither read nor changed", async t => {
-	const bytes = JSON.stringify([[`1:${messages.ONE_GATE_NAME}`, []], [`2:${messages.ONE_GATE_NAME}`, [{targetInstanceId: 9, targetGateway: "x"}]]]);
+test("a gateway link file left by an older version is read at startup as pairs and not rewritten", async t => {
+	const bytes = JSON.stringify([[`1:${messages.ONE_GATE_NAME}`, []], [`2:${messages.ONE_GATE_NAME}`, [{targetInstanceId: 1, targetGateway: messages.ONE_GATE_NAME}]]]);
 	const {dir, call} = await fixture(t, dir => fs.writeFile(path.join(dir, "surface_export_gateways.json"), bytes));
 	const view = await call(messages.GetGatewayConfigRequest, {instanceId: 1});
-	assert.deepEqual(view.gateways[0].targets.map(target => target.instanceId), [2], "an emptied stored link does not hide a server");
+	assert.deepEqual(view.gateways[0].targets.map(target => target.instanceId), [2], "the one-way link from 2 to 1 now works both ways");
 	assert.deepEqual((await call(messages.GetGatewayConfigRequest, {instanceId: 2})).gateways[0].targets.map(target => target.instanceId), [1]);
 	assert.equal(await fs.readFile(path.join(dir, "surface_export_gateways.json"), "utf8"), bytes);
+});
+
+test("a link change through the registered handler pushes both servers and rebroadcasts the tree", async t => {
+	const {plugin, call, sends, dir} = await fixture(t);
+	let broadcasts = 0;
+	plugin.subscriptions.queueTreeBroadcast = () => { broadcasts += 1; };
+	sends.length = 0;
+	assert.deepEqual(await call(messages.SetGatewayLinkRequest, {link: [[2, 1]], unlink: []}), {success: true});
+	const pushed = sends.filter(send => send.message instanceof messages.PushGatewayConfigRequest);
+	assert.deepEqual(pushed.map(send => [send.target.instanceId, send.message.gateways[0].targets.map(target => target.instanceId)]), [[1, [2]], [2, [1]]]);
+	assert.equal(broadcasts, 1);
+	assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "surface_export_gateways.json"), "utf8")), {version: 2, links: [[1, 2]]});
+	sends.length = 0;
+	assert.deepEqual(await call(messages.SetGatewayLinkRequest, {link: [], unlink: [[1, 2]]}), {success: true});
+	assert.deepEqual(sends.filter(send => send.message instanceof messages.PushGatewayConfigRequest)
+		.map(send => [send.target.instanceId, send.message.gateways[0].targets.length]), [[1, 0], [2, 0]]);
+	assert.equal(broadcasts, 2);
 });
 
 for (const reply of [undefined, {success: false, error: "rejected"}, new Error("connection lost")]) {

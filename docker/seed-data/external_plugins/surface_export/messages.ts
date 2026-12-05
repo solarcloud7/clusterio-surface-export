@@ -13,6 +13,8 @@ import type {
 	AuditRow,
 	PortalListingResponse,
 } from "./shared/dto.js";
+import type { GatewayLinkPair } from "./shared/gateway-links.js";
+export type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type {
 	HostNodeModel,
 	InstanceNodeModel,
@@ -1124,6 +1126,8 @@ const PASSENGER_MANIFEST_SCHEMA: JsonSchema = {
 	},
 };
 
+const GATEWAY_LINK_PAIR_SCHEMA: JsonSchema = { type: "array", items: { type: "integer" }, minItems: 2, maxItems: 2 };
+
 export class GetGatewaysRequest {
 	declare ["constructor"]: typeof GetGatewaysRequest;
 	static plugin = PLUGIN_NAME;
@@ -1197,12 +1201,48 @@ export class GetGatewaysRequest {
 					},
 				},
 				error: { type: "string" },
+				links: { type: "array", items: GATEWAY_LINK_PAIR_SCHEMA },
+				linkError: { type: "string" },
 			},
-			required: ["portals", "unassigned", "retired"],
+			required: ["portals", "unassigned", "retired", "links"],
 		} as JsonSchema,
 		fromJSON(json: unknown) {
 			return json as PortalListingResponse;
 		},
+	};
+}
+
+export class SetGatewayLinkRequest {
+	declare ["constructor"]: typeof SetGatewayLinkRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static permission = PERMISSIONS.TRANSFER_EXPORTS;
+	static jsonSchema: JsonSchema = {
+		type: "object",
+		properties: {
+			link: { type: "array", items: GATEWAY_LINK_PAIR_SCHEMA },
+			unlink: { type: "array", items: GATEWAY_LINK_PAIR_SCHEMA },
+		},
+		required: ["link", "unlink"],
+		additionalProperties: false,
+	};
+
+	link: GatewayLinkPair[];
+	unlink: GatewayLinkPair[];
+
+	constructor(json: { link: GatewayLinkPair[]; unlink: GatewayLinkPair[] }) {
+		this.link = json.link;
+		this.unlink = json.unlink;
+	}
+
+	static fromJSON(json: { link: GatewayLinkPair[]; unlink: GatewayLinkPair[] }) { return new SetGatewayLinkRequest(json); }
+	toJSON() { return { link: this.link, unlink: this.unlink }; }
+
+	static Response = {
+		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as SimpleResponse; },
 	};
 }
 
@@ -1995,6 +2035,7 @@ export interface IControllerPlugin {
 	gatewayConfig?: {
 		portalOf(instanceId: number): import("./shared/portals.js").PortalAssignment | null;
 		appliedPlanetsOf(instanceId: number): string[] | null;
+		transferRefusal(sourceInstanceId: number, targetInstanceId: number, route: "gateway" | "direct"): string | null;
 	};
 	platformStorage: Map<string, StoredExport>;
 	platformTree: {

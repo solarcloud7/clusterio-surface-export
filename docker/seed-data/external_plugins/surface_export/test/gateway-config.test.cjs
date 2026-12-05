@@ -4,9 +4,16 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const { GatewayConfig } = require("../dist/node/lib/gateway-config");
+const { GatewayLinks } = require("../dist/node/lib/gateway-links");
 const { ONE_GATE_NAME } = require("../dist/node/messages");
 
-function addressFixture(settings = {}) {
+async function everyPairLinked(logger, ids) {
+	const links = new GatewayLinks(logger);
+	await links.change({ link: ids.flatMap((a, index) => ids.slice(index + 1).map(b => [a, b])), unlink: [] });
+	return links;
+}
+
+async function addressFixture(settings = {}) {
 	const config = new Map(Object.entries(settings));
 	const instance = (id, hostId, gamePort) => ({ id, gamePort, config: { get: key => key === "instance.assigned_host" ? hostId : undefined } });
 	const sends = [];
@@ -20,12 +27,13 @@ function addressFixture(settings = {}) {
 		},
 	};
 	const logger = Object.fromEntries(["info", "warn", "error", "verbose"].map(level => [level, () => {}]));
-	const plugin = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `instance-${id}` });
+	const plugin = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `instance-${id}` },
+		undefined, await everyPairLinked(logger, [1, 2, 3]));
 	return { plugin, controller, config, sends };
 }
 
 test("resolved gateway targets carry the destination join address", async () => {
-	const { plugin, sends } = addressFixture();
+	const { plugin, sends } = await addressFixture();
 	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
 	assert.equal(view.gateways[0].gatewayName, ONE_GATE_NAME);
 	assert.deepEqual(view.gateways[0].targets.map(entry => entry.address), ["game.example.net:34198", "localhost:34199"]);
@@ -34,7 +42,7 @@ test("resolved gateway targets carry the destination join address", async () => 
 });
 
 test("a deleted server is no longer offered by the hub and frees its colour", async () => {
-	const { plugin, controller } = addressFixture();
+	const { plugin, controller } = await addressFixture();
 	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways.length, 3);
 	controller.instances.get(2).isDeleted = true;
 	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
@@ -47,7 +55,7 @@ test("a deleted server is no longer offered by the hub and frees its colour", as
 });
 
 test("gateway pushes and pulls carry passenger carry settings with defaults", async () => {
-	const { plugin, config, sends } = addressFixture();
+	const { plugin, config, sends } = await addressFixture();
 	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).passengerCarry, { armor: true, inventory: false });
 	await plugin.pushGatewayConfigToInstance(1);
 	assert.deepEqual(sends.at(-1).message.passengerCarry, { armor: true, inventory: false });
@@ -61,7 +69,7 @@ test("gateway pushes and pulls carry passenger carry settings with defaults", as
 	assert.ok(sends.slice(1).every(send => send.message.passengerCarry.inventory === true), "every server receives the changed setting");
 });
 
-function portalFixture(names, slots) {
+async function portalFixture(names, slots) {
 	const logger = Object.fromEntries(["info", "warn", "error", "verbose"].map(level => [level, () => {}]));
 	const instance = (id, name) => ({ id, gamePort: 34100 + id, config: { get: key => key === "instance.name" ? name : undefined } });
 	const current = [...names];
@@ -72,11 +80,11 @@ function portalFixture(names, slots) {
 		async sendTo() { return { success: true }; },
 	};
 	const context = { isInstanceOnline: () => true, resolveInstanceName: id => current[id - 1] ?? null };
-	return { controller, current, plugin: new GatewayConfig(controller, logger, context, slots) };
+	return { controller, current, plugin: new GatewayConfig(controller, logger, context, slots, await everyPairLinked(logger, names.map((_name, index) => index + 1))) };
 }
 
-test("each other server's colour leads to that server's hub, the Gateway to every other server, and a server's own colour is locked", async () => {
-	const { plugin } = portalFixture(["Delta", "Sigma", "Theta"]);
+test("each other server's colour leads to that server's hub, the Gateway to every linked server, and a server's own colour is locked", async () => {
+	const { plugin } = await portalFixture(["Delta", "Sigma", "Theta"]);
 	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 2 });
 	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME, "surfexp_gateway_1", "surfexp_gateway_3"]);
 	assert.equal(view.ownGatewayName, "surfexp_gateway_2");
@@ -94,12 +102,13 @@ test("each other server's colour leads to that server's hub, the Gateway to ever
 		pluginOff: [],
 		unassigned: [],
 		retired: [],
+		links: [[1, 2], [1, 3], [2, 3]],
 	});
 	assert.deepEqual(plugin.portalOf(3), { slot: 3, colour: "orange", label: "Theta" });
 });
 
 test("a lone server's Gateway and portals lead nowhere", async () => {
-	const { plugin } = portalFixture(["fact1"]);
+	const { plugin } = await portalFixture(["fact1"]);
 	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
 	assert.deepEqual(view.gateways, [{ gatewayName: ONE_GATE_NAME, targets: [] }]);
 	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME]);
@@ -107,7 +116,7 @@ test("a lone server's Gateway and portals lead nowhere", async () => {
 });
 
 test("every live server is pushed its gateway config and failures are reported per server", async () => {
-	const { plugin, controller } = portalFixture(["fact1", "fact2", "fact3"]);
+	const { plugin, controller } = await portalFixture(["fact1", "fact2", "fact3"]);
 	controller.instances.get(3).isDeleted = true;
 	const pushed = [];
 	controller.sendTo = async (target, message) => {
@@ -122,7 +131,7 @@ test("every live server is pushed its gateway config and failures are reported p
 });
 
 test("names do not identify portals: shared, renamed or unusual names keep their colour", async () => {
-	const { plugin, controller, current } = portalFixture(["fact1", "fact1", "my server!"]);
+	const { plugin, controller, current } = await portalFixture(["fact1", "fact1", "my server!"]);
 	assert.deepEqual(plugin.activeGatewayNamesFor(1), [ONE_GATE_NAME, "surfexp_gateway_2", "surfexp_gateway_3"]);
 	current[2] = "Renamed";
 	assert.deepEqual(plugin.portalOf(3), { slot: 3, colour: "orange", label: "Renamed" }, "a rename keeps the colour and shows the new name");
@@ -132,7 +141,7 @@ test("names do not identify portals: shared, renamed or unusual names keep their
 });
 
 test("at most four servers hold a colour; a fifth is reported and does not take a colour freed by a deletion", async () => {
-	const { plugin, controller } = portalFixture(["a", "b", "c", "d", "e"]);
+	const { plugin, controller } = await portalFixture(["a", "b", "c", "d", "e"]);
 	assert.deepEqual(plugin.activeGatewayNamesFor(1), [ONE_GATE_NAME, "surfexp_gateway_2", "surfexp_gateway_3", "surfexp_gateway_4"],
 		"no colour leads to the fifth server");
 	const fifth = await plugin.handleGetGatewayConfigRequest({ instanceId: 5 });
@@ -154,7 +163,7 @@ test("at most four servers hold a colour; a fifth is reported and does not take 
 });
 
 test("the Discord invite rides the gateway push and pull, trimmed, and an unset invite is sent as empty", async () => {
-	const { plugin, config, sends } = addressFixture();
+	const { plugin, config, sends } = await addressFixture();
 	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).discordInvite, "", "an unset invite hides the button");
 	config.set("surface_export.discord_invite", "  https://discord.gg/example ");
 	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).discordInvite, "https://discord.gg/example");
@@ -163,7 +172,7 @@ test("the Discord invite rides the gateway push and pull, trimmed, and an unset 
 });
 
 test("a hub target lists the planets its server's game applied, nothing before it reports, and never its configuration", async () => {
-	const { plugin, controller } = addressFixture();
+	const { plugin, controller } = await addressFixture();
 	const settings = { 2: { "surface_export.planets": "vulcanus,fulgora" }, 3: { "surface_export.planets": "gleba" } };
 	for (const [id, values] of Object.entries(settings)) {
 		const inst = controller.instances.get(Number(id));
@@ -191,7 +200,7 @@ test("a hub target lists the planets its server's game applied, nothing before i
 });
 
 test("a gateway pull may report the requester's applied planets; a change re-pushes every server and tells the tree", async () => {
-	const { plugin, sends } = addressFixture();
+	const { plugin, sends } = await addressFixture();
 	const changed = [];
 	plugin.context.appliedPlanetsChanged = id => changed.push(id);
 	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba"] }, { id: 3 }), /identity mismatch/);

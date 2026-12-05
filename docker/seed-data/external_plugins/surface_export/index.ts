@@ -201,6 +201,7 @@ export const plugin = {
 		messages.SurfaceExportLogUpdateEvent,
 		messages.PlatformStateChangedEvent,
 		messages.GetGatewaysRequest,
+		messages.SetGatewayLinkRequest,
 		messages.SetPortalRequest,
 		messages.GetGatewayConfigRequest,
 		messages.RecoveryPolicyRequest,
