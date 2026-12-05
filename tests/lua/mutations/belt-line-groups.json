@@ -65,8 +65,8 @@
 	{
 		"name": "the pairwise search ships an item it found on two groups' lines",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "        if not groups then\n            error(",
-		"replace": "        if false then\n            error(",
+		"find": "    if not groups then\n        error(",
+		"replace": "    if false then\n        error(",
 		"tests": [
 			"tests/lua/belt-line-groups.lua"
 		]
@@ -101,8 +101,8 @@
 	{
 		"name": "a failing neighbour walk fails the capture instead of falling back",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "local states = {}\n    local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)",
-		"replace": "local states = {}\n    local partition_ok, root_of, walked, compared = true, partition_lines(belt_pairs)",
+		"find": "local states = {}\n    local root_of, how, walked = partition_side_lines(belt_pairs)",
+		"replace": "local states = {}\n    local root_of, how, walked = (function() local r, w, c = partition_lines(belt_pairs) return r, string.format(\"%d walked, %d line comparisons\", w, c), true end)()",
 		"tests": [
 			"tests/lua/belt-line-groups.lua"
 		]
@@ -129,7 +129,7 @@
 		"name": "the export capture's disagreement retry keeps the walked partition",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
 		"find": "groups, disagreement = collect_groups(belt_pairs, cache, pairwise_partition(belt_pairs), states)",
-		"replace": "groups, disagreement = collect_groups(belt_pairs, cache, partition_ok and root_of or pairwise_partition(belt_pairs), states)",
+		"replace": "groups, disagreement = collect_groups(belt_pairs, cache, walked and root_of or pairwise_partition(belt_pairs), states)",
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
@@ -137,8 +137,8 @@
 	{
 		"name": "a failing walk fails the export capture instead of using the pairwise search",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)\n    if partition_ok then\n        groups, disagreement",
-		"replace": "local partition_ok, root_of, walked, compared = true, partition_lines(belt_pairs)\n    if partition_ok then\n        groups, disagreement",
+		"find": "local root_of, how, walked = partition_side_lines(belt_pairs)\n    local groups, disagreement",
+		"replace": "local root_of, how, walked = (function() local r, w, c = partition_lines(belt_pairs) return r, string.format(\"%d walked, %d line comparisons\", w, c), true end)()\n    local groups, disagreement",
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
@@ -146,8 +146,8 @@
 	{
 		"name": "the export capture always uses the pairwise search",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "if partition_ok then\n        groups, disagreement = collect_groups(belt_pairs, cache, root_of, states)",
-		"replace": "if false then\n        groups, disagreement = collect_groups(belt_pairs, cache, root_of, states)",
+		"find": "local root_of, how, walked = partition_side_lines(belt_pairs)",
+		"replace": "local root_of, how, walked = pairwise_partition(belt_pairs), \"pairwise search\", false",
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
@@ -155,8 +155,8 @@
 	{
 		"name": "a failing walk fails the staggered partition instead of using the pairwise search",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "local partition_ok, root_of, walked, compared = pcall(partition_lines, belt_pairs)\n    local how",
-		"replace": "local partition_ok, root_of, walked, compared = true, partition_lines(belt_pairs)\n    local how",
+		"find": "local root_of, how = partition_side_lines(belt_pairs)",
+		"replace": "local root_of, how = (function() local r, w, c = partition_lines(belt_pairs) return r, string.format(\"%d walked, %d line comparisons\", w, c), true end)()",
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
@@ -164,8 +164,8 @@
 	{
 		"name": "the staggered partition's walk-failure fallback keeps every line apart",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "root_of = pairwise_partition(belt_pairs)\n        how = \"pairwise search\"",
-		"replace": "root_of = function(entity, li) return entity.unit_number * LINE_KEY_STRIDE + li end\n        how = \"pairwise search\"",
+		"find": "local root_of, how = partition_side_lines(belt_pairs)",
+		"replace": "local root_of, how, walked = partition_side_lines(belt_pairs)\n    if not walked then root_of = function(entity, li) return entity.unit_number * LINE_KEY_STRIDE + li end end",
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
@@ -173,8 +173,62 @@
 	{
 		"name": "the staggered partition always uses the pairwise search",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
-		"find": "if partition_ok then\n        how = string.format(\"%d walked, %d line comparisons\", walked, compared)",
-		"replace": "if false then\n        how = string.format(\"%d walked, %d line comparisons\", walked, compared)",
+		"find": "local root_of, how = partition_side_lines(belt_pairs)",
+		"replace": "local root_of, how = pairwise_partition(belt_pairs), \"pairwise search\"",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "the shared walk's failure is not caught",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "pcall(partition_lines, belt_pairs)",
+		"replace": "true, partition_lines(belt_pairs)",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "the shared walk's fallback keeps every line apart",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "return pairwise_partition(belt_pairs), \"pairwise search\", false",
+		"replace": "return function(entity, li) return entity.unit_number * LINE_KEY_STRIDE + li end, \"pairwise search\", false",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "the shared walk does not log its failure",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "log(string.format(\"[BeltRestoration] connected-belt line partition failed (%s); using the pairwise search\",",
+		"replace": "tostring(string.format(\"[BeltRestoration] connected-belt line partition failed (%s); using the pairwise search\",",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "the shared walk reports its line comparisons as the belts walked",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "string.format(\"%d walked, %d line comparisons\", walked, compared), true",
+		"replace": "string.format(\"%d walked, %d line comparisons\", compared, walked), true",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "the shared walk labels its fallback as a walk",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "\"pairwise search\", false",
+		"replace": "\"0 walked, 0 line comparisons\", false",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "the shared walk reports a successful walk as the fallback",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua",
+		"find": "line comparisons\", walked, compared), true",
+		"replace": "line comparisons\", walked, compared), false",
 		"tests": [
 			"tests/lua/belt-side-partition.lua"
 		]
