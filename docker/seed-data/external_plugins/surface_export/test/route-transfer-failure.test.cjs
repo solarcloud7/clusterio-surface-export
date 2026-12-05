@@ -1,0 +1,85 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { InstancePlugin } = require("../dist/node/instance.js");
+const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
+
+function sourcePlugin(response, routeReply = { success: true, tracked: true }) {
+	const plugin = Object.create(InstancePlugin.prototype);
+	const order = [];
+	const warnings = [];
+	plugin.instance = { id: 4, sendTo: async () => response };
+	plugin.logger = { info: () => {}, error: () => {}, warn: message => warnings.push(message) };
+	plugin.lua = {
+		unlockPlatform: async (index, name, jobId) => { order.push(["unlock", index, jobId]); return "SUCCESS"; },
+		routeTransferFailed: async (jobId, failure) => {
+			order.push(["route", jobId, failure]);
+			if (routeReply instanceof Error) throw routeReply;
+			return routeReply;
+		},
+		printToGame: async message => { order.push(["print", message]); },
+	};
+	return { plugin, order, warnings };
+}
+
+test("a refused transfer hands its failure to the planet route after the source is unlocked", async () => {
+	const error = "Instance is reconciling its loaded save; retry after recovery completes";
+	const { plugin, order } = sourcePlugin({ success: false, safeToUnlockSource: true, error });
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(order.map(entry => entry[0]), ["unlock", "route", "print"]);
+	assert.deepEqual(order[0], ["unlock", 7, "job-7"]);
+	assert.deepEqual(order[1], ["route", "job-7", error]);
+});
+
+test("a refusal without a reason does not read as undefined", async () => {
+	const { plugin, order } = sourcePlugin({ success: false, safeToUnlockSource: true });
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(order.slice(1), [["route", "job-7", "the controller gave no reason"],
+		["print", "Platform 'Hauler' aborted transfer: the controller gave no reason"]]);
+});
+
+test("a failure that keeps the source locked still hands its reason to the planet route, without unlocking or printing", async () => {
+	for (const response of [
+		{ success: false, safeToUnlockSource: false, error: "import failed on the destination" },
+		{ success: false, error: "controller exception while transferring" },
+	]) {
+		const { plugin, order } = sourcePlugin(response);
+		await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+		assert.deepEqual(order, [["route", "job-7", response.error]]);
+	}
+});
+
+test("a started transfer reports nothing to the planet route", async () => {
+	const { plugin, order } = sourcePlugin({ success: true, transferId: "4:job-7" });
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(order, []);
+});
+
+test("a module without the planet route remote does not change the refusal handling", async () => {
+	const { plugin, order, warnings } = sourcePlugin({ success: false, safeToUnlockSource: true, error: "offline" }, new Error("Unknown interface"));
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(order.map(entry => entry[0]), ["unlock", "route", "print"]);
+	assert.match(warnings.at(-1), /job-7.*Unknown interface/);
+	const refused = sourcePlugin({ success: false, safeToUnlockSource: true, error: "offline" }, { success: false, error: "bad text" });
+	await refused.plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.match(refused.warnings.at(-1), /job-7.*bad text/);
+});
+
+test("an abort notice for this instance's transfer reaches the planet route", async () => {
+	const { plugin, order } = sourcePlugin(null);
+	const message = "Platform 'Hauler' aborted transfer: validation failed";
+	assert.deepEqual(await plugin.handleTransferStatusUpdate({ transferId: "4:job-7", platformName: "Hauler", message, color: "red" }), { success: true });
+	assert.deepEqual(order, [["route", "job-7", message], ["print", message]]);
+	order.length = 0;
+	await plugin.handleTransferStatusUpdate({ transferId: "9:job-7", platformName: "Hauler", message, color: "red" });
+	await plugin.handleTransferStatusUpdate({ transferId: "observation-3", platformName: "Hauler", message, color: "red" });
+	assert.deepEqual(order, [["print", message], ["print", message]], "another instance's transfer is only printed");
+});
+
+test("the planet route remote is called with the job and the failure text", async () => {
+	const calls = [];
+	const lua = new LuaInterface({ sendRcon: async command => { calls.push(command); return '{"success":true,"tracked":true}'; } }, {});
+	assert.deepEqual(await lua.routeTransferFailed("job-7", "refused \"now\""), { success: true, tracked: true });
+	assert.equal(calls.length, 1);
+	assert.match(calls[0], /remote\.call\("surface_export", "route_transfer_failed", "job-7", "refused \\"now\\""\)/);
+});
