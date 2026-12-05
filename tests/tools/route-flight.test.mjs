@@ -45,10 +45,11 @@ function world(script = {}) {
 		inserted: { state: "on_the_path", connection: "surfexp_gateway_link_hub", distance: 0, current_station: GATEWAY_HUB, current_temporary: true, next_station: "vulcanus" },
 		flying: { state: "on_the_path", connection: "surfexp_gateway_link_hub", distance: 0.98, current_station: GATEWAY_HUB, current_temporary: true, next_station: "vulcanus" },
 		hub: { state: "paused", location: GATEWAY_HUB, current_station: GATEWAY_HUB, current_temporary: true, next_station: "vulcanus" },
-		locked: { state: "paused", location: GATEWAY_HUB, locked: true, lock_kind: "transfer", lock_job_id: "export_9", current_station: GATEWAY_HUB, current_temporary: true },
+		locked: { state: "paused", location: GATEWAY_HUB, locked: true, lock_kind: "transfer", lock_job_id: script.lockJob ?? "export_9", current_station: GATEWAY_HUB, current_temporary: true },
 	};
 	const start = () => {
 		state.source.locked = true;
+		if (script.noRow) return;
 		state.transfers = [{ transferId: `${FROM.id}:export_9`, operationType: "transfer", platformName: NAME, sourceInstanceId: FROM.id, targetInstanceId: TO.id,
 			status: "transporting", startedAt: state.clock, completedAt: null }];
 	};
@@ -84,6 +85,7 @@ function world(script = {}) {
 			}
 			if (args[0] === "surface-export" && args[1] === "list-transfers") {
 				if (state.transfers[0]?.status === "transporting" && !script.stuck) finish();
+				if (script.noRow && state.source) state.source.locked = false;
 				return `${JSON.stringify(state.transfers)}\n`;
 			}
 			if (args[0] === "log" && args[1] === "query") return JSON.stringify(state.log);
@@ -106,11 +108,12 @@ function world(script = {}) {
 			}
 			if (body.includes('kind = "create"')) {
 				state.source = { index: 7, uid: "uid-src", name: NAME };
+				if (script.createLost) throw new Error("lost reply from the create command");
 				return { success: true, kind: "create", platform_index: 7, tick: 500, fluids_inserted: { fuel: 500, oxidizer: 500 } };
 			}
 			if (body.includes('kind = "count"')) {
-				return { success: true, kind: "count", tick: 600, items: id === FROM.id ? ITEMS : state.destinationItems,
-					fluids: { "thruster-fuel": id === FROM.id ? 500 : 3.5 }, entities: { "space-platform-hub": 1, thruster: 1 } };
+				return { success: true, kind: "count", tick: 600, items: id === FROM.id ? script.sourceItems ?? ITEMS : state.destinationItems,
+					fluids: { "thruster-fuel": id === FROM.id ? 500 : 3.5 }, entities: id === TO.id && script.destinationEntities ? script.destinationEntities : { "space-platform-hub": 1, thruster: 1 } };
 			}
 			if (body.includes('kind = "go"')) return { success: true, kind: "go", tick: 700 };
 			if (body.includes('kind = "shorten"')) return { success: true, kind: "shorten", tick: 800, connection: "surfexp_gateway_link_hub", distance_before: 0.01, distance_after: 0.97 };
@@ -346,6 +349,60 @@ test("without --shorten-flight the distance is never written and the record says
 	assert.equal(record.shortenFlight, false);
 	assert.equal(record.flightShortened, false);
 	assert.ok(!io.state.calls.some(call => call.body.includes('kind = "shorten"')));
+});
+
+test("a source that was seen locked is never removed when no transfer record appears, even after it unlocks", async () => {
+	const io = world({ flight: ["inserted", "flying", "locked"], noRow: true });
+	const { code, record } = await runMain([...YES, "--timeout-seconds", "3"], io);
+	assert.equal(code, EXIT_FAIL);
+	assert.ok(record.failures.some(f => /no transfer record/.test(f)));
+	assert.equal(io.state.source.locked, false);
+	assert.equal(record.cleanup.action, "left");
+	assert.match(record.cleanup.reason, /a transfer may have started/);
+	assert.ok(!io.state.calls.some(call => call.body.includes("delete_surface")));
+});
+
+test("a source census that does not show the loaded cargo fails before the platform is unpaused", async () => {
+	const io = world({ sourceItems: {} });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.ok(record.failures.some(f => /source census does not show the 437 iron-plate/.test(f)));
+	assert.ok(!io.state.calls.some(call => call.body.includes('kind = "go"')));
+	assert.deepEqual(record.cleanup, { action: "removed", instance: FROM.name, swept: 1, remaining: [] });
+});
+
+test("a missing thruster on the destination fails even when the items match", async () => {
+	const io = world({ destinationEntities: { "space-platform-hub": 1 } });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.deepEqual(record.cargo.entityDifferences, [{ item: "thruster", source: 1, destination: 0 }]);
+	assert.ok(record.missing.includes("cargo_matched"));
+});
+
+test("a lost create reply does not adopt a platform by name; it is reported and left", async () => {
+	const io = world({ createLost: true });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.equal(record.create.error, "lost reply from the create command");
+	assert.ok(record.failures.some(f => /creation was not confirmed; left in place/.test(f)));
+	assert.equal(record.cleanup.action, "none");
+	assert.ok(!io.state.calls.some(call => call.body.includes("delete_surface") || call.body.includes('kind = "go"')));
+});
+
+test("a transfer record that does not match the sampled source lock fails and nothing is removed", async () => {
+	const io = world({ lockJob: "export_8" });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.ok(record.failures.some(f => /does not belong to the observed source lock/.test(f)));
+	assert.ok(!io.state.calls.some(call => call.body.includes("delete_surface")));
+});
+
+test("a module log line about another platform is not arrival evidence", async () => {
+	const io = world({ flight: ["inserted", "flying", "gone"], log: [{ timestamp: "2026-12-05T10:00:00.000Z",
+		message: `[Gateway] Planet route transfer started: platform 'route-flight-ffffffff' for 'vulcanus' -> instance ${TO.id}` }] });
+	const { code, record } = await runMain(YES, io);
+	assert.equal(code, EXIT_FAIL);
+	assert.deepEqual(record.missing, ["arrived_at_gateway"]);
 });
 
 test("a refused cleanup fails the run and names the platform and its instance", async () => {

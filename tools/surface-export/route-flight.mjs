@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); two running instances on the same surface_export module version; --dry-run, or --yes (plus --allow-remote on a cluster other than dev); the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write
 // produces: a JSON record of the preconditions (planet unavailable on --from under its applied policy, the Gateway directory on --from listing exactly one online server with the planet and it is --to, the planet available for the player force on both, no route-flight- platform on either); with --yes, one throwaway route-flight-<hex> platform on --from (starter pack, foundation, one fuelled thruster, a known hub cargo) given a single stop at the planet and observed with wall-clock times and instance ticks through the temporary Gateway stop, departure, arrival at the Gateway, the controller's transfer record, absence on --from, presence on --to with the planet as current stop and an independent item census on both sides (thruster fluids burn in flight and are excluded), then removed through the guarded probe cleanup unless --keep; exit 0 PASS, 1 FAIL or failed cleanup, 2 usage or refused cluster, 3 unmet precondition
-// does not: unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, count items lying on the ground or fluids, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
+// does not: unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, remove the source copy once a lock, Gateway arrival or the module's transfer log line was seen without a completed transfer record, count items lying on the ground or fluids, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -17,6 +17,7 @@ export const NAME_PREFIX = "route-flight-";
 export const NAME_PATTERN = /^route-flight-[0-9a-f]{8}$/;
 export const GATEWAY_HUB = "surfexp_gateway_hub";
 export const CARGO = Object.freeze([["iron-plate", 437], ["copper-plate", 211], ["electronic-circuit", 53]]);
+export const COMPARED_ENTITIES = Object.freeze(["space-platform-hub", "thruster"]);
 export const DEFAULT_TIMEOUT_SECONDS = 300;
 export const MAX_TIMEOUT_SECONDS = 3600;
 export const POLL_MS = 250;
@@ -353,18 +354,22 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 		} catch (error) {
 			reply = { success: false, error: error.message };
 		}
-		const rows = (await listPlatforms(io, fromId)).filter(p => p.platform_name === name);
-		created = Number.isSafeInteger(reply?.platform_index)
-			? unique(rows, p => p.platform_index === reply.platform_index, "created platform")
-			: unique(rows, () => true, "created platform");
-		if (created) identity(created);
+		record.create = { success: reply?.success === true, error: reply?.error ?? null, platform_index: reply?.platform_index ?? null };
+		if (Number.isSafeInteger(reply?.platform_index)) {
+			created = unique((await listPlatforms(io, fromId)).filter(p => p.platform_name === name), p => p.platform_index === reply.platform_index, "created platform") ?? null;
+		}
 		if (reply?.success !== true) throw new Error(`creating the platform failed: ${reply?.error ?? JSON.stringify(reply)}`);
-		assert.ok(created, "the created platform is not listed on --from");
+		assert.ok(created, "the created platform is not listed on --from at the index the create reply named");
+		identity(created);
 		record.platform.source = { platform_index: created.platform_index, platform_uid: created.platform_uid, surface_index: created.surface_index };
 		record.fluidsInserted = reply.fluids_inserted;
 		observe("created", from.name, reply.tick, { platform_index: created.platform_index, origin: from.state.default_planet });
 		const before = checked(await io.lua(fromId, countLua(created.platform_index, name)));
 		record.cargo = { source: { tick: before.tick, items: before.items, entities: before.entities, fluids: before.fluids } };
+		for (const [item, count] of CARGO) {
+			assert.equal(before.items?.[`${item}/normal`], count, `the source census does not show the ${count} ${item} loaded into the hub`);
+		}
+		for (const entity of COMPARED_ENTITIES) assert.equal(before.entities?.[entity], 1, `the source census does not show one ${entity}`);
 		const started = checked(await io.lua(fromId, goLua(created.platform_index, name, planet)));
 		observe("unpaused", from.name, started.tick, { stop: planet });
 		const deadline = now() + options.timeoutSeconds * 1000;
@@ -427,8 +432,11 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 		const after = checked(await io.lua(toId, countLua(destination.platform_index, name)));
 		record.cargo.destination = { tick: after.tick, items: after.items, entities: after.entities, fluids: after.fluids };
 		record.cargo.differences = compareItems(record.cargo.source.items, after.items);
-		if (record.cargo.differences.length === 0) observe("cargo_matched", to.name, after.tick, { itemKinds: Object.keys(after.items ?? {}).length });
-		else fail(`item totals differ: ${record.cargo.differences.map(d => `${d.item} ${d.source} -> ${d.destination}`).join(", ")}`);
+		const pick = entities => Object.fromEntries(COMPARED_ENTITIES.map(entity => [entity, entities?.[entity] ?? 0]));
+		record.cargo.entityDifferences = compareItems(pick(record.cargo.source.entities), pick(after.entities));
+		const differing = [...record.cargo.differences, ...record.cargo.entityDifferences];
+		if (differing.length === 0) observe("cargo_matched", to.name, after.tick, { itemKinds: Object.keys(after.items ?? {}).length, entities: pick(after.entities) });
+		else fail(`totals differ: ${differing.map(d => `${d.item} ${d.source} -> ${d.destination}`).join(", ")}`);
 	} catch (error) {
 		record.failures.push(error.message);
 		err.write(`FAIL ${error.message}\n`);
@@ -448,7 +456,8 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 	const required = ["gateway_stop_inserted", "departed", "arrived_at_gateway", "transfer_completed", "absent_on_source", "present_on_destination", "cargo_matched"];
 	record.missing = created ? required.filter(event => !seen[event]) : required;
 	if (record.missing.length && record.failures.length === 0) fail(`not observed: ${record.missing.join(", ")}`);
-	record.cleanup = await settle(io, options, { name, from, to, created, destination, completed, transferId, fail });
+	const transferEvidenced = seen.source_locked === true || seen.arrived_at_gateway === true || seen.transfer_started === true || record.moduleLog?.error !== undefined;
+	record.cleanup = await settle(io, options, { name, from, to, created, destination, completed, transferId, transferEvidenced, fail });
 	record.verdict = record.failures.length === 0 && record.missing.length === 0 ? "PASS" : "FAIL";
 	return { record, code: record.verdict === "PASS" ? EXIT_PASS : EXIT_FAIL };
 }
@@ -467,7 +476,7 @@ async function locate(io, name, instances) {
 	return found;
 }
 
-async function settle(io, options, { name, from, to, created, destination, completed, transferId, fail }) {
+async function settle(io, options, { name, from, to, created, destination, completed, transferId, transferEvidenced, fail }) {
 	if (!created) {
 		const stray = await locate(io, name, [from, to]);
 		if (stray.length) fail(`CLEANUP FAILED: ${name} exists but its creation was not confirmed; left in place: ${JSON.stringify(stray)}`);
@@ -485,6 +494,9 @@ async function settle(io, options, { name, from, to, created, destination, compl
 	if (entry.is_locked) return leave(`it is locked (${entry.lock_kind ?? "unknown"}) on ${entry.instance}`);
 	let target;
 	let platform;
+	if (entry.instance === from.name && entry.platform_index === created.platform_index && transferId === null && transferEvidenced) {
+		return leave("a transfer may have started (source lock, Gateway arrival or the module's log line seen, or the log unreadable) and has no completed record");
+	}
 	if (entry.instance === from.name && entry.platform_index === created.platform_index && transferId === null) {
 		target = from;
 		platform = created;
