@@ -131,7 +131,7 @@ test("a Lua error, a reply without a result and a cluster failure exit 1 with {o
 	for (const [answer, pattern] of [
 		[result({ ok: false, error: "[string \"...\"]:1: boom" }), /\[string "\.\.\."\]:1: boom/],
 		["Cannot execute command. Error: [string \"...\"]:1: '=' expected near 'x'", /replied without a result: Cannot execute command/],
-		[new Error("Error: Instance with name \"Nope\" not found"), /the cluster refused: Error: Instance with name "Nope" not found/],
+		[new Error("Error: Instance with name \"Nope\" not found"), /the command failed without a result line, so whether the chunk ran is not known: Error: Instance with name "Nope" not found/],
 	]) {
 		const appended = [];
 		const io = capture();

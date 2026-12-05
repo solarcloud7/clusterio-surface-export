@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); a running instance; a Lua chunk in a file; --write, because the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write can change game state
 // produces: the chunk run once on that instance with its @KEY@ placeholders replaced from --set, its return value as JSON (exit 0), a Lua error or a reply without the result line as {ok: false, error} (exit 1), lines the chunk printed with rcon.print, a reminder line naming the cluster and instance on any cluster other than dev, and one JSON line per run appended to --out
-// does not: read Lua from the command line, run without --write, run a chunk with a placeholder left over or a --set that matches nothing, split or truncate a command over the RCON byte limit, return a Lua object such as a LuaEntity (helpers.table_to_json turns it into null), retry, undo what the chunk changed, or authorize running it on a shared or production cluster
+// does not: read Lua from the command line, run without --write, run a chunk with a placeholder left over or a --set that matches nothing, split or truncate a command over the RCON byte limit, return Lua objects (helpers.table_to_json turned a returned LuaSurface into null on 2.1.25), tell whether the chunk ran when the command failed without a result line (a timeout or a lost reply; check before repeating a chunk that changes state), retry, undo what the chunk changed, or authorize running it on a shared or production cluster
 import { appendFileSync, readFileSync } from "node:fs";
 import url from "node:url";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
@@ -17,7 +17,7 @@ Runs the Lua chunk in --file once on the instance as a function body, after repl
 given by --set KEY=value. The chunk's return value is printed as JSON; lines it prints with rcon.print come first.
 Running Lua can change game state, so --write is required. --json prints {ok, value | error, output} instead.
 --out appends one JSON line per run. Exit 0 when the chunk returned; 1 when it raised an error, the reply had no
-result or the cluster refused; 2 for usage, a missing --write, a placeholder problem or a command over ${MAX_COMMAND_BYTES} bytes.`;
+result or the command failed (then whether the chunk ran is not known); 2 for usage, a missing --write, a placeholder problem or a command over ${MAX_COMMAND_BYTES} bytes.`;
 
 export function parseArgs(argv) {
 	const options = { cluster: DEVELOPMENT, instance: null, file: null, set: {}, write: false, json: false, out: null, help: false };
@@ -128,7 +128,7 @@ export async function main(argv, { run = withCluster, out = process.stdout, err 
 	if (cluster !== DEVELOPMENT) err.write(`run-lua: running ${file} on instance ${instance} of cluster ${cluster}\n`);
 	let result;
 	try { result = parseRunReply(await run(cluster, transport => transport.ctl("instance", "send-rcon", instance, command))); }
-	catch (error) { result = { ok: false, error: `the cluster refused: ${String(error?.stderr || error?.message || error).trim()}`, output: [] }; }
+	catch (error) { result = { ok: false, error: `the command failed without a result line, so whether the chunk ran is not known: ${String(error?.stderr || error?.message || error).trim()}`, output: [] }; }
 	if (options.out) {
 		const record = { at: now().toISOString(), cluster, instance, file, set: options.set, ...result };
 		try { append(options.out, `${JSON.stringify(record)}\n`); }
