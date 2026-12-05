@@ -143,14 +143,19 @@ function describe(report) {
 	return lines.join("\n");
 }
 
+function refuse(stream, text, code) {
+	stream.write(`${text}\n`);
+	return code;
+}
+
 export async function main(argv, { out = process.stdout, err = process.stderr, probe = probeLoadedBuilds } = {}) {
 	let options;
 	try { options = parseArgs(argv); }
-	catch (error) { err.write(`${error.message}\n${USAGE}\n`); return 2; }
+	catch (error) { return refuse(err, `${error.message}\n${USAGE}`, 2); }
 	if (options.help) { out.write(`${USAGE}\n`); return 0; }
 	let report;
 	try { report = await probe(options.cluster); }
-	catch (error) { err.write(`${firstLine(error)}\n`); return 1; }
+	catch (error) { return refuse(err, firstLine(error), 1); }
 	out.write(options.json ? `${JSON.stringify({ ...report, ok: !failed(report) }, null, 2)}\n` : `${describe(report)}\n`);
 	return failed(report) ? 1 : 0;
 }
