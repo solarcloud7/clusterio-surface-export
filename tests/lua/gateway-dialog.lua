@@ -237,8 +237,10 @@ dialog.on_gui_click{player_index = 1, element = named(player.gui.screen[FRAME], 
 assert(started[#started][3] == "surfexp_gateway_hub" and started[#started].route_portal == "surfexp_gateway_1",
 	"a transfer from a coloured portal arrives at the Gateway and carries the portal it reached")
 parked = "surfexp_gateway_hub"
-assert(dialog.start_transfer(platform, "player", "surfexp_gateway_hub", gateway_targets[1], nil, "vulcanus").started)
+local route_result = dialog.start_transfer(platform, "player", "surfexp_gateway_hub", gateway_targets[1], nil, "vulcanus")
+assert(route_result.started)
 assert(started[#started].route_portal == "vulcanus", "a planet route carries the planet the platform is heading for")
+assert(route_result.job_id == "job-" .. #started, "a started transfer reports its job so the route can watch it")
 print("PASS a portal transfer carries the reached portal so the destination can continue the route")
 
 local queued
