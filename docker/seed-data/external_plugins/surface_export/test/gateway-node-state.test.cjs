@@ -48,17 +48,18 @@ test("the graph carries a reported auto-pause state into gateway node data", () 
 const platform = (platformIndex, platformName, currentTarget, extra = {}) =>
 	({ platformIndex, platformName, currentTarget, hasSpaceHub: true, ...extra });
 
-test("gateway nodes carry each server's planets and portal colour", () => {
+test("gateway nodes carry each server's applied planets and portal colour, and no planets before it reports", () => {
 	const tree = { hosts: [{ hostId: 1, hostName: "host", connected: true, instances: [
-		{ instanceId: 1, instanceName: "forge", defaultPlanet: "vulcanus", disabledPlanets: ["gleba"],
+		{ instanceId: 1, instanceName: "forge", planets: ["vulcanus", "fulgora"],
 			portal: { slot: 3, colour: "orange", label: "forge" } },
 		{ instanceId: 2, instanceName: "plain" },
 	] }] };
 	const { nodes } = graph.buildGraph(tree);
-	assert.deepEqual(nodes.map(node => [node.data.defaultPlanet, node.data.disabledPlanets, node.data.portal]), [
-		["vulcanus", ["gleba"], { slot: 3, colour: "orange", label: "forge" }],
-		["nauvis", [], null],
+	assert.deepEqual(nodes.map(node => [node.data.planets, node.data.portal]), [
+		[["vulcanus", "fulgora"], { slot: 3, colour: "orange", label: "forge" }],
+		[null, null],
 	]);
+	assert.equal(graph.activePlanets, undefined, "the web map derives no planet list of its own");
 });
 
 test("a platform heading for a coloured portal is traffic to the server holding that colour", () => {
@@ -112,16 +113,6 @@ test("traffic is one line per pair of servers, with a direction per side and tra
 		["11|33", 11, 33, true, false, 0, ["x"]],
 	]);
 	assert.deepEqual(graph.groupTraffic([], [], new Set([1, 2])), [], "without traffic there are no lines");
-});
-
-test("a server's active planets are the installed planets less its unavailable ones, always including its default", () => {
-	const installed = ["aquilo", "fulgora", "gleba", "nauvis", "vulcanus"];
-	assert.deepEqual(graph.activePlanets(installed, "nauvis", ["gleba", "aquilo"]), ["fulgora", "nauvis", "vulcanus"]);
-	assert.deepEqual(graph.activePlanets(installed, "gleba", ["gleba"]), installed,
-		"the default planet is shown even when it is also listed as unavailable");
-	assert.deepEqual(graph.activePlanets([], "vulcanus", []), ["vulcanus"], "without prototype data the default planet still shows");
-	assert.deepEqual(graph.activePlanets(installed, "gleba", [], ["gleba", "aquilo"]), ["aquilo", "gleba"],
-		"a server that lists its planets shows only those");
 });
 
 test("each server card carries one outgoing portal per other server, spaced like the star map", () => {

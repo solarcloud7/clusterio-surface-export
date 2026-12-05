@@ -19,19 +19,21 @@ function harness() {
 	plugin.lua = {
 		uploads: {initialize: async () => calls.push("uploads:initialize")},
 		configurePlanetPolicy: async (...args) => {
-			assert.deepEqual(args, [{defaultPlanet: "nauvis", disabledPlanets: [], enabledPlanets: []}, "Instance one", "boot"]);
+			assert.deepEqual(args, [[], "Instance one", "boot"]);
 			calls.push("planets:configure");
+			return ["nauvis", "gleba"];
 		},
 	};
 	plugin.logger = {warn() {}, info() {}};
 	plugin.retirementJournal = {snapshot: () => ({id: "journal", retirements: [{platformUid: "old:7", exportId: "job", surfaceIndex: 9, platformIndex: 3, forceName: "player"}]})};
-	const classified = [];
-	plugin.instance = {id: 1, config: {get: key => key === "instance.name" ? "Instance one" : undefined}, sendTo: async (_target, request) => {
+	const classified = [], requests = [];
+	const stored = {"instance.name": "Instance one"};
+	plugin.instance = {id: 1, config: {get: key => stored[key], toJSON: () => ({...stored})}, sendTo: async (_target, request) => {
 		if (request instanceof messages.LineageClassifyRequest) {
 			calls.push("controller:classify"); classified.push(request);
 			return {verdicts: request.platforms.map(platform => ({platformIndex: platform.platformIndex, verdict: "rollback_other", adopt: true, hints: {}}))};
 		}
-		calls.push(`controller:${request.action}`); return {mode: "save_game", allowAdoption: true};
+		calls.push(`controller:${request.action}`); requests.push(request); return {mode: "save_game", allowAdoption: true};
 	}};
 	plugin.sourceRecoveryCall = async (action, ...args) => {
 		calls.push(`lua:${action}`);
@@ -45,11 +47,15 @@ function harness() {
 		return {success: true, quarantined: 0};
 	};
 	plugin.handlePlatformStateChanged = async () => calls.push("broadcast");
-	return {plugin,calls,classified};
+	return {plugin,calls,classified,requests,stored};
 }
 test("startup obtains policy before Lua reconciliation and reports applied mode after both finish acknowledgements", async () => {
-	const {plugin,calls} = harness();await plugin.reconcileSourceRetirements("boot");
+	const {plugin,calls,requests} = harness();await plugin.reconcileSourceRetirements("boot");
 	assert.deepEqual(calls,["controller:begin","lua:begin","controller:classify","lua:reconcile","uploads:initialize","planets:configure","lua:finish","controller:finish","broadcast"]);
+	const finish = requests.find(request => request.action === "finish");
+	assert.deepEqual(finish.toJSON(), {instanceId: 1, epoch: "boot", action: "finish", planets: ["nauvis", "gleba"]}, "the finish that brings the server online carries what its game applied");
+	assert.equal(requests.find(request => request.action === "begin").toJSON().planets, undefined);
+	assert.deepEqual(plugin.appliedPlanets, ["nauvis", "gleba"]);
 	assert.equal(plugin.recoveryStatus.mode,"save_game");assert.equal(plugin.recoveryStatus.state,"ready");
 	assert.equal(plugin.recoveryStatus.notices[0].status,"accepted");
 });
@@ -63,28 +69,37 @@ test("refused planet configuration keeps startup recovery closed", async () => {
 	assert.notEqual(plugin.recoveryStatus.state, "ready");
 });
 
-test("disabled planets are parsed from the comma-separated instance setting", async () => {
-	const {plugin, calls} = harness();
-	const settings = {"instance.name": "Instance one", "surface_export.disabled_planets": " nauvis, gleba ,", "surface_export.default_planet": "fulgora"};
-	plugin.instance.config.get = key => settings[key];
-	plugin.lua.configurePlanetPolicy = async (...args) => {
-		assert.deepEqual(args, [{defaultPlanet: "fulgora", disabledPlanets: ["nauvis", "gleba"], enabledPlanets: []}, "Instance one", "boot"]);
-		calls.push("planets:configure");
+test("a stored value of a retired planet setting that would change the server's planets keeps startup recovery closed", async () => {
+	const {plugin, calls, stored} = harness();
+	Object.assign(stored, {"surface_export.default_planet": "fulgora", "surface_export.disabled_planets": " nauvis, gleba ,"});
+	plugin.instance.config.get = key => {
+		if (key.endsWith("default_planet") || key.endsWith("disabled_planets")) throw new Error(`No field named '${key}'`);
+		return stored[key];
 	};
-	await plugin.reconcileSourceRetirements("boot");
-	assert.ok(calls.includes("planets:configure"));
+	await assert.rejects(plugin.reconcileSourceRetirements("boot"), /surface_export\.default_planet \("fulgora"\) and surface_export\.disabled_planets \(" nauvis, gleba ,"\) were removed/);
+	assert.ok(!calls.includes("planets:configure") && !calls.includes("lua:finish") && !calls.includes("controller:finish"));
+	assert.notEqual(plugin.recoveryStatus.state, "ready");
+	assert.ok(!plugin.appliedPlanets, "no applied list is kept from a refused start");
 });
 
-test("the planets setting names the server's planets, its first is the default, and it replaces the two older settings", async () => {
-	const {plugin, calls} = harness();
-	const settings = {"instance.name": "Instance one", "surface_export.planets": " gleba, aquilo ,gleba,", "surface_export.disabled_planets": "gleba", "surface_export.default_planet": "nauvis"};
-	plugin.instance.config.get = key => settings[key];
+test("retired settings at their defaults start as before with every planet", async () => {
+	const {plugin, calls, stored} = harness();
+	Object.assign(stored, {"surface_export.default_planet": "nauvis", "surface_export.disabled_planets": ""});
+	await plugin.reconcileSourceRetirements("boot");
+	assert.ok(calls.includes("planets:configure") && calls.includes("controller:finish"));
+});
+
+test("the planets setting names the server's planets and makes stored retired settings irrelevant", async () => {
+	const {plugin, calls, stored, requests} = harness();
+	Object.assign(stored, {"surface_export.planets": " gleba, aquilo ,gleba,", "surface_export.disabled_planets": "gleba", "surface_export.default_planet": "nauvis"});
 	plugin.lua.configurePlanetPolicy = async (...args) => {
-		assert.deepEqual(args, [{defaultPlanet: "gleba", disabledPlanets: [], enabledPlanets: ["gleba", "aquilo"]}, "Instance one", "boot"]);
+		assert.deepEqual(args, [["gleba", "aquilo"], "Instance one", "boot"]);
 		calls.push("planets:configure");
+		return ["gleba", "aquilo"];
 	};
 	await plugin.reconcileSourceRetirements("boot");
 	assert.ok(calls.includes("planets:configure"));
+	assert.deepEqual(requests.find(request => request.action === "finish").planets, ["gleba", "aquilo"]);
 });
 test("unavailable controller or local journal never authorizes Lua reconciliation", async () => {
 	for (const journalFailure of [false,true]) {
@@ -214,4 +229,37 @@ test("presence is answered only by a ready instance", async () => {
 		return {success: true, lineages: JSON.parse(json).map(lineage => ({lineage, present: true}))}; };
 	const reply = await plugin.handleLineagePresenceRequest(new messages.LineagePresenceRequest({lineages: ["lineage:e:1"]}));
 	assert.deepEqual(reply.lineages, [{lineage: "lineage:e:1", present: true}]);
+});
+
+test("a gateway pull reports the applied planets only while recovery is ready, a new controller session pulls again, and stopping forgets them", async () => {
+	const plugin = Object.create(InstancePlugin.prototype);
+	const sent = [];
+	const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
+	plugin.logger = {info() {}, warn() {}, error() {}};
+	plugin.lua = {uploads: {stop() {}}};
+	plugin.instance = {id: 1, sendTo: async (_target, request) => { sent.push(request); return {gateways: []}; }};
+	plugin.applyGatewaysToLua = async () => ({gateways: 0});
+	plugin.appliedPlanets = ["gleba", "aquilo"];
+	plugin.recoveryStatus = {state: "reconciling"};
+	await plugin.sendGatewayConfigToLua();
+	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({instanceId: 1}), "nothing is reported before recovery finishes");
+	plugin.recoveryStatus.state = "ready";
+	await plugin.sendGatewayConfigToLua();
+	assert.ok(sent.at(-1) instanceof messages.GetGatewayConfigRequest);
+	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({instanceId: 1, planets: ["gleba", "aquilo"]}));
+	for (const event of ["resume", "drop", "close"]) plugin.onControllerConnectionEvent(event);
+	await settle();
+	assert.equal(sent.length, 2, "a resumed session keeps the controller's record");
+	plugin.onControllerConnectionEvent("connect");
+	await settle();
+	assert.equal(sent.length, 3, "a new controller session hears the applied planets again");
+	assert.deepEqual(sent.at(-1).planets, ["gleba", "aquilo"]);
+	await plugin.onStop();
+	assert.equal(plugin.appliedPlanets, null);
+	plugin.onControllerConnectionEvent("connect");
+	await settle();
+	assert.equal(sent.length, 3, "a stopped instance reports nothing");
+	plugin.appliedPlanets = ["gleba"];
+	plugin.onExit();
+	assert.equal(plugin.appliedPlanets, null, "an abrupt exit forgets the applied planets too");
 });

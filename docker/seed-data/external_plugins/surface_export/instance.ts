@@ -15,7 +15,7 @@ import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from 
 import type { LineageVerdict, PlatformFacts } from "./lib/lineage-classifier.js";
 import { isGeneration, isLineage } from "./lib/lineage-registry.js";
 import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
-import { planetSettings } from "./shared/planets.js";
+import { configuredPlanets, retiredPlanetSettings } from "./shared/planets.js";
 
 type PermissiveLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
@@ -34,6 +34,7 @@ export class InstancePlugin {
 		instance.hooks.start.attach(info.name, () => plugin.onStart());
 		instance.hooks.stop.attach(info.name, () => plugin.onStop());
 		instance.hooks.exit.attach(info.name, () => plugin.onExit());
+		instance.hooks.controllerConnectionEvent.attach(info.name, event => plugin.onControllerConnectionEvent(event));
 		instance.hooks.output.attach(info.name, (parsed, line) => plugin.onOutput(parsed, line));
 		InstancePlugin.instances.set(instance, plugin);
 		return plugin;
@@ -55,6 +56,7 @@ export class InstancePlugin {
 	private retirementLoadError?: string;
 	private timingEpoch = randomUUID();
 	private recoveryStatus?: InstanceRecoveryStatus;
+	private appliedPlanets: string[] | null = null;
 	private async withTiming<T>(jobId: string, exportId: string | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
 		const clock = new TimingClock(jobId, "instance", record => {
 			record.instanceId = this.i.id;
@@ -224,14 +226,13 @@ export class InstancePlugin {
 		}
 		await this.lua.uploads.initialize(epoch);
 		this.assertRecoveryRuntime(epoch);
-		await this.lua.configurePlanetPolicy(
-			planetSettings(this.cfg("surface_export.planets"), this.cfg("surface_export.default_planet"), this.cfg("surface_export.disabled_planets")),
-			this.cfg<string>("instance.name"),
-			epoch,
-		);
+		const retired = retiredPlanetSettings((this.i.config as unknown as { toJSON(): Record<string, unknown> }).toJSON());
+		if (retired) throw new Error(retired);
+		const applied = await this.lua.configurePlanetPolicy(configuredPlanets(this.cfg("surface_export.planets")), this.cfg<string>("instance.name"), epoch);
 		this.assertRecoveryRuntime(epoch);
+		this.appliedPlanets = applied;
 		const finished = await call("finish");
-		await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "finish" }));
+		await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "finish", planets: applied }));
 		this.assertRecoveryRuntime(epoch);
 		this.recoveryStatus.quarantined = Number.isSafeInteger(finished.quarantined) ? finished.quarantined : quarantined;
 		this.recoveryStatus.state = "ready";
@@ -427,9 +428,10 @@ export class InstancePlugin {
 
 	async sendGatewayConfigToLua() {
 		const pullAndApply = async () => {
+			const planets = this.recoveryStatus?.state === "ready" && this.appliedPlanets ? this.appliedPlanets : undefined;
 			const resp = (await this.link.sendTo(
 				"controller",
-				new messages.GetGatewayConfigRequest({ instanceId: this.i.id }),
+				new messages.GetGatewayConfigRequest({ instanceId: this.i.id, planets }),
 			)) as unknown as Partial<messages.GatewayConfigPayload> | undefined;
 			const applied = await this.applyGatewaysToLua({ ...resp, gateways: resp?.gateways || [] });
 			this.logger.info(`Gateway config pulled from controller: ${applied.gateways} gateway(s) applied`);
@@ -462,13 +464,19 @@ export class InstancePlugin {
 		}
 	}
 
+	onControllerConnectionEvent(event: string) {
+		if (event === "connect" && this.recoveryStatus?.state === "ready" && this.appliedPlanets) void this.sendGatewayConfigToLua();
+	}
+
 	async onStop() {
+		this.appliedPlanets = null;
 		this.lua.uploads.stop();
 		this.timingEpoch = randomUUID(); // Invalidate work awaiting an old RCON reply.
 		this.logger.info("Instance stopped - Surface Export plugin shutting down");
 	}
 
 	onExit() {
+		this.appliedPlanets = null;
 		this.lua.uploads.stop();
 		// Clusterio also calls this on abrupt exit, without a preceding onStop.
 		this.timingEpoch = randomUUID();

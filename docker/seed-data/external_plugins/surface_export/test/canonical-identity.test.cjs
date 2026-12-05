@@ -56,6 +56,28 @@ test("save restoration requires available recovery authority and reserves startu
 	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "d", action: "finish"}, {id: 1});
 	assert.doesNotThrow(() => plugin.requireRecoveryReady(1));
 	assert.equal(pushes, 1, "finishing recovery re-pushes gateway config, so other servers stop seeing this one as offline");
+	const recorded = [];
+	let broadcasts = 0;
+	plugin.subscriptions = { queueTreeBroadcast: () => { broadcasts += 1; } };
+	plugin.gatewayConfig.recordAppliedPlanets = (id, planets) => {
+		if (!Array.isArray(planets) || planets.length === 0) throw new Error("Instance 1 reported an invalid applied planet list");
+		recorded.push([id, planets, pushes]);
+		return recorded.length === 1;
+	};
+	assert.equal((await begin("e")).allowAdoption, true);
+	await assert.rejects(plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "e", action: "finish", planets: []}, {id: 1}), /invalid applied planet list/);
+	assert.throws(() => plugin.requireRecoveryReady(1), /reconciling/, "a refused planet report keeps the server reconciling");
+	assert.equal(pushes, 1);
+	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "e", action: "finish", planets: ["gleba"]}, {id: 1});
+	assert.deepEqual(recorded, [[1, ["gleba"], 1]], "the applied list is recorded before the server is pushed as online");
+	assert.equal(pushes, 2);
+	assert.equal(broadcasts, 1, "a new applied list redraws the tree");
+	assert.equal((await begin("f")).allowAdoption, true);
+	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "f", action: "finish", planets: ["gleba"]}, {id: 1});
+	assert.equal(broadcasts, 1, "an unchanged applied list does not redraw the tree");
+	assert.equal((await begin("g")).allowAdoption, true);
+	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "g", action: "finish"}, {id: 1});
+	assert.equal(recorded.length, 2, "a finish without planets records nothing");
 });
 
 test("canonical transfer id helpers qualify by numeric source instance and parse by first colon", () => {

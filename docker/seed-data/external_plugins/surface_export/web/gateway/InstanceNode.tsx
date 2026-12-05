@@ -6,11 +6,11 @@ import { Typography } from "antd";
 
 import { ONE_GATE_NAME } from "../../shared/dto.js";
 import { portalColourName, type PortalColour } from "../../shared/portals.js";
-import { activePlanets, facingTurn, instanceNodeId, peerPortalHandleId, portalOrientation, sourceHandleId, spreadTurns, targetHandleId } from "./gateway-graph.js";
+import { facingTurn, instanceNodeId, peerPortalHandleId, portalOrientation, sourceHandleId, spreadTurns, targetHandleId } from "./gateway-graph.js";
 import type { PeerPortal, PlatformLike, Portal } from "./gateway-graph.js";
 import PlatformRows from "./PlatformRows.js";
 import { useGatewayDebug } from "./debug-mode.js";
-import { IconPackScope, PlanetIcon, usePlanetNames } from "../icons.js";
+import { IconPackScope, PlanetIcon } from "../icons.js";
 import { PORTAL_LINK_COLOUR, portalHex } from "./gateway-colours.js";
 import gatewayHubArt from "./assets/gateway-hub-128.png";
 import gatewayBlueArt from "./assets/gateway-blue-64.png";
@@ -94,16 +94,14 @@ function OutgoingPortals({ selfId, peers }: { selfId: string; peers: PeerPortal[
 	);
 }
 
-function ServerFooter({ portal, instanceName, defaultPlanet, disabledPlanets, enabledPlanets }: {
+function ServerFooter({ portal, instanceName, applied }: {
 	portal: Portal | null;
 	instanceName: string;
-	defaultPlanet: string;
-	disabledPlanets: string[];
-	enabledPlanets: string[];
+	applied: string[] | null;
 }) {
 	const showPlanets = useContext(ShowPlanetsContext);
-	const installed = usePlanetNames();
-	const planets = showPlanets ? activePlanets(installed, defaultPlanet, disabledPlanets, enabledPlanets) : [];
+	const planets = showPlanets && applied ? applied : [];
+	const defaultPlanet = planets[0];
 	return (
 		<div className="surface-export-instance-footer">
 			<Text
@@ -196,9 +194,7 @@ export type InstanceNodeData = {
 	hostKey: string;
 	hostName: string;
 	platforms: PlatformLike[];
-	defaultPlanet: string;
-	disabledPlanets: string[];
-	enabledPlanets?: string[];
+	planets?: string[] | null;
 	modPackId?: number | null;
 	portal: Portal | null;
 	peers?: PeerPortal[];
@@ -276,9 +272,7 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 				<ServerFooter
 					portal={node.portal ?? null}
 					instanceName={node.instanceName}
-					defaultPlanet={node.defaultPlanet || "nauvis"}
-					disabledPlanets={node.disabledPlanets || []}
-					enabledPlanets={node.enabledPlanets || []}
+					applied={node.planets ?? null}
 				/>
 
 				{list.visible || quarantinedPlatforms.length ? (

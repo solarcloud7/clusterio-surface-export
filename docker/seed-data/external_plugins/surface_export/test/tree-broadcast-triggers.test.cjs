@@ -48,19 +48,15 @@ test("the cluster-state broadcasts are not filtered down to one event kind", () 
 	);
 });
 
-test("planet policy and renames rebroadcast the tree, and a rename re-pushes gateway names", () => {
+test("renames rebroadcast the tree and re-push gateway names; a planets edit waits for the game to apply it", () => {
 	const fields = controllerSource.match(/TREE_INSTANCE_CONFIG_FIELDS = new Set\(\[([^\]]*)\]\)/);
 	assert.ok(fields, "the instance config fields the tree renders must be listed");
-	for (const field of ["default_planet", "disabled_planets", ".planets`", "instance.name"]) {
-		assert.ok(fields[1].includes(field), `${field} is rendered by the tree`);
-	}
+	assert.deepEqual(fields[1].split(",").map(field => field.trim()).filter(Boolean), ["\"instance.name\""], "the tree shows applied planets, not configured ones");
 	const body = methodBody(controllerSource, "onInstanceConfigFieldChanged");
 	assert.match(body, /TREE_INSTANCE_CONFIG_FIELDS\.has\(field\)[^\n]*queueTreeBroadcast\(/);
 	const pushed = controllerSource.match(/GATEWAY_INSTANCE_CONFIG_FIELDS = new Set\(\[([^\]]*)\]\)/);
 	assert.ok(pushed, "the instance config fields every server is told about must be listed");
-	for (const field of ["instance.name", ".planets`", "default_planet", "disabled_planets"]) {
-		assert.ok(pushed[1].includes(field), `${field} reaches every server`);
-	}
+	assert.deepEqual(pushed[1].split(",").map(field => field.trim()).filter(Boolean), ["\"instance.name\""], "a planets edit reaches other servers only once its game applied it");
 	assert.match(body, /!GATEWAY_INSTANCE_CONFIG_FIELDS\.has\(field\)[^\n]*return;\n\t\tconst results = await gateways\.pushGatewayConfigToAllSources\(\)/,
 		"transfer dialogs, alerts and routes use server names and planets, so a change reaches every server");
 	assert.doesNotMatch(controllerSource, /onModPacksUpdated|mod_pack_id/, "portal colours no longer come from a mod pack setting");

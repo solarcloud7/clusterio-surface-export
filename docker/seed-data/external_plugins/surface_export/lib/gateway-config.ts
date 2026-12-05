@@ -4,7 +4,7 @@ import { getErrorMessage } from "../helpers.js";
 import { timed } from "./timing.js";
 import { instanceAddress } from "./platform-tree.js";
 import { PortalSlots, type PortalHolderChange } from "./portal-slots.js";
-import { listedPlanets, planetSettings } from "../shared/planets.js";
+import { appliedPlanetList } from "../shared/planets.js";
 import { PORTAL_COLOURS, PORTAL_SLOT_COUNT, portalColour, portalColourName, portalGatewayName, type PortalAssignment } from "../shared/portals.js";
 
 export class GatewayConfig {
@@ -14,9 +14,26 @@ export class GatewayConfig {
 		private readonly context: {
 			isInstanceOnline(instanceId: number): boolean;
 			resolveInstanceName(instanceId: number): string | null;
+			appliedPlanetsChanged?(instanceId: number): void;
 		},
 		private readonly slots: PortalSlots = new PortalSlots(logger),
 	) {}
+
+	private readonly applied = new Map<number, string[]>();
+
+	recordAppliedPlanets(instanceId: number, planets: unknown): boolean {
+		const list = appliedPlanetList(planets);
+		if (!list) throw new Error(`Instance ${instanceId} reported an invalid applied planet list`);
+		const previous = this.applied.get(instanceId);
+		if (previous && JSON.stringify(previous) === JSON.stringify(list)) return false;
+		this.applied.set(instanceId, list);
+		return true;
+	}
+
+	appliedPlanetsOf(instanceId: number): string[] | null {
+		const list = this.applied.get(instanceId);
+		return list ? [...list] : null;
+	}
 
 	passengerCarry(): messages.PassengerCarry {
 		const config = this.controller.config as { get(key: string): unknown };
@@ -124,10 +141,7 @@ export class GatewayConfig {
 	private planetsOf(instanceId: number): string[] {
 		const inst = this.controller.instances.get(instanceId);
 		if (!inst || inst.isDeleted) return [];
-		const config = inst.config as { get(key: string): unknown };
-		const settings = planetSettings(config.get("surface_export.planets"), config.get("surface_export.default_planet"),
-			config.get("surface_export.disabled_planets"));
-		return listedPlanets(settings);
+		return this.appliedPlanetsOf(instanceId) ?? [];
 	}
 
 	private resolveTarget(instanceId: number, targetGateway: string): messages.ResolvedGatewayTarget {
@@ -251,8 +265,21 @@ export class GatewayConfig {
 		return this.portals();
 	}
 
-	async handleGetGatewayConfigRequest(request: { instanceId: number }) {
+	async handleGetGatewayConfigRequest(request: { instanceId: number; planets?: string[] }, source?: { id: number }) {
+		if (request.planets !== undefined) {
+			if (!source || source.id !== request.instanceId) throw new Error("Applied planets instance identity mismatch");
+			if (this.recordAppliedPlanets(request.instanceId, request.planets)) this.appliedPlanetsChanged(request.instanceId);
+		}
 		await this.settle();
 		return this.configFor(Number(request.instanceId));
+	}
+
+	private appliedPlanetsChanged(instanceId: number) {
+		this.context.appliedPlanetsChanged?.(instanceId);
+		void this.pushGatewayConfigToAllSources().then(results => {
+			for (const [sourceInstanceId, error] of results) {
+				if (error) this.logger.warn(`Planet refresh after instance ${instanceId} reported its planets failed for instance ${sourceInstanceId}: ${error}`);
+			}
+		}, (err: unknown) => this.logger.warn(`Planet refresh after instance ${instanceId} reported its planets failed: ${getErrorMessage(err)}`));
 	}
 }

@@ -12,34 +12,32 @@ export function selectPlanetNames(buckets: Iterable<Iterable<PrototypeLike>>): s
 	return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-export function selectStarMapPlanets(planets: readonly string[], navigable: readonly string[] | null): string[] {
-	if (!navigable) {
-		return [...planets];
-	}
-	const reachable = new Set(navigable);
-	return planets.filter(name => reachable.has(name));
-}
-
 export function planetList(value: unknown): string[] {
 	return typeof value === "string" ? value.split(",").map(name => name.trim()).filter(Boolean) : [];
 }
 
-export interface PlanetSettings {
-	defaultPlanet: string;
-	disabledPlanets: string[];
-	enabledPlanets: string[];
+export const PLANETS_SETTING = "surface_export.planets";
+export const RETIRED_PLANET_SETTINGS = ["surface_export.default_planet", "surface_export.disabled_planets"] as const;
+
+export function configuredPlanets(value: unknown): string[] {
+	return [...new Set(planetList(value))];
 }
 
-export function planetSettings(planets: unknown, defaultPlanet: unknown, disabledPlanets: unknown): PlanetSettings {
-	const enabledPlanets = [...new Set(planetList(planets))];
-	if (enabledPlanets.length) {
-		return { defaultPlanet: enabledPlanets[0], disabledPlanets: [], enabledPlanets };
-	}
-	return { defaultPlanet: String(defaultPlanet ?? "nauvis").trim(), disabledPlanets: planetList(disabledPlanets), enabledPlanets };
+export function retiredPlanetSettings(config: Record<string, unknown>): string | null {
+	if (configuredPlanets(config[PLANETS_SETTING]).length) return null;
+	const [defaultField, disabledField] = RETIRED_PLANET_SETTINGS;
+	const defaultPlanet = config[defaultField] === undefined ? "nauvis" : String(config[defaultField]).trim();
+	const disabled = planetList(config[disabledField]);
+	if (defaultPlanet === "nauvis" && disabled.length === 0) return null;
+	return `${defaultField} (${JSON.stringify(config[defaultField] ?? "")}) and ${disabledField} (${JSON.stringify(config[disabledField] ?? "")}) `
+		+ `were removed and no longer apply. Set ${PLANETS_SETTING} to the planets this server has, its default planet first, `
+		+ "then restart the instance. Until then the planet policy saved in the game stays in force and its platforms remain protected.";
 }
 
-export function listedPlanets(settings: PlanetSettings): string[] {
-	return settings.enabledPlanets.length ? settings.enabledPlanets : [settings.defaultPlanet];
+export function appliedPlanetList(value: unknown): string[] | null {
+	if (!Array.isArray(value) || value.length === 0) return null;
+	if (!value.every(name => typeof name === "string" && name !== "") || new Set(value).size !== value.length) return null;
+	return [...value] as string[];
 }
 
 export type SpaceConnectionLike = { from?: unknown; to?: unknown };

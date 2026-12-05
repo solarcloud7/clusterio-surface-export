@@ -174,7 +174,7 @@ for (const [label, bytes] of [["unreadable", "not json"], ["duplicate", JSON.str
 		const view = await gateways.handleGetGatewayConfigRequest({ instanceId: 7 });
 		assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME], "no portal opens while the assignment is unknown");
 		assert.deepEqual(view.gateways, [{ gatewayName: ONE_GATE_NAME, targets: [{ instanceId: 9, instanceName: "s9",
-			targetGateway: ONE_GATE_NAME, online: true, address: "", planets: ["nauvis"] }] }], "the Gateway still reaches every other server");
+			targetGateway: ONE_GATE_NAME, online: true, address: "", planets: [] }] }], "the Gateway still reaches every other server");
 		assert.equal(view.ownGatewayName, undefined);
 		const listing = await gateways.handleGetGatewaysRequest({});
 		assert.deepEqual([listing.portals, listing.unassigned], [[], []]);

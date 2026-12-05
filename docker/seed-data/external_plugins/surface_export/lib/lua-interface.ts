@@ -3,6 +3,7 @@ import { normalizeSectionExport, prepareSectionImport } from "./section-codec.js
 import { escapeString } from "@clusterio/lib";
 import type { ExportData, PassengerCarry, PassengerManifestEntry } from "../messages.js";
 import { UploadSessions, type UploadReceipt } from "./upload-session.js";
+import { appliedPlanetList } from "../shared/planets.js";
 import {
 	chunkify,
 	GATEWAY_CONFIG_SINGLE_LIMIT, GATEWAY_CONFIG_CHUNK_SIZE,
@@ -270,17 +271,16 @@ export class LuaInterface {
 		return this.protocolCall<import("../shared/job-status.js").JobStatusBatch>("get_job_status_json", {version: 1, jobs});
 	}
 
-	async configurePlanetPolicy(settings: import("../shared/planets.js").PlanetSettings, instanceName: string, epoch: string) {
-		const {disabledPlanets, defaultPlanet, enabledPlanets} = settings;
-		const request = {version: 1, disabledPlanets, defaultPlanet, enabledPlanets, instanceName, epoch};
-		const result = await this.protocolCall<typeof request & {success: boolean}>("configure_planet_policy_json", request);
-		if (result.success !== true || result.version !== 1 || result.defaultPlanet !== defaultPlanet
-			|| result.instanceName !== instanceName || result.epoch !== epoch
-			|| !result.disabledPlanets || JSON.stringify(Object.values(result.disabledPlanets)) !== JSON.stringify(disabledPlanets)
-			|| !result.enabledPlanets || JSON.stringify(Object.values(result.enabledPlanets)) !== JSON.stringify(enabledPlanets)) {
+	async configurePlanetPolicy(planets: string[], instanceName: string, epoch: string): Promise<string[]> {
+		const request = {version: 2, planets, instanceName, epoch};
+		const result = await this.protocolCall<typeof request & {success: boolean; applied?: unknown}>("configure_planet_policy_json", request);
+		const applied = appliedPlanetList(result.applied);
+		if (result.success !== true || result.version !== 2 || result.instanceName !== instanceName || result.epoch !== epoch
+			|| !result.planets || typeof result.planets !== "object" || JSON.stringify(Object.values(result.planets)) !== JSON.stringify(planets)
+			|| !applied || (planets.length > 0 && applied[0] !== planets[0])) {
 			throw new Error("Planet policy acknowledgement does not match the requested configuration");
 		}
-		return result;
+		return applied;
 	}
 
 	async passengerManifest(jobId: string): Promise<PassengerManifestEntry[]> {

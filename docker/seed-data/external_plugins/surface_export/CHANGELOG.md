@@ -15,6 +15,16 @@ sees; internal refactors are omitted. Pull request numbers refer to
   transfer cleared from a locked platform.
 - The `ImportPlatformFromFileRequest` plugin message is removed. Nothing sent it;
   `/plugin-import-file` keeps importing a platform from a file.
+- The `surface_export.default_planet` and `surface_export.disabled_planets` instance
+  settings are removed; `surface_export.planets` is the only planet setting. An empty
+  list makes every planet available with Nauvis the default. An instance whose list is
+  empty and that still has a stored default other than `nauvis` or a non-empty disabled
+  list keeps its platforms protected and does not finish starting until
+  `surface_export.planets` is set. Update the controller and every host together.
+- Other servers and the web map now see the planets a server's game applied at its last
+  start, not its configuration, so an edited list changes nothing until a restart. A
+  server with an empty list offers every visible planet, so two such servers both have
+  each planet and a trip to one of them waits with "more than one server".
 
 ## 0.13.0-beta.2
 
