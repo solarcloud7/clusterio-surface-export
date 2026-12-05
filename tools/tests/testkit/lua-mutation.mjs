@@ -76,6 +76,13 @@ export function applyOnce(source, find, replace) {
 	return { applied: true, source: parts[0] + replace + parts[1] };
 }
 
+export function mutateCase(root, entry) {
+	const target = insideTree(root, entry.file);
+	const original = existsSync(target) ? readFileSync(target, "utf8") : null;
+	const mutation = original === null ? { applied: false, occurrences: 0 } : applyOnce(original, entry.find, entry.replace);
+	return { target, original, mutation };
+}
+
 export function summarize(results) {
 	const counts = { killed: 0, survived: 0, invalid: 0, notApplied: 0 };
 	for (const result of results) {
@@ -163,9 +170,7 @@ export function luaMutationRun(input, { repo = process.cwd(), log = console.log,
 		}
 		log(`baseline green: ${tests.join(", ")} at ${head.slice(0, 12)}`);
 		for (const entry of cases) {
-			const target = insideTree(root, entry.file);
-			const original = existsSync(target) ? readFileSync(target, "utf8") : null;
-			const mutation = original === null ? { applied: false, occurrences: 0 } : applyOnce(original, entry.find, entry.replace);
+			const { target, original, mutation } = mutateCase(root, entry);
 			const result = { name: entry.name, file: entry.file, tests: entry.tests };
 			if (!mutation.applied) {
 				result.verdict = "NOT APPLIED";
