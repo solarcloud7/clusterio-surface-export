@@ -4,6 +4,14 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- The `belt_cargo_override`, `get_validation_result` and `get_validation_result_json`
+  remote interface functions are removed. Use the `/belt-cargo` command for belt cargo a
+  transfer cleared from a locked platform.
+- The `ImportPlatformFromFileRequest` plugin message is removed. Nothing sent it;
+  `/plugin-import-file` keeps importing a platform from a file.
+
 ## 0.13.0-beta.2
 
 Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.25`
