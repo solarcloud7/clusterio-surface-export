@@ -547,6 +547,71 @@ local function schedule_tick(player, elapsed)
 	if elapsed == 1500 then return storage.captures end
 end
 
+script.on_event(defines.events.on_gui_click, function(event)
+	if not (event.element and event.element.valid and event.element.name == "planet_stops_overlay_button") then return end
+	local player = game.get_player(event.player_index)
+	storage.overlay_clicks = (storage.overlay_clicks or 0) + 1
+	event.element.caption = "Clicked " .. storage.overlay_clicks
+	write("overlay.jsonl", {label = "overlay-clicked", clicks = storage.overlay_clicks, opened_gui_type = player.opened_gui_type,
+		hub_still_opened = player.opened == storage.overlay_ship.hub})
+end)
+
+local function overlay_state(player, label)
+	local frame = player.gui.screen.planet_stops_overlay
+	write("overlay.jsonl", {label = label, opened_gui_type = player.opened_gui_type, hub_still_opened = player.opened == storage.overlay_ship.hub,
+		overlay_present = frame ~= nil, overlay_location = frame and frame.location, clicks = storage.overlay_clicks or 0})
+end
+
+local overlay_steps = {
+	[300] = "capture overlay-over-hub.png 0 0 0",
+	[340] = "click 1238 420 0 0",
+	[420] = "capture overlay-after-click.png 0 0 0",
+	[460] = "drag 700 207 560 150",
+	[560] = "capture overlay-after-drag.png 0 0 0",
+	[600] = "click 1380 420 0 0",
+	[680] = "capture overlay-after-control-click.png 0 0 0",
+}
+
+local function overlay_tick(player, elapsed)
+	local force = player.force
+	if elapsed == 10 then
+		assert(run.width == 1600 and run.height == 1000 and player.display_scale == 1, "the overlay is placed for 1600x1000 at scale 1")
+		local ship = assert(force.create_space_platform{name = "Overlay", planet = "nauvis", starter_pack = "space-platform-starter-pack"})
+		ship.apply_starter_pack()
+		ship.paused = true
+		ship.schedule = {current = 1, records = {{station = "nauvis"}, {station = "gleba"}}}
+		storage.overlay_ship = ship
+		storage.captures = {}
+	elseif elapsed == 200 then
+		assert(player.enter_space_platform(storage.overlay_ship), "the player did not board the platform")
+	elseif elapsed == 220 then
+		player.opened = storage.overlay_ship.hub
+	elseif elapsed == 250 then
+		local frame = player.gui.screen.add{type = "frame", name = "planet_stops_overlay", caption = "Overlay schedule", direction = "vertical"}
+		frame.style.width = 420
+		frame.style.height = 472
+		frame.location = {1028, 228}
+		frame.add{type = "label", caption = "Drawn over the schedule column"}
+		local button = frame.add{type = "button", name = "planet_stops_overlay_button", caption = "Click target"}
+		button.style.height = 300
+		button.style.width = 396
+		frame.bring_to_front()
+		overlay_state(player, "overlay-created")
+	end
+	local request = overlay_steps[elapsed]
+	if request then
+		overlay_state(player, "before " .. request)
+		pointer(request)
+		local name = request:match("^capture (%S+)")
+		if name then storage.captures[#storage.captures + 1] = name end
+	end
+	if elapsed == 740 then
+		overlay_state(player, "end")
+		assert(storage.overlay_clicks == 1, "the control click on the uncovered part of the button was not counted exactly once")
+		return storage.captures
+	end
+end
+
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
 	write("state-events.jsonl", {platform = event.platform.name, old_state = event.old_state, state = state_name(event.platform),
 		location = event.platform.space_location and event.platform.space_location.name})
@@ -565,6 +630,7 @@ script.on_event(defines.events.on_tick, function()
 	elseif run.scenario == "planet-stops-resume" then done = resume_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-starmap" then done = starmap_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-schedule" then done = schedule_tick(player, game.tick - storage.started)
+	elseif run.scenario == "planet-stops-overlay" then done = overlay_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-pathing" then done = pathing_tick(player, game.tick - storage.started) and {"pathing-end.png"}
 	else error("unknown planet-stops scenario " .. tostring(run.scenario)) end
 	if done then
