@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: the running development cluster with both hosts idle (no players, jobs, pauses, locks or earlier replacement); paths under the plugin's module/ of modules the game has loaded and that declare "local <name> = {}"; then "--" and the command to run
+// produces: the checkout's members of those modules installed into each host's loaded module tables while the command runs (at most 10 minutes), then the original members restored and checked; the command's exit code, or 2 when a restore failed
+// does not: change the saves' scripts (the replacement lives only in the running game), load a module the game has not loaded, or run the command when a host fails the idle preflight
 // Run a local integration command with specified checkout Lua module tables temporarily installed.
 // Existing consumers retain the same table identity. Original members are restored and checked in
 // finally; refuses concurrent players, jobs, pauses, locks and an outstanding replacement marker.

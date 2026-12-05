@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: a built plugin dist/node (lib/timing.js) and a copy of the transaction-log store as a JSON array; arguments <store.json> <report.json>
+// produces: a JSON report of the largest verified Lua stage execution time per owner and stage, kept apart as single intervals, accumulated stages and debug batches, with each maximum's witness operation and every unavailable reading with its reason; the top ten per group on stdout
+// does not: read the cluster or start transfers, benchmark current code (the store is a retained history across deployments and fixtures), convert ticks to milliseconds, or sum the separate groups
 // Offline analysis: never starts transfers or changes the running cluster.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

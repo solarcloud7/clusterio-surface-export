@@ -1,4 +1,12 @@
 #Requires -Version 7.3
+# requires: node and the gateway mod source in docker/seed-data/mods-src/surfexp_gateways, with a new info.json version for
+#           changed content; client sync needs Factorio user data under $env:APPDATA; -Upload needs the checkout that runs
+#           the development cluster and its running containers
+# produces: the mod ZIP in docker/seed-data/mods via pack-gateway-mod.mjs; unless -SkipClientSync, that version synced to
+#           the local Factorio client and enabled in its mod-list.json (backed up first); with -Upload, the mod uploaded,
+#           added to -ModPack (default "Space Age 2.0") and the hosts restarted
+# does not: stop the build or upload when client sync fails (it warns), delete other client copies without
+#           -PruneOldClientVersions, or confirm that the restarted games loaded the mod (it prints the RCON check to run)
 
 param(
 	[switch]$Upload,

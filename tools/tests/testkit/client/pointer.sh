@@ -1,3 +1,6 @@
+# requires: the testkit client container's X display with xdotool, xwd and netpbm, and numbered request files pointer-request-<n>.txt ("drag x1 y1 x2 y2", "click x y" or "capture <name>") in /work/user/script-output
+# produces: each request's pointer drag, click or root-window PNG capture in order, logged to pointer.log
+# does not: skip a missing request number (it waits for each in turn), accept capture names outside [A-Za-z0-9_.-], or continue after an unknown request (it exits)
 set -eu
 output=/work/user/script-output
 log="$output/pointer.log"

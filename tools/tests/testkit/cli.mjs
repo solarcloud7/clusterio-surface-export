@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: a subcommand (check, inspect, probe, blackbox, log, api, mutation, coverage or client) and its arguments; inspect, probe, log without --from-file, check --live and coverage --live need the running development cluster; mutation --lua needs Docker and committed sources
+// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve
+// does not: prove that a field present in an export payload survives restoration, count skipped anchor checks as passed, or choose between several matching debug dumps without --newest
 import { readFileSync } from "node:fs";
 import { testkit } from "./index.mjs";
 import { probeProperty } from "./live-probe.mjs";

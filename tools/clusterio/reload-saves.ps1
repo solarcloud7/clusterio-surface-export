@@ -1,3 +1,10 @@
+# requires: the checkout that runs the development cluster, exactly two running instances with save patching and auto-start
+#           enabled, and the controller and both host containers
+# produces: a predeploy-<stamp> save on each instance and a world snapshot in ci-artifacts, both instances stopped, the web
+#           bundle synced and the hosts restarted, then a census and player comparison with the snapshot and a check that
+#           the new Lua build loaded
+# does not: delete or replace saves, run with any other number of running instances, or roll back after a failed check
+#           (it stops and keeps the backups)
 # Internal implementation for deploy.ps1 -KeepSaves. Never deletes or replaces saves.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../shared/cluster-utils.ps1"

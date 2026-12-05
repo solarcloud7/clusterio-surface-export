@@ -1,3 +1,10 @@
+# requires: Docker and the development cluster's running instances on -Hosts (default 1 and 2); throwaway name prefixes
+#           from tools/shared/test-surface-prefixes.json unless -Prefixes is given
+# produces: each host's platforms classed PROTECTED, THROWAWAY or UNKNOWN, and removal of throwaway platforms (UNKNOWN ones
+#           too with -IncludeUnknown) and of plain surfaces and player-force logistic groups whose names start with a
+#           throwaway prefix; -DryRun lists what would be removed and changes nothing
+# does not: touch protected fixtures, remove a locked platform or one with a destination hold or active job (the host's
+#           sweep stops with an error), or remove a platform that has no surface (it clears on save reload)
 [CmdletBinding()]
 param(
     [int[]]$Hosts = @(1, 2),

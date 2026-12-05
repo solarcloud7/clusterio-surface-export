@@ -1,3 +1,10 @@
+# requires: Docker; each -Test path listed as a lua5.2 command in .github/workflows/ci.yml (by default all of them;
+#           -List prints them)
+# produces: an image built from tools/clusterio/lua-tests.Dockerfile alone, each test run in a network-less read-only
+#           container with only its files mounted, logs and result.json in ci-artifacts/lua-tests-<id>, and exit 1 on a
+#           failed test
+# does not: run a test absent from ci.yml, continue after the first failing test, or check Factorio sandbox or API
+#           compatibility (that needs the pinned engine)
 param(
     [string[]]$Test = @(),
     [switch]$List

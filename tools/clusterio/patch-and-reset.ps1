@@ -1,3 +1,11 @@
+# requires: the checkout that runs the development cluster with its controller and host containers running, and the seed
+#           saves under /clusterio/seed-data; without -LuaOnly, build-plugin.ps1's requirements
+# produces: a bumped plugin version (unless -SkipIncrement), a rebuilt dist (skipped by -LuaOnly when dist is fresh), a
+#           rescue save of each running instance, archived source-retirement journals, the seed saves uploaded under new
+#           names, restarted containers, both instances' factorio.settings replaced (auto_pause off, 10-minute autosaves
+#           in 5 slots) and started on those saves, and a boot and readiness check; -Help prints the full sequence
+# does not: delete saves, autosaves, backups or journals, keep the running worlds (deploy.ps1 -KeepSaves does), or run
+#           -LuaOnly over a dist older than its build inputs
 param(
     [switch]$Help = $false,
     [switch]$LuaOnly = $false,

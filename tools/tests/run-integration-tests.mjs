@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: the running development cluster passing tools/tests/cluster-readiness.mjs, pwsh when a selected suite is a run-tests.ps1, and each suite's own dependencies; --only and --skip take regular expressions, --list shows the selection
+// produces: each tests/integration/<suite>/run-tests.mjs or .ps1 run in turn from the repository root, a pass, skip, fail or interrupted summary, and exit 1 on a failure, interruption, suite left unrun or disallowed skip; exit 3 when readiness fails before any suite
+// does not: run suites in parallel, clean up after an interrupted suite (it stops and reports its state unverified), or count a skip without a written reason as a skip
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
