@@ -83,9 +83,11 @@ const GOOD = {
 	list: LIST,
 	configs: { 101: config({ name: "Home", id: 101, planets: "nauvis, gleba" }), 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora,aquilo" }) },
 	games: {
-		101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home", requested: ["nauvis", "gleba"] }),
+		101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home", requested: ["nauvis", "gleba"] }, {},
+			{ targets: [{ ...OTHER, planets: ["vulcanus", "aquilo", "fulgora"] }] }),
 		202: game({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"], instance_name: "Other", requested: ["vulcanus", "fulgora", "aquilo"] }, {},
-			{ servers: { gleba: [{ id: 101, name: "Home", online: true }], nauvis: [{ id: 101, name: "Home", online: true }] } }),
+			{ servers: { gleba: [{ id: 101, name: "Home", online: true }], nauvis: [{ id: 101, name: "Home", online: true }] },
+				targets: [{ id: 101, name: "Home", online: true, planets: ["nauvis", "gleba"] }] }),
 	},
 };
 
@@ -171,7 +173,7 @@ test("a game's planets, policy and Gateway targets come from its planet director
 		technologies: [{ name: "planet-discovery-vulcanus", researched: true }], priorUnlocked: null });
 	assert.deepEqual(home.planets.find(planet => planet.name === "nauvis"), { name: "nauvis", hidden: false, here: true, unlocked: true, default: true,
 		status: "here", target: null, reason: null, otherServers: [], research: "no technology", technologies: [], priorUnlocked: null });
-	assert.deepEqual(home.directory, [{ instanceName: "Other", instanceId: 202, online: true, planets: ["vulcanus"] }]);
+	assert.deepEqual(home.directory, [{ instanceName: "Other", instanceId: 202, online: true, planets: ["vulcanus", "aquilo", "fulgora"] }]);
 	assert.deepEqual(home.installedTargets, [{ instanceName: "Other", instanceId: 202, online: true, planets: ["vulcanus"] }]);
 	const third = { id: 303, name: "Third", online: false };
 	const shared = normalizeGame(game({ default_planet: "nauvis", disabled: ["fulgora", "vulcanus"] }, {}, { servers: { vulcanus: [OTHER], fulgora: [third, OTHER] },
@@ -209,12 +211,13 @@ test("a consistent cluster exits 0, addresses games by id and carries no other s
 	const home = report.instances[0].game;
 	assert.equal(home.planets.find(planet => planet.name === "nauvis").status, "here");
 	assert.equal(home.planets.find(planet => planet.name === "vulcanus").target, "Other");
-	assert.deepEqual(home.directory, [{ instanceName: "Other", instanceId: 202, online: true, planets: ["vulcanus"] }]);
+	assert.deepEqual(home.directory, [{ instanceName: "Other", instanceId: 202, online: true, planets: ["vulcanus", "aquilo", "fulgora"] }]);
+	assert.deepEqual(report.summary.servers, [], "each game received the list the other applied");
 	const text = await runMain([], GOOD);
 	assert.match(text.out, /\n {4}vulcanus: locked, unavailable here, routed to Other; other servers: Other \(202\); researched \(planet-discovery-vulcanus researched\)\n/);
 	assert.match(text.out, /\n {4}nauvis: unlocked, here; no technology unlocks this planet\n/);
 	assert.match(text.out, /\n {4}aquilo: locked, unavailable here, nowhere \(no server has this planet\); researched \(planet-discovery-aquilo researched\)\n/);
-	assert.match(text.out, /\n {2}Gateway directory: 1 target\n {2}Gateway -> Other \(202\) online: vulcanus\n/);
+	assert.match(text.out, /\n {2}Gateway directory: 1 target\n {2}Gateway -> Other \(202\) online: vulcanus, aquilo, fulgora\n/);
 	assert.match(text.out, /\n {2}applied policy: default nauvis, unavailable aquilo, fulgora, vulcanus; applied list nauvis, gleba from nauvis,gleba\n/);
 	assert.match(text.out, /\n {2}configured: planets "nauvis, gleba" -> nauvis, gleba\n/);
 });
@@ -235,8 +238,8 @@ test("instances sharing a name are each paired with their own configuration and 
 test("a planet no server's game applied, or several did, is flagged and exits 3", async () => {
 	const fake = { ...GOOD, configs: { 101: config({ name: "Home", id: 101, planets: "nauvis,vulcanus" }), 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora" }) },
 		games: {
-			101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba"], requested: ["nauvis", "vulcanus"] }),
-			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "gleba", "nauvis"], requested: ["vulcanus", "fulgora"] }),
+			101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba"], requested: ["nauvis", "vulcanus"] }, {}, { targets: null }),
+			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "gleba", "nauvis"], requested: ["vulcanus", "fulgora"] }, {}, { targets: null }),
 		} };
 	const result = await runMain([], fake);
 	assert.equal(result.code, EXIT_FLAGGED);
@@ -281,6 +284,28 @@ test("a configuration edited but not restarted is flagged against the list the g
 	const summary = summarize([stale, { name: "Off", configured: ["gleba"], loadPlugin: false }]);
 	assert.equal(summary.flagged, true);
 	assert.deepEqual(summary.servers, [{ name: "Home", differences: policyDifferences(stale) }]);
+});
+
+test("the planets other games received for a server are compared with what its game applied", async () => {
+	const received = planets => ({ ...GOOD, games: { ...GOOD.games,
+		101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home", requested: ["nauvis", "gleba"] }, {},
+			{ targets: [{ ...OTHER, planets }] }) } });
+	const unreported = await runMain([], received([]));
+	assert.equal(unreported.code, EXIT_FLAGGED);
+	assert.match(unreported.out, /FLAG: Other: Home received no planets for it: it has not reported its planets since the controller started\n/);
+	const stale = await runMain([], received(["vulcanus"]));
+	assert.equal(stale.code, EXIT_FLAGGED);
+	assert.match(stale.out, /FLAG: Other: Home received vulcanus for it, but its game applied vulcanus,aquilo,fulgora\n/);
+	const reordered = await runMain(["--json"], received(["aquilo", "vulcanus", "fulgora"]));
+	assert.deepEqual(JSON.parse(reordered.out).summary.servers, [{ name: "Other",
+		differences: ["Home received aquilo,vulcanus,fulgora for it, but its game applied vulcanus,aquilo,fulgora"] }], "the default comes first, so order counts");
+	const unlisted = await runMain([], { ...GOOD, games: { ...GOOD.games, 101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"],
+		instance_name: "Home", requested: ["nauvis", "gleba"] }, {}, { targets: [{ id: 202, name: "Other", online: true }] }) } });
+	assert.equal(unlisted.code, 0, "a target without a planets field is from an older build and is not compared");
+	const older = await runMain([], { ...GOOD, games: { ...GOOD.games, 202: game({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"], instance_name: "Other",
+		requested: ["vulcanus", "fulgora", "aquilo"] }, { directory: JSON.stringify({ ...JSON.parse(directory({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"],
+		instance_name: "Other", requested: ["vulcanus", "fulgora", "aquilo"] }, { targets: [{ id: 101, name: "Home", online: true, planets: ["nauvis", "gleba"] }] })), applied_planets: undefined }) }) } });
+	assert.doesNotMatch(older.out, /FLAG: Other: Home received/, "a game that reports no applied list is not compared");
 });
 
 test("a server whose plugin is not loaded offers no planet", () => {

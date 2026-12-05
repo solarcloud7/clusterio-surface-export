@@ -107,6 +107,7 @@ export class ControllerPlugin {
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	pendingTransfersLoadError: string | null = null;
 	startingInstances = new Set<number>();
+	private planetReportWarned?: Set<number>;
 	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
 	lineageRegistry!: LineageRegistry;
 	resolver!: LineageResolver;
@@ -323,12 +324,22 @@ export class ControllerPlugin {
 		if (request.planets !== undefined && this.gatewayConfig?.recordAppliedPlanets(request.instanceId, request.planets)) {
 			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		}
+		if (request.planets === undefined) this.unreportedPlanets(request.instanceId);
 		this.recoveryReservations.delete(request.instanceId);
 		this.startingInstances?.delete(request.instanceId);
 		this.clusterPause?.onRecoveryFinished(request.instanceId);
 		this.clusterPauseHoldsChanged();
 		this.refreshGatewaysAfterRecovery(request.instanceId);
 		return session;
+	}
+
+	private unreportedPlanets(instanceId: number) {
+		if (this.gatewayConfig?.forgetAppliedPlanets(instanceId)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
+		const warned = this.planetReportWarned ??= new Set();
+		if (warned.has(instanceId)) return;
+		warned.add(instanceId);
+		this.logger.warn(`Instance ${instanceId} finished startup without reporting its planets, so other servers see no planets on it. `
+			+ "Its host runs an older Surface Export; update every host to the controller's version.");
 	}
 
 	async handleLineageClassifyRequest(request: messages.LineageClassifyRequest, source?: { id: number }) {

@@ -34,8 +34,13 @@ export function retiredPlanetSettings(config: Record<string, unknown>): string |
 		+ "then restart the instance. Until then the planet policy saved in the game stays in force and its platforms remain protected.";
 }
 
+export const MAX_APPLIED_PLANETS = 1000;
+export const APPLIED_PLANETS_SCHEMA = {
+	type: "array", minItems: 1, maxItems: MAX_APPLIED_PLANETS, uniqueItems: true, items: { type: "string", minLength: 1 },
+} as const;
+
 export function appliedPlanetList(value: unknown): string[] | null {
-	if (!Array.isArray(value) || value.length === 0) return null;
+	if (!Array.isArray(value) || value.length === 0 || value.length > MAX_APPLIED_PLANETS) return null;
 	if (!value.every(name => typeof name === "string" && name !== "") || new Set(value).size !== value.length) return null;
 	return [...value] as string[];
 }

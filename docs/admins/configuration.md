@@ -67,14 +67,17 @@ Set `planets` in that instance's Clusterio configuration, then restart it. For
 example, `fulgora` makes a Fulgora instance and `gleba,aquilo` an instance with
 both, whose default planet is Gleba. Every planet that is not listed is unavailable,
 including a planet from a mod added later. A planet the mod itself hides, such as
-the Maraxsis trench, is left as it is. Names must match installed planets; invalid
+the Maraxsis trench, is left as it is; other servers see it on this server only when
+it is the default planet. Names must match installed planets; invalid
 configuration prevents startup recovery from releasing platforms.
 
 While `planets` is empty every planet is available and Nauvis is the default.
 The older `default_planet` and `disabled_planets` settings were removed. An instance
 whose `planets` is empty and that still has a stored `default_planet` other than
 `nauvis` or a non-empty `disabled_planets` keeps startup recovery closed until
-`planets` is set.
+`planets` is set. Such a stored value cannot be cleared with the supported tools: the
+web interface does not show a removed setting and `clusterioctl` refuses to set it.
+That instance must list its planets explicitly and cannot use an empty list again.
 
 The checked planet-policy exchange runs before the startup recovery gate opens;
 it is separate from `configure.lua`. These are runtime restrictions, so instances
@@ -86,13 +89,16 @@ Prototypes, surfaces, factories and schedule stops are left as they are. A platf
 whose next stop is an unavailable planet goes there through the Gateway when exactly
 one other server has that planet, that server is online and the force has researched
 the planet on this server. A server has the planets its game applied at its last
-start, as it reported them to the controller; a server that has not reported since
-the controller started has none. If the other server has not researched the planet, the platform
+start, as it reported them to the controller. After a controller restart a server
+has none until it reconnects and reports them again; the web map shows it as not
+reported. If the other server has not researched the planet, the platform
 transfers and then waits at that server's Gateway with an alert saying so. Otherwise
 the platform waits on this server with a map alert giving the reason; see
 [travel through an in-game gateway](../users/transfers.md#travel-through-an-in-game-gateway).
 An edited planet setting changes nothing, here or on other servers, until the
-instance restarts and its game applies it.
+instance restarts and its game applies it. A platform already on its way to a server
+that restarts without the planet it is heading for is held at that server's Gateway
+with an alert naming the planet until someone edits its schedule and unpauses it.
 
 Players on an unavailable planetary surface are moved near 0,0 on the default
 planet. Occupants of valid platforms remain aboard. New players use the default

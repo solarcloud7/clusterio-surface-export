@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances whose surface_export module has the get_planet_directory_json remote, and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: per instance, its configured surface_export.planets as the plugin parses it, and any stored value of the retired default_planet and disabled_planets settings that would stop its startup; for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied planet list the game reports to the controller, the list it was applied from, the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers whose game applied it, flagged when none or several do, and each server with the plugin loaded flagged when the list its game applied the policy from differs from its configuration (edited but not restarted), the policy was applied by an older build that recorded no list, it applied none, its policy names another instance, it lacks a configured planet, or a retired setting stops its startup; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
-// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status and of the applied list), print or keep any instance setting other than instance.name, surface_export.load_plugin, surface_export.planets and the two retired planet settings, read instances at the same instant, see what the controller advertises for a server whose game was not read, decide whether a flagged planet matters (a planet no schedule stops at can be offered by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
+// produces: per instance, its configured surface_export.planets as the plugin parses it, and any stored value of the retired default_planet and disabled_planets settings that would stop its startup; for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied planet list the game reports to the controller, the list it was applied from, the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers whose game applied it, flagged when none or several do, and each server with the plugin loaded flagged when the list its game applied the policy from differs from its configuration (edited but not restarted), the policy was applied by an older build that recorded no list, it applied none, its policy names another instance, it lacks a configured planet, or a retired setting stops its startup, and each running server whose planets, as the controller advertised them in the Gateway directory another read game received, differ from what its own game applied or are empty because it has not reported since the controller started; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
+// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status and of the applied list), print or keep any instance setting other than instance.name, surface_export.load_plugin, surface_export.planets and the two retired planet settings, read instances at the same instant, read the controller's own record (it compares what other games last received, which can lag behind a failed push), compare a server no other read game lists as a target, see what the controller advertises for a server whose game was not read, decide whether a flagged planet matters (a planet no schedule stops at can be offered by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
 import { appliedPlanetList, configuredPlanets, PLANETS_SETTING, RETIRED_PLANET_SETTINGS, retiredPlanetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
@@ -19,7 +19,8 @@ const USAGE = `usage: node tools/surface-export/planet-directory.mjs [--cluster 
 
 Reads each instance's planet setting and, for a running instance, what its game applied and holds.
 Exit 0 when everything was read and nothing is flagged; ${EXIT_FLAGGED} when everything was read and a planet is
-offered by no server or by several, or a server's game applied something other than its configuration;
+offered by no server or by several, a server's game applied something other than its configuration, or the
+planets other games received for a server differ from what its game applied or are empty because it has not reported;
 1 when an instance's configuration or game could not be read; 2 for usage.`;
 
 export function parseArgs(argv) {
@@ -202,6 +203,23 @@ export function policyDifferences(entry) {
 	return differences;
 }
 
+export function advertisedDifferences(entry, instances) {
+	const applied = entry.game?.policy?.applied;
+	if (!applied || entry.loadPlugin === false || entry.id === null) return [];
+	const differences = [];
+	for (const other of instances) {
+		if (other === entry || !Array.isArray(other.game?.directory)) continue;
+		const target = other.game.directory.find(candidate => String(candidate.instanceId) === String(entry.id));
+		if (!target || target.planets === null) continue;
+		if (target.planets.length === 0) {
+			differences.push(`${other.name} received no planets for it: it has not reported its planets since the controller started`);
+		} else if (target.planets.join(",") !== applied.join(",")) {
+			differences.push(`${other.name} received ${target.planets.join(",")} for it, but its game applied ${applied.join(",")}`);
+		}
+	}
+	return differences;
+}
+
 export function summarize(instances) {
 	const counts = new Map();
 	for (const entry of instances) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
@@ -216,7 +234,8 @@ export function summarize(instances) {
 		const flag = offeredBy.length === 0 ? "offered by no server" : offeredBy.length > 1 ? "offered by more than one server" : null;
 		return { name, offeredBy, flag };
 	});
-	const serverFlags = instances.map(entry => ({ name: label(entry), differences: policyDifferences(entry) })).filter(entry => entry.differences.length);
+	const serverFlags = instances.map(entry => ({ name: label(entry), differences: [...policyDifferences(entry), ...advertisedDifferences(entry, instances)] }))
+		.filter(entry => entry.differences.length);
 	return { planets, servers: serverFlags, flagged: planets.some(planet => planet.flag) || serverFlags.length > 0 };
 }
 

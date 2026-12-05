@@ -62,6 +62,13 @@ test("gateway nodes carry each server's applied planets and portal colour, and n
 	assert.equal(graph.activePlanets, undefined, "the web map derives no planet list of its own");
 });
 
+test("a server card tells a server that has not reported apart from one that reported no planets", () => {
+	assert.match(graph.planetFooterNote(null).text, /not reported/);
+	assert.match(graph.planetFooterNote(undefined).title, /since the controller started/);
+	assert.equal(graph.planetFooterNote([]).text, "no planets");
+	assert.equal(graph.planetFooterNote(["gleba"]), null, "a reported list is drawn as icons");
+});
+
 test("a platform heading for a coloured portal is traffic to the server holding that colour", () => {
 	const portal = slot => ({ slot, colour: ["blue", "green", "orange", "purple"][slot - 1], label: "" });
 	const tree = { hosts: [{ hostId: 1, hostName: "host", connected: true, instances: [

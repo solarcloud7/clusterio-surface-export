@@ -49,13 +49,22 @@ test("save restoration requires available recovery authority and reserves startu
 	plugin.activeTransfers.clear();
 	assert.equal((await begin("d")).allowAdoption, true);
 	let pushes = 0;
-	plugin.gatewayConfig = { pushGatewayConfigToAllSources: async () => { pushes += 1; return new Map(); } };
+	const warnings = [];
+	const forgotten = [];
+	let held = false;
+	plugin.logger = { warn: message => warnings.push(message), info() {}, error() {}, verbose() {} };
+	plugin.subscriptions = { queueTreeBroadcast() {} };
+	plugin.gatewayConfig = { pushGatewayConfigToAllSources: async () => { pushes += 1; return new Map(); },
+		forgetAppliedPlanets: id => { forgotten.push(id); const had = held; held = false; return had; } };
 	await assert.rejects(plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "c", action: "finish"}, {id: 1}), /session changed/);
 	assert.throws(() => plugin.requireRecoveryReady(1), /reconciling/);
 	assert.equal(pushes, 0, "a refused finish must not advertise the server as online");
 	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "d", action: "finish"}, {id: 1});
 	assert.doesNotThrow(() => plugin.requireRecoveryReady(1));
 	assert.equal(pushes, 1, "finishing recovery re-pushes gateway config, so other servers stop seeing this one as offline");
+	assert.deepEqual(forgotten, [1], "a finish without planets leaves the server unreported");
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /Instance 1 finished startup without reporting its planets.*older Surface Export/);
 	const recorded = [];
 	let broadcasts = 0;
 	plugin.subscriptions = { queueTreeBroadcast: () => { broadcasts += 1; } };
@@ -76,8 +85,12 @@ test("save restoration requires available recovery authority and reserves startu
 	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "f", action: "finish", planets: ["gleba"]}, {id: 1});
 	assert.equal(broadcasts, 1, "an unchanged applied list does not redraw the tree");
 	assert.equal((await begin("g")).allowAdoption, true);
+	held = true;
 	await plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "g", action: "finish"}, {id: 1});
 	assert.equal(recorded.length, 2, "a finish without planets records nothing");
+	assert.deepEqual(forgotten, [1, 1], "an older host's finish forgets the list a newer build reported earlier");
+	assert.equal(broadcasts, 2, "forgetting a reported list redraws the tree");
+	assert.equal(warnings.length, 1, "the older-host warning is logged once per instance");
 });
 
 test("canonical transfer id helpers qualify by numeric source instance and parse by first colon", () => {

@@ -172,6 +172,17 @@ export interface TrafficRouteModel {
 	platforms: Array<{ platformIndex: number; platformName: string }>;
 }
 
+export type PlanetFooterNote = { text: string; title: string };
+
+export function planetFooterNote(planets: readonly string[] | null | undefined): PlanetFooterNote | null {
+	if (planets === null || planets === undefined) {
+		return { text: "planets not reported",
+			title: "This server has not reported its planets since the controller started, so other servers see no planets on it" };
+	}
+	if (planets.length === 0) return { text: "no planets", title: "This server reported no planets" };
+	return null;
+}
+
 export function portalHolders(instances: readonly InstanceLike[]): Map<number, number> {
 	const holders = new Map<number, number>();
 	for (const instance of instances) {

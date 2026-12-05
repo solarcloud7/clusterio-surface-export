@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {InstancePlugin} = require("../dist/node/instance.js");
+const {InstancePlugin, PLANET_REPORT_RETRY_MS, PLANET_REPORT_MAX_RETRY_MS} = require("../dist/node/instance.js");
 const messages = require("../dist/node/messages.js");
 const {protectedSourceIndexes} = require("../dist/node/shared/recovery.js");
 
@@ -231,35 +231,108 @@ test("presence is answered only by a ready instance", async () => {
 	assert.deepEqual(reply.lineages, [{lineage: "lineage:e:1", present: true}]);
 });
 
-test("a gateway pull reports the applied planets only while recovery is ready, a new controller session pulls again, and stopping forgets them", async () => {
+function reporter({fail = () => false} = {}) {
 	const plugin = Object.create(InstancePlugin.prototype);
-	const sent = [];
-	const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
-	plugin.logger = {info() {}, warn() {}, error() {}};
+	const sent = [], warnings = [];
+	plugin.logger = {info() {}, warn: message => warnings.push(message), error() {}};
 	plugin.lua = {uploads: {stop() {}}};
-	plugin.instance = {id: 1, sendTo: async (_target, request) => { sent.push(request); return {gateways: []}; }};
+	plugin.instance = {id: 1, sendTo: async (_target, request) => {
+		sent.push(request);
+		if (fail()) throw new Error("controller not ready");
+		return {gateways: []};
+	}};
 	plugin.applyGatewaysToLua = async () => ({gateways: 0});
-	plugin.appliedPlanets = ["gleba", "aquilo"];
-	plugin.recoveryStatus = {state: "reconciling"};
+	plugin.appliedPlanets = null;
+	plugin.planetReportTimer = null;
+	plugin.planetReportFailures = 0;
+	plugin.planetReportGeneration = 0;
+	return {plugin, sent, warnings};
+}
+
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+test("a gateway pull carries the applied planets once the controller accepted them, also after the server is blocked", async () => {
+	const {plugin, sent} = reporter();
 	await plugin.sendGatewayConfigToLua();
-	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({instanceId: 1}), "nothing is reported before recovery finishes");
-	plugin.recoveryStatus.state = "ready";
+	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({instanceId: 1}), "nothing is reported before the controller accepted a list");
+	plugin.appliedPlanets = ["gleba", "aquilo"];
+	plugin.recoveryStatus = {state: "blocked"};
 	await plugin.sendGatewayConfigToLua();
 	assert.ok(sent.at(-1) instanceof messages.GetGatewayConfigRequest);
-	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({instanceId: 1, planets: ["gleba", "aquilo"]}));
+	assert.equal(JSON.stringify(sent.at(-1)), JSON.stringify({instanceId: 1, planets: ["gleba", "aquilo"]}),
+		"a server blocked after it went online still runs the policy its game applied");
+});
+
+test("a controller finish that fails keeps the applied list unreported", async () => {
+	const {plugin} = harness();
+	const send = plugin.instance.sendTo;
+	plugin.instance.sendTo = async (target, request) => {
+		if (request.action === "finish") throw new Error("Session Closed");
+		return send(target, request);
+	};
+	await assert.rejects(plugin.reconcileSourceRetirements("boot"), /Session Closed/);
+	assert.equal(plugin.appliedPlanets, undefined, "a list the controller never accepted is not reported later");
+});
+
+test("after a new controller session the applied planets are reported until a report succeeds, with a doubling delay capped at five minutes", async t => {
+	t.mock.timers.enable({apis: ["setTimeout"]});
+	let failing = 3;
+	const {plugin, sent, warnings} = reporter({fail: () => failing-- > 0});
+	plugin.appliedPlanets = ["gleba"];
 	for (const event of ["resume", "drop", "close"]) plugin.onControllerConnectionEvent(event);
 	await settle();
-	assert.equal(sent.length, 2, "a resumed session keeps the controller's record");
+	assert.equal(sent.length, 0, "a resumed session keeps the controller's record");
 	plugin.onControllerConnectionEvent("connect");
 	await settle();
-	assert.equal(sent.length, 3, "a new controller session hears the applied planets again");
-	assert.deepEqual(sent.at(-1).planets, ["gleba", "aquilo"]);
+	assert.deepEqual(sent.map(request => request.planets), [["gleba"]]);
+	const advance = async ms => { t.mock.timers.tick(ms); await settle(); };
+	await advance(PLANET_REPORT_RETRY_MS - 1);
+	assert.equal(sent.length, 1);
+	await advance(1);
+	assert.equal(sent.length, 2, "first retry after 10 s");
+	await advance(2 * PLANET_REPORT_RETRY_MS - 1);
+	assert.equal(sent.length, 2);
+	await advance(1);
+	assert.equal(sent.length, 3, "second retry after 20 s");
+	await advance(4 * PLANET_REPORT_RETRY_MS);
+	assert.equal(sent.length, 4, "third retry after 40 s succeeds");
+	assert.equal(warnings.length, 3);
+	assert.match(warnings[2], /attempt 3\); other servers see no planets here until it succeeds\. Retrying in 40s: controller not ready/);
+	await advance(10 * PLANET_REPORT_MAX_RETRY_MS);
+	assert.equal(sent.length, 4, "a successful report stops the retries");
+
+	failing = Infinity;
+	plugin.onControllerConnectionEvent("connect");
+	await settle();
+	const delays = [10, 20, 40, 80, 160, 300, 300].map(seconds => seconds * 1000);
+	for (const delayMs of delays) {
+		const before = sent.length;
+		await advance(delayMs - 1);
+		assert.equal(sent.length, before, `no retry before ${delayMs} ms`);
+		await advance(1);
+		assert.equal(sent.length, before + 1, `a retry after ${delayMs} ms`);
+	}
+	assert.equal(PLANET_REPORT_MAX_RETRY_MS, 300_000);
+	plugin.onControllerConnectionEvent("connect");
+	await settle();
+	const restarted = sent.length;
+	await advance(PLANET_REPORT_RETRY_MS);
+	assert.equal(sent.length, restarted + 1, "a new session restarts the loop instead of running a second one");
+	await advance(PLANET_REPORT_MAX_RETRY_MS);
+	assert.equal(sent.length, restarted + 2);
+
 	await plugin.onStop();
 	assert.equal(plugin.appliedPlanets, null);
+	const stopped = sent.length;
+	await advance(10 * PLANET_REPORT_MAX_RETRY_MS);
 	plugin.onControllerConnectionEvent("connect");
 	await settle();
-	assert.equal(sent.length, 3, "a stopped instance reports nothing");
+	assert.equal(sent.length, stopped, "a stopped instance reports nothing and retries nothing");
 	plugin.appliedPlanets = ["gleba"];
+	plugin.onControllerConnectionEvent("connect");
+	await settle();
 	plugin.onExit();
+	await advance(10 * PLANET_REPORT_MAX_RETRY_MS);
 	assert.equal(plugin.appliedPlanets, null, "an abrupt exit forgets the applied planets too");
+	assert.equal(sent.length, stopped + 1, "and cancels the pending retry");
 });

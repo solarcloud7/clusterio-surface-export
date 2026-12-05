@@ -30,6 +30,10 @@ export class GatewayConfig {
 		return true;
 	}
 
+	forgetAppliedPlanets(instanceId: number): boolean {
+		return this.applied.delete(instanceId);
+	}
+
 	appliedPlanetsOf(instanceId: number): string[] | null {
 		const list = this.applied.get(instanceId);
 		return list ? [...list] : null;

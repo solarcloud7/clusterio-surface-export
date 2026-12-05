@@ -39,6 +39,7 @@ export {
 	ONE_GATE_NAMES,
 } from "./shared/dto.js";
 import type { TimingRecord, OperationTiming } from "./shared/timing.js";
+import { APPLIED_PLANETS_SCHEMA as SHARED_APPLIED_PLANETS_SCHEMA } from "./shared/planets.js";
 const PLUGIN_NAME = "surface_export";
 
 export class OperationTimingEvent {
@@ -141,7 +142,7 @@ export class ExportPlatformRequest {
 	};
 }
 
-const APPLIED_PLANETS_SCHEMA: JsonSchema = { type: "array", minItems: 1, maxItems: 1000, uniqueItems: true, items: { type: "string", minLength: 1 } };
+const APPLIED_PLANETS_SCHEMA = SHARED_APPLIED_PLANETS_SCHEMA as unknown as JsonSchema;
 
 export class RecoveryPolicyRequest {
 	declare ["constructor"]: typeof RecoveryPolicyRequest;

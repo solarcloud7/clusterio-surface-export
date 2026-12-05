@@ -17,6 +17,9 @@ import { isGeneration, isLineage } from "./lib/lineage-registry.js";
 import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
 import { configuredPlanets, retiredPlanetSettings } from "./shared/planets.js";
 
+export const PLANET_REPORT_RETRY_MS = 10_000;
+export const PLANET_REPORT_MAX_RETRY_MS = 300_000;
+
 type PermissiveLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
 	sendTo(dst: "controller", message: unknown): Promise<messages.SimpleResponse & { transferId?: string; safeToUnlockSource?: boolean }>;
@@ -57,6 +60,9 @@ export class InstancePlugin {
 	private timingEpoch = randomUUID();
 	private recoveryStatus?: InstanceRecoveryStatus;
 	private appliedPlanets: string[] | null = null;
+	private planetReportTimer: ReturnType<typeof setTimeout> | null = null;
+	private planetReportFailures = 0;
+	private planetReportGeneration = 0;
 	private async withTiming<T>(jobId: string, exportId: string | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
 		const clock = new TimingClock(jobId, "instance", record => {
 			record.instanceId = this.i.id;
@@ -146,6 +152,7 @@ export class InstancePlugin {
 	}
 
 	async onStart() {
+		this.forgetAppliedPlanets();
 		this.appliedDebugMode = false;
 		this.appliedAutoPause = await this.readAppliedAutoPause();
 		void this.warnIfFrozen();
@@ -230,10 +237,10 @@ export class InstancePlugin {
 		if (retired) throw new Error(retired);
 		const applied = await this.lua.configurePlanetPolicy(configuredPlanets(this.cfg("surface_export.planets")), this.cfg<string>("instance.name"), epoch);
 		this.assertRecoveryRuntime(epoch);
-		this.appliedPlanets = applied;
 		const finished = await call("finish");
 		await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "finish", planets: applied }));
 		this.assertRecoveryRuntime(epoch);
+		this.appliedPlanets = applied;
 		this.recoveryStatus.quarantined = Number.isSafeInteger(finished.quarantined) ? finished.quarantined : quarantined;
 		this.recoveryStatus.state = "ready";
 		await this.handlePlatformStateChanged({ force_name: "player" });
@@ -426,18 +433,18 @@ export class InstancePlugin {
 		}
 	}
 
+	private async pullGatewayConfig() {
+		const resp = (await this.link.sendTo(
+			"controller",
+			new messages.GetGatewayConfigRequest({ instanceId: this.i.id, planets: this.appliedPlanets ?? undefined }),
+		)) as unknown as Partial<messages.GatewayConfigPayload> | undefined;
+		const applied = await this.applyGatewaysToLua({ ...resp, gateways: resp?.gateways || [] });
+		this.logger.info(`Gateway config pulled from controller: ${applied.gateways} gateway(s) applied`);
+	}
+
 	async sendGatewayConfigToLua() {
-		const pullAndApply = async () => {
-			const planets = this.recoveryStatus?.state === "ready" && this.appliedPlanets ? this.appliedPlanets : undefined;
-			const resp = (await this.link.sendTo(
-				"controller",
-				new messages.GetGatewayConfigRequest({ instanceId: this.i.id, planets }),
-			)) as unknown as Partial<messages.GatewayConfigPayload> | undefined;
-			const applied = await this.applyGatewaysToLua({ ...resp, gateways: resp?.gateways || [] });
-			this.logger.info(`Gateway config pulled from controller: ${applied.gateways} gateway(s) applied`);
-		};
 		try {
-			await pullAndApply();
+			await this.pullGatewayConfig();
 			return;
 		} catch (err: unknown) {
 			this.logger.warn(`Gateway config pull failed, retrying in 10s: ${getErrorMessage(err)}`);
@@ -445,7 +452,7 @@ export class InstancePlugin {
 		void (async () => {
 			await delay(10_000);
 			try {
-				await pullAndApply();
+				await this.pullGatewayConfig();
 			} catch (err: unknown) {
 				this.logger.error(
 					`Gateway config pull FAILED after retry — this instance is running NO gateway config: `
@@ -465,18 +472,49 @@ export class InstancePlugin {
 	}
 
 	onControllerConnectionEvent(event: string) {
-		if (event === "connect" && this.recoveryStatus?.state === "ready" && this.appliedPlanets) void this.sendGatewayConfigToLua();
+		if (event !== "connect" || !this.appliedPlanets) return;
+		this.planetReportFailures = 0;
+		this.reportAppliedPlanets();
+	}
+
+	private reportAppliedPlanets() {
+		this.cancelPlanetReport();
+		const generation = this.planetReportGeneration;
+		void this.pullGatewayConfig().then(() => {
+			if (generation === this.planetReportGeneration) this.planetReportFailures = 0;
+		}, (err: unknown) => {
+			if (generation !== this.planetReportGeneration || !this.appliedPlanets) return;
+			this.planetReportFailures += 1;
+			const delayMs = Math.min(PLANET_REPORT_RETRY_MS * 2 ** (this.planetReportFailures - 1), PLANET_REPORT_MAX_RETRY_MS);
+			this.logger.warn(`Reporting this server's planets to the controller failed (attempt ${this.planetReportFailures}); other servers see no planets here until it succeeds. Retrying in ${delayMs / 1000}s: ${getErrorMessage(err)}`);
+			this.planetReportTimer = setTimeout(() => {
+				this.planetReportTimer = null;
+				if (generation === this.planetReportGeneration && this.appliedPlanets) this.reportAppliedPlanets();
+			}, delayMs);
+		});
+	}
+
+	private cancelPlanetReport() {
+		this.planetReportGeneration += 1;
+		if (this.planetReportTimer) clearTimeout(this.planetReportTimer);
+		this.planetReportTimer = null;
+	}
+
+	private forgetAppliedPlanets() {
+		this.appliedPlanets = null;
+		this.planetReportFailures = 0;
+		this.cancelPlanetReport();
 	}
 
 	async onStop() {
-		this.appliedPlanets = null;
+		this.forgetAppliedPlanets();
 		this.lua.uploads.stop();
 		this.timingEpoch = randomUUID(); // Invalidate work awaiting an old RCON reply.
 		this.logger.info("Instance stopped - Surface Export plugin shutting down");
 	}
 
 	onExit() {
-		this.appliedPlanets = null;
+		this.forgetAppliedPlanets();
 		this.lua.uploads.stop();
 		// Clusterio also calls this on abrupt exit, without a preceding onStop.
 		this.timingEpoch = randomUUID();

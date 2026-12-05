@@ -6,7 +6,7 @@ import { Typography } from "antd";
 
 import { ONE_GATE_NAME } from "../../shared/dto.js";
 import { portalColourName, type PortalColour } from "../../shared/portals.js";
-import { facingTurn, instanceNodeId, peerPortalHandleId, portalOrientation, sourceHandleId, spreadTurns, targetHandleId } from "./gateway-graph.js";
+import { facingTurn, instanceNodeId, peerPortalHandleId, planetFooterNote, portalOrientation, sourceHandleId, spreadTurns, targetHandleId } from "./gateway-graph.js";
 import type { PeerPortal, PlatformLike, Portal } from "./gateway-graph.js";
 import PlatformRows from "./PlatformRows.js";
 import { useGatewayDebug } from "./debug-mode.js";
@@ -102,6 +102,7 @@ function ServerFooter({ portal, instanceName, applied }: {
 	const showPlanets = useContext(ShowPlanetsContext);
 	const planets = showPlanets && applied ? applied : [];
 	const defaultPlanet = planets[0];
+	const note = showPlanets ? planetFooterNote(applied) : null;
 	return (
 		<div className="surface-export-instance-footer">
 			<Text
@@ -114,6 +115,7 @@ function ServerFooter({ portal, instanceName, applied }: {
 			>
 				{portal ? portalColourName(portal.colour) : "no portal colour"}
 			</Text>
+			{note ? <Text className="surface-export-instance-planets" type="secondary" title={note.title}>{note.text}</Text> : null}
 			{planets.length === 0 ? null : <div className="surface-export-instance-planets">
 				{planets.map(name => (
 					<span
