@@ -17,21 +17,9 @@ export function planetList(value: unknown): string[] {
 }
 
 export const PLANETS_SETTING = "surface_export.planets";
-export const RETIRED_PLANET_SETTINGS = ["surface_export.default_planet", "surface_export.disabled_planets"] as const;
 
 export function configuredPlanets(value: unknown): string[] {
 	return [...new Set(planetList(value))];
-}
-
-export function retiredPlanetSettings(config: Record<string, unknown>): string | null {
-	if (configuredPlanets(config[PLANETS_SETTING]).length) return null;
-	const [defaultField, disabledField] = RETIRED_PLANET_SETTINGS;
-	const defaultPlanet = config[defaultField] === undefined ? "nauvis" : String(config[defaultField]).trim();
-	const disabled = planetList(config[disabledField]);
-	if (defaultPlanet === "nauvis" && disabled.length === 0) return null;
-	return `${defaultField} (${JSON.stringify(config[defaultField] ?? "")}) and ${disabledField} (${JSON.stringify(config[disabledField] ?? "")}) `
-		+ `were removed and no longer apply. Set ${PLANETS_SETTING} to the planets this server has, its default planet first, `
-		+ "then restart the instance. Until then the planet policy saved in the game stays in force and its platforms remain protected.";
 }
 
 export const MAX_APPLIED_PLANETS = 1000;

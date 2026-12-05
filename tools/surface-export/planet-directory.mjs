@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances whose surface_export module has the get_planet_directory_json remote, and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: per instance, its configured surface_export.planets as the plugin parses it, and any stored value of the retired default_planet and disabled_planets settings that would stop its startup; for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied planet list the game reports to the controller, the list it was applied from, the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers whose game applied it, flagged when none or several do, and each server with the plugin loaded flagged when the list its game applied the policy from differs from its configuration (edited but not restarted), the policy was applied by an older build that recorded no list, it applied none, its policy names another instance, it lacks a configured planet, or a retired setting stops its startup, and each running server whose planets, as the controller advertised them in the Gateway directory another read game received, differ from what its own game applied or are empty because it has not reported since the controller started; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
-// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status and of the applied list), print or keep any instance setting other than instance.name, surface_export.load_plugin, surface_export.planets and the two retired planet settings, read instances at the same instant, read the controller's own record (it compares what other games last received, which can lag behind a failed push), compare a server no other read game lists as a target, see what the controller advertises for a server whose game was not read, decide whether a flagged planet matters (a planet no schedule stops at can be offered by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
+// produces: per instance, its configured surface_export.planets as the plugin parses it; for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied planet list the game reports to the controller, the list it was applied from, the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers whose game applied it, flagged when none or several do, and each server with the plugin loaded flagged when the list its game applied the policy from differs from its configuration (edited but not restarted), the policy was applied by an older build that recorded no list, it applied none, its policy names another instance, or it lacks a configured planet, and each running server whose planets, as the controller advertised them in the Gateway directory another read game received, differ from what its own game applied or are empty because it has not reported since the controller started; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
+// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status and of the applied list), print or keep any instance setting other than instance.name, surface_export.load_plugin and surface_export.planets, read instances at the same instant, read the controller's own record (it compares what other games last received, which can lag behind a failed push), compare a server no other read game lists as a target, see what the controller advertises for a server whose game was not read, decide whether a flagged planet matters (a planet no schedule stops at can be offered by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
-import { appliedPlanetList, configuredPlanets, PLANETS_SETTING, RETIRED_PLANET_SETTINGS, retiredPlanetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
+import { appliedPlanetList, configuredPlanets, PLANETS_SETTING } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
 import { ONE_GATE_NAME } from "../../docker/seed-data/external_plugins/surface_export/shared/dto.ts";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 import { array } from "./platform-transfer.mjs";
 import { flat, instanceAddress, listInstances, MODULE_CHECK } from "./platform-state.mjs";
 
-export { configuredPlanets, retiredPlanetSettings };
+export { configuredPlanets };
 export const EXIT_FLAGGED = 3;
 export const GATEWAY_HUB = ONE_GATE_NAME;
-const KEPT_SETTINGS = ["instance.name", "surface_export.load_plugin", PLANETS_SETTING, ...RETIRED_PLANET_SETTINGS];
+const KEPT_SETTINGS = ["instance.name", "surface_export.load_plugin", PLANETS_SETTING];
 
 const USAGE = `usage: node tools/surface-export/planet-directory.mjs [--cluster dev|<name>] [--json] [--out <file>]
 
@@ -185,10 +185,10 @@ const shown = list => list.length ? list.join(",") : "empty";
 
 export function policyDifferences(entry) {
 	if (!entry.configured || entry.loadPlugin === false) return [];
-	const differences = entry.retired ? [entry.retired] : [];
+	const differences = [];
 	const game = entry.game;
 	if (!game) return differences;
-	if (!game.policy) return [...differences, "its game applied no planet policy"];
+	if (!game.policy) return ["its game applied no planet policy"];
 	if (game.policy.requested === null) {
 		differences.push("its game's policy was applied by an older build that recorded no planet list; restart it to compare");
 	} else if (shown(game.policy.requested) !== shown(entry.configured)) {
@@ -246,7 +246,7 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 		const { rows, duplicates: notes } = listInstances(io);
 		if (rows.length === 0) problems.push("the controller listed no instances");
 		for (const row of rows) {
-			const entry = { name: row.name, id: row.id ?? null, status: row.status || "unknown", config: null, configured: null, retired: null, loadPlugin: null, game: null };
+			const entry = { name: row.name, id: row.id ?? null, status: row.status || "unknown", config: null, configured: null, loadPlugin: null, game: null };
 			instances.push(entry);
 			const label = `${row.name} (${row.id})`;
 			let address;
@@ -255,7 +255,6 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 			try {
 				entry.config = parseConfigReply(io.ctl("instance", "config", "list", address, "--output", "json"), address);
 				entry.configured = configuredPlanets(entry.config[PLANETS_SETTING]);
-				entry.retired = retiredPlanetSettings(entry.config);
 				entry.loadPlugin = entry.config["surface_export.load_plugin"] !== false;
 			} catch (error) {
 				entry.config = null;
@@ -294,7 +293,6 @@ export function formatReport(report) {
 		lines.push(`${entry.name} (id ${entry.id}, ${entry.status})`);
 		if (entry.configured) {
 			lines.push(`  configured: planets ${JSON.stringify(entry.config[PLANETS_SETTING] ?? "")} -> ${entry.configured.length ? entry.configured.join(", ") : "every planet, Nauvis the default"}${entry.loadPlugin ? "" : " (plugin not loaded: not in the Gateway directory)"}`);
-			if (entry.retired) lines.push(`  retired settings: ${entry.retired}`);
 		}
 		if (!entry.game) { if (entry.gameReason) lines.push(`  game: UNAVAILABLE (${entry.gameReason})`); continue; }
 		const g = entry.game;

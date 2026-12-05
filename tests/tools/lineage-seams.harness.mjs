@@ -150,7 +150,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 		worlds.set(id, world);
 		const instance = Object.create(P.InstancePlugin.prototype);
 		instance.logger = quiet;
-		instance.instance = { id, config: { get: key => key === "instance.name" ? `Instance ${id}` : undefined, toJSON: () => ({ "instance.name": `Instance ${id}` }) },
+		instance.instance = { id, config: { get: key => key === "instance.name" ? `Instance ${id}` : undefined },
 			sendTo: (_target, message) => toController(id, message) };
 		instance.lua = new P.LuaInterface({ sendRcon: command => world.sendRcon(command) }, quiet);
 		instance.lua.uploads = { initialize: async () => {}, stop() {} };

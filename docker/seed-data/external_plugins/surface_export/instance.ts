@@ -15,7 +15,7 @@ import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from 
 import type { LineageVerdict, PlatformFacts } from "./lib/lineage-classifier.js";
 import { isGeneration, isLineage } from "./lib/lineage-registry.js";
 import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
-import { configuredPlanets, retiredPlanetSettings } from "./shared/planets.js";
+import { configuredPlanets } from "./shared/planets.js";
 
 export const PLANET_REPORT_RETRY_MS = 10_000;
 export const PLANET_REPORT_MAX_RETRY_MS = 300_000;
@@ -233,8 +233,6 @@ export class InstancePlugin {
 		}
 		await this.lua.uploads.initialize(epoch);
 		this.assertRecoveryRuntime(epoch);
-		const retired = retiredPlanetSettings((this.i.config as unknown as { toJSON(): Record<string, unknown> }).toJSON());
-		if (retired) throw new Error(retired);
 		const applied = await this.lua.configurePlanetPolicy(configuredPlanets(this.cfg("surface_export.planets")), this.cfg<string>("instance.name"), epoch);
 		this.assertRecoveryRuntime(epoch);
 		const finished = await call("finish");
@@ -486,7 +484,7 @@ export class InstancePlugin {
 			if (generation !== this.planetReportGeneration || !this.appliedPlanets) return;
 			this.planetReportFailures += 1;
 			const delayMs = Math.min(PLANET_REPORT_RETRY_MS * 2 ** (this.planetReportFailures - 1), PLANET_REPORT_MAX_RETRY_MS);
-			this.logger.warn(`Reporting this server's planets to the controller failed (attempt ${this.planetReportFailures}); other servers see no planets here until it succeeds. Retrying in ${delayMs / 1000}s: ${getErrorMessage(err)}`);
+			this.logger.warn(`Reporting this server's planets to the controller failed (attempt ${this.planetReportFailures}); the controller may not have this server's planets, and other servers then see none here. Retrying in ${delayMs / 1000}s: ${getErrorMessage(err)}`);
 			this.planetReportTimer = setTimeout(() => {
 				this.planetReportTimer = null;
 				if (generation === this.planetReportGeneration && this.appliedPlanets) this.reportAppliedPlanets();

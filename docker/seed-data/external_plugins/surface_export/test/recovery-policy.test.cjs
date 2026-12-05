@@ -28,7 +28,7 @@ function harness() {
 	plugin.retirementJournal = {snapshot: () => ({id: "journal", retirements: [{platformUid: "old:7", exportId: "job", surfaceIndex: 9, platformIndex: 3, forceName: "player"}]})};
 	const classified = [], requests = [];
 	const stored = {"instance.name": "Instance one"};
-	plugin.instance = {id: 1, config: {get: key => stored[key], toJSON: () => ({...stored})}, sendTo: async (_target, request) => {
+	plugin.instance = {id: 1, config: {get: key => stored[key]}, sendTo: async (_target, request) => {
 		if (request instanceof messages.LineageClassifyRequest) {
 			calls.push("controller:classify"); classified.push(request);
 			return {verdicts: request.platforms.map(platform => ({platformIndex: platform.platformIndex, verdict: "rollback_other", adopt: true, hints: {}}))};
@@ -69,29 +69,9 @@ test("refused planet configuration keeps startup recovery closed", async () => {
 	assert.notEqual(plugin.recoveryStatus.state, "ready");
 });
 
-test("a stored value of a retired planet setting that would change the server's planets keeps startup recovery closed", async () => {
-	const {plugin, calls, stored} = harness();
-	Object.assign(stored, {"surface_export.default_planet": "fulgora", "surface_export.disabled_planets": " nauvis, gleba ,"});
-	plugin.instance.config.get = key => {
-		if (key.endsWith("default_planet") || key.endsWith("disabled_planets")) throw new Error(`No field named '${key}'`);
-		return stored[key];
-	};
-	await assert.rejects(plugin.reconcileSourceRetirements("boot"), /surface_export\.default_planet \("fulgora"\) and surface_export\.disabled_planets \(" nauvis, gleba ,"\) were removed/);
-	assert.ok(!calls.includes("planets:configure") && !calls.includes("lua:finish") && !calls.includes("controller:finish"));
-	assert.notEqual(plugin.recoveryStatus.state, "ready");
-	assert.ok(!plugin.appliedPlanets, "no applied list is kept from a refused start");
-});
-
-test("retired settings at their defaults start as before with every planet", async () => {
-	const {plugin, calls, stored} = harness();
-	Object.assign(stored, {"surface_export.default_planet": "nauvis", "surface_export.disabled_planets": ""});
-	await plugin.reconcileSourceRetirements("boot");
-	assert.ok(calls.includes("planets:configure") && calls.includes("controller:finish"));
-});
-
-test("the planets setting names the server's planets and makes stored retired settings irrelevant", async () => {
+test("the planets setting names the server's planets", async () => {
 	const {plugin, calls, stored, requests} = harness();
-	Object.assign(stored, {"surface_export.planets": " gleba, aquilo ,gleba,", "surface_export.disabled_planets": "gleba", "surface_export.default_planet": "nauvis"});
+	Object.assign(stored, {"surface_export.planets": " gleba, aquilo ,gleba,"});
 	plugin.lua.configurePlanetPolicy = async (...args) => {
 		assert.deepEqual(args, [["gleba", "aquilo"], "Instance one", "boot"]);
 		calls.push("planets:configure");
@@ -297,7 +277,7 @@ test("after a new controller session the applied planets are reported until a re
 	await advance(4 * PLANET_REPORT_RETRY_MS);
 	assert.equal(sent.length, 4, "third retry after 40 s succeeds");
 	assert.equal(warnings.length, 3);
-	assert.match(warnings[2], /attempt 3\); other servers see no planets here until it succeeds\. Retrying in 40s: controller not ready/);
+	assert.match(warnings[2], /attempt 3\); the controller may not have this server's planets, and other servers then see none here\. Retrying in 40s: controller not ready/);
 	await advance(10 * PLANET_REPORT_MAX_RETRY_MS);
 	assert.equal(sent.length, 4, "a successful report stops the retries");
 

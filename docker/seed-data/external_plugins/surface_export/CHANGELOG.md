@@ -18,13 +18,10 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - Platform listings no longer carry a flight-time estimate. It was never computed and
   the web interface never showed it.
 - The `surface_export.default_planet` and `surface_export.disabled_planets` instance
-  settings are removed; `surface_export.planets` is the only planet setting. An empty
-  list makes every planet available with Nauvis the default. An instance whose list is
-  empty and that still has a stored default other than `nauvis` or a non-empty disabled
-  list keeps its platforms protected and does not finish starting until
-  `surface_export.planets` is set. Such a stored value cannot be cleared with the
-  supported tools, so that instance must list its planets. Update the controller and
-  every host together.
+  settings are removed, and values stored for them are ignored. A server whose
+  `surface_export.planets` list is empty has every planet, with Nauvis first, whatever
+  the old settings said; set `surface_export.planets` to restrict it. Update the
+  controller and every host together.
 - Other servers and the web map now see the planets a server's game applied at its last
   start, not its configuration, so an edited list changes nothing until a restart. A
   listed hidden planet is offered only when it is the default. A server with an empty

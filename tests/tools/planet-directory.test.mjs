@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as sharedPlanets from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
 import { ONE_GATE_NAME } from "../../docker/seed-data/external_plugins/surface_export/shared/dto.ts";
-import { EXIT_FLAGGED, GATEWAY_HUB, NO_DIRECTORY, configuredPlanets, gameLua, gatewayLabel, keptSettings, main, normalizeGame, parseArgs, parseConfigReply, parseDirectory, policyDifferences, readDirectory, retiredPlanetSettings, summarize } from "../../tools/surface-export/planet-directory.mjs";
+import { EXIT_FLAGGED, GATEWAY_HUB, NO_DIRECTORY, configuredPlanets, gameLua, gatewayLabel, keptSettings, main, normalizeGame, parseArgs, parseConfigReply, parseDirectory, policyDifferences, readDirectory, summarize } from "../../tools/surface-export/planet-directory.mjs";
 
 function sink() { const parts = []; return { write: text => parts.push(text), text: () => parts.join("") }; }
 
@@ -13,7 +13,6 @@ const SECRET = "hunter2-server-password";
 function config(fields) {
 	return JSON.stringify({ "instance.name": fields.name, "instance.id": fields.id, "factorio.game_password": SECRET,
 		"surface_export.load_plugin": fields.load ?? true, "surface_export.planets": fields.planets ?? "",
-		"surface_export.default_planet": fields.default ?? "nauvis", "surface_export.disabled_planets": fields.disabled ?? "",
 		"instance.inherited_fields": {} });
 }
 
@@ -105,18 +104,15 @@ test("planet-directory arguments: defaults, values and refusals", () => {
 	assert.throws(() => parseArgs(["--out", "a", "--out", "b"]), /more than once/);
 });
 
-test("the planet setting parser, the retired-setting check and the hub name come from the plugin's own shared sources", () => {
+test("the planet setting parser and the hub name come from the plugin's own shared sources", () => {
 	assert.equal(configuredPlanets, sharedPlanets.configuredPlanets, "no copy of the plugin's parser to drift");
-	assert.equal(retiredPlanetSettings, sharedPlanets.retiredPlanetSettings, "the tool flags exactly what stops a startup");
 	assert.equal(GATEWAY_HUB, ONE_GATE_NAME);
 	assert.deepEqual(configuredPlanets(" vulcanus , fulgora,vulcanus"), ["vulcanus", "fulgora"]);
-	assert.equal(retiredPlanetSettings({ "surface_export.default_planet": "nauvis", "surface_export.disabled_planets": "" }), null);
-	assert.match(retiredPlanetSettings({ "surface_export.default_planet": "gleba" }), /were removed/);
 });
 
 test("a configuration reply keeps only the planet settings and must name its instance", () => {
 	assert.deepEqual(parseConfigReply(config({ name: "A", id: 7, planets: "nauvis" }), "7"),
-		{ "instance.name": "A", "surface_export.load_plugin": true, "surface_export.planets": "nauvis", "surface_export.default_planet": "nauvis", "surface_export.disabled_planets": "" });
+		{ "instance.name": "A", "surface_export.load_plugin": true, "surface_export.planets": "nauvis" });
 	assert.deepEqual(keptSettings({ "factorio.game_password": SECRET, "surface_export.batch_size": 5 }), {});
 	assert.throws(() => parseConfigReply(""), /not a JSON configuration object/);
 	assert.throws(() => parseConfigReply(`instance.name "A"\nsurface_export.planets "nauvis" (inherited)`), /not a JSON configuration object/);
@@ -278,8 +274,6 @@ test("a configuration edited but not restarted is flagged against the list the g
 	assert.deepEqual(policyDifferences({ ...current, game: hidden }), [], "a hidden planet changes nothing");
 	assert.deepEqual(policyDifferences({ ...current, configured: ["nauvis", "moon"], game: applied({ ...policy, requested: ["nauvis", "moon"] }) }),
 		["configured planets not installed in the game: moon"]);
-	const retired = retiredPlanetSettings({ "surface_export.default_planet": "gleba" });
-	assert.deepEqual(policyDifferences({ ...current, retired, game: null }), [retired], "a retired setting that stops startup is flagged without a game");
 	const stale = { ...current, configured: ["nauvis"] };
 	const summary = summarize([stale, { name: "Off", configured: ["gleba"], loadPlugin: false }]);
 	assert.equal(summary.flagged, true);
@@ -315,14 +309,6 @@ test("a server whose plugin is not loaded offers no planet", () => {
 		{ name: "B", configured: ["nauvis"], loadPlugin: false, game: ran },
 	]);
 	assert.deepEqual(summary.planets.find(planet => planet.name === "nauvis"), { name: "nauvis", offeredBy: ["A"], flag: null });
-});
-
-test("a stored retired setting that would stop startup is shown and flagged", async () => {
-	const result = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 101: config({ name: "Home", id: 101, default: "gleba", disabled: "nauvis" }) },
-		games: { ...GOOD.games, 101: game({ default_planet: "gleba", disabled: ["nauvis"], instance_name: "Home", requested: null }) } });
-	assert.equal(result.code, EXIT_FLAGGED);
-	assert.match(result.out, /\n {2}configured: planets "" -> every planet, Nauvis the default\n {2}retired settings: surface_export\.default_planet \("gleba"\) and surface_export\.disabled_planets \("nauvis"\) were removed/);
-	assert.match(result.out, /FLAG: Home: surface_export\.default_planet \("gleba"\)/);
 });
 
 test("a game without the module is unreadable while the plugin is loaded, and only noted while it is not", async () => {

@@ -282,7 +282,7 @@ test("background recovery visits all 500 identities before finish and reports a 
 		const plugin = Object.create(InstancePlugin.prototype);
 		const errors = [], calls = [];
 		plugin.logger = { ...noopLogger, error: message => errors.push(message) };
-		plugin.instance = { id: 42, config: { get: key => key === "instance.name" ? "Instance 42" : undefined, toJSON: () => ({ "instance.name": "Instance 42" }) },
+		plugin.instance = { id: 42, config: { get: key => key === "instance.name" ? "Instance 42" : undefined },
 			sendTo: async (_target, request) => request.platforms
 				? { verdicts: request.platforms.map(platform => ({ platformIndex: platform.platformIndex, verdict: "normal", hints: {} })) }
 				: { mode: "plugin_history", allowAdoption: true } };

@@ -71,13 +71,9 @@ the Maraxsis trench, is left as it is; other servers see it on this server only 
 it is the default planet. Names must match installed planets; invalid
 configuration prevents startup recovery from releasing platforms.
 
-While `planets` is empty every planet is available and Nauvis is the default.
-The older `default_planet` and `disabled_planets` settings were removed. An instance
-whose `planets` is empty and that still has a stored `default_planet` other than
-`nauvis` or a non-empty `disabled_planets` keeps startup recovery closed until
-`planets` is set. Such a stored value cannot be cleared with the supported tools: the
-web interface does not show a removed setting and `clusterioctl` refuses to set it.
-That instance must list its planets explicitly and cannot use an empty list again.
+The older `default_planet` and `disabled_planets` settings are removed, and values
+stored for them are ignored. While `planets` is empty the instance has every planet,
+with Nauvis first, whatever the old settings said; set `planets` to restrict it.
 
 The checked planet-policy exchange runs before the startup recovery gate opens;
 it is separate from `configure.lua`. These are runtime restrictions, so instances

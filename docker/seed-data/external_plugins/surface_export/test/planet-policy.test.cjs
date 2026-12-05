@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {LuaInterface} = require("../dist/node/lib/lua-interface.js");
-const {appliedPlanetList, configuredPlanets, retiredPlanetSettings} = require("../dist/node/shared/planets.js");
+const {appliedPlanetList, configuredPlanets} = require("../dist/node/shared/planets.js");
 
 function interfaceFor(response) {
 	const commands = [];
@@ -56,20 +56,4 @@ test("an applied list is a non-empty list of distinct names", () => {
 	for (const value of [undefined, null, [], {}, "nauvis", ["nauvis", "nauvis"], ["nauvis", ""], ["nauvis", 3]]) {
 		assert.equal(appliedPlanetList(value), null, JSON.stringify(value));
 	}
-});
-
-test("the retired settings stop startup only when they would have changed which planets the server has", () => {
-	const retired = (values) => retiredPlanetSettings(values);
-	assert.equal(retired({}), null, "neither setting stored");
-	assert.equal(retired({"surface_export.default_planet": "nauvis", "surface_export.disabled_planets": ""}), null, "both at their defaults");
-	assert.equal(retired({"surface_export.default_planet": " nauvis ", "surface_export.disabled_planets": " , "}), null, "defaults with whitespace");
-	assert.equal(retired({"surface_export.disabled_planets": ""}), null);
-	assert.match(retired({"surface_export.default_planet": "gleba", "surface_export.disabled_planets": ""}),
-		/surface_export\.default_planet \("gleba"\) and surface_export\.disabled_planets \(""\) were removed.*Set surface_export\.planets/);
-	assert.match(retired({"surface_export.default_planet": "nauvis", "surface_export.disabled_planets": "vulcanus"}), /\("vulcanus"\)/);
-	assert.match(retired({"surface_export.disabled_planets": "vulcanus"}), /\(""\) and surface_export\.disabled_planets \("vulcanus"\)/);
-	assert.match(retired({"surface_export.default_planet": ""}), /were removed/, "an empty default never started before either");
-	assert.equal(retired({"surface_export.planets": "gleba", "surface_export.default_planet": "fulgora", "surface_export.disabled_planets": "gleba"}), null,
-		"a planets list makes the retired settings irrelevant, as it did before");
-	assert.match(retired({"surface_export.planets": " , ", "surface_export.default_planet": "fulgora"}), /were removed/, "a list of blanks is empty");
 });

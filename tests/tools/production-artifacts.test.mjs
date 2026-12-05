@@ -71,7 +71,4 @@ test("the VM desired state gives each server the planet list the Lua policy test
   assert.deepEqual(lists, ["nauvis,maraxsis", "vulcanus", "fulgora", "gleba,aquilo"], "tests/lua/planet-policy.lua DESIRED must match");
   const names = lists.flatMap(list => list.split(","));
   assert.equal(new Set(names).size, names.length, "a planet is listed by two servers");
-  for (const instance of Object.values(desired.instances)) {
-    for (const key of Object.keys(instance)) assert.ok(!["surface_export.default_planet", "surface_export.disabled_planets"].includes(key), `${key} is retired`);
-  }
 });
