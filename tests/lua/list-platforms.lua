@@ -25,8 +25,8 @@ assert(#rows == 1, "the in-flight platform was not listed")
 local row = rows[1]
 for key in pairs(row) do
 	assert(not key:find("estimate", 1, true), "the listing still carries a flight-time estimate field: " .. key)
+	assert(not key:find("departure", 1, true), "the listing still carries a departure field: " .. key)
 end
-assert(row.departure_tick == 5, "the departure tick saved before the estimate was removed is no longer listed")
 assert(row.current_target == "vulcanus" and row.state == "on_the_path" and row.speed == 1.5, "the in-flight listing fields changed")
 
-print("PASS a platform listing carries no flight-time estimate, even when an older save stored one")
+print("PASS a platform listing carries no flight-time estimate or departure tick, even when an older save stored them")

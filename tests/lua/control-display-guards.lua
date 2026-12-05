@@ -106,6 +106,20 @@ assert(ok, "a throwing platform-state display refresh escaped the handler: " .. 
 assert(calls["GatewayPortal.refresh"] == 1, "the portal refresh for the player aboard was not reached")
 assert(sent[1] == "surface_platform_state_changed", "a display failure kept the controller from hearing the state change")
 
+for _, state in ipairs({1, 2}) do
+	reset()
+	env.storage = {}
+	ok, err = pcall(events.on_space_platform_changed_state, {platform = {valid = true, name = "Ship", state = state, surface = {index = 7}, force = {name = "player"}}})
+	assert(ok and sent[1] == "surface_platform_state_changed", "a platform state change failed: " .. tostring(err))
+	assert(env.storage.platform_flight_data == nil, "a platform state change stored flight data")
+	assert(calls["Gateway.parked_at_gateway"] == (state == 2 and 1 or nil), "arrival routing ran for the wrong platform state: " .. state)
+	reset()
+	env.storage = {platform_flight_data = {Ship = {departure_tick = 5, estimated_duration_ticks = 900}}}
+	ok, err = pcall(events.on_space_platform_changed_state, {platform = {valid = true, name = "Ship", state = state, surface = {index = 7}, force = {name = "player"}}})
+	assert(ok and sent[1] == "surface_platform_state_changed", "a platform state change failed on a save holding old flight data: " .. tostring(err))
+	assert(env.storage.platform_flight_data.Ship.departure_tick == 5, "a platform state change rewrote an old save's flight data")
+end
+
 reset({"RouteAlerts.connect_from_gps"})
 ok, err = pcall(events.on_player_clicked_gps_tag, {player_index = 1, surface = "surfexp-server-2"})
 assert(ok, "a throwing route alert connect prompt escaped the gps handler: " .. tostring(err))
@@ -169,3 +183,4 @@ end
 
 print("PASS control.lua display refreshes log their failures while transfer, lock and relocation failures still stop the handler")
 print("PASS per-tick display failures are rate limited by context; event-driven sites and the shared pcall_warn log every failure")
+print("PASS platform departures and arrivals store no flight data and leave an old save's flight data alone; only an arrival runs the arrival routing")

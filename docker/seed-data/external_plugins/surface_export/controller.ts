@@ -79,7 +79,6 @@ export class ControllerPlugin {
 
 	platformStorage!: Map<string, StoredExport>;
 	activeTransfers!: Map<string, ActiveTransfer>;
-	platformDepartureTimes!: Map<string, number>;
 	transactionLogs!: Map<string, TransactionLogEntryModel[]>;
 	persistedTransactionLogs!: PersistedTransactionLog[];
 	surfaceExportSubscriptions!: Map<{ send: (event: unknown) => void; user: { checkPermission: (permission: string) => void } }, SubscriptionState>;
@@ -171,7 +170,6 @@ export class ControllerPlugin {
 
 		this.platformStorage = new Map();
 		this.activeTransfers = new Map();
-		this.platformDepartureTimes = new Map();
 		this.transactionLogs = new Map();
 		this.persistedTransactionLogs = [];
 		this.surfaceExportSubscriptions = new Map();
@@ -646,10 +644,7 @@ export class ControllerPlugin {
 		}
 	}
 
-	async handlePlatformStateChanged(event: { platformName?: string; forceName?: string }) {
-		if (event.platformName) {
-			this.platformDepartureTimes.set(event.platformName, Date.now());
-		}
+	async handlePlatformStateChanged(event: { forceName?: string }) {
 		this.subscriptions.queueTreeBroadcast(event.forceName || "player");
 	}
 

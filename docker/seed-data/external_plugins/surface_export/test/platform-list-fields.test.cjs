@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const { InstancePlugin } = require(path.join(__dirname, "..", "dist", "node", "instance.js"));
 
-test("the platform list carries no flight-time estimate, even from a module that still sends one", async () => {
+test("the platform list carries no flight-time estimate or departure tick, even from a module that still sends them", async () => {
 	const plugin = Object.create(InstancePlugin.prototype);
 	plugin.logger = { error: message => assert.fail(message) };
 	plugin.lua = {
@@ -19,8 +19,7 @@ test("the platform list carries no flight-time estimate, even from a module that
 	const [platform] = await plugin.listPlatforms("player");
 
 	assert.equal(platform.platformName, "Ship");
-	assert.equal(platform.departureTick, 5);
 	assert.equal(platform.currentTarget, "vulcanus");
-	assert.deepEqual(Object.keys(platform).filter(key => /estimate/i.test(key)), [],
-		"the controller and web would receive a flight-time estimate");
+	assert.deepEqual(Object.keys(platform).filter(key => /estimate|departure/i.test(key)), [],
+		"the controller and web would receive a flight-time estimate or departure tick");
 });
