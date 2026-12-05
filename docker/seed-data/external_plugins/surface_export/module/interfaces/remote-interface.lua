@@ -25,7 +25,6 @@ local clear_old_exports = require("modules/surface_export/interfaces/remote/clea
 local export_platform_to_file = require("modules/surface_export/interfaces/remote/export-platform-to-file")
 local import_platform_chunk = require("modules/surface_export/interfaces/remote/import-platform-chunk")
 local configure = require("modules/surface_export/interfaces/remote/configure")
-local get_validation_result = require("modules/surface_export/interfaces/remote/get-validation-result")
 local lock_platform_for_transfer = require("modules/surface_export/interfaces/remote/lock-platform-for-transfer")
 local unlock_platform = require("modules/surface_export/interfaces/remote/unlock-platform")
 local reapply_gateway_locks = require("modules/surface_export/interfaces/remote/reapply-gateway-locks")
@@ -102,9 +101,6 @@ function RemoteInterface.register()
       for _, player in pairs(game.players) do InstancePanel.refresh_button(player) end
       return helpers.table_to_json(result)
     end,
-    
-    get_validation_result = get_validation_result,
-    get_validation_result_json = Base.json_wrap(get_validation_result),
     
     lock_platform_for_transfer = lock_platform_for_transfer,
     unlock_platform = unlock_platform,
