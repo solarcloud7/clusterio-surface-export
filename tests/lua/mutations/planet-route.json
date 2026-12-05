@@ -83,7 +83,7 @@
 	{
 		"name": "the platform is pointed at the inserted stop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\tschedule.go_to_station(index)\n",
+		"find": "\tPlatformSchedule.go_to_stop(schedule, index)\n",
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -100,7 +100,7 @@
 	},
 	{
 		"name": "a platform owned by a destination hold is left alone",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
 		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
 		"replace": "return SurfaceLock.is_locked(platform.index)",
 		"tests": [
@@ -109,7 +109,7 @@
 	},
 	{
 		"name": "a platform locked for a transfer is left alone",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
 		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
 		"replace": "return SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
 		"tests": [
@@ -119,7 +119,7 @@
 	{
 		"name": "a detour checks who owns the platform",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "function PlanetRoute.on_no_path(platform)\n\tif owned_by_a_transfer(platform) then return false end",
+		"find": "function PlanetRoute.on_no_path(platform)\n\tif SurfaceLock.owned_by_transfer(platform) then return false end",
 		"replace": "function PlanetRoute.on_no_path(platform)",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -128,7 +128,7 @@
 	{
 		"name": "an arrival checks who owns the platform",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\tif not next_record then return false end\n\tif owned_by_a_transfer(platform) then return false end",
+		"find": "\tif not next_record then return false end\n\tif SurfaceLock.owned_by_transfer(platform) then return false end",
 		"replace": "\tif not next_record then return false end",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -137,7 +137,7 @@
 	{
 		"name": "a recheck checks who owns the platform",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "if not platform.valid or owned_by_a_transfer(platform) then",
+		"find": "if not platform.valid or SurfaceLock.owned_by_transfer(platform) then",
 		"replace": "if not platform.valid then",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -272,7 +272,7 @@
 	{
 		"name": "a watched platform still locked or held by a destination is left alone",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\tif owned_by_a_transfer(platform) then return end\n",
+		"find": "\tif SurfaceLock.owned_by_transfer(platform) then return end\n",
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"

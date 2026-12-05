@@ -2,7 +2,7 @@
 	{
 		"name": "the panel does not edit a platform a transfer owns",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif ClusterRoute.owned_by_a_transfer(platform) then return false, \"this platform is being transferred\" end\n",
+		"find": "\tif SurfaceLock.owned_by_transfer(platform) then return false, \"this platform is being transferred\" end\n",
 		"replace": "",
 		"tests": [
 			"tests/lua/cluster-route.lua"
@@ -10,7 +10,7 @@
 	},
 	{
 		"name": "a transfer lock counts as owned",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
 		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
 		"replace": "return SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
 		"tests": [
@@ -19,7 +19,7 @@
 	},
 	{
 		"name": "a destination hold counts as owned",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
 		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
 		"replace": "return SurfaceLock.is_locked(platform.index)",
 		"tests": [
@@ -64,9 +64,9 @@
 	},
 	{
 		"name": "the stop is a plain appended record",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "schedule.add_record{station = planet}",
-		"replace": "schedule.add_record{station = planet, temporary = true}",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "schedule.add_record{station = station}",
+		"replace": "schedule.add_record{station = station, temporary = true}",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
