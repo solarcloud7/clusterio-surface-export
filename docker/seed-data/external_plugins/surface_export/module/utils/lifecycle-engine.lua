@@ -9,7 +9,6 @@ local ALLOWED_HOOKS = {
 	test_force_entity_failure = true,
 	test_force_census_omission = true,
 	test_force_unlock_refusal = true,
-	test_defer_clone_activation = true,
 }
 
 local VAULT_X, VAULT_Y, VAULT_ENTITY = 12.5, -16.5, "steel-chest"

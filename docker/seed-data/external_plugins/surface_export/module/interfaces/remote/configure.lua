@@ -57,9 +57,6 @@ local function configure(config)
   if config.test_force_entity_failure ~= nil then
     storage.surface_export_config.test_force_entity_failure = config.test_force_entity_failure
   end
-  if config.test_defer_clone_activation ~= nil then
-    storage.surface_export_config.test_defer_clone_activation = config.test_defer_clone_activation
-  end
   if config.test_force_item_loss ~= nil then
     storage.surface_export_config.test_force_item_loss = config.test_force_item_loss
   end

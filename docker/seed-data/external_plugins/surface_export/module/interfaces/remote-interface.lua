@@ -25,10 +25,8 @@ local clear_old_exports = require("modules/surface_export/interfaces/remote/clea
 local export_platform_to_file = require("modules/surface_export/interfaces/remote/export-platform-to-file")
 local import_platform_chunk = require("modules/surface_export/interfaces/remote/import-platform-chunk")
 local configure = require("modules/surface_export/interfaces/remote/configure")
-local get_validation_result = require("modules/surface_export/interfaces/remote/get-validation-result")
 local lock_platform_for_transfer = require("modules/surface_export/interfaces/remote/lock-platform-for-transfer")
 local unlock_platform = require("modules/surface_export/interfaces/remote/unlock-platform")
-local belt_cargo_override = require("modules/surface_export/interfaces/remote/belt-cargo-override")
 local reapply_gateway_locks = require("modules/surface_export/interfaces/remote/reapply-gateway-locks")
 local test_import_entity = Base.debug_wrap("test_import_entity", require("modules/surface_export/interfaces/remote/test-import-entity"))
 local test_runner = require("modules/surface_export/interfaces/remote/test-runner")
@@ -73,72 +71,6 @@ for _, name in ipairs({"lifecycle_setup", "lifecycle_dest_setup", "lifecycle_ver
   lifecycle[name] = Base.debug_wrap(name, lifecycle[name])
 end
 
-RemoteInterface.export_platform = export_platform
-RemoteInterface.get_export = get_export
-RemoteInterface.list_platforms = list_platforms
-RemoteInterface.clear_old_exports = clear_old_exports
-RemoteInterface.export_platform_to_file = export_platform_to_file
-RemoteInterface.import_platform_chunk = import_platform_chunk
-RemoteInterface.configure = configure
-RemoteInterface.get_validation_result = get_validation_result
-RemoteInterface.lock_platform_for_transfer = lock_platform_for_transfer
-RemoteInterface.unlock_platform = unlock_platform
-RemoteInterface.belt_cargo_override = belt_cargo_override
-RemoteInterface.reapply_gateway_locks = reapply_gateway_locks
-RemoteInterface.test_import_entity = test_import_entity
-RemoteInterface.test_runner = test_runner
-RemoteInterface.clone_platform = clone_platform
-RemoteInterface.version_selftest = version_selftest
-RemoteInterface.get_module_version = get_module_version
-RemoteInterface.get_module_build_id = get_module_build_id
-RemoteInterface.teleport_roster_update = teleport_roster_update
-RemoteInterface.route_alert_remote = route_alert_remote
-RemoteInterface.route_transfer_failed = route_transfer_failed
-RemoteInterface.get_planet_directory = get_planet_directory
-RemoteInterface.configure_community = configure_community
-RemoteInterface.announce_player_travel = announce_player_travel
-RemoteInterface.selection_lab_drive = selection_lab_drive
-RemoteInterface.belt_side_restore_selftest = belt_side_restore_selftest
-RemoteInterface.inventory_import_guard_selftest = inventory_import_guard_selftest
-RemoteInterface.gateway_selftest = gateway_selftest
-RemoteInterface.schedule_selftest = schedule_selftest
-RemoteInterface.transfer_lock_selftest = transfer_lock_selftest
-RemoteInterface.no_tick_sync_selftest = no_tick_sync_selftest
-RemoteInterface.fluid_segment_law_selftest = fluid_segment_law_selftest
-RemoteInterface.pole_copper_prune_selftest = pole_copper_prune_selftest
-RemoteInterface.hold_aware_unlock_selftest = hold_aware_unlock_selftest
-RemoteInterface.export_cache_selftest = export_cache_selftest
-RemoteInterface.blueprint_diff_selftest = blueprint_diff_selftest
-RemoteInterface.import_target_selftest = import_target_selftest
-RemoteInterface.signal_stability_selftest = signal_stability_selftest
-RemoteInterface.latch_rearm_params_selftest = latch_rearm_params_selftest
-RemoteInterface.configure_gateways = configure_gateways_remote.configure_gateways
-RemoteInterface.configure_gateways_begin = configure_gateways_remote.configure_gateways_begin
-RemoteInterface.configure_gateways_chunk = configure_gateways_remote.configure_gateways_chunk
-RemoteInterface.configure_gateways_commit = configure_gateways_remote.configure_gateways_commit
-RemoteInterface.gateway_config_staging_selftest = gateway_config_staging_selftest
-RemoteInterface.delete_platform_for_transfer = delete_platform_for_transfer
-RemoteInterface.get_source_transfer_lock_state = get_source_transfer_lock_state
-RemoteInterface.destination_hold = destination_hold
-RemoteInterface.passenger_manifest = passenger_manifest_remote.passenger_manifest
-RemoteInterface.passenger_manifest_stage = passenger_manifest_remote.passenger_manifest_stage
-RemoteInterface.set_test_roster = test_roster.set_test_roster
-RemoteInterface.set_test_roster_begin = test_roster.set_test_roster_begin
-RemoteInterface.set_test_roster_chunk = test_roster.set_test_roster_chunk
-RemoteInterface.set_test_roster_commit = test_roster.set_test_roster_commit
-RemoteInterface.get_test_roster_summary = test_roster.get_test_roster_summary
-RemoteInterface.lifecycle_setup = lifecycle.lifecycle_setup
-RemoteInterface.lifecycle_dest_setup = lifecycle.lifecycle_dest_setup
-RemoteInterface.lifecycle_verify = lifecycle.lifecycle_verify
-RemoteInterface.lifecycle_teardown = lifecycle.lifecycle_teardown
-RemoteInterface.lifecycle_leftovers = lifecycle.lifecycle_leftovers
-
-RemoteInterface.get_export_json = Base.json_wrap(get_export)
-RemoteInterface.list_exports_json = Base.json_wrap(list_exports)
-RemoteInterface.list_platforms_json = Base.json_wrap(list_platforms)
-RemoteInterface.get_planet_directory_json = Base.json_wrap(get_planet_directory)
-RemoteInterface.get_validation_result_json = Base.json_wrap(get_validation_result)
-
 function RemoteInterface.register()
   remote.add_interface("surface_export", {
     upload_session_json = Base.json_wrap(Upload.call),
@@ -173,12 +105,8 @@ function RemoteInterface.register()
       return helpers.table_to_json(result)
     end,
     
-    get_validation_result = get_validation_result,
-    get_validation_result_json = Base.json_wrap(get_validation_result),
-    
     lock_platform_for_transfer = lock_platform_for_transfer,
     unlock_platform = unlock_platform,
-    belt_cargo_override = belt_cargo_override,
     reapply_gateway_locks = reapply_gateway_locks,
     
     test_import_entity = test_import_entity,

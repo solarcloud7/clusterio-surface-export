@@ -8,5 +8,4 @@ export const FAIL_SAFE_HOOKS = new Set([
 ]);
 
 export const NON_DESTRUCTIVE_HOOKS = new Set([
-	"test_defer_clone_activation",
 ]);

@@ -10,6 +10,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
   waits at the Gateway with a map alert that gives the reason when the controller or the
   export supplied one. It is not retried
   automatically; unpausing it tries again. Before, it stayed paused without an alert.
+- The `belt_cargo_override`, `get_validation_result` and `get_validation_result_json`
+  remote interface functions are removed. Use the `/belt-cargo` command for belt cargo a
+  transfer cleared from a locked platform.
+- The `ImportPlatformFromFileRequest` plugin message is removed. Nothing sent it;
+  `/plugin-import-file` keeps importing a platform from a file.
 
 ## 0.13.0-beta.2
 
