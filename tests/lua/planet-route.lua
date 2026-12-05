@@ -162,7 +162,7 @@ print("PASS arriving at the inserted Gateway stop pauses and starts one transfer
 
 local stuck = platform("nauvis", {"vulcanus"}, 1)
 local elsewhere = platform("nauvis", {"nauvis"}, 1, states.waiting_at_station)
-local manual = platform(HUB, {"nauvis"}, 1, states.paused)
+local manual = platform(HUB, {"nauvis", "vulcanus"}, 1, states.paused)
 manual.paused = true
 force.platforms = {stuck, elsewhere, late, manual}
 configure(false)
