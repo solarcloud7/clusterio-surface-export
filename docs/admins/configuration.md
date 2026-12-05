@@ -33,7 +33,7 @@ See [save recovery](../technical/transfers.md).
 
 [InstancePlugin.sendConfigurationToLua](../../docker/seed-data/external_plugins/surface_export/instance.ts)
 sends these settings, except `planets`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
-applies them to Lua storage. The planet settings are applied as described in
+applies them to Lua storage. The planet setting is applied as described in
 [planets on each instance](#planets-on-each-instance). Changing the configuration
 requires restarting the instance before its Lua behavior changes.
 
