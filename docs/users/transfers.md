@@ -43,6 +43,13 @@ example "Delta", appears at the top right, just left of the research and minimap
 column.
 Your own server's colour is locked. A platform whose schedule stops at a portal is
 sent automatically and continues its schedule on the other server.
+A platform whose next stop is a planet unavailable on this server flies to the
+Gateway by itself, transfers to the server that has that planet and continues to it
+there. This needs exactly one other server to have the planet, and the planet to be
+researched on both servers. Otherwise the platform waits with a map alert giving the
+reason, and leaves by itself once the reason clears, for example when that server
+comes back online or the research finishes. If the transfer starts and then fails,
+the platform stays paused at the Gateway; unpause it to try again.
 
 Send a platform to the gateway and wait until it is parked. Choose the destination
 in the arrival dialog. An administrator can also open the chooser with
