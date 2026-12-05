@@ -8,29 +8,34 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.25`
 and the `surfexp_gateways` mod `0.7.11`. Update the controller and every host together:
-an instance on `0.13.0-beta.1` rejects the Gateway configuration this version sends.
+an instance still on `0.13.0-beta.1` rejects the Gateway configuration a `0.13.0-beta.2`
+controller sends. It logs a validation error and, after its next start, has no Gateway
+destinations.
 
-- A platform whose schedule stops at a planet that another server has now gets there
-  without a coloured portal stop. It flies to the Gateway, transfers to the server that
-  has the planet and continues to it. This needs `surface_export.planets` set on the
-  servers, exactly one server with the planet, and the planet researched by the force. A
-  server still on `default_planet` and `disabled_planets` is listed with its default
-  planet only. Coloured portal stops keep working. (#440)
-- When that trip is not possible the platform waits with a map alert that gives the
-  reason: the server is offline, the planet is not researched, no server or more than one
-  server has it, or the Gateway is locked. It leaves by itself when the server returns or
-  the research finishes. A platform that arrives for a planet the server does not have
-  yet, because its planet list was edited without a restart, is held at that server's
-  Gateway with an alert naming the planet. (#440)
-- A platform showing "no path" to a planet its own server has but the force has not
-  unlocked gets a map alert saying so. (#440)
-- A server that is starting counts as offline until it has finished checking its save.
-  Before, a transfer started in that moment was refused and its platform left paused at
-  the Gateway. (#440)
 - New instance setting `surface_export.planets`: a comma-separated list of the planets a
   server has, the first being its default planet. Every other planet is unavailable there,
-  including one from a mod added later. `default_planet` and `disabled_planets` keep
-  working while `planets` is empty.
+  including one from a mod added later. It applies when the instance restarts.
+  `default_planet` and `disabled_planets` keep working while `planets` is empty. (#436)
+- A platform whose schedule stops at a planet that another server has now gets there
+  without a coloured portal stop. It flies to the Gateway, transfers to the server that
+  has the planet and continues to it. This needs the planet unavailable on this server,
+  listed on exactly one other server (its `surface_export.planets`, or its default planet
+  while `planets` is empty), and researched by the force on both servers. Coloured portal
+  stops keep working. (#440)
+- When that trip is not possible the platform waits with a map alert that gives the
+  reason: the server is offline, the planet is not researched, no server or more than one
+  server has it, the Gateway is not unlocked on this server, or the transfer could not
+  start. It leaves by itself when the reason clears, for example when the server returns
+  or the research finishes. A transfer that starts and is then refused or rolled back
+  leaves the platform paused at the Gateway without an alert; unpausing it tries again. A
+  platform that arrives for a planet the server does not have yet, because its planet list
+  was edited without a restart, is held at that server's Gateway with an alert naming the
+  planet until someone edits its schedule and unpauses it. (#440)
+- A platform showing "no path" to a planet its own server has but the force has not
+  unlocked gets a map alert saying so. (#440)
+- A server counts as offline from when it starts until it has finished checking its save.
+  Before, it counted as online for a moment after it reported running, and a transfer
+  started then was refused and its platform left paused at the Gateway. (#440)
 - A transferred platform keeps a pump's fluid filter and the "Read empty slots" circuit
   setting, with its signal, on chests and the platform hub. Before, both were dropped on
   arrival. (#434)
