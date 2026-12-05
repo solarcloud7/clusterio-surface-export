@@ -236,8 +236,8 @@
 	{
 		"name": "raise is relayed",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
-		"find": "\tsend(record, true)\nend\n\nfunction RouteAlerts.clear",
-		"replace": "\tlocal _ = record\nend\n\nfunction RouteAlerts.clear",
+		"find": "\tsend(record, true)\nend\n\nfunction RouteAlerts.held_icon",
+		"replace": "\tlocal _ = record\nend\n\nfunction RouteAlerts.held_icon",
 		"tests": [
 			"tests/lua/gateway-route.lua"
 		]
@@ -425,8 +425,8 @@
 	{
 		"name": "completion hands route hold to the hold",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua",
-		"find": "if job.route_hold then hold_or_error.route_hold = true end",
-		"replace": "",
+		"find": "if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end",
+		"replace": "if job.route_hold then hold_or_error.route_hold_planet = job.route_hold_planet end",
 		"tests": [
 			"tests/lua/import-phase-yields.lua"
 		]
@@ -452,8 +452,8 @@
 	{
 		"name": "scheduler passes the reached portal",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/async-processor.lua",
-		"find": "clone_dest_name, operation_id, expected_uid, route_portal)\nend",
-		"replace": "clone_dest_name, operation_id, expected_uid)\nend",
+		"find": "clone_dest_name, operation_id, expected_uid, route_portal, purpose)\nend",
+		"replace": "clone_dest_name, operation_id, expected_uid, nil, purpose)\nend",
 		"tests": [
 			"tests/lua/import-setup-cleanup.lua"
 		]
@@ -470,8 +470,8 @@
 	{
 		"name": "portal transfers carry the reached portal",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/gateway-transfer.lua",
-		"find": "local route_portal = Gateway.is_portal(gateway_name) and gateway_name or nil",
-		"replace": "local route_portal = nil",
+		"find": "local route_portal = route_stop or (Gateway.is_portal(gateway_name) and gateway_name or nil)",
+		"replace": "local route_portal = route_stop",
 		"tests": [
 			"tests/lua/gateway-dialog.lua"
 		]
