@@ -32,7 +32,16 @@ function Update-ModuleBuildStamp { return ('a' * 32) }
 }
 
 const LOADED = `{"version":"1.0.0","buildId":"${"a".repeat(32)}"}`;
-const INIT = "[error] Error sending request:\nError: Expected state running,stopping but state is init\n    at FactorioServer._check (file:///clusterio/node_modules/@clusterio/host/dist/node/src/server.js:726:19)";
+const GUARD_LOG = [
+	"2026-10-03T00:00:01Z started (pid 1, host clusterio-host-1/379776037)",
+	"2026-10-03T00:00:02Z derived control config removed",
+	"2026-10-03T00:00:11Z started (pid 1, host clusterio-host-1/379776037)",
+	"2026-10-03T00:00:12Z 'Dev One' started before the handshake — restarting it so plugins register",
+	"2026-10-03T00:00:20Z 'Dev One' restarted after handshake",
+	"2026-10-03T00:00:20Z complete",
+	"2026-10-03T00:00:20Z derived control config removed",
+].join("\n");
+const INIT ="[error] Error sending request:\nError: Expected state running,stopping but state is init\n    at FactorioServer._check (file:///clusterio/node_modules/@clusterio/host/dist/node/src/server.js:726:19)";
 
 function run(dir, { stopIgnored = false, probes = {} } = {}) {
 	const command = `
@@ -50,6 +59,8 @@ function docker {
  $global:calls.Add($argv); $global:LASTEXITCODE=0
  $j = $argv -join ' '
  if ($argv[0] -eq 'restart') { return }
+ if ($argv[0] -eq 'inspect' -and $j -match 'StartedAt') { return '2026-10-03T00:00:10.123456789Z' }
+ if ($argv[2] -eq 'sh' -and $argv[4] -match 'boot-race-guard') { return @($env:SE_GUARD_LOG -split "\`n") }
  if ($j -match 'instance\\.json') { $n = $argv[1] -replace '\\D', ''; return "/clusterio/data/instances/clusterio-host-$n-instance-1/instance.json\`t{""instance.id"": $(@{ '1' = ${IDS[1]}; '2' = ${IDS[2]} }[$n])}" }
  if ($argv[2] -eq 'sh' -and $argv[4] -match 'config\\.ini') { $id = @{ '1' = '${IDS[1]}'; '2' = '${IDS[2]}' }[$argv[1] -replace '\\D', '']; if ((Get-StubState $id) -ne 'stopped') { return '2968' } return }
  if ($argv[2] -eq 'sh' -and $argv[4] -match 'Starting RCON interface') { return }
@@ -75,7 +86,7 @@ try { & $env:RS_SCRIPT *>&1 | ForEach-Object { $global:output.Add("$_") } } catc
 `;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", command], { cwd: dir, encoding: "utf8", timeout: 60_000,
 		env: { ...process.env, RS_SCRIPT: join(dir, "tools/clusterio/reload-saves.ps1"), SE_STOP_IGNORED: stopIgnored ? "1" : "0",
-			SE_LOADED: LOADED, SE_PROBES: JSON.stringify(Object.fromEntries(Object.entries(probes).map(([host, replies]) => [IDS[host], replies]))) } });
+			SE_LOADED: LOADED, SE_GUARD_LOG: GUARD_LOG, SE_PROBES: JSON.stringify(Object.fromEntries(Object.entries(probes).map(([host, replies]) => [IDS[host], replies]))) } });
 	assert.equal(result.status, 0, result.stderr);
 	return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
 }
@@ -125,8 +136,34 @@ test("a server that never leaves init fails after the budget, naming the instanc
 	const result = run(fixture(t), { probes: { 2: [reply(1, INIT)] } });
 	assert.match(result.error || "", new RegExp(`^Dev Two \\(instance ${IDS[2]}\\) did not accept RCON within 120s \\(\\d+ attempts\\); last error \\(Factorio server still in init, exit 1\\): \\[error\\] Error sending request:`));
 	assert.ok(result.error.includes("but state is init"), result.error);
-	const attempts = probesOf(result.calls, IDS[2]).length;
-	assert.ok(attempts > 1 && attempts <= 25, `bounded by the budget, not by a count: ${attempts}`);
+	const attempts = probesOf(result.calls, IDS[2]);
+	assert.ok(attempts.length > 1 && attempts.length <= 25, `bounded by the budget, not by a count: ${attempts.length}`);
+	const limits = attempts.map(c => Number(c.match(/^exec surface-export-controller timeout -k 10 (\d+) npx clusterioctl /)?.[1]));
+	assert.ok(limits.every(Number.isInteger), JSON.stringify(attempts));
+	assert.equal(limits[0], 60);
+	assert.ok(limits.at(-1) < 60 && limits.at(-1) >= 1, `the last attempt is capped at the remaining budget: ${limits}`);
+	assert.ok(limits.every((limit, i) => i === 0 || limit <= limits[i - 1]), `${limits}`);
+});
+
+for (const exit of [124, 137]) {
+	test(`a probe that hits its per-request timeout (exit ${exit}) fails at once and names the timeout`, { skip }, t => {
+		const result = run(fixture(t), { probes: { 1: [reply(exit, "")] } });
+		assert.match(result.error || "", new RegExp(`^Dev One \\(instance ${IDS[1]}\\): instance send-rcon did not return within 60s \\(timeout exit ${exit}\\), so it was not retried`));
+		assert.equal(probesOf(result.calls, IDS[1]).length, 1);
+	});
+}
+
+test("the hosts' boot-race guards finish before the readiness gate and the build probe", { skip }, t => {
+	const result = run(fixture(t));
+	assert.equal(result.error, null, JSON.stringify(result.output));
+	const calls = joined(result.calls);
+	const restart = calls.indexOf("restart surface-export-host-1 surface-export-host-2");
+	const guards = calls.map((c, i) => [c, i]).filter(([c]) => c.includes("boot-race-guard.log"));
+	assert.deepEqual(guards.map(([c]) => c.split(" ")[1]), ["surface-export-host-1", "surface-export-host-2"]);
+	const readiness = calls.findIndex(c => c.startsWith("node ") && c.includes("--compare"));
+	assert.ok(guards.every(([, i]) => i > restart && i < readiness), JSON.stringify(calls));
+	assert.ok(calls.indexOf(probesOf(result.calls, IDS[1])[0]) > readiness);
+	assert.equal(result.output.filter(line => /surface-export-host-\d boot-race guard finished at 2026-10-03T00:00:20Z and restarted Dev One/.test(line)).length, 2, JSON.stringify(result.output));
 });
 
 test("a probe error that is not a startup condition fails at once without a retry", { skip }, t => {

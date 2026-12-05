@@ -356,24 +356,28 @@ function Get-RconNotReadyReason {
     return $null
 }
 
-function Invoke-RconWhenReady {
+function Read-ModuleDeploymentWhenReady {
     param(
         [Parameter(Mandatory)][string]$InstanceId,
         [Parameter(Mandatory)][string]$InstanceName,
-        [Parameter(Mandatory)][string]$Command,
         [ValidateRange(1, 3600)][int]$TimeoutSec = 120,
         [ValidateRange(1, 60)][int]$RetryIntervalSec = 2,
         [ValidateRange(1, 600)][int]$RequestTimeoutSec = 60
     )
+    $probe = Get-ModuleDeploymentProbe
     $started = Get-Date
     $deadline = $started.AddSeconds($TimeoutSec)
     $attempt = 0
     while ($true) {
         $attempt++
-        $out = docker exec surface-export-controller timeout -k 10 $RequestTimeoutSec npx clusterioctl --config $script:ControlConfig --log-level error instance send-rcon $InstanceId $Command 2>&1
+        $requestSec = [int][math]::Max(1, [math]::Min($RequestTimeoutSec, [math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)))
+        $out = docker exec surface-export-controller timeout -k 10 $requestSec npx clusterioctl --config $script:ControlConfig --log-level error instance send-rcon $InstanceId $probe 2>&1
         $code = $LASTEXITCODE
         $text = ($out | Out-String).Trim()
         if ($code -eq 0) { return $text }
+        if ($code -in 124, 137) {
+            throw "$InstanceName (instance $InstanceId): instance send-rcon did not return within ${requestSec}s (timeout exit $code), so it was not retried: $text"
+        }
         $reason = Get-RconNotReadyReason $text
         if (-not $reason) {
             throw "$InstanceName (instance $InstanceId): instance send-rcon failed (exit $code) with an error that is not a startup condition, so it was not retried: $text"
@@ -383,7 +387,72 @@ function Invoke-RconWhenReady {
             throw "$InstanceName (instance $InstanceId) did not accept RCON within ${TimeoutSec}s ($attempt attempts); last error ($reason, exit $code): $text"
         }
         Write-Host "  $InstanceName is not ready for RCON ($reason); retrying after $([int]($now - $started).TotalSeconds)s of ${TimeoutSec}s" -ForegroundColor DarkYellow
-        Start-Sleep -Seconds $RetryIntervalSec
+        Start-Sleep -Seconds ([int][math]::Max(1, [math]::Min($RetryIntervalSec, [math]::Ceiling(($deadline - $now).TotalSeconds))))
+    }
+}
+
+$script:BootRaceGuardLogScript = 'if grep -q boot_race_guard /host-entrypoint.sh 2>/dev/null; then cat /clusterio/data/boot-race-guard.log 2>/dev/null; true; else echo no-boot-race-guard; fi'
+
+function Get-BootRaceGuardOutcome {
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Log,
+        [Parameter(Mandatory)][string]$StartedAt
+    )
+    if ($StartedAt -notmatch '^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)') { throw "Container start time '$StartedAt' is not an ISO-8601 UTC time." }
+    $since = "$($Matches[1])Z"
+    $lines = @($Log -split "`r?`n" | Where-Object { $_ -match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ' })
+    $start = -1
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        if ($lines[$i].Substring(21).StartsWith('started (pid ')) {
+            if ([string]::CompareOrdinal($lines[$i].Substring(0, 20), $since) -ge 0) { $start = $i }
+            break
+        }
+    }
+    if ($start -lt 0) { return [pscustomobject]@{ State = 'pending'; Detail = "no guard start recorded for the boot at $since" } }
+    $boot = @($lines | Select-Object -Skip ($start + 1))
+    $barrier = [array]::FindIndex([string[]]$boot, [Predicate[string]]{ param($line) $line.Substring(21) -eq 'derived control config removed' })
+    if ($barrier -lt 0) {
+        $last = if ($boot.Count) { $boot[-1] } else { $lines[$start] }
+        return [pscustomobject]@{ State = 'pending'; Detail = "guard still running; last entry '$last'" }
+    }
+    $before = @($boot | Select-Object -First $barrier)
+    $problems = @($before | Where-Object { $_ -match ' skipping$' -or $_ -match 'did not stop within the wait budget' })
+    if ($problems.Count) { return [pscustomobject]@{ State = 'failed'; Detail = ($problems -join '; ') } }
+    $restarted = @($before | Where-Object { $_ -match "^\S+ '(.+)' restarted after handshake$" } | ForEach-Object { $_ -replace "^\S+ '(.+)' restarted after handshake$", '$1' })
+    $what = if ($restarted.Count) { "restarted $($restarted -join ', ')" } else { 'restarted nothing' }
+    return [pscustomobject]@{ State = 'done'; Detail = "finished at $($boot[$barrier].Substring(0, 20)) and $what" }
+}
+
+function Wait-BootRaceGuard {
+    param(
+        [Parameter(Mandatory)][string]$Container,
+        [ValidateRange(1, 3600)][int]$TimeoutSec = 480,
+        [ValidateRange(1, 60)][int]$PollIntervalSec = 2
+    )
+    $startedAt = (docker inspect --format '{{.State.StartedAt}}' $Container 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Reading the start time of $Container failed (exit $LASTEXITCODE): $startedAt" }
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ($true) {
+        $raw = docker exec $Container sh -c $script:BootRaceGuardLogScript 2>&1
+        $code = $LASTEXITCODE
+        $text = (@($raw | ForEach-Object { "$_" }) -join "`n").Trim()
+        if ($code -eq 0 -and $text -eq 'no-boot-race-guard') {
+            Write-Host "  $Container has no boot-race guard in /host-entrypoint.sh; not waiting for one" -ForegroundColor DarkYellow
+            return [pscustomobject]@{ State = 'absent'; Detail = 'no boot-race guard in the entrypoint' }
+        }
+        $outcome = if ($code -eq 0) { Get-BootRaceGuardOutcome -Log $text -StartedAt $startedAt }
+            else { [pscustomobject]@{ State = 'pending'; Detail = "guard log unreadable (exit $code): $text" } }
+        if ($outcome.State -eq 'done') {
+            Write-Host "  $Container boot-race guard $($outcome.Detail)" -ForegroundColor Green
+            return $outcome
+        }
+        if ($outcome.State -eq 'failed') {
+            throw "$Container's boot-race guard did not confirm its instances restarted after the host handshake ($($outcome.Detail)). Those instances may be running without their plugins registered."
+        }
+        if ((Get-Date) -ge $deadline) {
+            throw "$Container's boot-race guard did not finish within ${TimeoutSec}s of the container start at ${startedAt}: $($outcome.Detail)"
+        }
+        Start-Sleep -Seconds $PollIntervalSec
     }
 }
 

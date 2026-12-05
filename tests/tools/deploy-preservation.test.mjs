@@ -196,7 +196,9 @@ function docker {
  $global:calls.Add('docker ' + ($args -join ' ')); $global:LASTEXITCODE=0
  if ($args[0] -eq 'ps') { return @(${running.map(psQuote).join(", ")}) }
  if (($args -join ' ') -eq 'compose up -d' -and ${running.length ? "$true" : "$false"}) { $global:started = $true }
+ if ($args[0] -eq 'inspect' -and ($args -join ' ') -match 'StartedAt') { return '2026-10-03T00:00:10Z' }
  if ($args[0] -eq 'inspect') { return 'healthy' }
+ if ($args[2] -eq 'sh' -and ($args -join ' ') -match 'boot-race-guard') { return @('2026-10-03T00:00:11Z started (pid 1, host clusterio-host-1/379776037)', '2026-10-03T00:00:12Z complete', '2026-10-03T00:00:12Z derived control config removed') }
  if ($args[0] -eq 'logs') { return ${psQuote(stoppedLog ?? "")} }
  if ($args[2] -eq 'sh' -and ($args -join ' ') -match 'instance\\.json') { return ('/clusterio/data/instances/clusterio-host-1-instance-1/instance.json' + [char]9 + '{"instance.id": 836570928}') }
  if ($args[2] -eq 'sh' -and ($args -join ' ') -match 'Starting RCON interface') { return ${psQuote(NEGATIVE_RCON)} }
@@ -233,6 +235,9 @@ test("cluster deployment retries the build probe while the server is starting, a
 	assert.equal(starting.error, null, JSON.stringify(starting));
 	assert.equal(probes(starting.calls), 3);
 	assert.ok(starting.calls.includes("sync-client"));
+	const guard = starting.calls.findIndex(c => c.startsWith("docker exec fixture-host sh -c ") && c.includes("boot-race-guard.log"));
+	const firstProbe = starting.calls.findIndex(c => c.includes(" instance send-rcon 836570928 "));
+	assert.ok(guard >= 0 && starting.calls.indexOf("docker compose up -d") < guard && firstProbe > guard, JSON.stringify(starting.calls));
 	const other = retainedCluster(t, { probeFailures: ["[error] Error sending request: Host containing instance is not connected"] });
 	assert.match(other.error || "", /^Dev One \(instance 836570928\): instance send-rcon failed \(exit 1\) with an error that is not a startup condition/);
 	assert.equal(probes(other.calls), 1);
