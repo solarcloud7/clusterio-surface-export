@@ -1,17 +1,35 @@
 #!/usr/bin/env node
-// requires: a built plugin dist/node (shared/transfer-timeline.js and shared/utils.js); optionally --log with a copy of the transaction-log store, otherwise the plugin's test/fixtures/real-transfer-timelines.json
+// requires: a built plugin dist/node (shared/transfer-timeline.js and shared/utils.js); optionally --log with a copy of the transaction-log store (an array or {transactionLogs}), otherwise the plugin's test/fixtures/real-transfer-timelines.json
 // produces: a static HTML page of the Transfer Flow timeline for the last twelve transfers with more than one event (or each fixture), written to the plugin's dist/transfer-timeline-preview.html or --out, and each case's total and unattributed share on stdout
-// does not: read the cluster, build the plugin, or render the web UI's own components (it reuses only the timeline builder)
+// does not: read the cluster, build the plugin, read a --log store that is not JSON or has another shape as empty (it exits 1 naming the file, before the build is checked), or render the web UI's own components (it reuses only the timeline builder)
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { readTransactionStore } from "./transaction-store.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, "../../docker/seed-data/external_plugins/surface_export");
 const BUILDER = path.join(PLUGIN, "dist/node/shared/transfer-timeline.js");
 const SHARED_UTILS = path.join(PLUGIN, "dist/node/shared/utils.js");
+
+const argv = process.argv.slice(2);
+const argOf = name => {
+	const i = argv.indexOf(name);
+	return i >= 0 ? argv[i + 1] : null;
+};
+const logPath = argOf("--log");
+const outPath = argOf("--out") || path.join(PLUGIN, "dist/transfer-timeline-preview.html");
+
+let entries = null;
+if (logPath) {
+	try { entries = readTransactionStore(logPath); }
+	catch (error) {
+		console.error(error.message);
+		process.exit(1);
+	}
+}
 
 if (!existsSync(BUILDER)) {
 	console.error(`Timeline builder not built: ${BUILDER}\n`
@@ -23,18 +41,8 @@ const req = createRequire(import.meta.url);
 const { buildTransferTimeline, describeAttribution, TIMELINE_PALETTE, tickHatch, toGanttGeometry } = req(BUILDER);
 const { formatMs } = req(SHARED_UTILS);
 
-const argv = process.argv.slice(2);
-const argOf = name => {
-	const i = argv.indexOf(name);
-	return i >= 0 ? argv[i + 1] : null;
-};
-const logPath = argOf("--log");
-const outPath = argOf("--out") || path.join(PLUGIN, "dist/transfer-timeline-preview.html");
-
 let cases;
-if (logPath) {
-	const raw = JSON.parse(readFileSync(logPath, "utf8"));
-	const entries = Array.isArray(raw) ? raw : (raw.transactionLogs || []);
+if (entries) {
 	cases = entries
 		.filter(e => (e.events || []).length > 1)
 		.slice(-12)
