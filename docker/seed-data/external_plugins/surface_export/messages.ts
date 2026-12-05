@@ -1982,6 +1982,7 @@ export interface PendingTransferIntent {
 	sourcePlatformUid?: string;
 	destinationCopy?: "pending" | "discarded" | "released";
 	discardAttempts?: number;
+	sourceDeleted?: boolean;
 }
 
 export interface IControllerPlugin {

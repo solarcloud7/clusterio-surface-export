@@ -214,9 +214,11 @@ there. Both need `surface_export.recovery.resolve`. When the transfer has no sav
 in-game unlock on the source server with the `platformIndex` from `list-transfers` and
 the job ID after the colon in the transfer ID:
 `/sc remote.call("surface_export", "unlock_platform", <platformIndex>, nil, "<jobId>")`.
-Recovery then ends the transfer as `cleanup_failed`. Nothing releases the source when
-its platform no longer matches the locked identity, and nothing clears the transfer
-when the source server was deleted.
+Recovery then ends the transfer as `cleanup_failed`. When the source server was deleted,
+`release-transfer-source <transferId> <platformUid>` ends the transfer as
+`cleanup_failed` without contacting any server; without a saved `platformUid` it cannot.
+When the source platform is gone or no longer matches the locked identity, there is no
+supported exit: the transfer stays unresolved and keeps both servers reserved.
 
 Transfer-owned locks and destination holds have no ordinary age-based release.
 Only eligible orphan standalone-export locks use the expiry scan. A delayed job

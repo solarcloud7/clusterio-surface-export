@@ -2272,3 +2272,121 @@ test("the queue interruption hook does not restore a transfer whose destination 
 	assert.equal(h.activeTransfers.has(id), false);
 	assert.equal(h.orch.interruptedSources.has(id), false);
 });
+
+const { ClusterPauseParticipant } = require(path.join(distNode, "lib", "cluster-pause-participant.js"));
+
+const pauseHolds = h => new ClusterPauseParticipant({ activeTransfers: h.activeTransfers, pendingTransfers: h.plugin.pendingTransfers,
+	recoveryReservations: new Map() }, { info() {} }).listHolds();
+
+function withSourceServer(h, state) {
+	const source = { marked_deleted: { id: 1, isDeleted: true }, offline: { id: 1, isDeleted: false }, unknown: { id: 1, isDeleted: false, status: "unknown" } }[state];
+	h.plugin.controller.instances = state === "no_instance_list" ? undefined : new Map([[2, { id: 2, isDeleted: false }], ...(source ? [[1, source]] : [])]);
+	h.calls.offlineInstances = new Set([1]);
+}
+
+function recordRemovalOrder(h) {
+	const remove = h.plugin.removePendingTransfer;
+	h.plugin.removePendingTransfer = id => {
+		h.removedAfterDurableMark = h.durable.some(entry => entry.transferId === id && entry.sourceDeleted === true && entry.destinationCopy === "released");
+		remove(id);
+	};
+}
+
+for (const [label, state, restored] of [["marked deleted", "marked_deleted", false], ["missing from the instance list", "missing", false],
+	["marked deleted, with the transfer not restored after a restart", "marked_deleted", true]]) {
+	test(`a source server ${label}: the uid release removes the intent without sending anything to any game`, async t => {
+		const h = discardHarness();
+		t.after(() => h.orch.stop());
+		let transferId, transfer, uid;
+		if (restored) {
+			transferId = ROLLBACK_INTENT.transferId; uid = "uid:source-196";
+			h.plugin.pendingTransfers.set(transferId, { ...PENDING_DISCARD });
+			h.plugin.persistedTransactionLogs = [noVerdictPrior("cleanup_failed")];
+		} else {
+			({ transferId, transfer } = await failWithCleanupFailed(h)); uid = "uid:source-3";
+		}
+		withSourceServer(h, state);
+		recordRemovalOrder(h);
+		const importsBefore = h.calls.importSends;
+		await h.orch.recoverPendingTransfers();
+		assert.equal(h.plugin.pendingTransfers.get(transferId).destinationCopy, "pending", "recovery released a deleted source without an administrator");
+		const bare = await h.orch.releaseUndiscardedSource(transferId, null);
+		assert.match(bare.error, new RegExp(`Source server instance-1 \\(1\\) of transfer ${transferId} was deleted.*run release-transfer-source ${transferId} <platformUid>`));
+		const mismatch = await h.orch.releaseUndiscardedSource(transferId, "uid:other");
+		assert.match(mismatch.error, /does not match/);
+		assert.equal(h.plugin.pendingTransfers.get(transferId).destinationCopy, "pending");
+		const released = await h.orch.releaseUndiscardedSource(transferId, uid);
+		assert.equal(released.success, true, released.error);
+		assert.match(released.message, /source server instance-1 \(1\) was deleted; nothing was sent to any server/);
+		transfer ??= h.activeTransfers.get(transferId);
+		assert.deepEqual(h.sends, [], "a deleted source's release reached a game");
+		assert.equal(h.calls.importSends, importsBefore);
+		assert.equal(h.calls.unlockRouteTaken, 0);
+		assert.equal(h.plugin.pendingTransfers.has(transferId), false);
+		assert.equal(h.removedAfterDurableMark, true, "the intent was removed before the release was written durably");
+		assert.ok(h.calls.events.includes("deleted_source_released_by_administrator"));
+		assert.equal(transfer.status, "cleanup_failed");
+		assert.match(transfer.error, /a copy of '(test-platform|belt-roundtrip)' may remain on instance-2 \(2\)/);
+		assert.doesNotMatch(transfer.error, /stays locked/);
+		assert.deepEqual(h.orch.requestQueue.hooks.busyInstances(), []);
+		assert.deepEqual(pauseHolds(h).map(hold => hold.reason), ["transfer cleanup_failed"],
+			"only the cleanup_failed record holds the pause, as every cleanup_failed record does until the controller restarts");
+	});
+}
+
+for (const state of ["offline", "unknown", "no_instance_list"]) {
+	test(`a source server that is ${state} but not deleted is refused exactly as before`, async t => {
+		const h = discardHarness({ lockState: () => { throw sessionLost(); } });
+		t.after(() => h.orch.stop());
+		const { transferId } = await failWithCleanupFailed(h);
+		withSourceServer(h, state);
+		for (const uid of [null, "uid:source-3"]) {
+			const refused = await h.orch.releaseUndiscardedSource(transferId, uid);
+			assert.equal(refused.success, false);
+			assert.match(refused.error, /Source lock state unknown\/offline/);
+		}
+		assert.deepEqual(h.sends, ["GetSourceTransferLockStateRequest", "GetSourceTransferLockStateRequest"]);
+		const intent = h.plugin.pendingTransfers.get(transferId);
+		assert.equal(intent.destinationCopy, "pending");
+		assert.equal(intent.sourceDeleted, undefined);
+		assert.ok(!h.calls.events.includes("deleted_source_released_by_administrator"));
+	});
+}
+
+test("a deleted source server without a saved platformUid is not released and the reply says why", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const id = ROLLBACK_INTENT.transferId;
+	const { sourcePlatformUid: _uid, ...withoutUid } = PENDING_DISCARD;
+	h.plugin.pendingTransfers.set(id, withoutUid);
+	withSourceServer(h, "marked_deleted");
+	assert.match((await h.orch.releaseUndiscardedSource(id, null)).error, /was deleted and the transfer saved no source platformUid, so this command cannot release it/);
+	assert.match((await h.orch.releaseUndiscardedSource(id, "uid:source-196")).error, /does not match/);
+	assert.deepEqual(h.sends, []);
+	assert.equal(h.plugin.pendingTransfers.get(id).destinationCopy, "pending");
+});
+
+test("a restart after the deleted-source release was written finishes the removal without messaging games", async t => {
+	const h = discardHarness();
+	t.after(() => h.orch.stop());
+	const id = ROLLBACK_INTENT.transferId;
+	h.plugin.pendingTransfers.set(id, { ...PENDING_DISCARD, destinationCopy: "released", sourceDeleted: true });
+	h.plugin.persistedTransactionLogs = [noVerdictPrior("cleanup_failed")];
+	withSourceServer(h, "missing");
+	assert.match((await h.orch.releaseUndiscardedSource(id, "uid:source-196")).error, /deleted source server is already recorded; recovery finishes it on its next pass/);
+	await h.orch.recoverPendingTransfers();
+	assert.deepEqual(h.sends, []);
+	assert.equal(h.calls.unlockRouteTaken, 0);
+	assert.equal(h.calls.pendingRemoved, id);
+	const transfer = h.activeTransfers.get(id);
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.match(transfer.error, /a copy of 'belt-roundtrip' may remain on instance-2 \(2\)/);
+	assert.deepEqual(h.orch.requestQueue.hooks.busyInstances(), []);
+	const restarted = discardHarness();
+	t.after(() => restarted.orch.stop());
+	restarted.plugin.persistedTransactionLogs = [noVerdictPrior("cleanup_failed")];
+	restarted.orch.restoreImportObservations();
+	await restarted.orch.recoverPendingTransfers();
+	assert.deepEqual(pauseHolds(restarted), [], "a later controller start still holds the pause for the released transfer");
+	assert.deepEqual(restarted.orch.requestQueue.hooks.busyInstances(), []);
+});
