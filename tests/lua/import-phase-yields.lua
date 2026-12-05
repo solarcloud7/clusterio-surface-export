@@ -167,6 +167,7 @@ local function scenario(options)
         job.park_target = "surfexp_gateway_hub"
         job.target_platform.space_location = {name = "surfexp_gateway_hub"}
         job.resume_route, job.route_hold = options.route == "resume", options.route == "hold"
+        job.route_hold_planet = options.holdPlanet
     end
     if options.identity then
         job.force_name = "player"
@@ -342,6 +343,7 @@ local function scenario(options)
         else
             assert(hold and (hold.resume_route == true) == (options.route == "resume") and (hold.route_hold == true) == (options.route == "hold"),
                 "the import job's route decision reaches the destination hold that go_live acts on")
+            assert(hold.route_hold_planet == options.holdPlanet, "the planet a route hold names reaches the destination hold")
         end
     end
     print("PASS " .. options.label .. ": phase yields, persisted progress and final callback boundaries")
@@ -350,6 +352,7 @@ end
 scenario({label = "transfer"})
 scenario({label = "route arrival that resumes", route = "resume"})
 scenario({label = "route arrival that holds", route = "hold"})
+scenario({label = "route arrival held for a planet this server lacks", route = "hold", holdPlanet = "gleba"})
 scenario({label = "route flags on a standalone snapshot", route = "resume", snapshot = true})
 scenario({label = "bounded beacon and inventory passes", largeInventory = true, smallBatches = true})
 scenario({label = "standalone", standalone = true})

@@ -232,5 +232,14 @@
 		"tests": [
 			"tests/lua/planet-route.lua"
 		]
+	},
+	{
+		"name": "the held planet is copied from the import job to the destination hold",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua",
+		"find": "hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet",
+		"replace": "hold_or_error.route_hold = true",
+		"tests": [
+			"tests/lua/import-phase-yields.lua"
+		]
 	}
 ]

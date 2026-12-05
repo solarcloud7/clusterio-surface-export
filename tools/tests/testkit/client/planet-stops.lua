@@ -450,6 +450,10 @@ local function attempt(label, ship, action)
 end
 
 script.on_event(defines.events.on_gui_opened, function(event)
+	if storage.panel_ship then
+		write("panel.jsonl", {label = "gui-opened", gui_type = event.gui_type, entity = event.entity and event.entity.valid and event.entity.name,
+			platform = event.entity and event.entity.valid and event.entity.surface.platform and event.entity.surface.platform.name})
+	end
 	if not (storage.intercept and event.entity and event.entity.valid and event.entity.name == "space-platform-hub") then return end
 	local player = game.get_player(event.player_index)
 	if player.gui.screen.planet_stops_override then player.gui.screen.planet_stops_override.destroy() end
@@ -622,6 +626,87 @@ local function overlay_tick(player, elapsed)
 	end
 end
 
+local function panel_frame(player, position)
+	local frame = player.gui.relative.add{type = "frame", name = "planet_stops_panel_" .. position, caption = "Cluster route (" .. position .. ")", direction = "vertical",
+		anchor = {gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position[position]}}
+	frame.style.width = 280
+	for _, text in ipairs({"1  Nauvis    here", "2  Vulcanus  -> Beta, online", "3  Gleba     -> Delta, offline", "4  Aquilo    no server has this planet"}) do
+		frame.add{type = "label", caption = text}
+	end
+	frame.add{type = "button", caption = "+ Add planet"}
+end
+
+local function panel_state(player, label)
+	local ship = storage.panel_ship
+	local schedule = ship.get_schedule()
+	local records = {}
+	for index, record in pairs(schedule.get_records() or {}) do records[index] = record.station end
+	write("panel.jsonl", {label = label, opened_gui_type = player.opened_gui_type, hub_opened = player.opened == ship.hub, state = state_name(ship),
+		paused = ship.paused, current = schedule.current, records = records, vulcanus_unlocked = player.force.is_space_location_unlocked("vulcanus"),
+		controller = player.controller_type, relative = player.gui.relative.children_names})
+end
+
+local function panel_capture(name)
+	pointer("capture " .. name .. " 0 0 0")
+	storage.captures[#storage.captures + 1] = name
+end
+
+local function panel_tick(player, elapsed)
+	local force = player.force
+	if elapsed == 10 then
+		force.lock_space_location("vulcanus")
+		local ship = assert(force.create_space_platform{name = "Panel", planet = "nauvis", starter_pack = "space-platform-starter-pack"})
+		ship.apply_starter_pack()
+		ship.paused = true
+		ship.schedule = {current = 1, records = {{station = "nauvis"}}}
+		storage.panel_ship = ship
+		storage.captures = {}
+	elseif elapsed == 200 then
+		assert(player.enter_space_platform(storage.panel_ship), "the player did not board the platform")
+	elseif elapsed == 230 then
+		panel_frame(player, "right")
+		player.opened = storage.panel_ship.hub
+	elseif elapsed == 290 then
+		panel_state(player, "script-open-right")
+		panel_capture("panel-right.png")
+	elseif elapsed == 350 then
+		player.gui.relative.planet_stops_panel_right.destroy()
+		panel_frame(player, "left")
+	elseif elapsed == 410 then
+		panel_state(player, "script-open-left")
+		panel_capture("panel-left.png")
+	elseif elapsed == 470 then
+		player.gui.relative.planet_stops_panel_left.destroy()
+		panel_frame(player, "bottom")
+	elseif elapsed == 530 then
+		panel_state(player, "script-open-bottom")
+		panel_capture("panel-bottom.png")
+	elseif elapsed == 590 then
+		player.gui.relative.planet_stops_panel_bottom.destroy()
+		panel_frame(player, "right")
+		player.opened = nil
+	elseif elapsed == 620 then
+		panel_state(player, "closed")
+		pointer("click " .. math.floor(run.width / 2) .. " " .. math.floor(run.height / 2) .. " 0 0")
+	elseif elapsed == 720 then
+		panel_state(player, "after-real-click")
+		panel_capture("panel-real-click.png")
+	elseif elapsed == 780 then
+		local schedule = storage.panel_ship.get_schedule()
+		local ok, result = pcall(schedule.add_record, {station = "vulcanus"})
+		write("panel.jsonl", {label = "add-locked-record", call_ok = ok, result = ok and result or tostring(result)})
+		panel_state(player, "after-add")
+	elseif elapsed == 840 then
+		panel_capture("panel-after-add.png")
+	elseif elapsed == 900 then
+		storage.panel_ship.paused = false
+		storage.panel_ship.get_schedule().go_to_station(2)
+	elseif elapsed == 990 then
+		panel_state(player, "end")
+		return storage.captures
+	end
+end
+
 script.on_event(defines.events.on_space_platform_changed_state, function(event)
 	local schedule = event.platform.get_schedule()
 	local record = schedule and schedule.get_record{schedule_index = schedule.current}
@@ -644,6 +729,7 @@ script.on_event(defines.events.on_tick, function()
 	elseif run.scenario == "planet-stops-starmap" then done = starmap_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-schedule" then done = schedule_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-overlay" then done = overlay_tick(player, game.tick - storage.started)
+	elseif run.scenario == "planet-stops-panel" then done = panel_tick(player, game.tick - storage.started)
 	elseif run.scenario == "planet-stops-pathing" then done = pathing_tick(player, game.tick - storage.started) and {"pathing-end.png"}
 	else error("unknown planet-stops scenario " .. tostring(run.scenario)) end
 	if done then

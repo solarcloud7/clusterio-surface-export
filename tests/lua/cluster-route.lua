@@ -1,0 +1,291 @@
+local root = "docker/seed-data/external_plugins/surface_export/module/"
+local HUB = "surfexp_gateway_hub"
+local FRAME = "surfexp_cluster_route"
+
+local function gui(parent, values)
+	local element = values or {}
+	element.valid, element.style = true, {}
+	element.tags = element.tags or {}
+	element.name = element.name or ""
+	element.children = {}
+	element.clears = 0
+	element.add = function(spec)
+		local child = gui(element, spec)
+		element.children[#element.children + 1] = child
+		if spec.name then element[spec.name] = child end
+		return child
+	end
+	element.clear = function()
+		for _, child in ipairs(element.children) do if child.name ~= "" then element[child.name] = nil end end
+		element.children = {}
+		element.clears = element.clears + 1
+	end
+	element.destroy = function()
+		element.valid = false
+		if parent and element.name ~= "" then parent[element.name] = nil end
+	end
+	return element
+end
+local function find(element, predicate)
+	for _, child in ipairs(element.children) do
+		if predicate(child) then return child end
+		local nested = find(child, predicate)
+		if nested then return nested end
+	end
+end
+local function flat(caption)
+	if type(caption) ~= "table" then return tostring(caption or "") end
+	local parts = {}
+	for _, part in ipairs(caption) do parts[#parts + 1] = flat(part) end
+	return table.concat(parts)
+end
+local function captioned(element, text) return find(element, function(child) return flat(child.caption):find(text, 1, true) ~= nil end) end
+local function add_button(element, planet) return find(element, function(child) return child.name == "surfexp_cluster_route_add_" .. planet end) end
+
+local locations = {[HUB] = {localised_name = "Gateway"}, nauvis = {localised_name = "Nauvis"}, vulcanus = {localised_name = "Vulcanus"},
+	fulgora = {localised_name = "Fulgora"}, gleba = {localised_name = "Gleba"}, aquilo = {localised_name = "Aquilo"}, maraxsis = {localised_name = "Maraxsis"}}
+local disabled = {vulcanus = true, fulgora = true, gleba = true, aquilo = true}
+local researched = {vulcanus = true, fulgora = true, gleba = true}
+local locked_index, held_platform
+local players, logged = {}, {}
+local env = setmetatable({
+	defines = {input_action = {add_train_station = "add-station", remove_train_station = "remove-station"}, gui_type = {entity = 1, none = 0}, relative_gui_type = {space_platform_hub_gui = "hub-gui"}, relative_gui_position = {right = "right"},
+		space_platform_state = {waiting_at_station = 7, no_path = 6}},
+	prototypes = {space_location = locations}, storage = {}, log = function(text) logged[#logged + 1] = text end,
+	helpers = {is_valid_sprite_path = function(path) return path ~= "space-location/aquilo" end},
+	game = {planets = {nauvis = {}, vulcanus = {}, fulgora = {}, gleba = {}, aquilo = {}, maraxsis = {}}, forces = {},
+		get_player = function(index) return players[index] end},
+}, {__index = _G})
+env.require = function(name)
+	if name:find("core/gateway", 1, true) then return env.Gateway end
+	if name:find("planet-policy", 1, true) then
+		return {is_disabled = function(planet) return disabled[planet] == true end,
+			available_elsewhere = function(_, planet) return researched[planet] == true end}
+	end
+	if name:find("planet-route", 1, true) then return env.PlanetRoute end
+	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
+	if name:find("surface-lock", 1, true) then
+		return {is_locked = function(index) return index == locked_index end,
+			destination_hold_owns_surface = function(_, platform) return platform == held_platform end}
+	end
+	return {}
+end
+env.Gateway = assert(loadfile(root .. "core/gateway.lua", "t", env))()
+env.PlanetRoute = assert(loadfile(root .. "core/planet-route.lua", "t", env))()
+local Route = assert(loadfile(root .. "interfaces/gui/cluster-route.lua", "t", env))()
+
+local function server(id, name, online, planets)
+	return {instanceId = id, instanceName = name, targetGateway = HUB, online = online, planets = planets}
+end
+local function configure(targets)
+	env.storage.surface_export_config = {gateways = {[HUB] = {targets = targets}}}
+end
+local function default_targets()
+	return {server(2, "Sigma", true, {"vulcanus"}), server(3, "Theta", false, {"fulgora"}), server(4, "Omega", true, {"gleba", "aquilo"}),
+		server(5, "Kappa", true, {"gleba", "nauvis"}), {instanceId = 6, instanceName = "Old", targetGateway = HUB, online = true}}
+end
+configure(default_targets())
+
+local unlocked = {nauvis = true, [HUB] = true}
+local force = {name = "player", index = 1, is_space_location_unlocked = function(name) return unlocked[name] == true end}
+local other_force = {name = "enemy", index = 2}
+local function platform(stations, current)
+	local p = {valid = true, name = "Hauler", index = 4, paused = true, force = force, surface = {}}
+	p.records, p.calls = {}, {}
+	for i, station in ipairs(stations) do p.records[i] = type(station) == "table" and station or {station = station} end
+	p.schedule = {current = current or 1,
+		get_records = function() return p.records end,
+		add_record = function(data) p.records[#p.records + 1] = data p.calls[#p.calls + 1] = "add" return #p.records end,
+		go_to_station = function() p.calls[#p.calls + 1] = "go" end}
+	p.get_schedule = function() return p.schedule end
+	p.surface.platform = p
+	p.hub = {valid = true, type = "space-platform-hub", surface = p.surface}
+	return p
+end
+local function player(opened)
+	local printed = {}
+	local it = {valid = true, index = 1, name = "tester", force = force, opened = opened, opened_gui_type = opened and 1 or 0,
+		gui = {relative = gui(nil, {})}, printed = printed, print = function(message) printed[#printed + 1] = flat(message) end}
+	players[1] = it
+	return it
+end
+
+local function kind(record) local d = Route.describe(force, record) return d.kind, d.text end
+local k, text = kind({station = "nauvis"})
+assert(k == "here" and text == "here")
+k, text = kind({station = "maraxsis"})
+assert(k == "waiting" and text == "not researched on this server", "a planet this server has but has not unlocked says so")
+k, text = kind({station = "vulcanus"})
+assert(k == "routed" and text == "on Sigma", "a planet one online server has names that server")
+k, text = kind({station = "fulgora"})
+assert(k == "waiting" and text == "Theta is offline")
+k, text = kind({station = "gleba"})
+assert(k == "waiting" and text == "more than one server has this planet")
+k, text = kind({station = "aquilo"})
+assert(k == "waiting" and text == "it is not researched")
+k = kind({station = HUB, temporary = true})
+assert(k == "detour")
+k, text = kind({station = HUB})
+assert(k == "location" and text == "", "a Gateway stop the player added is not a detour")
+assert(kind({}) == "none" and kind(nil) == "none")
+
+local ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 3)
+local rows = Route.rows(ship)
+assert(#rows == 3 and rows[1].station == "nauvis" and rows[2].kind == "detour" and rows[3].kind == "routed")
+assert(rows[3].current and not rows[1].current and rows[3].index == 3)
+ship.records[4] = {rail = {}}
+ship.records[5] = {station = "fulgora"}
+rows = Route.rows(ship)
+assert(#rows == 4 and rows[4].station == "fulgora" and rows[4].index == 5, "a record without a station is left out and the numbering follows the schedule")
+ship.records[4], ship.records[5] = nil, nil
+
+local choices = Route.choices(force)
+assert(#choices == 4, "only planets this server lacks are offered, a target without planets is tolerated")
+assert(choices[1].planet == "aquilo" and choices[2].planet == "fulgora" and choices[3].planet == "gleba" and choices[4].planet == "vulcanus", "choices are sorted")
+assert(table.concat(choices[3].servers, ",") == "Omega,Kappa" and choices[3].kind == "waiting")
+assert(choices[4].kind == "routed" and choices[4].text == "on Sigma")
+configure(nil)
+env.storage.surface_export_config = nil
+assert(#Route.choices(force) == 0, "no Gateway configuration offers nothing")
+configure(default_targets())
+
+assert(Route.platform_for(player(nil)) == nil)
+local who = player(ship.hub)
+assert(Route.platform_for(who) == ship)
+who.opened_gui_type = 0
+assert(Route.platform_for(who) == nil, "an opened frame is not a hub")
+who.opened_gui_type = 1
+ship.hub.type = "container"
+assert(Route.platform_for(who) == nil, "another entity is not a hub")
+ship.hub.type = "space-platform-hub"
+ship.force = other_force
+assert(Route.platform_for(who) == nil, "another force's platform is not offered")
+ship.force = force
+ship.hub.valid = false
+assert(Route.platform_for(who) == nil)
+ship.hub.valid = true
+
+local ok, reason = Route.add(player(nil), "vulcanus")
+assert(not ok and reason == "open a platform hub first")
+who = player(ship.hub)
+locked_index = ship.index
+ok, reason = Route.add(who, "vulcanus")
+assert(not ok and reason == "this platform is being transferred" and #ship.records == 3, "a locked platform's schedule is not edited")
+locked_index = nil
+held_platform = ship
+ok, reason = Route.add(who, "vulcanus")
+assert(not ok and reason == "this platform is being transferred" and #ship.records == 3, "a platform owned by a destination hold is not edited")
+held_platform = nil
+for _, name in ipairs({"nauvis", "maraxsis", "nowhere", HUB}) do
+	ok, reason = Route.add(who, name)
+	assert(not ok and reason == "no server offers that planet" and #ship.records == 3, name .. " is not offered")
+end
+ok = Route.add(who, "vulcanus")
+assert(ok and #ship.records == 4 and ship.records[4].station == "vulcanus" and ship.records[4].temporary == nil and ship.records[4].index == nil,
+	"the stop is appended as a plain record")
+assert(table.concat(ship.calls, ",") == "add" and ship.paused == true, "adding a stop neither unpauses nor redirects the platform")
+assert(logged[#logged]:find("tester", 1, true) and logged[#logged]:find("vulcanus", 1, true))
+ok = Route.add(who, "gleba")
+assert(ok and ship.records[5].station == "gleba", "a planet that would wait can still be added")
+
+ship = platform({"nauvis", "vulcanus"}, 1)
+who = player(ship.hub)
+Route.refresh(who)
+local frame = who.gui.relative[FRAME]
+assert(frame and frame.anchor.gui == "hub-gui" and frame.anchor.position == "right", "the panel is attached to the right of the hub screen")
+assert(captioned(frame, "on Sigma") and captioned(frame, "Add a stop on another server") and add_button(frame, "vulcanus") and add_button(frame, "aquilo"))
+assert(add_button(frame, "aquilo").tags.planet == "aquilo")
+assert(flat(add_button(frame, "aquilo").caption):find("utility/questionmark", 1, true), "an invalid sprite falls back")
+assert(not add_button(frame, "nauvis"))
+assert(captioned(frame, "Omega: it is not researched") and captioned(frame, "Omega, Kappa: more than one server has this planet"), "a waiting choice names its servers")
+assert(not captioned(frame, "Theta: Theta is offline"), "a reason that names the server is not prefixed with it again")
+local clears = frame.clears
+Route.refresh(who)
+assert(frame.clears == clears and who.gui.relative[FRAME] == frame, "an unchanged panel is not rebuilt")
+ship.schedule.current = 2
+Route.refresh(who)
+assert(frame.clears == clears + 1, "a changed schedule rebuilds the panel")
+configure({server(2, "Sigma", false, {"vulcanus"})})
+Route.refresh(who)
+assert(frame.clears == clears + 2 and captioned(frame, "Sigma is offline"), "a server going offline updates the panel")
+configure(default_targets())
+
+local denied_actions = {}
+who.permission_group = {allows_action = function(action) return not denied_actions[action] end}
+denied_actions["remove-station"] = true
+Route.refresh(who)
+assert(add_button(frame, "vulcanus") and Route.may_edit(who), "a group that allows adding a station may add a stop")
+denied_actions["add-station"] = true
+Route.refresh(who)
+assert(captioned(frame, "Your permission group cannot edit schedules.") and not add_button(frame, "vulcanus"), "a group that denies adding a station sees no add buttons")
+assert(captioned(frame, "on Sigma"), "the stops are still listed")
+local before = #ship.records
+ok, reason = Route.add(who, "vulcanus")
+assert(not ok and reason == "your permission group cannot edit schedules" and #ship.records == before, "a group that denies adding a station cannot add a stop")
+who.permission_group = nil
+Route.refresh(who)
+assert(add_button(frame, "vulcanus") and Route.may_edit(who), "a player in no group may add a stop")
+
+locked_index = ship.index
+Route.refresh(who)
+assert(captioned(frame, "This platform is being transferred.") and not add_button(frame, "vulcanus"), "an owned platform offers no add buttons")
+locked_index = nil
+Route.refresh(who)
+assert(add_button(frame, "vulcanus"))
+
+Route.on_gui_click{player_index = 1, element = {valid = true, name = "something_else", tags = {planet = "vulcanus"}}}
+Route.on_gui_click{player_index = 1, element = nil}
+assert(#ship.records == 2, "another element's click adds nothing")
+Route.on_gui_click{player_index = 1, element = add_button(frame, "fulgora")}
+assert(#ship.records == 3 and ship.records[3].station == "fulgora" and captioned(who.gui.relative[FRAME], "Theta is offline"))
+local button = add_button(frame, "vulcanus")
+locked_index = ship.index
+Route.on_gui_click{player_index = 1, element = button}
+assert(#ship.records == 3 and who.printed[1] == "Cluster route: this platform is being transferred.", "a refused add is explained to the player")
+locked_index = nil
+
+who.opened, who.opened_gui_type = nil, 0
+Route.on_gui_closed{player_index = 1}
+assert(who.gui.relative[FRAME] == nil, "closing the hub removes the panel")
+who.opened, who.opened_gui_type = ship.hub, 1
+Route.on_gui_opened{player_index = 1}
+assert(who.gui.relative[FRAME] ~= nil, "opening the hub shows the panel")
+Route.on_gui_opened{player_index = 9}
+Route.on_gui_closed{player_index = 9}
+
+configure({server(7, "search", true, {"aquilo"}), server(2, "Sigma", false, {"vulcanus"})})
+who = player(platform({"nauvis", "vulcanus"}, 1).hub)
+Route.refresh(who)
+assert(captioned(who.gui.relative[FRAME], "search: it is not researched"), "only an offline reason stands without its server")
+assert(captioned(who.gui.relative[FRAME], "Sigma is offline") and not captioned(who.gui.relative[FRAME], "Sigma: Sigma is offline"))
+local broken = player(platform({"nauvis", "vulcanus"}, 1).hub)
+broken.gui.relative.add = function() error("style member missing") end
+Route.refresh(broken)
+assert(logged[#logged]:find("Cluster route panel", 1, true) and logged[#logged]:find("style member missing", 1, true), "a rendering error is logged, not raised")
+
+configure(default_targets())
+local torn_ship = platform({"nauvis", "vulcanus"}, 1)
+local torn = player(torn_ship.hub)
+Route.refresh(torn)
+local torn_frame = torn.gui.relative[FRAME]
+local real_add = torn_frame.add
+torn_ship.schedule.current = 2
+torn_frame.add = function() error("torn render") end
+Route.refresh(torn)
+assert(logged[#logged]:find("torn render", 1, true))
+torn_frame.add = real_add
+torn_ship.schedule.current = 1
+Route.refresh(torn)
+assert(captioned(torn_frame, "on Sigma") and add_button(torn_frame, "vulcanus"), "a panel left half-built by an error is rebuilt when its earlier content returns")
+
+configure({})
+local plain = platform({"nauvis"}, 1)
+who = player(plain.hub)
+Route.refresh(who)
+assert(who.gui.relative[FRAME] == nil, "a server with nothing to route shows no panel")
+plain.records[2] = {station = "vulcanus"}
+Route.refresh(who)
+assert(who.gui.relative[FRAME] and captioned(who.gui.relative[FRAME], "no server has this planet") and
+	not captioned(who.gui.relative[FRAME], "Add a stop on another server"), "a stop that cannot be routed is still explained")
+
+print("PASS cluster-route")

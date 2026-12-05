@@ -1,0 +1,245 @@
+[
+	{
+		"name": "the panel does not edit a platform a transfer owns",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif ClusterRoute.owned_by_a_transfer(platform) then return false, \"this platform is being transferred\" end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a transfer lock counts as owned",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a destination hold counts as owned",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.is_locked(platform.index)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "only an offered planet can be added",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not offered then return false, \"no server offers that planet\" end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the platform comes from an opened hub",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not (hub and hub.valid and hub.type == \"space-platform-hub\") then return nil end",
+		"replace": "if not (hub and hub.valid) then return nil end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "an opened frame is not a platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not (player and player.valid) or player.opened_gui_type ~= defines.gui_type.entity then return nil end",
+		"replace": "if not (player and player.valid) then return nil end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "another force's platform is refused",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not (platform and platform.valid and platform.force == player.force) then return nil end",
+		"replace": "if not (platform and platform.valid) then return nil end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the stop is a plain appended record",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "schedule.add_record{station = planet}",
+		"replace": "schedule.add_record{station = planet, temporary = true}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "planets this server has are not offered",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if game.planets[name] and PlanetPolicy.is_disabled(name) then",
+		"replace": "if game.planets[name] then",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "an owned platform shows no add buttons",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif owned then\n\t\tframe.add{type = \"label\", caption = \"This platform is being transferred.\"}.style.font_color = WAIT\n\t\treturn\n\tend\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "an unchanged panel is not rebuilt",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if frame.tags.signature == wanted then return end",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a detour is told apart from a Gateway stop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if record.temporary and station == Gateway.HUB then",
+		"replace": "if station == Gateway.HUB then",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "an unresearched planet on this server is not shown as here",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if force.is_space_location_unlocked(station) then return {kind = \"here\", text = \"here\", color = PLAIN} end",
+		"replace": "if true then return {kind = \"here\", text = \"here\", color = PLAIN} end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a server with nothing to route shows no panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not routed then return ClusterRoute.close(player) end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "closing the hub removes the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not platform then return ClusterRoute.close(player) end\n",
+		"replace": "\tif not platform then return end\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the panel is attached to the hub screen",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "anchor = {gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position.right}}",
+		"replace": "}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a refused add is explained",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not ok then player.print({\"\", \"Cluster route: \", reason, \".\"}) end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "only the panel's buttons add stops",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not (element and element.valid and element.name:sub(1, #ADD) == ADD) then return end",
+		"replace": "if not (element and element.valid) then return end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a record without a station is not a row",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif type(record.station) == \"string\" then\n",
+		"replace": "\t\tif true then\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a rendering error does not reach the event loop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tlocal ok, err = pcall(render, player)\n",
+		"replace": "\tlocal ok, err = true, render(player)\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "only an offline reason drops the server prefix",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "choice.text == choice.servers[1] .. \" is offline\")",
+		"replace": "choice.text:find(choice.servers[1], 1, true))",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a half-built panel is not mistaken for a finished one",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned, denied)\n",
+		"replace": "\tfill(frame, rows, choices, owned, denied)\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a denied permission group cannot add a stop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not ClusterRoute.may_edit(player) then return false, \"your permission group cannot edit schedules\" end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the permission asked about is adding a station",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "group.allows_action(defines.input_action.add_train_station)",
+		"replace": "group.allows_action(defines.input_action.remove_train_station)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a player in no group may edit",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "return not group or group.allows_action",
+		"replace": "return group and group.allows_action",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a denied group sees no add buttons",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif denied then\n\t\tframe.add{type = \"label\", caption = \"Your permission group cannot edit schedules.\"}.style.font_color = WAIT\n\t\treturn\n\tend\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a permission change redraws the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local parts = {owned and \"owned\" or \"free\", denied and \"denied\" or \"allowed\"}",
+		"replace": "local parts = {owned and \"owned\" or \"free\"}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	}
+]
