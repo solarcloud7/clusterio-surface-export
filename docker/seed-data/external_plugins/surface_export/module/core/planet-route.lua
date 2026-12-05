@@ -2,6 +2,7 @@ local Gateway = require("modules/surface_export/core/gateway")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
+local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local Receipts = require("modules/surface_export/utils/transfer-receipts")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local platform_identity = require("modules/surface_export/utils/platform-identity")
@@ -57,16 +58,15 @@ function PlanetRoute.on_no_path(platform)
 	if SurfaceLock.owned_by_transfer(platform) then return false end
 	local schedule = platform.get_schedule()
 	if not schedule then return false end
-	local index = schedule.current
-	local record = schedule.get_record{schedule_index = index}
+	local record, index = PlatformSchedule.current_record(schedule)
 	local planet, target, reason = PlanetRoute.detour(platform.force, record)
 	if not planet then return false end
 	if not target then
 		unreachable(platform, planet, reason)
 		return true
 	end
-	schedule.add_record{station = Gateway.HUB, temporary = true, index = {schedule_index = index}}
-	schedule.go_to_station(index)
+	PlatformSchedule.add_temporary_stop(schedule, Gateway.HUB, index)
+	PlatformSchedule.go_to_stop(schedule, index)
 	log(string.format("[Gateway] Planet route: platform '%s' sent to the Gateway for '%s' on instance %s",
 		platform.name, planet, tostring(target.instanceId)))
 	return true
@@ -78,8 +78,7 @@ function PlanetRoute.reached_gateway(platform)
 	if not (location and location.name == Gateway.HUB) then return nil end
 	local schedule = platform.get_schedule()
 	if not schedule then return nil end
-	local index = schedule.current
-	local record = schedule.get_record{schedule_index = index}
+	local record, index = PlatformSchedule.current_record(schedule)
 	if not (record and record.temporary and record.station == Gateway.HUB) then return nil end
 	return schedule.get_record{schedule_index = index + 1}
 end

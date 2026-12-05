@@ -66,6 +66,7 @@ env.require = function(name)
 	if name:find("planet-route", 1, true) then return env.PlanetRoute end
 	if name:find("planet-directory", 1, true) then return env.PlanetDirectory end
 	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
+	if name:find("platform-schedule", 1, true) then return assert(loadfile(root .. "utils/platform-schedule.lua", "t", env))() end
 	if name:find("surface-lock", 1, true) then
 		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
 		lock.is_locked = function(index) return index == locked_index end

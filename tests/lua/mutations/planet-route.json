@@ -83,7 +83,7 @@
 	{
 		"name": "the platform is pointed at the inserted stop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\tschedule.go_to_station(index)\n",
+		"find": "\tPlatformSchedule.go_to_stop(schedule, index)\n",
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"

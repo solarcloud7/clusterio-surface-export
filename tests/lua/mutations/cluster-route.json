@@ -64,9 +64,9 @@
 	},
 	{
 		"name": "the stop is a plain appended record",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "schedule.add_record{station = planet}",
-		"replace": "schedule.add_record{station = planet, temporary = true}",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "schedule.add_record{station = station}",
+		"replace": "schedule.add_record{station = station, temporary = true}",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]

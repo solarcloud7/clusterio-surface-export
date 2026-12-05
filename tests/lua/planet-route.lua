@@ -35,6 +35,7 @@ env.require = function(name)
 			if not ok then env.warnings[#env.warnings + 1] = context .. ": " .. tostring(err) end
 		end}
 	end
+	if name:find("platform-schedule", 1, true) then return assert(loadfile(root .. "utils/platform-schedule.lua", "t", env))() end
 	if name:find("surface-lock", 1, true) then
 		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
 		lock.destination_hold_owns_surface = function(_, p) return p.held == true end

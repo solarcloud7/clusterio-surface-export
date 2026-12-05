@@ -3,6 +3,7 @@ local PlanetDirectory = require("modules/surface_export/core/planet-directory")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local PlanetRoute = require("modules/surface_export/core/planet-route")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
+local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 
 local ClusterRoute = {}
 
@@ -95,7 +96,7 @@ function ClusterRoute.add(player, planet)
 	if not offered then return false, "no server offers that planet" end
 	local schedule = platform.get_schedule()
 	if not schedule then return false, "this platform has no schedule" end
-	schedule.add_record{station = planet}
+	PlatformSchedule.append_stop(schedule, planet)
 	log(string.format("[Gateway] Cluster route: '%s' added a stop at '%s' to platform '%s'", player.name, planet, platform.name))
 	return true
 end
