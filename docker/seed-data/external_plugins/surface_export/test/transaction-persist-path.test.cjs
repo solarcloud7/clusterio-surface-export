@@ -40,6 +40,7 @@ function makeHarness({ detailCap, extraLogIds = [] } = {}) {
 		transactionLogs.set(id, [{ timestampMs: 900, eventType: "stale", message: "y" }]);
 	}
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		transactionLogPath: file,
 		transactionLogs,
 		persistedTransactionLogs: [],

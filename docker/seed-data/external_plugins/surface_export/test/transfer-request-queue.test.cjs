@@ -160,7 +160,7 @@ test("queued markers stay at the source in both directions, without suggesting v
 });
 test("duplicate admission returns the same request, competing destinations are refused", async t => {
 	const noop = () => {};
-	const plugin = { logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
+	const plugin = { gatewayConfig: { transferRefusal: () => null }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
 		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
 		controller: { instances: new Map([1, 2, 3].map(id => [id, { id, isDeleted: false }])) },
 		isInstanceOnline: () => true, autoPauseRefusal: async () => null, platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}` },
@@ -181,6 +181,7 @@ test("duplicate admission returns the same request, competing destinations are r
 test("rejection before queue admission retains observation without running export", async t => {
 	const rejected = [], warnings = [];
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		logger: { warn: value => warnings.push(value), error: () => {} },
 		controller: { instances: new Map([1, 2].map(id => [id, { id }])) },
 		isInstanceOnline: () => false,
@@ -206,7 +207,7 @@ test("rejection before queue admission retains observation without running expor
 test("an auto-paused source or destination is refused before queue admission, and again before export", async t => {
 	const noop = () => {};
 	const autoPaused = new Set(), sent = [];
-	const plugin = { logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
+	const plugin = { gatewayConfig: { transferRefusal: () => null }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
 		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
 		controller: { instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])),
 			sendTo: async (_target, message) => { sent.push(message.constructor.name); return { success: false, error: "not reached" }; } },
@@ -235,4 +236,35 @@ test("an auto-paused source or destination is refused before queue admission, an
 		assert.match(result.error, new RegExp(`${role} instance-${paused} has auto-pause on`));
 	}
 	assert.deepEqual(sent, [], "no export request reaches an instance while either end is auto-paused");
+});
+
+test("a request to an unlinked server is refused before queue admission and a linked one is admitted", async t => {
+	const noop = () => {};
+	let linked = false;
+	const routes = [];
+	const plugin = { gatewayConfig: { transferRefusal: (source, target, route) => {
+		routes.push([source, target, route]);
+		return linked ? null : `instance-${source} (instance ${source}) is not linked to instance-${target} (instance ${target}).`;
+	} }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
+		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
+		controller: { instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])) },
+		isInstanceOnline: () => true, autoPauseRefusal: async () => null,
+		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}` },
+		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
+		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {},
+			rejectObservation: async () => {} } };
+	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
+	let sends = 0; orchestrator.handleStartPlatformTransferRequestMeasured = async () => { sends++; return { success: true }; };
+	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
+	const refused = await orchestrator.handleStartPlatformTransferRequest(request);
+	assert.equal(refused.success, false);
+	assert.match(refused.error, /instance-1 \(instance 1\) is not linked to instance-2 \(instance 2\)\. Nothing was locked or exported\./);
+	assert.deepEqual(routes, [[1, 2, "direct"]]);
+	assert.equal(orchestrator.requestQueue.entries.size, 0);
+	assert.equal(plugin.activeTransfers.size, 0);
+	linked = true;
+	const admitted = await orchestrator.handleStartPlatformTransferRequest(request);
+	assert.equal(admitted.success, true);
+	await orchestrator.requestQueue.pump(); await flush();
+	assert.equal(sends, 1);
 });

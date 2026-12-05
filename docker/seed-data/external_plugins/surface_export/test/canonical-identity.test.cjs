@@ -188,6 +188,7 @@ function makeTransferHarness() {
 		size: 123,
 	};
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		logger: { error() {}, warn() {}, info() {}, verbose() {} },
 		persistPendingTransfer: () => {},
 		persistPendingTransfers: async () => {},

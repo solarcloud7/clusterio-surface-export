@@ -23,6 +23,7 @@ function makeHarness(importSendResult, sourceSendResult = () => ({ success: true
 	const calls = { events: [], unlockRouteTaken: 0, importSends: 0, openPhases: new Set() };
 
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		logger: { error: noop, warn: noop, info: noop },
 		persistPendingTransfer: (intent) => { calls.pendingPersisted = intent; },
 		persistPendingTransfers: async () => {},
@@ -1379,6 +1380,7 @@ for (const replayCarriesManifest of [true, false]) {
 
 test("passenger manifests stay out of transfer summaries and transfer info", () => {
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		transactionLogs: new Map(), activeTransfers: new Map(), persistedTransactionLogs: [], platformStorage: new Map(),
 		auditIndex: new Map(), auditRevisions: new Map(),
 		platformTree: {resolveInstanceName: id => `instance-${id}`},
@@ -1835,4 +1837,67 @@ test("a routing rejection of the export request fails the start; any other throw
 		assert.equal(operation.jobObservation?.state, rejected ? undefined : "unavailable", label);
 		assert.equal(h.calls.importSends, 0, label);
 	}
+});
+
+test("a Gateway transfer to an unlinked server is refused before import and the source may unlock", async t => {
+	const h = makeHarness(() => { throw Error("an unlinked transfer must not import"); });
+	t.after(() => h.orch.stop());
+	const routes = [];
+	h.plugin.gatewayConfig = { transferRefusal: (source, target, route) => {
+		routes.push([source, target, route]);
+		return "fact1 (instance 1) is not linked to fact2 (instance 2); an administrator links servers on the Gateways page.";
+	} };
+	const result = await h.orch.transferPlatform("1:unlinked", 2);
+	assert.equal(result.success, false);
+	assert.equal(result.safeToUnlockSource, true);
+	assert.match(result.error, /is not linked to fact2 \(instance 2\).*The source platform is unchanged\./);
+	assert.deepEqual(routes, [[1, 2, "gateway"]]);
+	assert.equal(h.calls.importSends, 0);
+	assert.equal(h.activeTransfers.size, 0);
+});
+
+test("without loaded gateway links a transfer is refused, not allowed", async t => {
+	const h = makeHarness(() => { throw Error("must not import"); });
+	t.after(() => h.orch.stop());
+	delete h.plugin.gatewayConfig;
+	const result = await h.orch.transferPlatform("1:unloaded", 2);
+	assert.equal(result.success, false);
+	assert.equal(result.safeToUnlockSource, true);
+	assert.match(result.error, /Gateway links are not loaded/);
+	assert.equal(h.calls.importSends, 0);
+});
+
+test("a transfer in flight when its link is removed completes, and a replay neither re-imports nor unlocks the source", async t => {
+	const order = [];
+	const h = makeHarness(() => ({ success: true }), msg => {
+		if (msg.constructor.name !== "TransferStatusUpdate") order.push(msg.action || msg.constructor.name);
+		return { success: true };
+	});
+	t.after(() => h.orch.stop());
+	const start = await h.orch.transferPlatform("1:in-flight", 2);
+	assert.equal(start.success, true);
+	h.plugin.gatewayConfig = { transferRefusal: () => "fact1 (instance 1) is not linked to fact2 (instance 2)." };
+	const replay = await h.orch.transferPlatform("1:in-flight", 2);
+	assert.equal(replay.success, true);
+	assert.equal(replay.transferId, start.transferId);
+	assert.notEqual(replay.safeToUnlockSource, true);
+	assert.equal(h.calls.importSends, 1);
+	await h.orch.handleTransferValidation({ transferId: start.transferId, success: true });
+	assert.deepEqual(order, ["verify", "DeleteSourcePlatformRequest", "go_live"]);
+	assert.equal(onlyTransfer(h.activeTransfers).status, "completed");
+	assert.equal(h.calls.unlockRouteTaken, 0);
+});
+
+test("a queued request whose link is removed before export is refused with nothing locked or exported", async t => {
+	const sent = [];
+	const h = makeHarness(() => { throw Error("must not import"); }, msg => { sent.push(msg.constructor.name); return { success: true }; });
+	t.after(() => h.orch.stop());
+	h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
+	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
+	h.plugin.gatewayConfig = { transferRefusal: (_source, _target, route) => route === "direct" ? "fact1 (instance 1) is not linked to fact2 (instance 2)." : null };
+	const result = await h.orch.handleStartPlatformTransferRequestMeasured({ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, "request:unlinked");
+	assert.equal(result.success, false);
+	assert.match(result.error, /is not linked.*Nothing was locked or exported\./);
+	assert.deepEqual(sent, []);
+	assert.equal(h.calls.importSends, 0);
 });
