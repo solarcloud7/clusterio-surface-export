@@ -1221,10 +1221,8 @@ export class TransferOrchestrator {
 
 	private async settleRollback(transferId: string, transfer: ActiveTransfer): Promise<{ sourceResolved: true }> {
 		const copy = this.plugin.pendingTransfers?.get(transferId)?.destinationCopy;
-		const copyMayRemain = copy === "pending" || copy === "released";
-		const destinationCleanupError = copyMayRemain || (copy !== "discarded" && transfer.validationResult?.cleanup_failed === true);
-		if (copyMayRemain) this.markCopyMayRemain(transfer);
-		else if (copy === "discarded" || (transfer.status !== "cleanup_failed" && !destinationCleanupError)) {
+		const destinationCleanupError = transfer.validationResult?.cleanup_failed === true;
+		if (copy === "discarded" || (transfer.status !== "cleanup_failed" && !destinationCleanupError)) {
 			transfer.status = "failed";
 			transfer.error = String(transfer.validationResult?.mismatchDetails || "Validation failed");
 		}
