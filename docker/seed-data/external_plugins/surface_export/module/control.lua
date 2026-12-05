@@ -21,6 +21,7 @@ local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local InstancePanel = require("modules/surface_export/interfaces/gui/instance-panel")
 local DebugControls = require("modules/surface_export/interfaces/gui/debug-controls")
 local GatewayPortal = require("modules/surface_export/interfaces/gui/gateway-portal")
+local ClusterRoute = require("modules/surface_export/interfaces/gui/cluster-route")
 local CommunityLinks = require("modules/surface_export/interfaces/gui/community-links")
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 local PassengerArrival = require("modules/surface_export/core/passenger-arrival")
@@ -95,7 +96,10 @@ SurfaceExportModule.events = {
 			TeleportGui.flush_announcements()
 			GameUtils.pcall_warn("[Passenger] transit tick", PassengerTransit.on_tick)
 			GameUtils.pcall_warn("[Passenger] arrival tick", PassengerArrival.process_connected)
-			for _, player in pairs(game.connected_players) do GatewayPortal.refresh(player) end
+			for _, player in pairs(game.connected_players) do
+				GatewayPortal.refresh(player)
+				ClusterRoute.refresh(player)
+			end
 		end
 		if storage.source_recovery_ready == false then
 			AsyncProcessor.process_tick(true)
@@ -266,7 +270,10 @@ SurfaceExportModule.events = {
 		DebugControls.on_gui_click(event)
 		GatewayPortal.on_gui_click(event)
 		PassengerTransit.on_gui_click(event)
+		ClusterRoute.on_gui_click(event)
 	end,
+
+	[e.on_gui_opened] = ClusterRoute.on_gui_opened,
 
 	[e.on_gui_checked_state_changed] = GatewayTransferGui.on_gui_click,
 
@@ -276,6 +283,7 @@ SurfaceExportModule.events = {
 		TeleportGui.on_gui_closed(event)
 		InstancePanel.on_gui_closed(event)
 		PassengerTransit.on_gui_closed(event)
+		ClusterRoute.on_gui_closed(event)
 	end,
 
 	[e.on_player_selected_area] = function(event)
