@@ -63,33 +63,59 @@ test("a remote expectation is the controller's plugin version, or only a note wh
 	assert.match(down.note, /unavailable \(https:\/\/vm\.example\/api\/plugins: timeout\)/);
 	assert.ok(!JSON.stringify(down).includes("secret"));
 	assert.match((await remoteExpectation("vm", { read, fetchJson: async () => [] })).note, /lists no surface_export version/);
+	const withUser = () => ({ url: "https://admin:hunter2@vm.example/", token: "secret" });
+	const fetched = [];
+	const stripped = await remoteExpectation("vm", { read: withUser, fetchJson: async target => { fetched.push(target); throw new Error("refused"); } });
+	assert.deepEqual(fetched, ["https://vm.example/api/plugins"]);
+	assert.ok(!JSON.stringify(stripped).includes("hunter2") && !JSON.stringify(stripped).includes("admin"), JSON.stringify(stripped));
 });
 
-function cluster(rows, rcon) {
-	return async (_name, fn) => fn({ ctl: () => `name | status\n---\n${rows.map(([name, status]) => `${name} | ${status}`).join("\n")}\n`, rcon });
+function cluster(rows, answer) {
+	const calls = [];
+	const ctl = (...args) => {
+		calls.push(args);
+		if (args[0] === "instance" && args[1] === "list") {
+			return `[warn] noise\n${JSON.stringify(rows.map(([id, name, status]) => ({ id, name, status, assignedHost: 1 })))}\n`;
+		}
+		if (args[0] === "instance" && args[1] === "send-rcon") return answer(args[2], args[3]);
+		throw new Error(`unexpected ctl ${args.join(" ")}`);
+	};
+	return { calls, run: async (_name, fn) => fn({ ctl, rcon: () => assert.fail("instances are probed by id through ctl, not by name") }) };
 }
 
-test("each instance is probed only while running and an RCON failure is unreadable, not a mismatch", async () => {
-	const probed = [];
-	const rcon = (name, command) => {
-		probed.push([name, command]);
-		if (name === "broken") throw Object.assign(new Error("Command failed"), { stderr: "[error] Error sending request: Instance is not running.\n" });
-		if (name === "old") return reply("1.0.0", OTHER);
-		if (name === "empty") return "";
-		return reply("1.0.0", BUILD);
+test("each instance is probed by id only while running, and an RCON failure is unreadable, not a mismatch", async () => {
+	const answers = {
+		"11": () => reply("1.0.0", BUILD),
+		"13": () => { throw Object.assign(new Error("Command failed"), { stderr: "[error] Error sending request: Instance is not running.\n" }); },
+		"14": () => reply("1.0.0", OTHER),
+		"15": () => "",
 	};
-	const report = await probeLoadedBuilds("dev", { run: cluster([["up", "running"], ["down", "stopped"], ["broken", "running"], ["old", "running"], ["empty", "running"]], rcon), expectFor: () => DEV });
-	assert.deepEqual(report.instances.map(entry => [entry.name, entry.verdict]), [["up", "MATCH"], ["down", "UNREADABLE"], ["broken", "UNREADABLE"], ["old", "MISMATCH"], ["empty", "UNREADABLE"]]);
-	assert.deepEqual(probed.map(([name]) => name), ["up", "broken", "old", "empty"]);
-	assert.ok(probed.every(([, command]) => command === PROBE));
+	const fake = cluster([[11, "up", "running"], [12, "down", "stopped"], [13, "broken", "running"], [14, "old", "running"], [15, "empty", "running"], ["x", "odd", "running"]],
+		(id, command) => { assert.equal(command, PROBE); return answers[id](); });
+	const report = await probeLoadedBuilds("dev", { run: fake.run, expectFor: () => DEV });
+	assert.deepEqual(report.instances.map(entry => [entry.id, entry.name, entry.verdict]),
+		[[11, "up", "MATCH"], [12, "down", "UNREADABLE"], [13, "broken", "UNREADABLE"], [14, "old", "MISMATCH"], [15, "empty", "UNREADABLE"], [null, "odd", "UNREADABLE"]]);
+	assert.deepEqual(fake.calls[0], ["instance", "list", "--output", "json"]);
+	assert.deepEqual(fake.calls.slice(1).map(args => args[2]), ["11", "13", "14", "15"]);
 	assert.equal(report.instances[1].detail, "instance stopped, not probed");
 	assert.equal(report.instances[2].detail, "RCON failed: [error] Error sending request: Instance is not running.");
+	assert.match(report.instances[5].detail, /no integer id \("x"\), not probed/);
 });
 
-test("the exit code is 1 on any mismatch, unreadable instance or empty list, and 0 for matches and reports", async () => {
+test("two instances with one name are probed separately and judged separately", async () => {
+	const fake = cluster([[1, "Dev One", "running"], [2, "Dev One", "running"]], id => reply("1.0.0", id === "1" ? BUILD : OTHER));
+	const report = await probeLoadedBuilds("dev", { run: fake.run, expectFor: () => DEV });
+	assert.deepEqual(report.instances.map(entry => [entry.id, entry.verdict, entry.buildId]), [[1, "MATCH", BUILD], [2, "MISMATCH", OTHER]]);
+	const out = sink();
+	assert.equal(await main([], { probe: async () => report, out, err: sink() }), 1);
+	assert.match(out.text(), /^MATCH +Dev One \(id 1\) \[running\]/m);
+	assert.match(out.text(), /^MISMATCH +Dev One \(id 2\) \[running\]/m);
+});
+
+test("the exit code is 1 on any mismatch, unreadable instance or empty list, 3 when only reported, and 0 for matches", async () => {
 	const report = instances => async () => ({ cluster: "dev", expected: DEV, instances });
-	const entry = verdict => ({ name: "a", status: "running", version: "1.0.0", buildId: BUILD, verdict, detail: "d" });
-	for (const [instances, code] of [[[entry("MATCH")], 0], [[entry("REPORTED")], 0], [[entry("MATCH"), entry("MISMATCH")], 1], [[entry("UNREADABLE")], 1], [[], 1]]) {
+	const entry = verdict => ({ id: 1, name: "a", status: "running", version: "1.0.0", buildId: BUILD, verdict, detail: "d" });
+	for (const [instances, code] of [[[entry("MATCH")], 0], [[entry("REPORTED")], 3], [[entry("MATCH"), entry("REPORTED")], 3], [[entry("REPORTED"), entry("MISMATCH")], 1], [[entry("MATCH"), entry("MISMATCH")], 1], [[entry("UNREADABLE")], 1], [[], 1]]) {
 		const out = sink();
 		assert.equal(await main([], { probe: report(instances), out, err: sink() }), code, JSON.stringify(instances));
 	}
