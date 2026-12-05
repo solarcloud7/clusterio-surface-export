@@ -576,9 +576,10 @@ export class InstancePlugin {
 		}
 
 		if (transferResponse.safeToUnlockSource !== true) return;
-		await this.reportRouteTransferFailure(exportId, String(transferResponse.error));
+		const refusal = transferResponse.error || "the controller gave no reason";
+		await this.reportRouteTransferFailure(exportId, refusal);
 		try {
-			await this.lua.printToGame(`Platform '${platformName}' aborted transfer: ${String(transferResponse.error)}`, "{1, 0.3, 0.3}");
+			await this.lua.printToGame(`Platform '${platformName}' aborted transfer: ${refusal}`, "{1, 0.3, 0.3}");
 		} catch (printErr: unknown) {
 			this.logger.warn(`Could not print the transfer refusal in game: ${getErrorMessage(printErr)}`);
 		}

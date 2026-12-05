@@ -317,7 +317,7 @@
 	{
 		"name": "a transfer whose alert was cleared is no longer watched",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": " or (record.raised and RouteAlerts.held_icon(platform) ~= record.planet)",
+		"find": " or (record.raised and RouteAlerts.icon(platform, \"stopped\") ~= record.planet)",
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -366,6 +366,33 @@
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a stopped transfer is not a hold that a recheck retries",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "RouteAlerts.raise(platform, \"stopped\", record.planet",
+		"replace": "RouteAlerts.raise(platform, \"held\", record.planet",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the stopped alert says to unpause the platform to try again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\treason[#reason + 1] = \"; unpause it to try again\"\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "an alert's icon is read only for the kind asked for",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
+		"find": "return record and record.kind == kind and record.icon or nil",
+		"replace": "return record and record.icon or nil",
+		"tests": [
+			"tests/lua/gateway-route.lua"
 		]
 	}
 ]

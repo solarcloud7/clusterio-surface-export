@@ -144,6 +144,7 @@ local function stopped_reason(record)
 	if failure then
 		reason[#reason + 1] = " (" .. tostring(failure) .. ")"
 	end
+	reason[#reason + 1] = "; unpause it to try again"
 	return reason
 end
 
@@ -156,12 +157,12 @@ local function settle_transfer(key, record)
 		return
 	end
 	if owned_by_a_transfer(platform) then return end
-	if not platform.paused or (record.raised and RouteAlerts.held_icon(platform) ~= record.planet) then
+	if not platform.paused or (record.raised and RouteAlerts.icon(platform, "stopped") ~= record.planet) then
 		route_transfers()[key] = nil
 		return
 	end
 	if record.raised and not record.failure then return end
-	RouteAlerts.raise(platform, "held", record.planet, stopped_reason(record))
+	RouteAlerts.raise(platform, "stopped", record.planet, stopped_reason(record))
 	log(string.format("[Gateway] Planet route transfer %s stopped: platform '%s' holds at the Gateway for '%s'",
 		record.job_id, platform.name, record.planet))
 	record.raised = true

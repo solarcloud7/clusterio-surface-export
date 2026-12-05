@@ -7,9 +7,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 ## Unreleased
 
 - A platform whose planet-stop transfer starts and is then refused or rolled back now
-  waits at the Gateway with a map alert that gives the reason, and leaves by itself to try
-  again when a server's status or the Gateway configuration changes or a research finishes.
-  Before, it stayed paused without an alert.
+  waits at the Gateway with a map alert that gives the reason. It is not retried
+  automatically; unpausing it tries again. Before, it stayed paused without an alert.
 
 ## 0.13.0-beta.2
 

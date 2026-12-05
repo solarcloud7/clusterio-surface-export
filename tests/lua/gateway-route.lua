@@ -234,6 +234,15 @@ held_platform.scheduled_for_deletion = 5000
 RouteAlerts.refresh()
 assert(next(alert_env.storage.surface_export_route_alerts) == nil, "a platform scheduled for deletion no longer holds an alert")
 held_platform.scheduled_for_deletion = 0
+held_platform.paused, held_platform.state = true, states.paused
+RouteAlerts.raise(held_platform, "stopped", "vulcanus", "the transfer stopped")
+assert(RouteAlerts.icon(held_platform, "stopped") == "vulcanus" and RouteAlerts.icon(held_platform, "held") == nil
+	and RouteAlerts.held_icon(held_platform) == nil, "a stopped transfer's alert is not a hold")
+RouteAlerts.refresh()
+assert(RouteAlerts.icon(held_platform, "stopped") == "vulcanus", "a stopped transfer's alert stays while the platform is paused")
+held_platform.paused = false
+RouteAlerts.refresh()
+assert(next(alert_env.storage.surface_export_route_alerts) == nil, "a stopped transfer's alert clears once the platform moves again")
 print("PASS route holds raise map alerts on the hub, refresh while they apply and clear when the platform moves")
 
 local sent = {}

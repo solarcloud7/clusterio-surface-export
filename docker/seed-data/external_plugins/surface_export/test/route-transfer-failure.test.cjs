@@ -31,6 +31,13 @@ test("a refused transfer hands its failure to the planet route after the source 
 	assert.deepEqual(order[1], ["route", "job-7", error]);
 });
 
+test("a refusal without a reason does not read as undefined", async () => {
+	const { plugin, order } = sourcePlugin({ success: false, safeToUnlockSource: true });
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(order.slice(1), [["route", "job-7", "the controller gave no reason"],
+		["print", "Platform 'Hauler' aborted transfer: the controller gave no reason"]]);
+});
+
 test("a refusal that keeps the source locked reports nothing to the planet route", async () => {
 	const { plugin, order } = sourcePlugin({ success: false, safeToUnlockSource: false, error: "already active" });
 	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
