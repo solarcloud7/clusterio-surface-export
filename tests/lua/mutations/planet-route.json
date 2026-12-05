@@ -74,7 +74,7 @@
 	{
 		"name": "the detour needs the Gateway to be available",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "if not platform.force.is_space_location_unlocked(Gateway.HUB) then",
+		"find": "if target and not force.is_space_location_unlocked(Gateway.HUB) then",
 		"replace": "if false then",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -218,8 +218,8 @@
 	{
 		"name": "a planet on this server that is unlocked raises no alert",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "if not (here and game.planets[here]) or platform.force.is_space_location_unlocked(here) then return false end",
-		"replace": "if not (here and game.planets[here]) then return false end",
+		"find": "if not (here and game.planets[here]) or force.is_space_location_unlocked(here) then return nil end",
+		"replace": "if not (here and game.planets[here]) then return nil end",
 		"tests": [
 			"tests/lua/planet-route.lua"
 		]
@@ -227,8 +227,8 @@
 	{
 		"name": "a locked planet on this server is explained",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\t\tunreachable(platform, here, \"it is not researched on this server\")\n\t\treturn true\n",
-		"replace": "\t\treturn false\n",
+		"find": "\t\treturn here, nil, \"it is not researched on this server\"\n",
+		"replace": "\t\treturn nil\n",
 		"tests": [
 			"tests/lua/planet-route.lua"
 		]
