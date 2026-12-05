@@ -144,7 +144,10 @@ export class GatewayConfig {
 	transferRefusal(sourceInstanceId: number, targetInstanceId: number, viaPortal: string | null): string | null {
 		if (this.mayReach(sourceInstanceId, targetInstanceId)) return null;
 		if (viaPortal !== null && this.portalLeadsTo(viaPortal, sourceInstanceId, targetInstanceId)) return null;
-		if (this.links.loadError) return `No server reaches another while the gateway links are unreadable: ${this.links.loadError}.`;
+		if (this.links.loadError) {
+			return `No server reaches another through its Gateway while the gateway links are unreadable; `
+				+ `only the coloured portal that leads to a server still reaches it: ${this.links.loadError}.`;
+		}
 		return `${this.instanceName(sourceInstanceId)} (instance ${sourceInstanceId}) is not linked to ${this.instanceName(targetInstanceId)} `
 			+ `(instance ${targetInstanceId}); an administrator links servers on the Gateways page.`;
 	}
@@ -187,10 +190,14 @@ export class GatewayConfig {
 
 	private resolveGateways(sourceInstanceId: number): messages.ResolvedGateway[] {
 		const others = this.liveInstances().filter(inst => this.mayReach(sourceInstanceId, inst.id));
+		const unlinkedPlanets = [...new Set(this.liveInstances()
+			.filter(inst => inst.id !== sourceInstanceId && !this.mayReach(sourceInstanceId, inst.id))
+			.flatMap(inst => this.planetsOf(inst.id)))].sort();
 		return [
 			{
 				gatewayName: messages.ONE_GATE_NAME,
 				targets: others.map(inst => this.resolveTarget(inst.id, messages.ONE_GATE_NAME)),
+				...(unlinkedPlanets.length ? { unlinkedPlanets } : {}),
 			},
 			...this.assignedPortals().filter(portal => portal.instanceId !== sourceInstanceId).map(portal => ({
 				gatewayName: portalGatewayName(portal.slot),
@@ -308,6 +315,10 @@ export class GatewayConfig {
 				if (action === "link") {
 					const unknown = [a, b].find(id => { const inst = this.controller.instances.get(id); return !inst || inst.isDeleted; });
 					if (unknown !== undefined) return { success: false, error: `Unknown instance ${unknown}` };
+					const off = [a, b].find(id => this.controller.instances.get(id)?.config.get("surface_export.load_plugin") === false);
+					if (off !== undefined) {
+						return { success: false, error: `Instance '${off}' does not load the surface_export plugin, so it cannot be linked` };
+					}
 				}
 				const key = linkKey(a, b);
 				if (actions.get(key) && actions.get(key) !== action) {
@@ -333,6 +344,23 @@ export class GatewayConfig {
 		return failures.length
 			? { success: true, error: `Saved, but still running the previous gateway config: ${failures.join("; ")}` }
 			: { success: true };
+	}
+
+	async forgetDeletedInstance(instanceId: number): Promise<GatewayLinkPair[]> {
+		const pairs = this.links.pairs().filter(pair => pair.includes(instanceId));
+		if (!pairs.length) return [];
+		try {
+			const removed = await this.links.change({ link: [], unlink: pairs });
+			if (removed.length) {
+				this.logger.info(`Removed ${removed.length} gateway link(s) of deleted instance ${instanceId}: `
+					+ removed.map(([a, b]) => `${a} and ${b}`).join("; "));
+			}
+			return removed;
+		} catch (err: unknown) {
+			this.logger.error(`The gateway links of deleted instance ${instanceId} could not be removed (${getErrorMessage(err)}); `
+				+ "they stay stored and offer nothing while the instance is deleted");
+			return [];
+		}
 	}
 
 	async handleGetGatewayConfigRequest(request: { instanceId: number; planets?: string[] }, source?: { id: number }) {

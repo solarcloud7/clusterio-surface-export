@@ -17,7 +17,7 @@ export function parseGatewayLinks(output) {
 		throw new Error(`the gateways listing is not JSON: ${error.message}`);
 	}
 	if (typeof listing?.linkError === "string") {
-		throw new NotLinkedError(`the controller cannot read its Gateway links, so no server reaches another: ${listing.linkError}`);
+		throw new NotLinkedError(`the controller cannot read its Gateway links, so no server reaches another through its Gateway: ${listing.linkError}`);
 	}
 	if (!Array.isArray(listing?.links)) throw new Error("the gateways listing carries no links; the controller predates Gateway links");
 	return listing.links;

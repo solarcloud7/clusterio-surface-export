@@ -382,9 +382,9 @@ export class InstancePlugin {
 
 
 	private async applyGatewaysToLua({ gateways, activeGatewayNames, ownGatewayName, passengerCarry, discordInvite }: messages.GatewayConfigPayload): Promise<{ gateways: number }> {
-		const keyed: Record<string, { targets: messages.ResolvedGatewayTarget[]; own?: true }> = {};
+		const keyed: Record<string, { targets: messages.ResolvedGatewayTarget[]; unlinkedPlanets?: string[]; own?: true }> = {};
 		for (const g of gateways || []) {
-			keyed[g.gatewayName] = { targets: g.targets || [] };
+			keyed[g.gatewayName] = g.unlinkedPlanets ? { targets: g.targets || [], unlinkedPlanets: g.unlinkedPlanets } : { targets: g.targets || [] };
 		}
 		if (ownGatewayName) {
 			keyed[ownGatewayName] = { targets: [], own: true };

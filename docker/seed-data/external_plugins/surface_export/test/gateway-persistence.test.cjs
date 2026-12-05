@@ -117,6 +117,21 @@ test("a Gateway reaches only the servers it is linked to directly, never through
 	assert.equal(mayReach([[1, 2], [2, 3]], 1, 3), false);
 });
 
+test("the Gateway names the planets only unlinked servers have, so a route can say no linked server has them", async t => {
+	const { plugin } = await fixture(t);
+	plugin.recordAppliedPlanets(1, ["nauvis"]);
+	plugin.recordAppliedPlanets(2, ["vulcanus"]);
+	plugin.recordAppliedPlanets(3, ["gleba", "vulcanus"]);
+	const hub = async id => (await plugin.handleGetGatewayConfigRequest({ instanceId: id })).gateways.find(gateway => gateway.gatewayName === ONE_GATE_NAME);
+	assert.deepEqual((await hub(1)).unlinkedPlanets, ["gleba", "vulcanus"]);
+	await plugin.handleSetGatewayLinkRequest(link([1, 2]));
+	assert.deepEqual((await hub(1)).targets.map(target => target.instanceId), [2]);
+	assert.deepEqual((await hub(1)).unlinkedPlanets, ["gleba", "vulcanus"], "a planet on a linked and an unlinked server is listed for both");
+	assert.deepEqual((await hub(2)).unlinkedPlanets, ["gleba", "vulcanus"], "server 2 is not linked to 3, so 3's planets are listed");
+	await plugin.handleSetGatewayLinkRequest(link([1, 3]));
+	assert.equal((await hub(1)).unlinkedPlanets, undefined, "a server linked to every other has no unlinked planets");
+});
+
 for (const [label, request, pattern] of [
 	["a self-link", link([2, 2]), /cannot be linked to itself/],
 	["an unknown instance", link([1, 9]), /Unknown instance 9/],
@@ -187,12 +202,16 @@ for (const [label, bytes] of [
 	["a pair listed twice", JSON.stringify({ version: 2, links: [[1, 2], [1, 2]] })],
 	["an unknown version", JSON.stringify({ version: 3, links: [] })],
 ]) {
-	test(`${label}: no server reaches another, links cannot change and the file is kept`, async t => {
+	test(`${label}: no Gateway reaches another server, links cannot change and the file is kept`, async t => {
 		const { plugin, links, file, pushes } = await fixture(t, { bytes });
 		assert.ok(links.loadError);
+		assert.match(links.loadError, /coloured portals still lead to their servers/);
 		assert.deepEqual(links.pairs(), []);
 		assert.deepEqual(await hubTargets(plugin, 1), []);
-		assert.match(plugin.transferRefusal(1, 2, null), /gateway links are unreadable/);
+		assert.match(plugin.transferRefusal(1, 2, null), /through its Gateway while the gateway links are unreadable; only the coloured portal that leads to a server still reaches it/);
+		const portal = `surfexp_gateway_${plugin.portalOf(2).slot}`;
+		assert.equal(plugin.transferRefusal(1, 2, portal), null, "the portal that leads to instance 2 still works, as the refusal says");
+		assert.match(plugin.transferRefusal(1, 3, portal), /unreadable/, "a portal leads only to its own server");
 		const listing = await plugin.handleGetGatewaysRequest({});
 		assert.equal(listing.linkError, links.loadError);
 		const result = await plugin.handleSetGatewayLinkRequest(link([1, 2]));
@@ -241,6 +260,46 @@ test("a push failure reports the saved change and a later change still works", a
 	plugin.pushGatewayConfigToInstance = async () => null;
 	assert.deepEqual(await plugin.handleSetGatewayLinkRequest(link([1, 3])), { success: true });
 	assert.deepEqual(links.pairs(), [[1, 2], [1, 3]]);
+});
+
+test("deleting a server removes its links, so a server that reuses its id starts unlinked", async t => {
+	const { plugin, links, file, controller, pushes } = await fixture(t);
+	await plugin.handleSetGatewayLinkRequest(link([1, 3], [2, 3], [1, 2]));
+	pushes.length = 0;
+	controller.instances.get(3).isDeleted = true;
+	assert.deepEqual(await plugin.forgetDeletedInstance(3), [[1, 3], [2, 3]]);
+	assert.deepEqual(links.pairs(), [[1, 2]]);
+	assert.deepEqual(await readFile(file), { version: 2, links: [[1, 2]] });
+	assert.deepEqual(await plugin.forgetDeletedInstance(3), [], "a second deletion signal changes nothing");
+	controller.instances.get(3).isDeleted = false;
+	assert.equal(plugin.mayReach(1, 3), false, "a reused id is not linked");
+	assert.deepEqual(await hubTargets(plugin, 1), [2]);
+});
+
+test("a deleted server's links stay stored when the file cannot be written, and still offer nothing", async t => {
+	const { plugin, links, controller, logs } = await fixture(t);
+	await plugin.handleSetGatewayLinkRequest(link([1, 3]));
+	controller.instances.get(3).isDeleted = true;
+	const paused = pauseNextWrite(t, "disk full");
+	const forgetting = plugin.forgetDeletedInstance(3);
+	await paused.entered;
+	paused.release();
+	assert.deepEqual(await forgetting, []);
+	assert.deepEqual(links.pairs(), [[1, 3]]);
+	assert.deepEqual(await hubTargets(plugin, 1), []);
+	assert.ok(logs.some(log => log.level === "error" && /deleted instance 3 could not be removed/.test(log.message)));
+});
+
+test("a server whose plugin is off cannot be linked, with the message portals use", async t => {
+	const { plugin, links, controller, pushes } = await fixture(t);
+	const config = controller.instances.get(2).config;
+	controller.instances.get(2).config = { get: key => key === "surface_export.load_plugin" ? false : config.get(key) };
+	const result = await plugin.handleSetGatewayLinkRequest(link([1, 2]));
+	assert.equal(result.success, false);
+	assert.equal(result.error, "Instance '2' does not load the surface_export plugin, so it cannot be linked");
+	assert.deepEqual(links.pairs(), []);
+	assert.deepEqual(pushes, []);
+	await assert.rejects(plugin.handleSetPortalRequest({ action: "assign", portal: "blue", instance: "2" }), /does not load the surface_export plugin, so it cannot hold a portal/);
 });
 
 test("a link to a deleted server stays stored but is not offered, and can still be removed", async t => {

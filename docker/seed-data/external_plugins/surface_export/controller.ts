@@ -253,8 +253,8 @@ export class ControllerPlugin {
 		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
 		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
 		this.c.handle(messages.ExportPlatformForDownloadRequest, this.handleExportPlatformForDownloadRequest.bind(this));
-		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest) =>
-			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request)));
+		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest, src?: lib.Address) =>
+			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request, src?.type === lib.Address.instance)));
 		this.c.handle(messages.StartPlatformTransferRequest, (request: messages.StartPlatformTransferRequest) =>
 			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request)));
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
@@ -586,6 +586,7 @@ export class ControllerPlugin {
 		if (instance && instance.status === "running" && this.routeAlerts) await this.routeAlerts.replayTo(instance.id);
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
+		if (instance?.status === "deleted") await gateways.forgetDeletedInstance(instance.id);
 		const results = await gateways.pushGatewayConfigToAllSources();
 		for (const [sourceInstanceId, error] of results) {
 			if (error) this.logger.warn(`Gateway status refresh for instance ${sourceInstanceId} failed: ${error}`);

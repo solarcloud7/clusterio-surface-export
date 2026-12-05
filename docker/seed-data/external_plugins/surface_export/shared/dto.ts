@@ -35,6 +35,7 @@ export interface ResolvedGatewayTarget {
 export interface ResolvedGateway {
 	gatewayName: string;
 	targets: ResolvedGatewayTarget[];
+	unlinkedPlanets?: string[];
 }
 
 export interface PassengerCarry {

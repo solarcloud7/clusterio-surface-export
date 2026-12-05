@@ -1103,6 +1103,7 @@ const RESOLVED_GATEWAYS_SCHEMA: JsonSchema = {
 		properties: {
 			gatewayName: { type: "string" },
 			targets: { type: "array", items: RESOLVED_TARGET_SCHEMA },
+			unlinkedPlanets: { type: "array", items: { type: "string" } },
 		},
 		required: ["gatewayName", "targets"],
 		additionalProperties: false,

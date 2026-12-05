@@ -104,6 +104,21 @@ for (const reply of [undefined, {success: false, error: "rejected"}, new Error("
 	});
 }
 
+test("a deleted instance's links are removed when the controller reports it deleted, and only then", async t => {
+	const {plugin, call, dir} = await fixture(t);
+	plugin.controller.instances.set(3, {id: 3, status: "running", config: {get: key => key === "instance.name" ? "fact3" : key.includes("planet") ? undefined : 1}});
+	assert.deepEqual(await call(messages.SetGatewayLinkRequest, {link: [[1, 2], [2, 3]], unlink: []}), {success: true});
+	plugin.startingInstances = new Set();
+	await plugin.onInstanceStatusChanged({id: 2, status: "stopped"});
+	assert.deepEqual((await call(messages.GetGatewaysRequest, {})).links, [[1, 2], [2, 3]], "a stopped instance keeps its links");
+	plugin.controller.instances.get(2).status = "deleted";
+	await plugin.onInstanceStatusChanged({id: 2, status: "deleted"});
+	assert.deepEqual((await call(messages.GetGatewaysRequest, {})).links, [], "both links of the deleted instance are gone");
+	assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "surface_export_gateways.json"), "utf8")), {version: 2, links: []});
+	plugin.controller.instances.get(2).status = "running";
+	assert.deepEqual((await call(messages.GetGatewayConfigRequest, {instanceId: 1})).gateways[0].targets, [], "an instance that reuses the id starts unlinked");
+});
+
 test("passenger carry setting changes re-push gateway config; other fields do not", async t => {
 	const {plugin, warnings} = await fixture(t);
 	let pushes = 0;

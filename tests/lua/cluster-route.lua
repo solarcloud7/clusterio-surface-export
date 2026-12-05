@@ -335,7 +335,7 @@ Route.refresh(who)
 assert(who.gui.relative[FRAME] == nil, "a server with nothing to route shows no panel")
 plain.records[2] = {station = "vulcanus"}
 Route.refresh(who)
-assert(who.gui.relative[FRAME] and captioned(who.gui.relative[FRAME], "no linked server has this planet") and
+assert(who.gui.relative[FRAME] and captioned(who.gui.relative[FRAME], "no server has this planet") and
 	not captioned(who.gui.relative[FRAME], "Add a stop on another server"), "a stop that cannot be routed is still explained")
 
 local function traced(p)

@@ -107,7 +107,13 @@ planet, target, reason = Route.resolve(force, {station = "vulcanus"})
 assert(target == nil and reason == "more than one server has this planet")
 disabled.nauvis = true
 planet, target, reason = Route.resolve(force, {station = "nauvis"})
-assert(planet == "nauvis" and target == nil and reason == "no linked server has this planet")
+assert(planet == "nauvis" and target == nil and reason == "no server has this planet")
+env.storage.surface_export_config.gateways[HUB].unlinkedPlanets = {"aquilo", "nauvis"}
+planet, target, reason = Route.resolve(force, {station = "nauvis"})
+assert(planet == "nauvis" and target == nil and reason == "no linked server has this planet", "a planet only an unlinked server has says so")
+env.storage.surface_export_config = nil
+planet, target, reason = Route.resolve(force, {station = "nauvis"})
+assert(planet == "nauvis" and target == nil and reason == "the Gateway has not received its server list yet", "before any server list arrives the reason says so")
 disabled.nauvis = nil
 configure(true)
 print("PASS a stop resolves to one online server that has a researched planet, or says why not")
@@ -218,7 +224,7 @@ assert(#locked_waiting.records == 1 and locked_held.paused == true, "a recheck l
 assert(manual.paused == true and elsewhere.paused == false and #elsewhere.records == 1, "platforms the route did not hold are left alone")
 print("PASS a recheck releases platforms that were waiting on a server")
 
-env.storage.surface_export_config = {gateways = {[HUB] = {targets = {server(3, "Gamma", true, {"fulgora", "gleba"}), server(5, "Omega", true, {"aquilo"})}}}}
+env.storage.surface_export_config = {gateways = {[HUB] = {targets = {server(3, "Gamma", true, {"fulgora", "gleba"}), server(5, "Omega", true, {"aquilo"})}, unlinkedPlanets = {"vulcanus"}}}}
 local cut_off = platform("nauvis", {"vulcanus"}, 1)
 local arrived = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
 force.platforms = {cut_off, arrived}

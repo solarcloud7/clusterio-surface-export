@@ -79,7 +79,7 @@ test("an unlinked pair is refused by name before any platform is read or exporte
 	const unreadable = rig();
 	unreadable.io.ctl = () => JSON.stringify({ links: [], linkError: "Unexpected token" });
 	await assert.rejects(runPlatformTransfer({ platformIndex: 21, direction: "1to2", timeoutMs: 9000 }, unreadable.io),
-		/cannot read its Gateway links, so no server reaches another: Unexpected token/);
+		/cannot read its Gateway links, so no server reaches another through its Gateway: Unexpected token/);
 	assert.equal(unreadable.calls.length, 0);
 });
 
