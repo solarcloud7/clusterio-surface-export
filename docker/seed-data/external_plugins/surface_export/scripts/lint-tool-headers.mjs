@@ -10,22 +10,47 @@ const SCRIPT_EXTENSIONS = [".mjs", ".cjs", ".js", ".ps1", ".psm1", ".sh", ".py"]
 const JS_EXTENSIONS = [".mjs", ".cjs", ".js"];
 const HEADER_LINES = 40;
 const MARKERS = [
-	{ name: "requires:", pattern: /\brequires"?:/ },
-	{ name: "produces:", pattern: /\bproduces"?:/ },
-	{ name: "does not:", pattern: /\bdoes not"?:/ },
+	{ name: "requires:", key: "requires", contractKey: "(?:requires|\"requires\"|'requires')" },
+	{ name: "produces:", key: "produces", contractKey: "(?:produces|\"produces\"|'produces')" },
+	{ name: "does not:", key: "does not", contractKey: "(?:\"does not\"|'does not')" },
 ];
+
+const isJavaScript = (path) => JS_EXTENSIONS.some((extension) => path.endsWith(extension));
 
 export function isEntryPoint(relPath, source) {
 	const path = relPath.replaceAll("\\", "/");
 	if (source.startsWith("#!")) return true;
-	if (JS_EXTENSIONS.some((extension) => path.endsWith(extension))) return /process\.argv/.test(source);
+	if (isJavaScript(path)) return /process\.argv/.test(source);
 	if (path.startsWith("tools/shared/")) return /^(?:param\s*\(|\[CmdletBinding)/im.test(source);
 	return true;
 }
 
-export function missingMarkers(source) {
+function contractBody(source) {
+	const match = /^(?:export const contract|module\.exports\.contract)\s*=\s*\{/m.exec(source);
+	if (!match || source.slice(0, match.index).split("\n").length > HEADER_LINES) return "";
+	let depth = 0;
+	let quote = null;
+	for (let i = match.index + match[0].length - 1; i < source.length; i++) {
+		const char = source[i];
+		if (quote) {
+			if (char === "\\") i++;
+			else if (char === quote) quote = null;
+		} else if (char === "\"" || char === "'" || char === "`") quote = char;
+		else if (char === "{") depth++;
+		else if (char === "}" && --depth === 0) return source.slice(match.index + match[0].length, i);
+	}
+	return "";
+}
+
+export function missingMarkers(relPath, source) {
+	const comment = isJavaScript(relPath.replaceAll("\\", "/")) ? "\\/\\/" : "#";
 	const head = source.split(/\r?\n/).slice(0, HEADER_LINES).join("\n");
-	return MARKERS.filter((marker) => !marker.pattern.test(head)).map((marker) => marker.name);
+	const contract = isJavaScript(relPath.replaceAll("\\", "/")) ? contractBody(source) : "";
+	return MARKERS.filter((marker) => {
+		const onCommentLine = new RegExp(`^[ \\t]*${comment}[ \\t]*${marker.key}:[ \\t]*\\S`, "m").test(head);
+		const inContract = new RegExp(`(?:^|[\\s{,])${marker.contractKey}\\s*:\\s*\\[?\\s*(["'\`])[ \\t]*[^\\s"'\`]`).test(contract);
+		return !onCommentLine && !inContract;
+	}).map((marker) => marker.name);
 }
 
 function walk(dir, out = []) {
@@ -47,7 +72,7 @@ export function scanTools(repoDir = REPO_DIR) {
 		const source = readFileSync(file, "utf8");
 		if (!isEntryPoint(rel, source)) continue;
 		entryPoints.push(rel);
-		const missing = missingMarkers(source);
+		const missing = missingMarkers(rel, source);
 		if (missing.length) violations.push({ file: rel, missing });
 	}
 	return { files: files.length, entryPoints, violations };
@@ -73,8 +98,9 @@ function main() {
 	if (violations.length) {
 		console.error(`lint:tool-headers — ${violations.length} entry point(s) without the tool header:\n`);
 		for (const violation of violations) console.error(`  ${violation.file}  missing ${violation.missing.join(", ")}`);
-		console.error(`\nAn entry point under tools/ names requires:, produces: and does not: within its first ${HEADER_LINES} lines, ` +
-			"as comments or as an exported contract. Libraries (JavaScript without a shebang that never reads process.argv, " +
+		console.error(`\nEach marker must open a comment line (// in JavaScript, # elsewhere) within the first ${HEADER_LINES} lines ` +
+			"and be followed by text, or be a key with a non-empty string in an exported contract object (`export const contract` or `module.exports.contract`) " +
+			"that starts within those lines. Libraries (JavaScript without a shebang that never reads process.argv, " +
 			"and tools/shared/ files without a shebang or script-level param block) are exempt.");
 		process.exitCode = 1;
 		return;

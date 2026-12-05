@@ -42,15 +42,45 @@ test("imported JavaScript modules and dot-sourced tools/shared PowerShell are ex
 	assert.equal(isEntryPoint("tools\\shared\\lock.ps1", "function Invoke-Lock {}\n"), false);
 });
 
-test("the header is the three markers in comment or contract form within the first 40 lines", async () => {
+const ALL = ["requires:", "produces:", "does not:"];
+
+test("the header is the three markers on comment lines or in an exported contract within the first 40 lines", async () => {
 	const { missingMarkers } = await import(scriptUrl);
-	assert.deepEqual(missingMarkers(`#!/usr/bin/env node\n${HEADER}main();\n`), []);
-	assert.deepEqual(missingMarkers("# requires: Docker\n#           more\n# produces: output\n# does not: restart\nparam()\n"), []);
-	assert.deepEqual(missingMarkers("export const contract = { requires: [\"Docker\"], produces: [\"report\"],\n\t\"does not\": [\"deploy\"] };\n"), []);
-	assert.deepEqual(missingMarkers("// requires: a cluster\n// produces: a report\nmain();\n"), ["does not:"]);
-	assert.deepEqual(missingMarkers("#Requires -Version 7.3\nparam()\n"), ["requires:", "produces:", "does not:"]);
-	assert.deepEqual(missingMarkers(`${"\n".repeat(40)}${HEADER}`), ["requires:", "produces:", "does not:"]);
-	assert.deepEqual(missingMarkers(`${"\n".repeat(36)}${HEADER}`), []);
+	assert.deepEqual(missingMarkers("tools/a.mjs", `#!/usr/bin/env node\n${HEADER}main();\n`), []);
+	assert.deepEqual(missingMarkers("tools/a.ps1", "# requires: Docker\n#           more\n# produces: output\n# does not: restart\nparam()\n"), []);
+	assert.deepEqual(missingMarkers("tools/a.py", "#!/usr/bin/env python3\n# requires: a key\n# produces: a release\n# does not: deploy\n"), []);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "export const contract = { requires: [\"Docker\"], produces: [\"report\"],\n\t\"does not\": [\"deploy\"] };\n"), []);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "export const contract = {\n\trequires: [\"Docker\"],\n\tproduces: [\"report\"],\n\t\"does not\": [\"deploy\"],\n};\n"), []);
+	assert.deepEqual(missingMarkers("tools/a.cjs", "const role = process.argv[2];\nmodule.exports.contract = { requires: [\"image\"],\n  produces: [\"result\"], \"does not\": [\"network\"] };\n"), []);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "// requires: a cluster\n// produces: a report\nmain();\n"), ["does not:"]);
+	assert.deepEqual(missingMarkers("tools/a.ps1", "#Requires -Version 7.3\nparam()\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.mjs", `${"\n".repeat(40)}${HEADER}`), ALL);
+	assert.deepEqual(missingMarkers("tools/a.mjs", `${"\n".repeat(36)}${HEADER}`), []);
+	assert.deepEqual(missingMarkers("tools/a.mjs", `${"\n".repeat(40)}export const contract = { requires: ["a"], produces: ["b"], "does not": ["c"] };\n`), ALL);
+});
+
+test("a marker with no text after it does not count", async () => {
+	const { missingMarkers } = await import(scriptUrl);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "// requires:\n// produces:   \n// does not: x\n"), ["requires:", "produces:"]);
+	assert.deepEqual(missingMarkers("tools/a.ps1", "# requires:\n# produces: y\n# does not:\t\n"), ["requires:", "does not:"]);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "export const contract = { requires: [], produces: [\"\"], \"does not\": [\" \"] };\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "export const contract = { requires: [\"a\"], produces: \"b\", \"does not\": [\"c\"] };\n"), []);
+});
+
+test("a marker in code does not count", async () => {
+	const { missingMarkers } = await import(scriptUrl);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "const spec = { requires: [\"a\"], produces: [\"b\"], \"does not\": [\"c\"] };\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "const text = \"requires: a\";\nconst more = 'produces: b';\nlog(`does not: c`);\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.ps1", "$requires = 'requires: a'\nWrite-Host \"produces: b\"\n$x = @{ 'does not' = 'c' }\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "# requires: a\n# produces: b\n# does not: c\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.ps1", "// requires: a\n// produces: b\n// does not: c\n"), ALL);
+});
+
+test("a marker inside comment prose does not count", async () => {
+	const { missingMarkers } = await import(scriptUrl);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "// This tool requires: a cluster, produces: a report, and does not: change state.\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.ps1", "# Note that it requires: Docker\n# and also produces: output\n# but does not: restart\n"), ALL);
+	assert.deepEqual(missingMarkers("tools/a.mjs", "const x = 1; // requires: a\nconst y = 2; // produces: b\nconst z = 3; // does not: c\n"), ALL);
 });
 
 test("the scan reports entry points without a header and ignores libraries and non-script files", async (t) => {
