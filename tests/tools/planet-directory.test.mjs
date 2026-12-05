@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as sharedPlanets from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
 import { ONE_GATE_NAME } from "../../docker/seed-data/external_plugins/surface_export/shared/dto.ts";
-import { EXIT_FLAGGED, GATEWAY_HUB, NO_DIRECTORY, gameLua, gatewayLabel, keptSettings, listedPlanets, main, normalizeGame, parseArgs, parseConfigReply, parseDirectory, planetSettings, policyDifferences, readDirectory, summarize } from "../../tools/surface-export/planet-directory.mjs";
+import { EXIT_FLAGGED, GATEWAY_HUB, NO_DIRECTORY, configuredPlanets, gameLua, gatewayLabel, keptSettings, main, normalizeGame, parseArgs, parseConfigReply, parseDirectory, policyDifferences, readDirectory, retiredPlanetSettings, summarize } from "../../tools/surface-export/planet-directory.mjs";
 
 function sink() { const parts = []; return { write: text => parts.push(text), text: () => parts.join("") }; }
 
@@ -28,8 +28,15 @@ function grouped(servers) {
 	return [...targets.values()];
 }
 
+function appliedOf(policy, planets) {
+	const others = planets.filter(planet => !planet.hidden && planet.name !== policy.default_planet && !(policy.disabled ?? []).includes(planet.name)).map(planet => planet.name).sort();
+	return [policy.default_planet, ...others];
+}
+
 function directory(policy, { servers = { vulcanus: [OTHER] }, present = true, planets = PLANETS, targets } = {}) {
-	return JSON.stringify({ force: "player", policy_applied: policy !== null, ...(policy?.instance_name ? { instance_name: policy.instance_name } : {}), directory_present: present,
+	const applied = policy ? { applied_planets: appliedOf(policy, planets),
+		...(policy.requested === null ? {} : { requested_planets: policy.requested ?? appliedOf(policy, planets) }) } : {};
+	return JSON.stringify({ force: "player", policy_applied: policy !== null, ...(policy?.instance_name ? { instance_name: policy.instance_name } : {}), ...applied, directory_present: present,
 		...(targets === null ? {} : { gateway_targets: present ? targets ?? grouped(servers) : [] }), planets: planets.map(planet => {
 		const here = !(policy?.disabled ?? []).includes(planet.name);
 		const others = present ? servers[planet.name] ?? [] : [];
@@ -76,8 +83,9 @@ const GOOD = {
 	list: LIST,
 	configs: { 101: config({ name: "Home", id: 101, planets: "nauvis, gleba" }), 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora,aquilo" }) },
 	games: {
-		101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home" }),
-		202: game({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"], instance_name: "Other" }, {}, { servers: { gleba: [{ id: 101, name: "Home", online: true }], nauvis: [{ id: 101, name: "Home", online: true }] } }),
+		101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home", requested: ["nauvis", "gleba"] }),
+		202: game({ default_planet: "vulcanus", disabled: ["gleba", "nauvis"], instance_name: "Other", requested: ["vulcanus", "fulgora", "aquilo"] }, {},
+			{ servers: { gleba: [{ id: 101, name: "Home", online: true }], nauvis: [{ id: 101, name: "Home", online: true }] } }),
 	},
 };
 
@@ -95,14 +103,13 @@ test("planet-directory arguments: defaults, values and refusals", () => {
 	assert.throws(() => parseArgs(["--out", "a", "--out", "b"]), /more than once/);
 });
 
-test("the planet rule and the hub name come from the plugin's own shared sources", () => {
-	assert.equal(planetSettings, sharedPlanets.planetSettings, "no copy of the controller rule to drift");
-	assert.equal(listedPlanets, sharedPlanets.listedPlanets, "the planets a server lists come from the rule GatewayConfig uses");
+test("the planet setting parser, the retired-setting check and the hub name come from the plugin's own shared sources", () => {
+	assert.equal(configuredPlanets, sharedPlanets.configuredPlanets, "no copy of the plugin's parser to drift");
+	assert.equal(retiredPlanetSettings, sharedPlanets.retiredPlanetSettings, "the tool flags exactly what stops a startup");
 	assert.equal(GATEWAY_HUB, ONE_GATE_NAME);
-	assert.deepEqual(planetSettings(" vulcanus , fulgora,vulcanus", "nauvis", "gleba"), { defaultPlanet: "vulcanus", disabledPlanets: [], enabledPlanets: ["vulcanus", "fulgora"] });
-	assert.deepEqual(planetSettings("", " vulcanus ", " gleba, ,aquilo ,, "), { defaultPlanet: "vulcanus", disabledPlanets: ["gleba", "aquilo"], enabledPlanets: [] });
-	assert.deepEqual(listedPlanets(planetSettings("", "gleba", "nauvis")), ["gleba"]);
-	assert.deepEqual(listedPlanets(planetSettings("gleba, aquilo", "nauvis", "")), ["gleba", "aquilo"]);
+	assert.deepEqual(configuredPlanets(" vulcanus , fulgora,vulcanus"), ["vulcanus", "fulgora"]);
+	assert.equal(retiredPlanetSettings({ "surface_export.default_planet": "nauvis", "surface_export.disabled_planets": "" }), null);
+	assert.match(retiredPlanetSettings({ "surface_export.default_planet": "gleba" }), /were removed/);
 });
 
 test("a configuration reply keeps only the planet settings and must name its instance", () => {
@@ -154,7 +161,11 @@ test("a game's planets, policy and Gateway targets come from its planet director
 	const home = normalizeGame(GOOD.games[101]);
 	assert.equal(home.policyApplied, true);
 	assert.equal(home.directoryPresent, true);
-	assert.deepEqual(home.policy, { defaultPlanet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instanceName: "Home" });
+	assert.deepEqual(home.policy, { defaultPlanet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instanceName: "Home", applied: ["nauvis", "gleba"], requested: ["nauvis", "gleba"] });
+	const emptyList = normalizeGame(game({ default_planet: "nauvis", disabled: [], requested: {} }));
+	assert.deepEqual([emptyList.policy.applied, emptyList.policy.requested], [["nauvis", "aquilo", "fulgora", "gleba", "vulcanus"], []], "Lua's empty table is an empty requested list");
+	const older = normalizeGame(game({ default_planet: "nauvis", disabled: [], requested: null }));
+	assert.equal(older.policy.requested, null, "a policy from an older build has no requested list, which is not an empty one");
 	assert.deepEqual(home.planets.find(planet => planet.name === "vulcanus"), { name: "vulcanus", hidden: false, here: false, unlocked: false, default: false,
 		status: "routed", target: "Other", reason: null, otherServers: [OTHER], research: "researched",
 		technologies: [{ name: "planet-discovery-vulcanus", researched: true }], priorUnlocked: null });
@@ -193,7 +204,7 @@ test("a consistent cluster exits 0, addresses games by id and carries no other s
 	assert.deepEqual(calls.filter(call => call[0] === "lua").map(call => call[1]), ["101", "202"]);
 	assert.ok(!out.text().includes(SECRET), "a server password must never reach the output");
 	const report = JSON.parse(out.text());
-	assert.deepEqual(report.summary.planets.map(planet => [planet.name, planet.listedBy, planet.flag]), [
+	assert.deepEqual(report.summary.planets.map(planet => [planet.name, planet.offeredBy, planet.flag]), [
 		["aquilo", ["Other"], null], ["fulgora", ["Other"], null], ["gleba", ["Home"], null], ["nauvis", ["Home"], null], ["vulcanus", ["Other"], null]]);
 	const home = report.instances[0].game;
 	assert.equal(home.planets.find(planet => planet.name === "nauvis").status, "here");
@@ -204,7 +215,8 @@ test("a consistent cluster exits 0, addresses games by id and carries no other s
 	assert.match(text.out, /\n {4}nauvis: unlocked, here; no technology unlocks this planet\n/);
 	assert.match(text.out, /\n {4}aquilo: locked, unavailable here, nowhere \(no server has this planet\); researched \(planet-discovery-aquilo researched\)\n/);
 	assert.match(text.out, /\n {2}Gateway directory: 1 target\n {2}Gateway -> Other \(202\) online: vulcanus\n/);
-	assert.match(text.out, /\n {2}applied policy: default nauvis, unavailable aquilo, fulgora, vulcanus\n/);
+	assert.match(text.out, /\n {2}applied policy: default nauvis, unavailable aquilo, fulgora, vulcanus; applied list nauvis, gleba from nauvis,gleba\n/);
+	assert.match(text.out, /\n {2}configured: planets "nauvis, gleba" -> nauvis, gleba\n/);
 });
 
 test("instances sharing a name are each paired with their own configuration and game", async () => {
@@ -214,60 +226,78 @@ test("instances sharing a name are each paired with their own configuration and 
 			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "fulgora", "gleba", "nauvis"] }) } };
 	const result = await runMain(["--json"], fake);
 	const report = JSON.parse(result.out);
-	assert.deepEqual(report.instances.map(entry => [entry.id, entry.settings.defaultPlanet, entry.game.policy.defaultPlanet]), [["101", "nauvis", "nauvis"], ["202", "vulcanus", "vulcanus"]]);
+	assert.deepEqual(report.instances.map(entry => [entry.id, entry.configured, entry.game.policy.defaultPlanet]), [["101", ["nauvis"], "nauvis"], ["202", ["vulcanus"], "vulcanus"]]);
 	assert.deepEqual(report.summary.servers, [], "neither instance is compared with the other's game");
-	assert.deepEqual(report.summary.planets.find(planet => planet.name === "vulcanus").listedBy, ["Twin (202)"]);
+	assert.deepEqual(report.summary.planets.find(planet => planet.name === "vulcanus").offeredBy, ["Twin (202)"]);
 	assert.deepEqual(report.notes, ["instance name Twin is used by ids 101, 202"]);
 });
 
-test("a planet listed by no server or by several is flagged and exits 3", async () => {
+test("a planet no server's game applied, or several did, is flagged and exits 3", async () => {
 	const fake = { ...GOOD, configs: { 101: config({ name: "Home", id: 101, planets: "nauvis,vulcanus" }), 202: config({ name: "Other", id: 202, planets: "vulcanus,fulgora" }) },
 		games: {
-			101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba"] }),
-			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "gleba", "nauvis"] }),
+			101: game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba"], requested: ["nauvis", "vulcanus"] }),
+			202: game({ default_planet: "vulcanus", disabled: ["aquilo", "gleba", "nauvis"], requested: ["vulcanus", "fulgora"] }),
 		} };
 	const result = await runMain([], fake);
 	assert.equal(result.code, EXIT_FLAGGED);
-	assert.match(result.out, /vulcanus: Home, Other {2}FLAG: listed by more than one server/);
-	assert.match(result.out, /aquilo: - {2}FLAG: listed by no server/);
+	assert.match(result.out, /vulcanus: Home, Other {2}FLAG: offered by more than one server/);
+	assert.match(result.out, /aquilo: - {2}FLAG: offered by no server/);
 	assert.doesNotMatch(result.out, /FLAG: (Home|Other):/, "both games applied their configuration");
 });
 
-test("a configuration edited but not restarted is flagged against the policy read from the game's directory", () => {
+test("what a server offers is what its game applied, not its configuration", () => {
+	const edited = { name: "Home", configured: ["gleba"], loadPlugin: true,
+		game: normalizeGame(game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], requested: ["nauvis", "gleba"] })) };
+	assert.deepEqual(summarize([edited]).planets.map(planet => [planet.name, planet.offeredBy]),
+		[["aquilo", []], ["fulgora", []], ["gleba", ["Home"]], ["nauvis", ["Home"]], ["vulcanus", []]]);
+	const unconfigured = { name: "Open", configured: [], loadPlugin: true, game: normalizeGame(game({ default_planet: "nauvis", disabled: [], requested: [] })) };
+	assert.deepEqual(summarize([unconfigured]).planets.map(planet => planet.offeredBy), [["Open"], ["Open"], ["Open"], ["Open"], ["Open"]],
+		"an empty list offers every visible planet");
+});
+
+test("a configuration edited but not restarted is flagged against the list the game's policy was applied from", () => {
 	const applied = policy => normalizeGame(game(policy));
-	const settings = planetSettings("nauvis,gleba", "nauvis", "");
-	const stale = { name: "Home", settings, loadPlugin: true, game: applied({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba", "vulcanus"] }) };
-	assert.deepEqual(policyDifferences(stale), ["unavailable planets differ from the configuration (unavailable in the game but not configured: gleba)"]);
-	const moved = { name: "Home", settings: planetSettings("vulcanus", "nauvis", ""), loadPlugin: true, game: applied({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba", "vulcanus"] }) };
-	const differences = policyDifferences(moved);
-	assert.match(differences[0], /default planet is vulcanus in the configuration but nauvis in the game/);
-	assert.match(differences[1], /configured but available in the game: nauvis; unavailable in the game but not configured: vulcanus/);
-	const legacy = { name: "Home", settings: planetSettings("", "nauvis", "gleba"), loadPlugin: true, game: applied({ default_planet: "nauvis", disabled: ["gleba"] }) };
-	assert.deepEqual(policyDifferences(legacy), [], "with planets empty the disabled list is compared as configured");
-	assert.deepEqual(policyDifferences({ ...legacy, game: applied({ default_planet: "nauvis", disabled: ["aquilo", "gleba"] }) }),
-		["unavailable planets differ from the configuration (unavailable in the game but not configured: aquilo)"]);
-	assert.deepEqual(policyDifferences({ ...legacy, settings: planetSettings("", "nauvis", "gleba,fulgora") }),
-		["unavailable planets differ from the configuration (configured but available in the game: fulgora)"]);
-	assert.deepEqual(policyDifferences({ name: "Home", settings, loadPlugin: true, game: applied({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Away" }) }),
-		["the game's policy names instance Away"]);
-	assert.deepEqual(policyDifferences({ name: "Home", settings, loadPlugin: true, game: applied({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], instance_name: "Home" }) }), []);
-	assert.deepEqual(policyDifferences({ name: "Home", settings, loadPlugin: true, game: applied(null) }), ["its game applied no planet policy"]);
-	assert.deepEqual(policyDifferences({ name: "Home", settings, loadPlugin: false, game: applied(null) }), [], "no policy is expected while the plugin is not loaded");
-	const hidden = normalizeGame(game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"] }, {}, { planets: [...PLANETS, { name: "maraxsis-trench", hidden: true }] }));
-	assert.deepEqual(policyDifferences({ name: "Home", settings, loadPlugin: true, game: hidden }), [], "a hidden planet is not expected in the unavailable set");
-	assert.deepEqual(policyDifferences({ name: "Home", settings: planetSettings("nauvis,moon", "", ""), loadPlugin: true, game: applied({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba", "vulcanus"] }) }),
+	const policy = { default_planet: "nauvis", disabled: ["aquilo", "fulgora", "vulcanus"], requested: ["nauvis", "gleba"] };
+	const current = { name: "Home", configured: ["nauvis", "gleba"], loadPlugin: true, game: applied(policy) };
+	assert.deepEqual(policyDifferences(current), []);
+	assert.deepEqual(policyDifferences({ ...current, configured: ["gleba", "nauvis"] }),
+		["planets are gleba,nauvis in the configuration but nauvis,gleba in the game (edited but not restarted)"], "the order names the default");
+	assert.deepEqual(policyDifferences({ ...current, configured: [] }), ["planets are empty in the configuration but nauvis,gleba in the game (edited but not restarted)"]);
+	assert.deepEqual(policyDifferences({ ...current, configured: [], game: applied({ default_planet: "nauvis", disabled: [], requested: {} }) }), [],
+		"an empty list applied from an empty list matches");
+	assert.deepEqual(policyDifferences({ ...current, game: applied({ ...policy, requested: null }) }),
+		["its game's policy was applied by an older build that recorded no planet list; restart it to compare"]);
+	assert.deepEqual(policyDifferences({ ...current, game: applied({ ...policy, instance_name: "Away" }) }), ["the game's policy names instance Away"]);
+	assert.deepEqual(policyDifferences({ ...current, game: applied({ ...policy, instance_name: "Home" }) }), []);
+	assert.deepEqual(policyDifferences({ ...current, game: applied(null) }), ["its game applied no planet policy"]);
+	assert.deepEqual(policyDifferences({ ...current, loadPlugin: false, game: applied(null) }), [], "no policy is expected while the plugin is not loaded");
+	const hidden = normalizeGame(game(policy, {}, { planets: [...PLANETS, { name: "maraxsis-trench", hidden: true }] }));
+	assert.deepEqual(policyDifferences({ ...current, game: hidden }), [], "a hidden planet changes nothing");
+	assert.deepEqual(policyDifferences({ ...current, configured: ["nauvis", "moon"], game: applied({ ...policy, requested: ["nauvis", "moon"] }) }),
 		["configured planets not installed in the game: moon"]);
-	const summary = summarize([stale, { name: "Off", settings: planetSettings("gleba", "", ""), loadPlugin: false }]);
+	const retired = retiredPlanetSettings({ "surface_export.default_planet": "gleba" });
+	assert.deepEqual(policyDifferences({ ...current, retired, game: null }), [retired], "a retired setting that stops startup is flagged without a game");
+	const stale = { ...current, configured: ["nauvis"] };
+	const summary = summarize([stale, { name: "Off", configured: ["gleba"], loadPlugin: false }]);
 	assert.equal(summary.flagged, true);
 	assert.deepEqual(summary.servers, [{ name: "Home", differences: policyDifferences(stale) }]);
 });
 
-test("a server whose plugin is not loaded lists no planet", () => {
+test("a server whose plugin is not loaded offers no planet", () => {
+	const ran = normalizeGame(game({ default_planet: "nauvis", disabled: ["aquilo", "fulgora", "gleba", "vulcanus"], requested: ["nauvis"] }));
 	const summary = summarize([
-		{ name: "A", settings: planetSettings("nauvis", "", ""), loadPlugin: true },
-		{ name: "B", settings: planetSettings("nauvis", "", ""), loadPlugin: false },
+		{ name: "A", configured: ["nauvis"], loadPlugin: true, game: ran },
+		{ name: "B", configured: ["nauvis"], loadPlugin: false, game: ran },
 	]);
-	assert.deepEqual(summary.planets, [{ name: "nauvis", listedBy: ["A"], flag: null }]);
+	assert.deepEqual(summary.planets.find(planet => planet.name === "nauvis"), { name: "nauvis", offeredBy: ["A"], flag: null });
+});
+
+test("a stored retired setting that would stop startup is shown and flagged", async () => {
+	const result = await runMain([], { ...GOOD, configs: { ...GOOD.configs, 101: config({ name: "Home", id: 101, default: "gleba", disabled: "nauvis" }) },
+		games: { ...GOOD.games, 101: game({ default_planet: "gleba", disabled: ["nauvis"], instance_name: "Home", requested: null }) } });
+	assert.equal(result.code, EXIT_FLAGGED);
+	assert.match(result.out, /\n {2}configured: planets "" -> every planet, Nauvis the default\n {2}retired settings: surface_export\.default_planet \("gleba"\) and surface_export\.disabled_planets \("nauvis"\) were removed/);
+	assert.match(result.out, /FLAG: Home: surface_export\.default_planet \("gleba"\)/);
 });
 
 test("a game without the module is unreadable while the plugin is loaded, and only noted while it is not", async () => {

@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances whose surface_export module has the get_planet_directory_json remote, and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule); for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when the policy read from its game's directory differs from its configuration (edited but not restarted), it applied none, its policy names another instance, or it lacks a configured planet; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
-// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status), print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
+// produces: per instance, its configured surface_export.planets as the plugin parses it, and any stored value of the retired default_planet and disabled_planets settings that would stop its startup; for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied planet list the game reports to the controller, the list it was applied from, the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers whose game applied it, flagged when none or several do, and each server with the plugin loaded flagged when the list its game applied the policy from differs from its configuration (edited but not restarted), the policy was applied by an older build that recorded no list, it applied none, its policy names another instance, it lacks a configured planet, or a retired setting stops its startup; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
+// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status and of the applied list), print or keep any instance setting other than instance.name, surface_export.load_plugin, surface_export.planets and the two retired planet settings, read instances at the same instant, see what the controller advertises for a server whose game was not read, decide whether a flagged planet matters (a planet no schedule stops at can be offered by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
-import { listedPlanets, planetList, planetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
+import { appliedPlanetList, configuredPlanets, PLANETS_SETTING, RETIRED_PLANET_SETTINGS, retiredPlanetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
 import { ONE_GATE_NAME } from "../../docker/seed-data/external_plugins/surface_export/shared/dto.ts";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 import { array } from "./platform-transfer.mjs";
 import { flat, instanceAddress, listInstances, MODULE_CHECK } from "./platform-state.mjs";
 
-export { listedPlanets, planetList, planetSettings };
+export { configuredPlanets, retiredPlanetSettings };
 export const EXIT_FLAGGED = 3;
 export const GATEWAY_HUB = ONE_GATE_NAME;
-const KEPT_SETTINGS = ["instance.name", "surface_export.load_plugin", "surface_export.planets", "surface_export.default_planet", "surface_export.disabled_planets"];
+const KEPT_SETTINGS = ["instance.name", "surface_export.load_plugin", PLANETS_SETTING, ...RETIRED_PLANET_SETTINGS];
 
 const USAGE = `usage: node tools/surface-export/planet-directory.mjs [--cluster dev|<name>] [--json] [--out <file>]
 
-Reads each instance's planet settings and, for a running instance, what its game applied and holds.
+Reads each instance's planet setting and, for a running instance, what its game applied and holds.
 Exit 0 when everything was read and nothing is flagged; ${EXIT_FLAGGED} when everything was read and a planet is
-listed by no server or by several, or a server's game applied something other than its configuration;
+offered by no server or by several, or a server's game applied something other than its configuration;
 1 when an instance's configuration or game could not be read; 2 for usage.`;
 
 export function parseArgs(argv) {
@@ -137,6 +137,12 @@ function receivedTargets(directory) {
 	}));
 }
 
+function requestedList(value) {
+	if (value === undefined || value === null) return null;
+	if (Array.isArray(value)) return value.map(String);
+	return typeof value === "object" && Object.keys(value).length === 0 ? [] : null;
+}
+
 export function normalizeGame(raw) {
 	const directory = parseDirectory(raw.directory);
 	const planets = directory.planets.map(planet => ({
@@ -161,6 +167,8 @@ export function normalizeGame(raw) {
 			defaultPlanet: planets.find(planet => planet.default)?.name ?? null,
 			disabled: planets.filter(planet => !planet.here).map(planet => planet.name),
 			instanceName: directory.instance_name ?? null,
+			applied: appliedPlanetList(directory.applied_planets),
+			requested: requestedList(directory.requested_planets),
 		} : null,
 		directory: receivedTargets(directory),
 		installedTargets: directoryPresent ? targetsOf(planets) : null,
@@ -172,33 +180,24 @@ export function gatewayLabel(game) {
 	return game.gatewayUnlocked ? "installed, unlocked" : "installed, LOCKED";
 }
 
-const sameSet = (a, b) => a.length === b.length && [...a].sort().every((value, index) => value === [...b].sort()[index]);
+const shown = list => list.length ? list.join(",") : "empty";
 
 export function policyDifferences(entry) {
+	if (!entry.configured || entry.loadPlugin === false) return [];
+	const differences = entry.retired ? [entry.retired] : [];
 	const game = entry.game;
-	if (!game || !entry.settings || entry.loadPlugin === false) return [];
-	if (!game.policy) return ["its game applied no planet policy"];
-	const settings = entry.settings;
-	const differences = [];
-	if (game.policy.defaultPlanet !== settings.defaultPlanet) {
-		differences.push(`default planet is ${settings.defaultPlanet} in the configuration but ${game.policy.defaultPlanet} in the game`);
-	}
-	const expected = settings.enabledPlanets.length
-		? game.planets.filter(planet => !planet.hidden && !settings.enabledPlanets.includes(planet.name)).map(planet => planet.name)
-		: [...new Set(settings.disabledPlanets)];
-	if (!sameSet(expected, game.policy.disabled)) {
-		const missing = expected.filter(name => !game.policy.disabled.includes(name));
-		const extra = game.policy.disabled.filter(name => !expected.includes(name));
-		differences.push(`unavailable planets differ from the configuration (${[
-			missing.length ? `configured but available in the game: ${missing.join(", ")}` : null,
-			extra.length ? `unavailable in the game but not configured: ${extra.join(", ")}` : null,
-		].filter(Boolean).join("; ")})`);
+	if (!game) return differences;
+	if (!game.policy) return [...differences, "its game applied no planet policy"];
+	if (game.policy.requested === null) {
+		differences.push("its game's policy was applied by an older build that recorded no planet list; restart it to compare");
+	} else if (shown(game.policy.requested) !== shown(entry.configured)) {
+		differences.push(`planets are ${shown(entry.configured)} in the configuration but ${shown(game.policy.requested)} in the game (edited but not restarted)`);
 	}
 	if (game.policy.instanceName !== null && entry.name !== null && game.policy.instanceName !== entry.name) {
 		differences.push(`the game's policy names instance ${game.policy.instanceName}`);
 	}
 	const installed = new Set(game.planets.map(planet => planet.name));
-	const absent = listedPlanets(settings).filter(name => !installed.has(name));
+	const absent = entry.configured.filter(name => !installed.has(name));
 	if (absent.length) differences.push(`configured planets not installed in the game: ${absent.join(", ")}`);
 	return differences;
 }
@@ -207,14 +206,15 @@ export function summarize(instances) {
 	const counts = new Map();
 	for (const entry of instances) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
 	const label = entry => counts.get(entry.name) > 1 ? `${entry.name} (${entry.id})` : entry.name;
-	const servers = instances.filter(entry => entry.settings && entry.loadPlugin);
+	const applied = entry => entry.game?.policy?.applied ?? [];
+	const servers = instances.filter(entry => entry.configured && entry.loadPlugin);
 	const names = new Set();
 	for (const entry of instances) for (const planet of entry.game?.planets ?? []) if (!planet.hidden) names.add(planet.name);
-	for (const entry of servers) for (const name of listedPlanets(entry.settings)) names.add(name);
+	for (const entry of servers) for (const name of applied(entry)) names.add(name);
 	const planets = [...names].sort().map(name => {
-		const listedBy = servers.filter(entry => listedPlanets(entry.settings).includes(name)).map(label);
-		const flag = listedBy.length === 0 ? "listed by no server" : listedBy.length > 1 ? "listed by more than one server" : null;
-		return { name, listedBy, flag };
+		const offeredBy = servers.filter(entry => applied(entry).includes(name)).map(label);
+		const flag = offeredBy.length === 0 ? "offered by no server" : offeredBy.length > 1 ? "offered by more than one server" : null;
+		return { name, offeredBy, flag };
 	});
 	const serverFlags = instances.map(entry => ({ name: label(entry), differences: policyDifferences(entry) })).filter(entry => entry.differences.length);
 	return { planets, servers: serverFlags, flagged: planets.some(planet => planet.flag) || serverFlags.length > 0 };
@@ -227,7 +227,7 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 		const { rows, duplicates: notes } = listInstances(io);
 		if (rows.length === 0) problems.push("the controller listed no instances");
 		for (const row of rows) {
-			const entry = { name: row.name, id: row.id ?? null, status: row.status || "unknown", config: null, settings: null, loadPlugin: null, game: null };
+			const entry = { name: row.name, id: row.id ?? null, status: row.status || "unknown", config: null, configured: null, retired: null, loadPlugin: null, game: null };
 			instances.push(entry);
 			const label = `${row.name} (${row.id})`;
 			let address;
@@ -235,9 +235,9 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 			catch (error) { problems.push(`${label}: ${message(error)}`); continue; }
 			try {
 				entry.config = parseConfigReply(io.ctl("instance", "config", "list", address, "--output", "json"), address);
-				entry.settings = planetSettings(entry.config["surface_export.planets"], entry.config["surface_export.default_planet"], entry.config["surface_export.disabled_planets"]);
+				entry.configured = configuredPlanets(entry.config[PLANETS_SETTING]);
+				entry.retired = retiredPlanetSettings(entry.config);
 				entry.loadPlugin = entry.config["surface_export.load_plugin"] !== false;
-				entry.listed = listedPlanets(entry.settings);
 			} catch (error) {
 				entry.config = null;
 				problems.push(`${label}: configuration unreadable: ${message(error)}`);
@@ -273,14 +273,14 @@ export function formatReport(report) {
 	const lines = [];
 	for (const entry of report.instances) {
 		lines.push(`${entry.name} (id ${entry.id}, ${entry.status})`);
-		if (entry.settings) {
-			const c = entry.config;
-			lines.push(`  configured: planets ${JSON.stringify(c["surface_export.planets"] ?? "")}, default_planet ${JSON.stringify(c["surface_export.default_planet"] ?? "")}, disabled_planets ${JSON.stringify(c["surface_export.disabled_planets"] ?? "")} -> lists ${entry.listed.join(", ")}${entry.loadPlugin ? "" : " (plugin not loaded: not in the Gateway directory)"}`);
+		if (entry.configured) {
+			lines.push(`  configured: planets ${JSON.stringify(entry.config[PLANETS_SETTING] ?? "")} -> ${entry.configured.length ? entry.configured.join(", ") : "every planet, Nauvis the default"}${entry.loadPlugin ? "" : " (plugin not loaded: not in the Gateway directory)"}`);
+			if (entry.retired) lines.push(`  retired settings: ${entry.retired}`);
 		}
 		if (!entry.game) { if (entry.gameReason) lines.push(`  game: UNAVAILABLE (${entry.gameReason})`); continue; }
 		const g = entry.game;
 		lines.push(`  game: tick ${g.tick}, module ${g.version ?? `unknown (${g.versionError})`}, ${g.players} player${g.players === 1 ? "" : "s"} connected, Gateway ${gatewayLabel(g)}`);
-		lines.push(g.policy ? `  applied policy: default ${g.policy.defaultPlanet}, unavailable ${g.policy.disabled.join(", ") || "none"}` : "  applied policy: NONE");
+		lines.push(g.policy ? `  applied policy: default ${g.policy.defaultPlanet}, unavailable ${g.policy.disabled.join(", ") || "none"}; applied list ${g.policy.applied?.join(", ") ?? "not reported"} from ${g.policy.requested === null ? "an unrecorded list" : shown(g.policy.requested)}` : "  applied policy: NONE");
 		for (const planet of g.planets) {
 			const others = planet.otherServers.length ? `; other servers: ${planet.otherServers.map(server => `${server.name} (${server.id})`).join(", ")}` : "";
 			const research = planet.technologies.length
@@ -300,7 +300,7 @@ export function formatReport(report) {
 	}
 	lines.push("planets:");
 	for (const planet of report.summary.planets) {
-		lines.push(`  ${planet.name}: ${planet.listedBy.join(", ") || "-"}${planet.flag ? `  FLAG: ${planet.flag}` : ""}`);
+		lines.push(`  ${planet.name}: ${planet.offeredBy.join(", ") || "-"}${planet.flag ? `  FLAG: ${planet.flag}` : ""}`);
 	}
 	for (const server of report.summary.servers) for (const difference of server.differences) lines.push(`FLAG: ${server.name}: ${difference}`);
 	for (const note of report.notes ?? []) lines.push(`NOTE: ${note}`);
