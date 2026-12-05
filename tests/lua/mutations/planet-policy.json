@@ -2,8 +2,8 @@
 	{
 		"name": "a hidden planet is not made unavailable by an unlisted name",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
-		"find": "if not enabled[name] and not planet.prototype.hidden then disabled[name] = true end",
-		"replace": "if not enabled[name] then disabled[name] = true end",
+		"find": "if not listed[name] and not planet.prototype.hidden then disabled[name] = true end",
+		"replace": "if not listed[name] then disabled[name] = true end",
 		"tests": [
 			"tests/lua/planet-policy.lua"
 		]
@@ -11,26 +11,35 @@
 	{
 		"name": "every unlisted planet becomes unavailable",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
-		"find": "if not enabled[name] and not planet.prototype.hidden then disabled[name] = true end",
+		"find": "if not listed[name] and not planet.prototype.hidden then disabled[name] = true end",
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-policy.lua"
 		]
 	},
 	{
-		"name": "the first listed planet must be the default",
+		"name": "an empty list makes nothing unavailable",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
-		"find": "assert(next(disabled) == nil and listed[1] == request.defaultPlanet,",
-		"replace": "assert(next(disabled) == nil,",
+		"find": "\tif count > 0 then\n",
+		"replace": "\tif true then\n",
 		"tests": [
 			"tests/lua/planet-policy.lua"
 		]
 	},
 	{
-		"name": "a planets list refuses a separate unavailable list",
+		"name": "an empty list has Nauvis as the default",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
-		"find": "assert(next(disabled) == nil and listed[1] == request.defaultPlanet,",
-		"replace": "assert(listed[1] == request.defaultPlanet,",
+		"find": "local default_planet = requested[1] or \"nauvis\"",
+		"replace": "local default_planet = requested[1] or \"fulgora\"",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "the first listed planet is the default",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "local default_planet = requested[1] or \"nauvis\"",
+		"replace": "local default_planet = requested[#requested] or \"nauvis\"",
 		"tests": [
 			"tests/lua/planet-policy.lua"
 		]
@@ -47,8 +56,114 @@
 	{
 		"name": "the planets list must be an array",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
-		"find": "assert(type(listed) == \"table\", \"Planets on this server must be an array\")",
-		"replace": "if type(listed) ~= \"table\" then listed = {} end",
+		"find": "assert(type(request.planets) == \"table\", \"Planets on this server must be an array\")",
+		"replace": "if type(request.planets) ~= \"table\" then request.planets = {} end",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "a planet listed twice is refused",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "assert(not listed[name], \"Planet on this server is listed twice: \" .. name)",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "a sparse planets list is refused",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "assert(request.planets[index] ~= nil, \"Planets on this server must be an array\")",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "an older protocol version is refused",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "request.version == 2, \"Unsupported planet policy protocol\"",
+		"replace": "request.version ~= nil, \"Unsupported planet policy protocol\"",
+		"tests": [
+			"tests/lua/planet-policy.lua"
+		]
+	},
+	{
+		"name": "the requested list is kept with the policy",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "instance_name = request.instanceName, requested = requested,",
+		"replace": "instance_name = request.instanceName,",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the applied list leaves out unavailable planets",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "if name ~= policy.default_planet and not policy.disabled[name] and not planet.prototype.hidden then",
+		"replace": "if name ~= policy.default_planet and not planet.prototype.hidden then",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the applied list leaves out hidden planets",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "and not planet.prototype.hidden then names[#names + 1] = name end",
+		"replace": "then names[#names + 1] = name end",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the applied list names the default once",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "if name ~= policy.default_planet and not policy.disabled[name]",
+		"replace": "if not policy.disabled[name]",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the applied list is sorted after the default",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "\ttable.sort(names)\n",
+		"replace": "\n",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the applied list starts with the default",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "table.insert(names, 1, policy.default_planet)",
+		"replace": "names[#names + 1] = policy.default_planet",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "no policy yields no applied list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "\tif not policy then return nil end\n\tlocal names = {}\n",
+		"replace": "\tif not policy then return {} end\n\tlocal names = {}\n",
+		"tests": [
+			"tests/lua/planet-policy.lua",
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the reply names the applied list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
+		"find": "planets = requested, applied = Policy.applied_planets(),",
+		"replace": "planets = requested, applied = requested,",
 		"tests": [
 			"tests/lua/planet-policy.lua"
 		]

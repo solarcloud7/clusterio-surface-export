@@ -154,7 +154,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 			sendTo: (_target, message) => toController(id, message) };
 		instance.lua = new P.LuaInterface({ sendRcon: command => world.sendRcon(command) }, quiet);
 		instance.lua.uploads = { initialize: async () => {}, stop() {} };
-		instance.lua.configurePlanetPolicy = async () => {};
+		instance.lua.configurePlanetPolicy = async () => ["nauvis"];
 		instance.retirementJournal = new P.SourceRetirementJournal(path.join(dir, `journal-${id}.json`));
 		await instance.retirementJournal.load();
 		instance.boots = 0;

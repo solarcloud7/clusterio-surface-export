@@ -130,8 +130,7 @@ export function withMockInstances(tree: TreeLike | null | undefined, state: Debu
 			address: `mock:${34000 + index}`,
 			connected: true,
 			status: "running",
-			defaultPlanet: "nauvis",
-			disabledPlanets: [],
+			planets: ["nauvis"],
 			portal: mockPortal(freeSlots[index], `mock-instance-${index + 1}`),
 			platforms: Array.from({ length: state.mockPlatforms }, (_, platformIndex) => ({
 				platformIndex: platformIndex + 1,
@@ -276,8 +275,7 @@ export function scenarioToTree(scenario: DebugScenario): TreeLike {
 			connected: spec.online !== false,
 			status: spec.online === false ? "stopped" : "running",
 			autoPause: spec.autoPause === true,
-			defaultPlanet: "nauvis",
-			disabledPlanets: [],
+			planets: ["nauvis"],
 			portal: mockPortal(index < PORTAL_COLOURS.length ? index + 1 : undefined, names[index]),
 			platforms,
 		});

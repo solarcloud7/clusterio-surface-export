@@ -360,5 +360,41 @@
 		"tests": [
 			"tests/lua/planet-directory.lua"
 		]
+	},
+	{
+		"name": "the directory reports the applied list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "applied_planets = PlanetPolicy.applied_planets(),",
+		"replace": "applied_planets = nil,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the directory reports the requested list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "requested_planets = policy_applied and copy_names(storage.surface_export_planet_policy.requested) or nil,",
+		"replace": "requested_planets = nil,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "the directory hands out a copy of the requested list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "requested_planets = policy_applied and copy_names(storage.surface_export_planet_policy.requested) or nil,",
+		"replace": "requested_planets = policy_applied and storage.surface_export_planet_policy.requested or nil,",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
+	},
+	{
+		"name": "an older policy reports no requested list",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-directory.lua",
+		"find": "\tif type(names) ~= \"table\" then return nil end\n",
+		"replace": "\tif type(names) ~= \"table\" then return {} end\n",
+		"tests": [
+			"tests/lua/planet-directory.lua"
+		]
 	}
 ]

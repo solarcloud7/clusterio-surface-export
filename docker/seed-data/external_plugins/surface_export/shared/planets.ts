@@ -12,34 +12,25 @@ export function selectPlanetNames(buckets: Iterable<Iterable<PrototypeLike>>): s
 	return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-export function selectStarMapPlanets(planets: readonly string[], navigable: readonly string[] | null): string[] {
-	if (!navigable) {
-		return [...planets];
-	}
-	const reachable = new Set(navigable);
-	return planets.filter(name => reachable.has(name));
-}
-
 export function planetList(value: unknown): string[] {
 	return typeof value === "string" ? value.split(",").map(name => name.trim()).filter(Boolean) : [];
 }
 
-export interface PlanetSettings {
-	defaultPlanet: string;
-	disabledPlanets: string[];
-	enabledPlanets: string[];
+export const PLANETS_SETTING = "surface_export.planets";
+
+export function configuredPlanets(value: unknown): string[] {
+	return [...new Set(planetList(value))];
 }
 
-export function planetSettings(planets: unknown, defaultPlanet: unknown, disabledPlanets: unknown): PlanetSettings {
-	const enabledPlanets = [...new Set(planetList(planets))];
-	if (enabledPlanets.length) {
-		return { defaultPlanet: enabledPlanets[0], disabledPlanets: [], enabledPlanets };
-	}
-	return { defaultPlanet: String(defaultPlanet ?? "nauvis").trim(), disabledPlanets: planetList(disabledPlanets), enabledPlanets };
-}
+export const MAX_APPLIED_PLANETS = 1000;
+export const APPLIED_PLANETS_SCHEMA = {
+	type: "array", minItems: 1, maxItems: MAX_APPLIED_PLANETS, uniqueItems: true, items: { type: "string", minLength: 1 },
+} as const;
 
-export function listedPlanets(settings: PlanetSettings): string[] {
-	return settings.enabledPlanets.length ? settings.enabledPlanets : [settings.defaultPlanet];
+export function appliedPlanetList(value: unknown): string[] | null {
+	if (!Array.isArray(value) || value.length === 0 || value.length > MAX_APPLIED_PLANETS) return null;
+	if (!value.every(name => typeof name === "string" && name !== "") || new Set(value).size !== value.length) return null;
+	return [...value] as string[];
 }
 
 export type SpaceConnectionLike = { from?: unknown; to?: unknown };

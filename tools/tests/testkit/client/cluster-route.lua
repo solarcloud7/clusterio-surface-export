@@ -40,8 +40,8 @@ script.on_init(function()
 	local force = game.forces.player
 	force.research_all_technologies()
 	force.technologies["planet-discovery-aquilo"].researched = false
-	assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "nauvis",
-		disabledPlanets = {"vulcanus", "fulgora", "gleba", "aquilo"}, instanceName = "Delta"}.success)
+	assert(Policy.apply{version = 2, epoch = run.id,
+		planets = {"nauvis"}, instanceName = "Delta"}.success)
 	storage.surface_export_config = {gateways = {[HUB] = {targets = {
 		target(2, "Sigma", true, {"vulcanus"}), target(3, "Theta", false, {"fulgora"}),
 		target(4, "Omega", true, {"gleba", "aquilo"}), target(5, "Kappa", true, {"gleba"}),

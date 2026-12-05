@@ -30,8 +30,8 @@ script.on_init(function()
 	storage.source_recovery_ready = true
 	storage.source_recovery_surface_epochs = {}
 	game.forces.player.research_all_technologies()
-	assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "fulgora",
-		disabledPlanets = {"nauvis", "vulcanus"}, instanceName = "Fulgora instance"}.success)
+	assert(Policy.apply{version = 2, epoch = run.id,
+		planets = {"fulgora", "gleba", "aquilo"}, instanceName = "Fulgora instance"}.success)
 	storage.ships = {}
 	for _, name in ipairs({"Aurora", "Wayfarer", "Wayfarer"}) do
 		local ship = assert(game.forces.player.create_space_platform{name = name, planet = "fulgora",
@@ -54,7 +54,7 @@ script.on_event(defines.events.on_tick, function()
 		if run.scenario == "starmap" then
 			assert(Policy.ensure_player(player, true))
 		elseif run.scenario == "instance-label" then
-			assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "fulgora", disabledPlanets = {"nauvis", "vulcanus"}, instanceName = "Delta"}.success)
+			assert(Policy.apply{version = 2, epoch = run.id, planets = {"fulgora", "gleba", "aquilo"}, instanceName = "Delta"}.success)
 			assert(Policy.ensure_player(player, true))
 			Panel.refresh_button(player)
 			assert(player.gui.screen.surfexp_instance_name.caption == "Delta")
@@ -125,11 +125,11 @@ script.on_event(defines.events.on_tick, function()
 		end
 	elseif run.scenario == "instance-label" then
 		if elapsed == 60 then
-			assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "fulgora", disabledPlanets = {"nauvis", "vulcanus"}, instanceName = "Clusterio test server with a long instance name"}.success)
+			assert(Policy.apply{version = 2, epoch = run.id, planets = {"fulgora", "gleba", "aquilo"}, instanceName = "Clusterio test server with a long instance name"}.success)
 			Panel.refresh_button(player)
 		end
 		if elapsed == 120 then
-			assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "fulgora", disabledPlanets = {"nauvis", "vulcanus"}, instanceName = "Delta"}.success)
+			assert(Policy.apply{version = 2, epoch = run.id, planets = {"fulgora", "gleba", "aquilo"}, instanceName = "Delta"}.success)
 			Panel.refresh_button(player)
 			player.set_controller{type = defines.controllers.remote, surface = game.planets.fulgora.surface}
 		end
@@ -146,7 +146,7 @@ script.on_event(defines.events.on_tick, function()
 			assert(not player.gui.screen.surfexp_instance_planets.surfexp_planet_section.visible)
 		end
 		if elapsed == 380 then
-			assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "fulgora", disabledPlanets = {}, instanceName = "Fulgora instance"}.success)
+			assert(Policy.apply{version = 2, epoch = run.id, planets = {"fulgora", "nauvis", "vulcanus", "gleba", "aquilo"}, instanceName = "Fulgora instance"}.success)
 			Panel.refresh_button(player)
 			Panel.on_gui_click{player_index = player.index, element = player.gui.top.surfexp_instance_toggle_planets}
 			assert(player.gui.screen.surfexp_instance_planets.surfexp_planet_section.visible)
@@ -160,8 +160,8 @@ script.on_event(defines.events.on_tick, function()
 			for _, technology in pairs(player.force.technologies) do technology.researched = false end
 			player.force.lock_space_platforms()
 			player.force.unlock_space_location("surfexp_gateway_hub")
-			assert(Policy.apply{version = 1, epoch = run.id, defaultPlanet = "fulgora",
-				disabledPlanets = {"nauvis", "vulcanus", "gleba", "aquilo"}, instanceName = "fact3"}.success)
+			assert(Policy.apply{version = 2, epoch = run.id,
+				planets = {"fulgora"}, instanceName = "fact3"}.success)
 			player.set_controller{type = defines.controllers.remote, surface = game.planets.fulgora.surface}
 			Panel.refresh_button(player)
 			storage.surface_export_config = {debug_mode = true}
