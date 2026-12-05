@@ -4,8 +4,29 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.2
 
+Requires Clusterio `^2.1.0` (built and tested on `2.1.2`), Factorio Space Age `2.1.25`
+and the `surfexp_gateways` mod `0.7.11`. Update the controller and every host together:
+an instance on `0.13.0-beta.1` rejects the Gateway configuration this version sends.
+
+- A platform whose schedule stops at a planet that another server has now gets there
+  without a coloured portal stop. It flies to the Gateway, transfers to the server that
+  has the planet and continues to it. This needs `surface_export.planets` set on the
+  servers, exactly one server with the planet, and the planet researched by the force. A
+  server still on `default_planet` and `disabled_planets` is listed with its default
+  planet only. Coloured portal stops keep working. (#440)
+- When that trip is not possible the platform waits with a map alert that gives the
+  reason: the server is offline, the planet is not researched, no server or more than one
+  server has it, or the Gateway is locked. It leaves by itself when the server returns or
+  the research finishes. A platform that arrives for a planet the server does not have
+  yet, because its planet list was edited without a restart, is held at that server's
+  Gateway with an alert naming the planet. (#440)
+- A platform showing "no path" to a planet its own server has but the force has not
+  unlocked gets a map alert saying so. (#440)
+- A server that is starting counts as offline until it has finished checking its save.
+  Before, a transfer started in that moment was refused and its platform left paused at
+  the Gateway. (#440)
 - New instance setting `surface_export.planets`: a comma-separated list of the planets a
   server has, the first being its default planet. Every other planet is unavailable there,
   including one from a mod added later. `default_planet` and `disabled_planets` keep
