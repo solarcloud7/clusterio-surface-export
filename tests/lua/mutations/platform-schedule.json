@@ -1,0 +1,83 @@
+[
+	{
+		"name": "current_record reads the record at the current index",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "return schedule.get_record{schedule_index = index}, index",
+		"replace": "return schedule.get_record{schedule_index = 1}, index",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "current_record returns the index it read",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "return schedule.get_record{schedule_index = index}, index",
+		"replace": "return schedule.get_record{schedule_index = index}",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "current_record reads current once",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "\tlocal index = schedule.current\n\treturn schedule.get_record{schedule_index = index}, index",
+		"replace": "\treturn schedule.get_record{schedule_index = schedule.current}, schedule.current",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "the inserted stop is temporary",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "schedule.add_record{station = station, temporary = true, index = {schedule_index = index}}",
+		"replace": "schedule.add_record{station = station, index = {schedule_index = index}}",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "the temporary stop is inserted at the index",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "schedule.add_record{station = station, temporary = true, index = {schedule_index = index}}",
+		"replace": "schedule.add_record{station = station, temporary = true}",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "go_to_stop sends the platform to the stop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "\tschedule.go_to_station(index)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "an appended stop is a plain record",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
+		"find": "schedule.add_record{station = station}",
+		"replace": "schedule.add_record{station = station, temporary = true}",
+		"tests": [
+			"tests/lua/platform-schedule.lua"
+		]
+	},
+	{
+		"name": "the detour inserts the Gateway stop at the current index",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tPlatformSchedule.add_temporary_stop(schedule, Gateway.HUB, index)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "the Gateway arrival reads the current record",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tif not schedule then return nil end\n\tlocal record, index = PlatformSchedule.current_record(schedule)\n",
+		"replace": "\tif not schedule then return nil end\n\tlocal index = schedule.current\n\tlocal record = schedule.get_record{schedule_index = index + 1}\n",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	}
+]

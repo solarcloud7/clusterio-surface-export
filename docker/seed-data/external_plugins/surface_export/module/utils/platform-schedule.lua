@@ -259,6 +259,23 @@ function PlatformSchedule.apply(platform, schedule_payload)
 	return true, nil
 end
 
+function PlatformSchedule.current_record(schedule)
+	local index = schedule.current
+	return schedule.get_record{schedule_index = index}, index
+end
+
+function PlatformSchedule.add_temporary_stop(schedule, station, index)
+	schedule.add_record{station = station, temporary = true, index = {schedule_index = index}}
+end
+
+function PlatformSchedule.go_to_stop(schedule, index)
+	schedule.go_to_station(index)
+end
+
+function PlatformSchedule.append_stop(schedule, station)
+	schedule.add_record{station = station}
+end
+
 function PlatformSchedule.summarize(schedule_payload)
 	local summary = {
 		record_count = 0,

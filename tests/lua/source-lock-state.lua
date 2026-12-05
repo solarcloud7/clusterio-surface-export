@@ -59,6 +59,44 @@ env.storage.committed_source_transfer_tombstones = {job = {transfer_id = "job", 
 assert(state().state == "source_gone_matching_transfer", "a deletion receipt still reports source_gone_matching_transfer")
 print("PASS lock-state: unlocked only for a live platform with no lock; other states unchanged")
 
+local owned_env, owned_lock = new_env()
+local owned = owned_lock.owned_by_transfer
+local target = platform()
+local function one(...)
+    assert(select("#", ...) == 1, "owned_by_transfer returns one value")
+    return (...)
+end
+assert(one(owned(target)) == false, "a platform with no lock and no hold is not owned")
+owned_env.storage.locked_platforms[3] = transfer_lock("job")
+assert(one(owned(target)) == true, "a transfer lock owns the platform")
+owned_env.storage.locked_platforms[3] = {kind = "manual"}
+assert(one(owned(target)) == true, "any lock at the platform's index owns it")
+owned_env.storage.locked_platforms[3] = nil
+owned_env.storage.destination_holds = {["hold-1"] = {surface_index = 8, platform_index = 3}}
+assert(one(owned(target)) == true, "a destination hold owns the platform, and only true is returned, not its transfer id")
+owned_env.storage.destination_holds["hold-1"].surface_index = 9
+assert(one(owned(target)) == false, "a hold for another surface does not own the platform")
+owned_env.storage.destination_holds["hold-1"].surface_index = 8
+target.surface = nil
+assert(one(owned(target)) == false, "a platform without a surface is owned by a lock only")
+owned_env.storage.locked_platforms[3] = transfer_lock("job")
+assert(one(owned(target)) == true)
+owned_env.storage.locked_platforms[3] = nil
+target = platform()
+target.valid = false
+assert(one(owned(target)) == false, "an invalid platform is owned by a lock only")
+owned_env.storage.locked_platforms[3] = transfer_lock("job")
+assert(one(owned(target)) == true)
+target = platform()
+local hold_check = owned_lock.destination_hold_owns_surface
+owned_lock.destination_hold_owns_surface = function() error("the hold was read after the lock answered") end
+assert(one(owned(target)) == true, "a lock answers without reading the holds")
+owned_lock.destination_hold_owns_surface = hold_check
+owned_env.storage.locked_platforms = nil
+assert(one(owned(target)) == true, "with no lock table the hold still answers")
+assert(not pcall(owned, nil), "a missing platform is an error, not an unowned platform")
+print("PASS owned_by_transfer: a lock at the index, else a destination hold on the platform's surface; one boolean")
+
 env, lock, force = new_env()
 force.platforms[3] = platform()
 env.storage.locked_platforms[3] = transfer_lock("job")

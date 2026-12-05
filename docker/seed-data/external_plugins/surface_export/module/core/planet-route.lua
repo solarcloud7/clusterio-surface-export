@@ -2,6 +2,7 @@ local Gateway = require("modules/surface_export/core/gateway")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
+local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local Receipts = require("modules/surface_export/utils/transfer-receipts")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local platform_identity = require("modules/surface_export/utils/platform-identity")
@@ -49,28 +50,23 @@ function PlanetRoute.detour(force, record)
 	return planet, target, reason
 end
 
-local function owned_by_a_transfer(platform)
-	return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
-end
-
 local function unreachable(platform, planet, reason)
 	RouteAlerts.raise(platform, "no_path", planet, {"", "cannot reach ", label(planet), ": ", reason})
 end
 
 function PlanetRoute.on_no_path(platform)
-	if owned_by_a_transfer(platform) then return false end
+	if SurfaceLock.owned_by_transfer(platform) then return false end
 	local schedule = platform.get_schedule()
 	if not schedule then return false end
-	local index = schedule.current
-	local record = schedule.get_record{schedule_index = index}
+	local record, index = PlatformSchedule.current_record(schedule)
 	local planet, target, reason = PlanetRoute.detour(platform.force, record)
 	if not planet then return false end
 	if not target then
 		unreachable(platform, planet, reason)
 		return true
 	end
-	schedule.add_record{station = Gateway.HUB, temporary = true, index = {schedule_index = index}}
-	schedule.go_to_station(index)
+	PlatformSchedule.add_temporary_stop(schedule, Gateway.HUB, index)
+	PlatformSchedule.go_to_stop(schedule, index)
 	log(string.format("[Gateway] Planet route: platform '%s' sent to the Gateway for '%s' on instance %s",
 		platform.name, planet, tostring(target.instanceId)))
 	return true
@@ -82,8 +78,7 @@ function PlanetRoute.reached_gateway(platform)
 	if not (location and location.name == Gateway.HUB) then return nil end
 	local schedule = platform.get_schedule()
 	if not schedule then return nil end
-	local index = schedule.current
-	local record = schedule.get_record{schedule_index = index}
+	local record, index = PlatformSchedule.current_record(schedule)
 	if not (record and record.temporary and record.station == Gateway.HUB) then return nil end
 	return schedule.get_record{schedule_index = index + 1}
 end
@@ -91,7 +86,7 @@ end
 function PlanetRoute.on_arrival(platform, start_transfer)
 	local next_record = PlanetRoute.reached_gateway(platform)
 	if not next_record then return false end
-	if owned_by_a_transfer(platform) then return false end
+	if SurfaceLock.owned_by_transfer(platform) then return false end
 	PlanetRoute.forget_transfer(platform)
 	local planet, target, reason = PlanetRoute.resolve(platform.force, next_record)
 	if not planet then return false end
@@ -117,7 +112,7 @@ function PlanetRoute.recheck()
 	for _, force in pairs(game.forces) do
 		for _, platform in pairs(force.platforms) do
 			local held = platform.valid and platform.paused and RouteAlerts.held_icon(platform)
-			if not platform.valid or owned_by_a_transfer(platform) then
+			if not platform.valid or SurfaceLock.owned_by_transfer(platform) then
 				held = nil
 			elseif platform.state == defines.space_platform_state.no_path then
 				PlanetRoute.on_no_path(platform)
@@ -164,7 +159,7 @@ local function settle_transfer(key, record)
 		route_transfers()[key] = nil
 		return
 	end
-	if owned_by_a_transfer(platform) then return end
+	if SurfaceLock.owned_by_transfer(platform) then return end
 	if not platform.paused or (record.raised and RouteAlerts.icon(platform, "stopped") ~= record.planet) then
 		route_transfers()[key] = nil
 		return

@@ -20,7 +20,7 @@ function PlatformRow({ platform, instanceId, instanceName, canEdit }: {
 }) {
 	const actions = useNodeActions();
 	const quarantined = useIsQuarantined(instanceId, platform.platformIndex);
-	const status = quarantined ? { text: "quarantined", tag: "red" } : platformStatus(platform, null);
+	const status = quarantined ? { text: "quarantined", tag: "red" } : platformStatus(platform);
 	const key = platformActionKey(instanceId, platform.platformIndex);
 	const locationName = platform.spaceLocation || platform.currentTarget;
 	const isMock = isMockInstanceId(instanceId);

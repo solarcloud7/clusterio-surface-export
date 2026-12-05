@@ -58,6 +58,12 @@ exit $LASTEXITCODE
 	return { ...result, calls: lines.map(line => JSON.parse(line)) };
 }
 
+test("get-transaction-log reads the fluid loss under the key the Lua validator emits", () => {
+	const source = readFileSync(getScript, "utf8");
+	assert.match(source, /reconciledLoss/, "the CLI must read the Lua-emitted key");
+	assert.doesNotMatch(source, /reconciledFluidLoss/, "the stale key must not silently render loss as zero");
+});
+
 for (const [name, script] of [["list-transaction-logs", listScript], ["get-transaction-log", getScript]]) {
 	test(`${name} exits 1 when the controller cannot be asked for the store file`, { skip: toolSkip }, t => {
 		for (const probeExit of [1, 125, 126, 127, 137]) {

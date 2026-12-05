@@ -1,0 +1,47 @@
+[
+	{
+		"name": "owned_by_transfer: a lock owns the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"tests": [
+			"tests/lua/source-lock-state.lua"
+		]
+	},
+	{
+		"name": "owned_by_transfer: a destination hold owns the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.is_locked(platform.index)",
+		"tests": [
+			"tests/lua/source-lock-state.lua"
+		]
+	},
+	{
+		"name": "owned_by_transfer: a lock answers before the holds are read",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "return SurfaceLock.destination_hold_owns_surface(platform.surface, platform) or SurfaceLock.is_locked(platform.index)",
+		"tests": [
+			"tests/lua/source-lock-state.lua"
+		]
+	},
+	{
+		"name": "owned_by_transfer: a hold answers with one boolean, not its transfer id",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"replace": "if SurfaceLock.is_locked(platform.index) then return true end\n    return SurfaceLock.destination_hold_owns_surface(platform.surface, platform)",
+		"tests": [
+			"tests/lua/source-lock-state.lua"
+		]
+	},
+	{
+		"name": "boarding refuses a platform a transfer owns",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/platform-boarding.lua",
+		"find": "\t\tand not SurfaceLock.owned_by_transfer(platform)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/platform-boarding.lua"
+		]
+	}
+]

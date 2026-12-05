@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (through planet-directory.mjs it imports the plugin's shared TypeScript); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); two running instances on the same surface_export module version with the get_planet_directory_json remote; --dry-run, or --yes (plus --allow-remote on a cluster other than dev, and --allow-players while any player is connected to either instance); the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write
 // produces: a JSON record of the preconditions, read per instance by id from the module's planet directory (get_planet_directory_json) plus its module version, connected players and route-flight- platforms (planet installed on both, unavailable on --from under its applied policy with a known default planet, the directory on --from listing exactly one online server with the planet and it is --to, the route's own verdict on --from is routed (otherwise its reason, such as not researched or the Gateway locked), the planet unlocked for the player force on --to, no route-flight- platform on either, the connected player counts; a build without the directory remote fails "state readable" with "this build has no planet directory"); with --yes, one throwaway route-flight-<hex> platform on --from (starter pack, foundation, one fuelled thruster, a known hub cargo) given a single stop at the planet and followed with wall-clock times and instance ticks through the temporary Gateway stop, departure, arrival at the Gateway (observed by poll or reported by the module's log line, named in arrivalEvidence), the controller's transfer record, absence on --from, presence on --to with the planet as current stop and an independent item and hub/thruster census on both sides (thruster fluids burn in flight and are excluded); the platform is removed through the guarded probe cleanup after a PASS or after a failure before any transfer started, and otherwise kept and named for inspection (--keep keeps it always, --remove-on-failure removes a completed transfer's destination copy after a failure); exit 0 PASS, 1 FAIL, failed cleanup, an unknown or unreachable cluster or a held workflow lock, 2 usage or refused cluster, 3 unmet precondition
-// does not: evaluate planet policy, research or routing itself (only the route's first reason is reported), unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, remove the source copy once a lock, Gateway arrival, the module's transfer log line or a controller transfer row naming it was seen, or the log or transfer list could not be read, remove a destination copy whose receipt lineage differs from the one predicted at creation, count items on the ground, on belts or in inserter hands, compare fluids or tiles, keep players from joining mid-run, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
+// does not: send a game command to anything but an instance id (never read as a seeded host number), evaluate planet policy, research or routing itself (only the route's first reason is reported), unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, remove the source copy once a lock, Gateway arrival, the module's transfer log line or a controller transfer row naming it was seen, or the log or transfer list could not be read, remove a destination copy whose receipt lineage differs from the one predicted at creation, count items on the ground, on belts or in inserter hands, compare fluids or tiles, keep players from joining mid-run, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -85,6 +85,8 @@ export function sized(body) {
 export function platformName(random = randomBytes) {
 	return `${NAME_PREFIX}${random(4).toString("hex")}`;
 }
+
+const byId = io => ({ lua: (id, body, options) => io.luaById(id, body, options) });
 
 function platformAt(index, name) {
 	assert.ok(Number.isSafeInteger(index) && index > 0, "Invalid platform index");
@@ -262,7 +264,7 @@ export async function guardedCleanup(io, instance, platform, name) {
 	const found = platform?.platform_name;
 	assert.ok(NAME_PATTERN.test(found ?? ""), `Refusing to remove ${JSON.stringify(found)}: not a ${NAME_PREFIX} platform`);
 	assert.equal(found, name, `Refusing to remove ${JSON.stringify(found)}: not this run's platform ${name}`);
-	return cleanupProbe(io, String(instance.id), identity(platform));
+	return cleanupProbe(byId(io), String(instance.id), identity(platform));
 }
 
 async function resolveInstance(io, role, value) {
@@ -352,13 +354,13 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 	try {
 		let reply;
 		try {
-			reply = await io.lua(fromId, createLua(name, from.state.default_planet));
+			reply = await io.luaById(fromId, createLua(name, from.state.default_planet));
 		} catch (error) {
 			reply = { success: false, error: error.message };
 		}
 		record.create = { success: reply?.success === true, error: reply?.error ?? null, platform_index: reply?.platform_index ?? null };
 		if (Number.isSafeInteger(reply?.platform_index)) {
-			created = unique((await listPlatforms(io, fromId)).filter(p => p.platform_name === name), p => p.platform_index === reply.platform_index, "created platform") ?? null;
+			created = unique((await listPlatforms(byId(io), fromId)).filter(p => p.platform_name === name), p => p.platform_index === reply.platform_index, "created platform") ?? null;
 		}
 		if (reply?.success !== true) throw new Error(`creating the platform failed: ${reply?.error ?? JSON.stringify(reply)}`);
 		assert.ok(created, "the created platform is not listed on --from at the index the create reply named");
@@ -368,19 +370,19 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 			lineage: created.lineage ?? predicted, lineage_source: created.lineage ? "list_platforms" : "predicted from the recovery epoch and hub unit number" };
 		record.fluidsInserted = reply.fluids_inserted;
 		observe("created", from.name, reply.tick, { platform_index: created.platform_index, origin: from.state.default_planet });
-		const before = checked(await io.lua(fromId, countLua(created.platform_index, name)));
+		const before = checked(await io.luaById(fromId, countLua(created.platform_index, name)));
 		record.cargo = { source: { tick: before.tick, items: before.items, entities: before.entities, fluids: before.fluids } };
 		for (const [item, count] of CARGO) {
 			assert.equal(before.items?.[`${item}/normal`], count, `the source census does not show the ${count} ${item} loaded into the hub`);
 		}
 		for (const entity of COMPARED_ENTITIES) assert.equal(before.entities?.[entity], 1, `the source census does not show one ${entity}`);
-		const started = checked(await io.lua(fromId, goLua(created.platform_index, name, planet)));
+		const started = checked(await io.luaById(fromId, goLua(created.platform_index, name, planet)));
 		observe("unpaused", from.name, started.tick, { stop: planet });
 		const deadline = now() + options.timeoutSeconds * 1000;
 		let jobId = null;
 		for (;;) {
 			if (now() >= deadline) throw new Error(`timed out after ${options.timeoutSeconds} s before the transfer began`);
-			const view = checked(await io.lua(fromId, viewLua(created.platform_index, name)));
+			const view = checked(await io.luaById(fromId, viewLua(created.platform_index, name)));
 			lastSeen = { instance: from.name, ...view };
 			if (view.absent) break;
 			if (view.current_temporary && view.current_station === GATEWAY_HUB && view.next_station === planet) {
@@ -388,7 +390,7 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 			}
 			if (view.connection && view.state === "on_the_path") observe("departed", from.name, view.tick, { connection: view.connection, distance: view.distance });
 			if (options.shortenFlight && !seen.flight_shortened && view.connection && view.current_temporary && view.current_station === GATEWAY_HUB) {
-				const shortened = checked(await io.lua(fromId, shortenLua(created.platform_index, name)));
+				const shortened = checked(await io.luaById(fromId, shortenLua(created.platform_index, name)));
 				observe("flight_shortened", from.name, shortened.tick, { connection: shortened.connection, distance_before: shortened.distance_before, distance_after: shortened.distance_after });
 			}
 			if (view.location === GATEWAY_HUB && !view.connection) observe("arrived_at_gateway", from.name, view.tick, { evidence: "poll", state: view.state, paused: view.paused, locked: view.locked });
@@ -416,9 +418,9 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 		completed = true;
 		record.transfer = { transferId, status: summary.status, startedAt: summary.startedAt ?? null, completedAt: summary.completedAt };
 		observe("transfer_completed", "controller", null, { transferId, completedAt: summary.completedAt });
-		const receipt = checked(await io.lua(toId, destinationReceiptLua(transferId))).receipt;
+		const receipt = checked(await io.luaById(toId, destinationReceiptLua(transferId))).receipt;
 		assert.equal(receipt?.transfer_id, transferId, "Destination release receipt unavailable");
-		const listed = identity(unique(await listPlatforms(io, toId), p => p.platform_index === receipt.platform_index, "destination platform"));
+		const listed = identity(unique(await listPlatforms(byId(io), toId), p => p.platform_index === receipt.platform_index, "destination platform"));
 		record.platform.destination = { platform_index: listed.platform_index, platform_uid: listed.platform_uid, surface_index: listed.surface_index,
 			lineage: receipt.lineage ?? null, generation: receipt.generation ?? null };
 		for (const field of ["platform_uid", "surface_index", "force_name"]) assert.equal(listed[field], receipt[field], `Destination ${field} differs from its receipt`);
@@ -427,18 +429,18 @@ async function fly(io, options, { now, err, name, record, from, to }) {
 		assert.ok(typeof expected === "string" && receipt.lineage === expected,
 			`Destination lineage ${receipt.lineage ?? "missing"} is not the lineage ${expected ?? "unknown"} of the platform this run created`);
 		destination = listed;
-		const remaining = (await listPlatforms(io, fromId)).filter(p => p.platform_name === name || p.platform_uid === created.platform_uid);
+		const remaining = (await listPlatforms(byId(io), fromId)).filter(p => p.platform_name === name || p.platform_uid === created.platform_uid);
 		assert.equal(remaining.length, 0, `${name} is still listed on ${from.name}`);
-		const gone = checked(await io.lua(fromId, viewLua(created.platform_index, name)));
+		const gone = checked(await io.luaById(fromId, viewLua(created.platform_index, name)));
 		assert.ok(gone.absent && !gone.same_name_elsewhere, `${name} is still present on ${from.name}`);
 		observe("absent_on_source", from.name, gone.tick);
-		const arrived = checked(await io.lua(toId, viewLua(destination.platform_index, name)));
+		const arrived = checked(await io.luaById(toId, viewLua(destination.platform_index, name)));
 		lastSeen = { instance: to.name, ...arrived };
 		assert.ok(!arrived.absent, `${name} is not present on ${to.name}`);
 		assert.ok(arrived.current_station === planet && !arrived.current_temporary,
 			`${name} on ${to.name} has ${arrived.current_temporary ? "a temporary " : ""}stop ${arrived.current_station ?? "none"} as current stop, not ${planet}`);
 		observe("present_on_destination", to.name, arrived.tick, { current_stop: arrived.current_station, state: arrived.state, connection: arrived.connection, location: arrived.location });
-		const after = checked(await io.lua(toId, countLua(destination.platform_index, name)));
+		const after = checked(await io.luaById(toId, countLua(destination.platform_index, name)));
 		record.cargo.destination = { tick: after.tick, items: after.items, entities: after.entities, fluids: after.fluids };
 		record.cargo.differences = compareItems(record.cargo.source.items, after.items);
 		const pick = entities => Object.fromEntries(COMPARED_ENTITIES.map(entity => [entity, entities?.[entity] ?? 0]));
@@ -477,7 +479,7 @@ async function locate(io, name, instances) {
 	const found = [];
 	for (const instance of instances) {
 		try {
-			for (const p of (await listPlatforms(io, String(instance.id))).filter(p => p.platform_name === name)) {
+			for (const p of (await listPlatforms(byId(io), String(instance.id))).filter(p => p.platform_name === name)) {
 				found.push({ instance: instance.name, platform_index: p.platform_index, is_locked: p.is_locked === true, lock_kind: p.lock_kind ?? null, state: p.state ?? null, space_location: p.space_location ?? null });
 			}
 		} catch (error) {

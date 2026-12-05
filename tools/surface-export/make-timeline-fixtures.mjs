@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // requires: a copy of the transaction-log store (an array or {transactionLogs}) holding a transfer of every fixture class: completed with phase spans over 100 KB, 50-100 KB and under 4 KB, failed by validation timeout, and completed with a transmission over 5 s
 // produces: the newest transfer of each class reduced to its timing events, written to the plugin's test/fixtures/real-transfer-timelines.json or --out
-// does not: read the cluster, keep payloads or item data, or fall back to another transfer when a class has no match (it exits 1)
+// does not: read the cluster, keep payloads or item data, read a store that is not JSON or has another shape as empty (it exits 1 naming the file), or fall back to another transfer when a class has no match (it exits 1)
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { readTransactionStore } from "./transaction-store.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(HERE,
@@ -18,8 +19,12 @@ if (!logPath) {
 }
 const outPath = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : OUT;
 
-const raw = JSON.parse(readFileSync(logPath, "utf8"));
-const entries = Array.isArray(raw) ? raw : (raw.transactionLogs || []);
+let entries;
+try { entries = readTransactionStore(logPath); }
+catch (error) {
+	console.error(`FAIL: ${error.message}`);
+	process.exit(1);
+}
 
 const keepEvent = ev => {
 	const out = { eventType: ev.eventType, elapsedMs: ev.elapsedMs };

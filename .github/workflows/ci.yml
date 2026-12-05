@@ -87,6 +87,7 @@ jobs:
           lua5.2 tests/lua/gateway-portal.lua
           lua5.2 tests/lua/gateway-route.lua
           lua5.2 tests/lua/planet-route.lua
+          lua5.2 tests/lua/platform-schedule.lua
           lua5.2 tests/lua/planet-directory.lua
           lua5.2 tests/lua/cluster-route.lua
           lua5.2 tests/lua/community-links.lua
@@ -95,6 +96,7 @@ jobs:
           lua5.2 tests/lua/passenger-arrival.lua
           lua5.2 tests/lua/remote-debug-gates.lua
           lua5.2 tests/lua/control-display-guards.lua
+          lua5.2 tests/lua/list-platforms.lua
           lua5.2 tests/lua/player-travel.lua
           lua5.2 tests/lua/export-cache-protection.lua
           lua5.2 tests/lua/sync-mode-gate.lua

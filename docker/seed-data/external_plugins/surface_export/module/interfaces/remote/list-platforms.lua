@@ -86,7 +86,6 @@ local function list_platforms(force_name)
         speed = platform.speed or 0,
         state = platform_state,
         departure_tick = flight_data and flight_data.departure_tick or nil,
-        estimated_duration_ticks = flight_data and flight_data.estimated_duration_ticks or nil,
       })
     end
   end
