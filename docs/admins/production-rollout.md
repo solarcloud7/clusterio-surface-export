@@ -90,7 +90,7 @@ node tools/clusterio/reconcile.mjs apply --cluster vm --desired tools/clusterio/
 
 This uploads the mod ZIPs, creates the mod pack, assigns it to every server and
 sets the controller, host and instance configuration, including each server's
-default planet, the planets it disables and its public server settings. Exit code
+planets and its public server settings. Exit code
 4 here means a restart is pending: a stopped server loads the new configuration
 when it is started in step 5, and a running server needs `--restart` on the
 `apply` command, which restarts it. Then set the Discord bot token as described

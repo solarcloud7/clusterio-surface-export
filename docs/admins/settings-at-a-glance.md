@@ -19,17 +19,18 @@ Factorio server settings, set in each instance's `factorio.settings`:
 | `non_blocking_saving` | `true` | Saves without stopping the game on Linux servers. |
 | `name`, `description`, `tags`, `visibility` | per server | What the Factorio server browser shows. Public cluster names start with "Clusterio: PlatformExport". |
 
-## Each server's planet
+## Each server's planets
 
-Each server plays on one planet. These are instance settings; restart the instance
-after changing them ([planets on each instance](configuration.md#planets-on-each-instance)).
+Each server lists the planets it has, its default planet first. Every other planet is
+unavailable there. This is an instance setting; restart the instance after changing it
+([planets on each instance](configuration.md#planets-on-each-instance)).
 
-| Server | `surface_export.default_planet` | `surface_export.disabled_planets` |
-|---|---|---|
-| Delta | `nauvis` | `vulcanus,fulgora,gleba,aquilo` |
-| Sigma | `vulcanus` | `nauvis,fulgora,gleba,aquilo,maraxsis` |
-| Theta | `fulgora` | `nauvis,vulcanus,gleba,aquilo,maraxsis` |
-| Omega | `gleba` | `nauvis,vulcanus,fulgora,maraxsis` |
+| Server | `surface_export.planets` |
+|---|---|
+| Delta | `nauvis,maraxsis` |
+| Sigma | `vulcanus` |
+| Theta | `fulgora` |
+| Omega | `gleba,aquilo` |
 
 Also on every server:
 
