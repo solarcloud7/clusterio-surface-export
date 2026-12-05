@@ -71,15 +71,6 @@ export class PlatformTree {
 		return null;
 	}
 
-	resolvePortal(instanceId: number): InstanceNodeModel["portal"] {
-		try {
-			return this.plugin.gatewayConfig?.portalOf(instanceId) ?? null;
-		} catch (err: unknown) {
-			this.plugin.logger.warn(`Failed to resolve the portal colour of instance ${instanceId}: ${getErrorMessage(err)}`);
-			return null;
-		}
-	}
-
 	async requestInstancePlatforms(instanceId: number, forceName = "player") {
 		try {
 			const response = await this.plugin.controller.sendTo(
@@ -189,7 +180,6 @@ export class PlatformTree {
 				configuredRecoveryMode: recoveryMode(this.plugin.controller.config?.get("surface_export.platform_source_of_truth")),
 				planets: this.plugin.gatewayConfig?.appliedPlanetsOf(instanceId) ?? null,
 				modPackId: modPackIdOf(instance.config.get("factorio.mod_pack_id")),
-				portal: this.resolvePortal(instanceId),
 			};
 
 			if (hostId !== null && hostNodes.has(hostId)) {

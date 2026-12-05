@@ -243,7 +243,7 @@ surfaceExportCommands.add(new Command({
 }));
 
 surfaceExportCommands.add(new Command({
-	definition: ["gateways", "Print the gateway links (pairs of instance ids whose Gateways reach each other), the coloured portal held by each server, the colours held by servers whose plugin is off, the retired colours and the servers without a colour as JSON"],
+	definition: ["gateways", "Print the gateway links (pairs of instance ids whose Gateways reach each other) as JSON"],
 	handler: async function(_args: Record<string, unknown>, control: ControlLike) {
 		const response = await control.sendTo("controller", new messages.GetGatewaysRequest());
 		control.output.result(response, () => console.log(JSON.stringify(response)));
@@ -282,37 +282,6 @@ surfaceExportCommands.add(new Command({
 	},
 }));
 
-const portalCommands = new CommandTree({
-	name: "portal",
-	description: "Assign or release the coloured portals (Blue, Green, Orange, Purple) that lead to each server",
-});
-
-portalCommands.add(new Command({
-	definition: ["assign <instance> <portal>", "Make a portal colour lead to a server; a colour held by another server must be released first",
-		(yargs: YargsLike) => {
-			yargs.positional("instance", { type: "string", describe: "Instance name or id" });
-			yargs.positional("portal", { type: "string", describe: "1-4 or blue, green, orange, purple" });
-		}],
-	handler: async (args: { instance: string | number; portal: string | number }, control: ControlLike) => {
-		const response = await control.sendTo("controller", new messages.SetPortalRequest({
-			action: "assign", portal: String(args.portal), instance: String(args.instance),
-		}));
-		control.output.result(response, () => console.log(JSON.stringify(response)));
-	},
-}));
-
-portalCommands.add(new Command({
-	definition: ["release <portal>", "Free a portal colour; it stays locked everywhere until it is assigned again",
-		(yargs: YargsLike) => {
-			yargs.positional("portal", { type: "string", describe: "1-4 or blue, green, orange, purple" });
-		}],
-	handler: async (args: { portal: string | number }, control: ControlLike) => {
-		const response = await control.sendTo("controller", new messages.SetPortalRequest({ action: "release", portal: String(args.portal) }));
-		control.output.result(response, () => console.log(JSON.stringify(response)));
-	},
-}));
-
-surfaceExportCommands.add(portalCommands);
 
 export function addCommands(rootCommand: CommandTree): void {
 	rootCommand.add(surfaceExportCommands);

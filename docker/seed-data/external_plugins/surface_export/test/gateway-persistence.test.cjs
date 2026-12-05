@@ -31,7 +31,7 @@ async function fixture(t, { bytes, instances = [1, 2, 3] } = {}) {
 		hosts: new Map(),
 		async sendTo() { return { success: true }; },
 	};
-	const plugin = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `fact${id}` }, undefined, links);
+	const plugin = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `fact${id}` }, links);
 	const pushes = [];
 	plugin.pushGatewayConfigToInstance = async id => {
 		pushes.push({ id, links: links.pairs() });
@@ -71,7 +71,7 @@ test("a cluster without a link file has no links: no server is offered and a dir
 	assert.equal(links.loadError, null);
 	assert.deepEqual(await hubTargets(plugin, 1), []);
 	assert.equal(plugin.mayReach(1, 2), false);
-	assert.match(plugin.transferRefusal(1, 2, null), /fact1 \(instance 1\) is not linked to fact2 \(instance 2\)/);
+	assert.match(plugin.transferRefusal(1, 2), /fact1 \(instance 1\) is not linked to fact2 \(instance 2\)/);
 	assert.deepEqual((await plugin.handleGetGatewaysRequest({})).links, []);
 });
 
@@ -80,7 +80,7 @@ test("one link works both ways, is written once and pushes the Gateway config to
 	assert.deepEqual(await plugin.handleSetGatewayLinkRequest(link([2, 1])), { success: true });
 	assert.equal(plugin.mayReach(1, 2), true);
 	assert.equal(plugin.mayReach(2, 1), true, "linking 2 to 1 lets 1 reach 2 as well");
-	assert.equal(plugin.transferRefusal(2, 1, null), null);
+	assert.equal(plugin.transferRefusal(2, 1), null);
 	assert.deepEqual(await hubTargets(plugin, 1), [2]);
 	assert.deepEqual(await hubTargets(plugin, 2), [1]);
 	assert.deepEqual(await hubTargets(plugin, 3), [], "an unlinked server is offered nothing");
@@ -113,7 +113,7 @@ test("a Gateway reaches only the servers it is linked to directly, never through
 	assert.deepEqual(await hubTargets(plugin, 2), [1, 3]);
 	assert.deepEqual(await hubTargets(plugin, 3), [2]);
 	assert.equal(plugin.mayReach(1, 3), false);
-	assert.match(plugin.transferRefusal(1, 3, null), /is not linked/);
+	assert.match(plugin.transferRefusal(1, 3), /is not linked/);
 	assert.equal(mayReach([[1, 2], [2, 3]], 1, 3), false);
 });
 
@@ -205,13 +205,9 @@ for (const [label, bytes] of [
 	test(`${label}: no Gateway reaches another server, links cannot change and the file is kept`, async t => {
 		const { plugin, links, file, pushes } = await fixture(t, { bytes });
 		assert.ok(links.loadError);
-		assert.match(links.loadError, /coloured portals still lead to their servers/);
 		assert.deepEqual(links.pairs(), []);
 		assert.deepEqual(await hubTargets(plugin, 1), []);
-		assert.match(plugin.transferRefusal(1, 2, null), /through its Gateway while the gateway links are unreadable; only the coloured portal that leads to a server still reaches it/);
-		const portal = `surfexp_gateway_${plugin.portalOf(2).slot}`;
-		assert.equal(plugin.transferRefusal(1, 2, portal), null, "the portal that leads to instance 2 still works, as the refusal says");
-		assert.match(plugin.transferRefusal(1, 3, portal), /unreadable/, "a portal leads only to its own server");
+		assert.match(plugin.transferRefusal(1, 2), /No server reaches another through its Gateway while the gateway links are unreadable/);
 		const listing = await plugin.handleGetGatewaysRequest({});
 		assert.equal(listing.linkError, links.loadError);
 		const result = await plugin.handleSetGatewayLinkRequest(link([1, 2]));
@@ -245,7 +241,7 @@ test("a file of one-way links is read as pairs without being rewritten, and unre
 	const reloaded = new GatewayLinks(logger);
 	await reloaded.load(file);
 	assert.deepEqual(reloaded.pairs(), [[1, 2], [1, 3], [2, 3]]);
-	const again = new GatewayConfig(plugin.controller, logger, { isInstanceOnline: () => true, resolveInstanceName: () => null }, undefined, reloaded);
+	const again = new GatewayConfig(plugin.controller, logger, { isInstanceOnline: () => true, resolveInstanceName: () => null }, reloaded);
 	again.pushGatewayConfigToInstance = async () => null;
 	assert.deepEqual(await again.handleSetGatewayLinkRequest(unlink([1, 3])), { success: true });
 	assert.deepEqual(await readFile(file), { version: 2, links: [[1, 2], [2, 3]], ignored }, "unread entries are carried through every write");
@@ -290,7 +286,7 @@ test("a deleted server's links stay stored when the file cannot be written, and 
 	assert.ok(logs.some(log => log.level === "error" && /deleted instance 3 could not be removed/.test(log.message)));
 });
 
-test("a server whose plugin is off cannot be linked, with the message portals use", async t => {
+test("a server whose plugin is off cannot be linked", async t => {
 	const { plugin, links, controller, pushes } = await fixture(t);
 	const config = controller.instances.get(2).config;
 	controller.instances.get(2).config = { get: key => key === "surface_export.load_plugin" ? false : config.get(key) };
@@ -299,7 +295,6 @@ test("a server whose plugin is off cannot be linked, with the message portals us
 	assert.equal(result.error, "Instance '2' does not load the surface_export plugin, so it cannot be linked");
 	assert.deepEqual(links.pairs(), []);
 	assert.deepEqual(pushes, []);
-	await assert.rejects(plugin.handleSetPortalRequest({ action: "assign", portal: "blue", instance: "2" }), /does not load the surface_export plugin, so it cannot hold a portal/);
 });
 
 test("a link to a deleted server stays stored but is not offered, and can still be removed", async t => {
@@ -311,19 +306,4 @@ test("a link to a deleted server stays stored but is not offered, and can still 
 	assert.match((await plugin.handleSetGatewayLinkRequest(link([1, 3]))).error, /Unknown instance 3/, "a deleted server cannot be linked");
 	assert.deepEqual(await plugin.handleSetGatewayLinkRequest(unlink([1, 3])), { success: true });
 	assert.deepEqual(links.pairs(), []);
-});
-
-test("a transfer through the coloured portal that leads to a server needs no link; any other route does", async t => {
-	const { plugin } = await fixture(t, { instances: [1, 2, 3, 4, 5] });
-	await plugin.handleSetGatewayLinkRequest(link([1, 2]));
-	assert.equal(plugin.transferRefusal(1, 2, null), null);
-	const portal = `surfexp_gateway_${plugin.portalOf(3).slot}`;
-	assert.equal(plugin.transferRefusal(1, 3, portal), null, "the portal that leads to instance 3");
-	assert.match(plugin.transferRefusal(1, 3, null), /is not linked/, "a Gateway or command transfer needs a link");
-	assert.match(plugin.transferRefusal(1, 3, `surfexp_gateway_${plugin.portalOf(4).slot}`), /is not linked/, "another server's portal does not lead to instance 3");
-	assert.match(plugin.transferRefusal(1, 3, "vulcanus"), /is not linked/, "a planet route goes through the Gateway");
-	assert.match(plugin.transferRefusal(3, 3, portal), /is not linked/, "a server's own portal leads nowhere");
-	assert.equal(plugin.portalOf(5), null, "a fifth server holds no colour");
-	assert.match(plugin.transferRefusal(1, 5, null), /fact1 \(instance 1\) is not linked to fact5 \(instance 5\)/);
-	assert.deepEqual(await hubTargets(plugin, 1), [2], "portals do not add Gateway targets");
 });

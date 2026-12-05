@@ -100,7 +100,7 @@ export default function DebugPanel({ state, onChange, mockCount }: {
 					</span>
 				</Tooltip>
 
-				<Tooltip title="Outline the things you cannot normally see: the 150px box React Flow measures (what fitView frames), the portal's connect zone, and the point edges actually attach to.">
+				<Tooltip title="Outline the things you cannot normally see: the 150px box React Flow measures (what fitView frames) and the point edges actually attach to.">
 					<span className="surface-export-debug-switch">
 						<Switch size="small" checked={state.showGeometry} onChange={showGeometry => set({ showGeometry })} />
 						<Text className="surface-export-debug-label">geometry</Text>

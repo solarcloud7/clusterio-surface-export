@@ -242,8 +242,8 @@ test("a request to an unlinked server is refused before queue admission and a li
 	const noop = () => {};
 	let linked = false;
 	const routes = [];
-	const plugin = { gatewayConfig: { transferRefusal: (source, target, route) => {
-		routes.push([source, target, route]);
+	const plugin = { gatewayConfig: { transferRefusal: (source, target) => {
+		routes.push([source, target]);
 		return linked ? null : `instance-${source} (instance ${source}) is not linked to instance-${target} (instance ${target}).`;
 	} }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
 		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
@@ -259,7 +259,7 @@ test("a request to an unlinked server is refused before queue admission and a li
 	const refused = await orchestrator.handleStartPlatformTransferRequest(request);
 	assert.equal(refused.success, false);
 	assert.match(refused.error, /instance-1 \(instance 1\) is not linked to instance-2 \(instance 2\)\. Nothing was locked or exported\./);
-	assert.deepEqual(routes, [[1, 2, null]]);
+	assert.deepEqual(routes, [[1, 2]]);
 	assert.equal(orchestrator.requestQueue.entries.size, 0);
 	assert.equal(plugin.activeTransfers.size, 0);
 	linked = true;

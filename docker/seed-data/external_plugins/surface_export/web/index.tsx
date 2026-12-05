@@ -483,8 +483,8 @@ export class WebPlugin {
 		}
 	}
 
-	async getPortals() {
-		return this.link.send(new GetGatewaysRequest()) as Promise<messageDefs.PortalListingResponse>;
+	async getGatewayLinks() {
+		return this.link.send(new GetGatewaysRequest()) as Promise<messageDefs.GatewayListingResponse>;
 	}
 
 	async setGatewayLinks(payload: { link: messageDefs.GatewayLinkPair[]; unlink: messageDefs.GatewayLinkPair[] }) {

@@ -109,48 +109,6 @@ and starter inventories remain the administrator's to prepare.
 The in-game **Instance** panel shows the applied instance name and unavailable
 planets. A configuration edit does not change that panel until restart applies it.
 
-## Portals
-
-The gateway mod places four coloured portals around the Gateway on every server:
-Blue, Green, Orange and Purple. The controller gives each server one colour and
-keeps it across restarts and renames. On every other server, that colour's portal
-leads to that server. A platform whose schedule stops there is sent to that server
-and arrives at its Gateway. A server's own colour is locked on that server, and a
-colour no server holds is locked everywhere.
-
-At most four servers hold a colour. A server whose `surface_export.load_plugin` is off
-and holds no colour is not counted; one that holds a colour keeps it, and so uses one
-of the four, until an administrator releases it. A new server gets the lowest colour that no server has held.
-Turning a server's `surface_export.load_plugin` off does not retire its colour.
-While the plugin is off, that colour is locked on every other server, and
-`clusterioctl surface-export gateways` and the Gateways page list it as held by
-that server with its plugin off. When the plugin is turned back on, the server
-leads through the same colour again. Deleting a server retires its colour: the
-colour stays locked everywhere and is never assigned automatically, because
-schedules on other servers may still stop there. A server that finds no unused
-colour gets none. The controller log and
-`clusterioctl surface-export gateways` report it, and the Gateways page shows it
-and every retired colour greyed out. A server without a colour can still send
-platforms through the Gateway, and other servers can reach it the same way.
-
-An administrator decides what happens to a retired colour with
-`clusterioctl surface-export portal assign <instance> <portal>`, and frees a colour
-without deleting its server with `clusterioctl surface-export portal release <portal>`;
-see [commands](commands.md#clusterio-control-client).
-
-No restart is needed: the controller sends the assignment to every running server,
-which unlocks or locks the portals immediately. When a colour passes to another
-server, the controller logs a warning and every running server announces in chat
-that the portal now leads there. Schedules that stop at that colour travel to the
-new server. Server names shown in the transfer dialog and in alerts are the
-Clusterio instance names.
-
-The assignment and the retired colours are stored in `surface_export_portal_slots.json`
-in the controller database directory. If that file cannot be read, every coloured
-portal stays locked, the portal commands are refused, and the file is left unchanged
-until it is repaired or removed. Removing it lets the controller assign the colours
-again in instance id order and forgets the retired colours.
-
 ## Mod map setting
 
 `surfexp-platform-boarding` is a runtime-global boolean in the companion mod,

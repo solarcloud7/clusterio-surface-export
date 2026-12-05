@@ -11,7 +11,7 @@ import type {
 	PassengerCarry,
 	PassengerManifestEntry,
 	AuditRow,
-	PortalListingResponse,
+	GatewayListingResponse,
 } from "./shared/dto.js";
 import type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type { GatewayLinkPair } from "./shared/gateway-links.js";
@@ -32,8 +32,7 @@ export type {
 	PassengerCarry,
 	PassengerManifestEntry,
 	AuditRow,
-	PortalListing,
-	PortalListingResponse,
+	GatewayListingResponse,
 } from "./shared/dto.js";
 export {
 	GATEWAY_PREFIX,
@@ -1147,68 +1146,13 @@ export class GetGatewaysRequest {
 		jsonSchema: {
 			type: "object",
 			properties: {
-				portals: {
-					type: "array",
-					items: {
-						type: "object",
-						properties: {
-							slot: { type: "integer" },
-							colour: { type: "string" },
-							gatewayName: { type: "string" },
-							instanceId: { type: "integer" },
-							instanceName: { type: "string" },
-						},
-						required: ["slot", "colour", "gatewayName", "instanceId", "instanceName"],
-						additionalProperties: false,
-					},
-				},
-				pluginOff: {
-					type: "array",
-					items: {
-						type: "object",
-						properties: {
-							slot: { type: "integer" },
-							colour: { type: "string" },
-							gatewayName: { type: "string" },
-							instanceId: { type: "integer" },
-							instanceName: { type: "string" },
-						},
-						required: ["slot", "colour", "gatewayName", "instanceId", "instanceName"],
-						additionalProperties: false,
-					},
-				},
-				unassigned: {
-					type: "array",
-					items: {
-						type: "object",
-						properties: { instanceId: { type: "integer" }, instanceName: { type: "string" } },
-						required: ["instanceId", "instanceName"],
-						additionalProperties: false,
-					},
-				},
-				retired: {
-					type: "array",
-					items: {
-						type: "object",
-						properties: {
-							slot: { type: "integer" },
-							colour: { type: "string" },
-							gatewayName: { type: "string" },
-							formerInstanceId: { type: "integer" },
-							formerInstanceName: { type: "string" },
-						},
-						required: ["slot", "colour", "gatewayName", "formerInstanceId", "formerInstanceName"],
-						additionalProperties: false,
-					},
-				},
-				error: { type: "string" },
 				links: { type: "array", items: GATEWAY_LINK_PAIR_SCHEMA },
 				linkError: { type: "string" },
 			},
-			required: ["portals", "unassigned", "retired", "links"],
+			required: ["links"],
 		} as JsonSchema,
 		fromJSON(json: unknown) {
-			return json as PortalListingResponse;
+			return json as GatewayListingResponse;
 		},
 	};
 }
@@ -1247,40 +1191,9 @@ export class SetGatewayLinkRequest {
 	};
 }
 
-export class SetPortalRequest {
-	declare ["constructor"]: typeof SetPortalRequest;
-	static plugin = PLUGIN_NAME;
-	static type = "request" as const;
-	static src = "control" as const;
-	static dst = "controller" as const;
-	static permission = PERMISSIONS.TRANSFER_EXPORTS;
-	static jsonSchema: JsonSchema = {
-		type: "object",
-		properties: { action: { enum: ["assign", "release"] }, portal: { type: "string" }, instance: { type: "string" } },
-		required: ["action", "portal"],
-		additionalProperties: false,
-	};
-
-	action: "assign" | "release";
-	portal: string;
-	instance?: string;
-
-	constructor(json: { action: "assign" | "release"; portal: string; instance?: string }) {
-		this.action = json.action;
-		this.portal = json.portal;
-		this.instance = json.instance;
-	}
-
-	static fromJSON(json: { action: "assign" | "release"; portal: string; instance?: string }) { return new SetPortalRequest(json); }
-	toJSON() { return { action: this.action, portal: this.portal, instance: this.instance }; }
-
-	static Response = GetGatewaysRequest.Response;
-}
-
 export interface GatewayConfigPayload {
 	gateways: ResolvedGateway[];
 	activeGatewayNames?: string[];
-	ownGatewayName?: string;
 	passengerCarry?: PassengerCarry;
 	discordInvite?: string;
 }
@@ -1310,7 +1223,7 @@ export class GetGatewayConfigRequest {
 	toJSON() { return { instanceId: this.instanceId, planets: this.planets }; }
 
 	static Response = {
-		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, ownGatewayName: { type: "string" }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } }, required: ["gateways"] } as JsonSchema,
+		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } }, required: ["gateways"] } as JsonSchema,
 		fromJSON(json: unknown) {
 			return json as GatewayConfigPayload;
 		},
@@ -1459,21 +1372,19 @@ export class PushGatewayConfigRequest {
 	static dst = "instance" as const;
 	static jsonSchema: JsonSchema = {
 		type: "object",
-		properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, ownGatewayName: { type: "string" }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } },
+		properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } },
 		required: ["gateways"],
 		additionalProperties: false,
 	};
 
 	gateways: ResolvedGateway[];
 	activeGatewayNames?: string[];
-	ownGatewayName?: string;
 	passengerCarry?: PassengerCarry;
 	discordInvite?: string;
 
 	constructor(json: GatewayConfigPayload) {
 		this.gateways = json.gateways;
 		this.activeGatewayNames = json.activeGatewayNames;
-		this.ownGatewayName = json.ownGatewayName;
 		this.passengerCarry = json.passengerCarry;
 		this.discordInvite = json.discordInvite;
 	}
@@ -1481,7 +1392,7 @@ export class PushGatewayConfigRequest {
 	static fromJSON(json: GatewayConfigPayload) {
 		return new PushGatewayConfigRequest(json);
 	}
-	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, ownGatewayName: this.ownGatewayName, passengerCarry: this.passengerCarry, discordInvite: this.discordInvite }; }
+	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, passengerCarry: this.passengerCarry, discordInvite: this.discordInvite }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
@@ -2034,9 +1945,8 @@ export interface IControllerPlugin {
 		verbose(msg: string): void;
 	};
 	gatewayConfig?: {
-		portalOf(instanceId: number): import("./shared/portals.js").PortalAssignment | null;
 		appliedPlanetsOf(instanceId: number): string[] | null;
-		transferRefusal(sourceInstanceId: number, targetInstanceId: number, viaPortal: string | null): string | null;
+		transferRefusal(sourceInstanceId: number, targetInstanceId: number): string | null;
 	};
 	platformStorage: Map<string, StoredExport>;
 	platformTree: {

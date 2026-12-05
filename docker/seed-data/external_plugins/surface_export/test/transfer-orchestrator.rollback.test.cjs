@@ -1843,70 +1843,17 @@ test("a Gateway transfer to an unlinked server is refused before import and the 
 	const h = makeHarness(() => { throw Error("an unlinked transfer must not import"); });
 	t.after(() => h.orch.stop());
 	const routes = [];
-	h.plugin.gatewayConfig = { transferRefusal: (source, target, route) => {
-		routes.push([source, target, route]);
+	h.plugin.gatewayConfig = { transferRefusal: (source, target) => {
+		routes.push([source, target]);
 		return "fact1 (instance 1) is not linked to fact2 (instance 2); an administrator links servers on the Gateways page.";
 	} };
 	const result = await h.orch.transferPlatform("1:unlinked", 2);
 	assert.equal(result.success, false);
 	assert.equal(result.safeToUnlockSource, true);
 	assert.match(result.error, /is not linked to fact2 \(instance 2\).*The source platform is unchanged\./);
-	assert.deepEqual(routes, [[1, 2, null]], "a Gateway dialog transfer names no portal, so it needs a link");
+	assert.deepEqual(routes, [[1, 2]]);
 	assert.equal(h.calls.importSends, 0);
 	assert.equal(h.activeTransfers.size, 0);
-});
-
-test("a transfer exported at a coloured portal names that portal to the link check", async t => {
-	const h = makeHarness(() => ({ success: true }));
-	t.after(() => h.orch.stop());
-	const stored = h.plugin.platformStorage.get();
-	h.plugin.platformStorage.get = () => ({ ...stored, exportData: { ...stored.exportData, platform: { ...stored.exportData.platform, route_portal: "surfexp_gateway_2" } } });
-	const routes = [];
-	h.plugin.gatewayConfig = { transferRefusal: (source, target, viaPortal) => { routes.push([source, target, viaPortal]); return null; } };
-	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
-	const result = await h.orch.handleTransferPlatformRequest({ exportId: "1:portal", targetInstanceId: 2 }, true);
-	clearTimeout(onlyTransfer(h.activeTransfers).validationTimeout);
-	assert.equal(result.success, true);
-	assert.deepEqual(routes, [[1, 2, "surfexp_gateway_2"]]);
-});
-
-test("the same portal export sent by an administrator through clusterioctl names no portal, so it needs a link", async t => {
-	const h = makeHarness(() => { throw Error("an unlinked ctl transfer must not import"); });
-	t.after(() => h.orch.stop());
-	const stored = h.plugin.platformStorage.get();
-	h.plugin.platformStorage.get = () => ({ ...stored, exportData: { ...stored.exportData, platform: { ...stored.exportData.platform, route_portal: "surfexp_gateway_2" } } });
-	const routes = [];
-	h.plugin.gatewayConfig = { transferRefusal: (source, target, viaPortal) => {
-		routes.push([source, target, viaPortal]);
-		return viaPortal ? null : "fact1 (instance 1) is not linked to fact2 (instance 2).";
-	} };
-	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
-	const result = await h.orch.handleTransferPlatformRequest({ exportId: "1:portal", targetInstanceId: 2 });
-	assert.equal(result.success, false);
-	assert.match(result.error, /is not linked/);
-	assert.deepEqual(routes, [[1, 2, null]]);
-	assert.equal(h.calls.importSends, 0);
-});
-
-test("a queued transfer never uses the portal exception, even from the game", async t => {
-	const h = makeHarness(() => { throw Error("a queued unlinked transfer must not import"); });
-	t.after(() => h.orch.stop());
-	const stored = h.plugin.platformStorage.get();
-	h.plugin.platformStorage.get = () => ({ ...stored, exportData: { ...stored.exportData, platform: { ...stored.exportData.platform, route_portal: "surfexp_gateway_2" } } });
-	h.orch.requestQueue.entries.set("request:queued", { id: "request:queued",
-		operation: { transferId: "request:queued", status: "preparing", sourceInstanceId: 1, sourceExportId: "portal" },
-		request: { sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 } });
-	const routes = [];
-	h.plugin.gatewayConfig = { transferRefusal: (source, target, viaPortal) => {
-		routes.push([source, target, viaPortal]);
-		return viaPortal ? null : "fact1 (instance 1) is not linked to fact2 (instance 2).";
-	} };
-	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
-	const result = await h.orch.handleTransferPlatformRequest({ exportId: "1:portal", targetInstanceId: 2 }, true);
-	assert.equal(result.success, false);
-	assert.match(result.error, /is not linked/);
-	assert.deepEqual(routes, [[1, 2, null]]);
-	assert.equal(h.calls.importSends, 0);
 });
 
 test("a link removed while the source exports refuses the hand-off and unlocks the source through the existing rollback", async t => {

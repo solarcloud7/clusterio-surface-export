@@ -7,7 +7,6 @@ import path from "path";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import { GatewayConfig } from "./lib/gateway-config.js";
-import { PortalSlots, PORTAL_SLOTS_FILENAME } from "./lib/portal-slots.js";
 import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateway-links.js";
 import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage-registry.js";
 import { LineageResolver } from "./lib/lineage-resolution.js";
@@ -211,25 +210,14 @@ export class ControllerPlugin {
 		await this.loadStorage();
 		await this.txLogger.loadTransactionLogs();
 		await this.loadAuditIndex();
-		const portalSlots = new PortalSlots(this.logger);
-		await portalSlots.load(path.resolve(String(this.c.config.get("controller.database_directory")), PORTAL_SLOTS_FILENAME));
 		const gatewayLinks = new GatewayLinks(this.logger);
 		await gatewayLinks.load(path.resolve(String(this.c.config.get("controller.database_directory")), GATEWAY_LINKS_FILENAME));
 		const gateways = new GatewayConfig(this.c, this.logger, {
 			isInstanceOnline: id => this.isInstanceOnline(id),
 			resolveInstanceName: id => this.platformTree.resolveInstanceName(id),
 			appliedPlanetsChanged: () => this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player"),
-		}, portalSlots, gatewayLinks);
+		}, gatewayLinks);
 		this.gatewayConfig = gateways;
-		await gateways.settle();
-		portalSlots.onCommitted = () => {
-			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
-			void gateways.pushGatewayConfigToAllSources().then(results => {
-				for (const [sourceInstanceId, error] of results) {
-					if (error) this.logger.warn(`Portal colour refresh for instance ${sourceInstanceId} failed: ${error}`);
-				}
-			});
-		};
 		const routeAlerts = new RouteAlertRelay(this.c as never, this.logger, id => this.isInstanceOnline(id));
 		this.routeAlerts = routeAlerts;
 		this.c.handle(messages.RouteAlertEvent, async (event: messages.RouteAlertEvent, src: { id: number }) => routeAlerts.accept(src.id, event.alert));
@@ -253,8 +241,8 @@ export class ControllerPlugin {
 		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
 		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
 		this.c.handle(messages.ExportPlatformForDownloadRequest, this.handleExportPlatformForDownloadRequest.bind(this));
-		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest, src?: lib.Address) =>
-			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request, src?.type === lib.Address.instance)));
+		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest) =>
+			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request)));
 		this.c.handle(messages.StartPlatformTransferRequest, (request: messages.StartPlatformTransferRequest) =>
 			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request)));
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
@@ -265,11 +253,6 @@ export class ControllerPlugin {
 		this.c.handle(messages.SetSurfaceExportSubscriptionRequest, this.subscriptions.handleSetSurfaceExportSubscriptionRequest.bind(this.subscriptions));
 		this.c.handle(messages.PlatformStateChangedEvent, this.handlePlatformStateChanged.bind(this));
 		this.c.handle(messages.GetGatewaysRequest, gateways.handleGetGatewaysRequest.bind(gateways));
-		this.c.handle(messages.SetPortalRequest, async (request: messages.SetPortalRequest) => {
-			const listing = await gateways.handleSetPortalRequest(request);
-			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
-			return listing;
-		});
 		this.c.handle(messages.SetGatewayLinkRequest, async (request: messages.SetGatewayLinkRequest) => {
 			const result = await gateways.handleSetGatewayLinkRequest(request);
 			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");

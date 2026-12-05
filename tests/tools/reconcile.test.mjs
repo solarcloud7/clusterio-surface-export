@@ -228,7 +228,7 @@ test("apply links and unlinks through the plugin command and the re-plan reads t
 	const state = { links: [[1, 3]], calls: [] };
 	const transport = { ctl: (...args) => {
 		state.calls.push(args);
-		if (args[0] === "surface-export" && args[1] === "gateways") return `${JSON.stringify({ portals: [], links: state.links })}\n`;
+		if (args[0] === "surface-export" && args[1] === "gateways") return `${JSON.stringify({ links: state.links })}\n`;
 		if (args[0] === "surface-export" && args[1] === "set-gateway-links") {
 			const pair = [Number(args[3]), Number(args[4])].sort((a, b) => a - b);
 			state.links = args[2] === "link" ? [...state.links, pair] : state.links.filter(link => link.join() !== pair.join());
@@ -269,14 +269,14 @@ test("restart-only controller fields restart instances, empty values block, and 
 	assert.ok(changed.actions[0].argv.join(" ").includes(`--color-setting startup tint ${JSON.stringify(colour)}`));
 });
 
-test("portal colours are assigned by the controller; server destinations in a desired file are refused", () => {
+test("server destinations in a desired file are refused", () => {
 	const live = () => {
 		const state = liveWith({ instanceIds: { fact1: 11, fact2: 22 } });
 		state.packDetails[7].mods.FluidMustFlow.enabled = true;
 		return state;
 	};
 	const named = planChanges({ ...structuredClone(desired), serverDestinations: { fact1: "Forge" } }, live(), { modFile });
-	assert.match(named.errors.join("; "), /serverDestinations is no longer supported: the controller gives each server one of the four portal colours/);
+	assert.match(named.errors.join("; "), /serverDestinations is no longer supported; remove it from the desired state/);
 	assert.equal(named.actions.some(action => action.argv.includes("surfexp-gateway-instances")), false);
 	const raw = structuredClone(desired);
 	raw.modPack.settings.startup["surfexp-gateway-instances"] = "11=Forge";

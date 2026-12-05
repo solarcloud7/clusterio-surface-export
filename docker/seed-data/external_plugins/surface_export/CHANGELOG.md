@@ -6,11 +6,20 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- The four coloured portals are no longer used: every trip to another server goes through
+  the Gateway. The controller assigns no colours, a schedule stop at a coloured portal no
+  longer sends a platform anywhere, and `clusterioctl surface-export portal assign` and
+  `portal release`, the `surface_export_portal_slots.json` file and the portal markers on
+  the Gateways page are removed. `clusterioctl surface-export gateways` prints only the
+  links. With gateway mod 0.7.11 or earlier the portals still appear on the star map and
+  stay locked. The Gateways page draws a line for each link and each transfer in flight;
+  it no longer draws platforms scheduled to another server. The export field
+  `platform.route_portal` is now `platform.route_stop`. Update the controller and every
+  host together.
 - Gateway links are back: a server's Gateway offers only the servers an administrator has
   linked to it, on the Gateways page, with `clusterioctl surface-export set-gateway-links`
   or with `gatewayLinks` in a reconcile desired-state file, and the controller refuses a
-  transfer between servers that are not linked, except one through the coloured portal
-  that leads to the destination. A link works in both directions. On
+  transfer between servers that are not linked. A link works in both directions. On
   upgrade, a cluster without `surface_export_gateways.json` has no links and offers no
   Gateway destination until servers are linked; links saved by 0.11.0-beta.5 or earlier
   are read again, each one now in both directions.

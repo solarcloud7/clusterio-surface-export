@@ -44,11 +44,11 @@ try {
 		assert.deepEqual(await page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => node.dataset.id).sort()), nodeIds);
 		assert.deepEqual(await page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => [node.dataset.id, node.style.transform])), positions);
 		await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge").length
-			>= window.surfaceExportCanvas.describe().trafficLines);
+			>= window.surfaceExportCanvas.describe().lines);
 		await page.getByRole("tab", { name: "Transaction Logs", exact: true }).click();
 		await page.getByRole("tab", { name: "Gateways", exact: true }).click();
 		await visibleNodes();
-		console.log(`PASS ${destination} → Surface Export: nodes, positions, traffic lines and tab visibility survive navigation`);
+		console.log(`PASS ${destination} → Surface Export: nodes, positions, lines and tab visibility survive navigation`);
 	}
 	assert.deepEqual(errors, []);
 } catch (error) {

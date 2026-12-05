@@ -1,22 +1,15 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import type { CSSProperties } from "react";
 import { Handle, Position, useStore, useUpdateNodeInternals } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import { Typography } from "antd";
 
 import { ONE_GATE_NAME } from "../../shared/dto.js";
-import { portalColourName, type PortalColour } from "../../shared/portals.js";
-import { facingTurn, instanceNodeId, peerPortalHandleId, planetFooterNote, portalOrientation, sourceHandleId, spreadTurns, targetHandleId } from "./gateway-graph.js";
-import type { PeerPortal, PlatformLike, Portal } from "./gateway-graph.js";
+import { planetFooterNote, sourceHandleId, targetHandleId } from "./gateway-graph.js";
+import type { PlatformLike } from "./gateway-graph.js";
 import PlatformRows from "./PlatformRows.js";
 import { useGatewayDebug } from "./debug-mode.js";
 import { IconPackScope, PlanetIcon } from "../icons.js";
-import { PORTAL_LINK_COLOUR, portalHex } from "./gateway-colours.js";
 import gatewayHubArt from "./assets/gateway-hub-128.png";
-import gatewayBlueArt from "./assets/gateway-blue-64.png";
-import gatewayGreenArt from "./assets/gateway-green-64.png";
-import gatewayOrangeArt from "./assets/gateway-orange-64.png";
-import gatewayPurpleArt from "./assets/gateway-purple-64.png";
 import AutoPauseIcon from "./AutoPauseIcon.js";
 import { QuarantineContext } from "../lineage-conflicts.js";
 import { ShowPlanetsContext } from "./node-actions.js";
@@ -27,94 +20,14 @@ const NODE_FACE_ART: Record<string, string> = {
 	surfexp_gateway_hub: gatewayHubArt,
 };
 
-export const PORTAL_ART: Record<PortalColour, string> = {
-	blue: gatewayBlueArt,
-	green: gatewayGreenArt,
-	orange: gatewayOrangeArt,
-	purple: gatewayPurpleArt,
-};
-
-const NO_PORTAL_NOTE = "No portal colour: at most 4 servers hold one, and a colour freed by a deleted server stays unassigned "
-	+ "until an admin assigns it with surface-export portal assign. No schedule can stop at a portal leading to this server; "
-	+ "drag a platform onto its card or use the Gateway instead.";
-
-const NODE_CENTRE = 75;
-const PORTAL_RING_RADIUS = 94;
-
-function OutgoingPortals({ selfId, peers }: { selfId: string; peers: PeerPortal[] }) {
-	const centres = useStore(state => {
-		const lookup = state.nodeLookup;
-		const centre = (nodeId: string) => {
-			const found = lookup.get(nodeId);
-			const at = found?.internals?.positionAbsolute;
-			return at ? { x: at.x + (found.measured?.width ?? 150) / 2, y: at.y + (found.measured?.height ?? 150) / 2 } : null;
-		};
-		return JSON.stringify([centre(selfId), ...peers.map(peer => centre(instanceNodeId(peer.instanceId)))]);
-	});
-	const updateNodeInternals = useUpdateNodeInternals();
-	useEffect(() => {
-		updateNodeInternals(selfId);
-	}, [selfId, centres, updateNodeInternals]);
-	const [self, ...others] = JSON.parse(centres) as Array<{ x: number; y: number } | null>;
-	const turns = spreadTurns(peers.map((_peer, index) => {
-		const other = others[index];
-		return self && other ? facingTurn(self, other) : portalOrientation(index, peers.length);
-	}));
-	return (
-		<>
-			{peers.map((peer, index) => {
-				const turn = turns[index] * 2 * Math.PI;
-				const position = {
-					left: NODE_CENTRE + PORTAL_RING_RADIUS * Math.sin(turn),
-					top: NODE_CENTRE - PORTAL_RING_RADIUS * Math.cos(turn),
-				};
-				return (
-					<div
-						key={peer.instanceId}
-						className={`surface-export-instance-portal${peer.portal ? "" : " surface-export-instance-portal-none"}`}
-						style={position}
-						title={peer.portal
-							? `${portalColourName(peer.portal.colour)} → ${peer.instanceName}: platforms scheduled to this stop travel there`
-							: `${peer.instanceName}: ${NO_PORTAL_NOTE}`}
-					>
-						{peer.portal
-							? <img src={PORTAL_ART[peer.portal.colour]} alt={`${peer.portal.colour} portal to ${peer.instanceName}`} draggable={false} />
-							: <span className="surface-export-instance-portal-ring" />}
-						<Handle
-							type="target"
-							position={Position.Top}
-							id={peerPortalHandleId(peer.instanceId)}
-							isConnectable={false}
-							className="surface-export-portal-handle"
-						/>
-					</div>
-				);
-			})}
-		</>
-	);
-}
-
-function ServerFooter({ portal, instanceName, applied }: {
-	portal: Portal | null;
-	instanceName: string;
-	applied: string[] | null;
-}) {
+function ServerFooter({ applied }: { applied: string[] | null }) {
 	const showPlanets = useContext(ShowPlanetsContext);
 	const planets = showPlanets && applied ? applied : [];
 	const defaultPlanet = planets[0];
 	const note = showPlanets ? planetFooterNote(applied) : null;
+	if (!note && planets.length === 0) return null;
 	return (
 		<div className="surface-export-instance-footer">
-			<Text
-				className="surface-export-instance-portal-label"
-				style={portal ? { color: portalHex(portal.colour) } : undefined}
-				type={portal ? undefined : "secondary"}
-				title={portal
-					? `On every other server, the ${portalColourName(portal.colour)} portal leads to ${instanceName}`
-					: NO_PORTAL_NOTE}
-			>
-				{portal ? portalColourName(portal.colour) : "no portal colour"}
-			</Text>
 			{note ? <Text className="surface-export-instance-planets" type="secondary" title={note.title}>{note.text}</Text> : null}
 			{planets.length === 0 ? null : <div className="surface-export-instance-planets">
 				{planets.map(name => (
@@ -179,9 +92,6 @@ function GeometryOverlay() {
 			<div className="surface-export-geometry-box">
 				<span className="surface-export-geometry-tag">measured 150×150</span>
 			</div>
-			<div className="surface-export-geometry-portal">
-				<span className="surface-export-geometry-tag surface-export-geometry-tag-portal">portal</span>
-			</div>
 			<div className="surface-export-geometry-anchor" />
 		</div>
 	);
@@ -198,8 +108,6 @@ export type InstanceNodeData = {
 	platforms: PlatformLike[];
 	planets?: string[] | null;
 	modPackId?: number | null;
-	portal: Portal | null;
-	peers?: PeerPortal[];
 };
 
 export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
@@ -229,7 +137,6 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 					`surface-export-instance-node${node.online ? " surface-export-instance-node-online" : " surface-export-instance-node-offline"}`
 					+ " surface-export-instance-node-shaped"
 				}
-				style={{ "--surface-export-portal-glow": node.portal ? portalHex(node.portal.colour) : PORTAL_LINK_COLOUR } as CSSProperties}
 				onPointerDown={list.rearm}
 			>
 				<Handle
@@ -271,12 +178,7 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 					</div>
 				</div>
 
-				<OutgoingPortals selfId={id} peers={node.peers || []} />
-				<ServerFooter
-					portal={node.portal ?? null}
-					instanceName={node.instanceName}
-					applied={node.planets ?? null}
-				/>
+				<ServerFooter applied={node.planets ?? null} />
 
 				{list.visible || quarantinedPlatforms.length ? (
 					<PlatformRows

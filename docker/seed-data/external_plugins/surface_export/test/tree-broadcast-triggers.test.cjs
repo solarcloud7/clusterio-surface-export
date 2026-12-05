@@ -59,5 +59,4 @@ test("renames rebroadcast the tree and re-push gateway names; a planets edit wai
 	assert.deepEqual(pushed[1].split(",").map(field => field.trim()).filter(Boolean), ["\"instance.name\""], "a planets edit reaches other servers only once its game applied it");
 	assert.match(body, /!GATEWAY_INSTANCE_CONFIG_FIELDS\.has\(field\)[^\n]*return;\n\t\tconst results = await gateways\.pushGatewayConfigToAllSources\(\)/,
 		"transfer dialogs, alerts and routes use server names and planets, so a change reaches every server");
-	assert.doesNotMatch(controllerSource, /onModPacksUpdated|mod_pack_id/, "portal colours no longer come from a mod pack setting");
 });

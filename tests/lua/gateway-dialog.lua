@@ -67,8 +67,8 @@ env.require = function(name)
 			end}
 	end
 	if name:find("transfer-trigger", 1, true) then
-		return {start = function(_, index, instance, gateway, route_portal)
-			started[#started + 1] = {index, instance, gateway, parked_before = #passenger_calls, route_portal = route_portal}
+		return {start = function(_, index, instance, gateway, route_stop)
+			started[#started + 1] = {index, instance, gateway, parked_before = #passenger_calls, route_stop = route_stop}
 			if start_error == "throw" then
 				lock_state = {kind = "transfer"}
 				error("injected start exception")
@@ -98,8 +98,7 @@ env.require = function(name)
 	return {
 		get_gateway_config = function() return {targets = gateway_targets} end,
 		parked_at_gateway = function() return parked end,
-		location_label = function(name) return name == "surfexp_gateway_1" and "Blue → Two" or name end,
-		is_portal = function(name) return name == "surfexp_gateway_1" end,
+		location_label = function(name) return name end,
 		collect_passengers = function() return {player}, 0 end,
 	}
 end
@@ -115,13 +114,6 @@ assert(named(frame, "surfexp_gw_aboard_count").caption == "× 1" and named(frame
 assert(not captioned(frame, "returned to a planet"), "the dialog should not carry the old passenger warning")
 print("PASS the dialog preselects the only online destination and shows the players aboard")
 
-parked = "surfexp_gateway_1"
-assert(dialog.open(player, platform, "surfexp_gateway_1"))
-assert(captioned(player.gui.screen[FRAME], "Parked at Blue → Two"), "a portal's dialog names the server it leads to")
-parked = "surfexp_gateway_hub"
-assert(dialog.open(player, platform, "surfexp_gateway_hub"))
-print("PASS a coloured portal's dialog says where it leads")
-
 gateway_targets = {
 	{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = false},
 	{instanceId = 3, instanceName = "Three", targetGateway = "surfexp_gateway_hub", online = true},
@@ -136,13 +128,6 @@ frame = player.gui.screen[FRAME]
 assert(named(frame, "surfexp_gw_target_1").enabled and named(frame, "surfexp_gw_target_2").state == true,
 	"a status push should enable the returning destination and keep the current selection")
 assert(not captioned(frame, "→"), "a destination arriving at the same gateway should not repeat it")
-gateway_targets[2].targetGateway = "surfexp_gateway_2"
-dialog.refresh_open()
-frame = player.gui.screen[FRAME]
-assert(captioned(frame, "→ surfexp_gateway_2"), "a destination arriving at a different gateway should name it")
-gateway_targets[2].targetGateway = "surfexp_gateway_hub"
-dialog.refresh_open()
-frame = player.gui.screen[FRAME]
 print("PASS status pushes refresh the open dialog, disable offline destinations and keep the selection")
 
 dialog.on_gui_click{player_index = 1, element = named(frame, "surfexp_gw_target_1")}
@@ -150,7 +135,7 @@ frame = player.gui.screen[FRAME]
 assert(named(frame, "surfexp_gw_target_1").state == true and env.storage.surface_export_gateway_dialogs[1].chosen)
 dialog.on_gui_click{player_index = 1, element = named(frame, "surfexp_gw_transfer")}
 assert(#started == 1 and started[1][1] == 7 and started[1][2] == 2 and not player.gui.screen[FRAME], "Transfer should start the chosen destination and close")
-assert(started[1].route_portal == nil, "a transfer from the Gateway carries no reached portal")
+assert(started[1].route_stop == nil, "a transfer chosen in the Gateway window names no route stop")
 assert(started[1].parked_before == 1 and passenger_calls[1][1] == "park" and passenger_calls[1][3] == 2 and passenger_calls[1][5] == 1,
 	"passengers should be parked before the transfer starts")
 assert(passenger_calls[2][1] == "assign" and passenger_calls[2][2] == 1 and passenger_calls[2][3] == "job-1",
@@ -202,8 +187,6 @@ assert(not dialog.open(player, platform, "surfexp_gateway_hub") and not player.g
 	"a gateway without destinations should not open the dialog")
 assert(player.printed[#player.printed] == "No linked server is available; an administrator links servers on the Gateways page.",
 	"a Gateway without an available linked server says so and names where servers are linked")
-assert(not dialog.open(player, platform, "surfexp_gateway_1") and not player.gui.screen[FRAME])
-assert(player.printed[#player.printed] == "No other servers are available right now.", "a portal without a destination does not point at links")
 player.physical_surface_index = 71
 gateway_targets = {{instanceId = 2, instanceName = "Two", online = true}}
 assert(not dialog.offer(player), "a player not aboard a platform should not be offered")
@@ -232,18 +215,13 @@ assert(released_locks == 1 and lock_state == nil, "the lock taken by a start tha
 start_error = nil
 print("PASS a transfer start that raises returns the parked passengers and releases its lock")
 
-parked, gateway_targets = "surfexp_gateway_1", {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
+parked, gateway_targets = "surfexp_gateway_hub", {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
 if player.gui.screen[FRAME] then dialog.close(player) end
-assert(dialog.open(player, platform, "surfexp_gateway_1"))
-dialog.on_gui_click{player_index = 1, element = named(player.gui.screen[FRAME], "surfexp_gw_transfer")}
-assert(started[#started][3] == "surfexp_gateway_hub" and started[#started].route_portal == "surfexp_gateway_1",
-	"a transfer from a coloured portal arrives at the Gateway and carries the portal it reached")
-parked = "surfexp_gateway_hub"
 local route_result = dialog.start_transfer(platform, "player", "surfexp_gateway_hub", gateway_targets[1], nil, "vulcanus")
 assert(route_result.started)
-assert(started[#started].route_portal == "vulcanus", "a planet route carries the planet the platform is heading for")
+assert(started[#started][3] == "surfexp_gateway_hub" and started[#started].route_stop == "vulcanus", "a planet route arrives at the Gateway and carries the planet the platform is heading for")
 assert(route_result.job_id == "job-" .. #started, "a started transfer reports its job so the route can watch it")
-print("PASS a portal transfer carries the reached portal so the destination can continue the route")
+print("PASS a planet route's transfer carries its planet so the destination can continue the route")
 
 local queued
 local trigger_env = setmetatable({game = {tick = 5}, log = function() end}, {__index = _G})
@@ -260,8 +238,8 @@ trigger_env.require = function(name)
 end
 local Trigger = assert(loadfile(root .. "core/transfer-trigger.lua", "t", trigger_env))()
 local trigger_force = {name = "player", platforms = {[7] = {valid = true, index = 7, name = "Ship"}}}
-assert(Trigger.start(trigger_force, 7, 22, "surfexp_gateway_hub", "surfexp_gateway_1") == "job-route")
-assert(queued[4] == 22 and queued[5] == "surfexp_gateway_hub" and queued[9] == "surfexp_gateway_1",
-	"the transfer trigger hands the reached portal to the export")
+assert(Trigger.start(trigger_force, 7, 22, "surfexp_gateway_hub", "vulcanus") == "job-route")
+assert(queued[4] == 22 and queued[5] == "surfexp_gateway_hub" and queued[9] == "vulcanus",
+	"the transfer trigger hands the route stop to the export")
 assert(Trigger.start(trigger_force, 7, 22, "surfexp_gateway_hub") == "job-route" and queued[9] == nil)
-print("PASS the transfer trigger carries the reached portal into the export")
+print("PASS the transfer trigger carries the route stop into the export")

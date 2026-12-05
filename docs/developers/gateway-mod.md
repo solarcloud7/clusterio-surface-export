@@ -31,9 +31,7 @@ the Shattered Planet keep only their existing routes. The startup setting
 the Gateway, with a radius that grows with the planet count; moons keep their
 offset from their planet. Four portals, `surfexp_gateway_1` to `surfexp_gateway_4`
 (Blue, Green, Orange and Purple), orbit the Gateway on the diagonals. Each
-has a straight route from the Gateway. The controller decides at runtime which
-server each portal leads to. See
-[portals](../admins/configuration.md#portals).
+has a straight route from the Gateway. The plugin keeps them locked on every server.
 
 ## Publish to the Mod Portal
 

@@ -8,7 +8,7 @@ permissions. Start with a disposable platform before transferring a valuable one
 
 1. Open **Surface Export → Gateways** in the Clusterio web interface.
 2. Click the arrow at the right of a platform's row, or drag the arrow onto another
-   instance's portal.
+   instance's Gateway.
 3. Choose the destination instance and, if needed, its arrival location. Press
    **Start Transfer** once.
 4. Follow the platform on the route. A queued platform waits near the source;
@@ -31,19 +31,12 @@ manually unlocking or deleting anything.
 Each instance has one Gateway at the centre of the star map, with a route from every planet.
 It is a space location, not another planet. It reaches the servers an administrator
 has linked to this one; a link works in both directions, and a server without links
-offers no destination. Four coloured portals orbit
-the Gateway: Blue, Green, Orange and Purple. Each colour belongs to one
-server, and that portal leads there from every other server. The transfer dialog
-and route alerts show where a portal leads, for example "Blue → Delta". The
-colours are assigned by the cluster, so read the portal's label rather than
-memorising a colour. The public cluster has four servers, each starting on a
+offers no destination. The public cluster has four servers, each starting on a
 different planet: Delta (Nauvis), Sigma (Vulcanus), Theta (Fulgora) and Omega
 (Gleba). Join any of them from the Factorio server browser; their names start
 with "Clusterio: PlatformExport". Once you are in, the server's own name, for
 example "Delta", appears at the top right, just left of the research and minimap
 column.
-Your own server's colour is locked. A platform whose schedule stops at a portal is
-sent automatically and continues its schedule on the other server.
 A platform whose next stop is a planet unavailable on this server flies to the
 Gateway by itself, transfers to the server that has that planet and continues to it
 there. This needs exactly one linked server to have the planet, that server to be
@@ -53,7 +46,7 @@ Gateway with an alert saying so. Otherwise the platform waits with a map alert
 giving the reason. It is checked again when a Gateway update arrives or a research
 finishes on this server, and leaves then if the reason has cleared, for example when
 that server comes back online or is linked, or the research finishes. If the transfer starts and
-then fails, the platform stays paused at the Gateway without an alert; unpause it to
+then fails, the platform waits at the Gateway with a map alert; unpause it to
 try again.
 
 Send a platform to the gateway and wait until it is parked. Choose the destination

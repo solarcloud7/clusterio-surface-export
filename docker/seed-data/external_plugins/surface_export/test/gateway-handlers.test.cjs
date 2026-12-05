@@ -33,7 +33,6 @@ async function fixture(t, prepare = async () => {}) {
 		plugin.orchestrator?.stop();
 		clearInterval(plugin.recoveryTimer);
 		plugin.subscriptions?.treeBroadcastLimiter.cancel();
-		await plugin.gatewayConfig?.slots?.flush();
 		await fs.rm(dir, {recursive: true, force: true});
 	});
 	await plugin.init();
@@ -42,7 +41,7 @@ async function fixture(t, prepare = async () => {}) {
 }
 
 test("registered gateway handlers offer a linked server with recovery-aware availability", async t => {
-	const {plugin, call, dir} = await fixture(t);
+	const {plugin, call} = await fixture(t);
 	assert.deepEqual((await call(messages.GetGatewayConfigRequest, {instanceId: 1})).gateways[0],
 		{gatewayName: messages.ONE_GATE_NAME, targets: []}, "an unlinked server is not offered");
 	plugin.recoveryReservations.set(2, {});
@@ -50,22 +49,13 @@ test("registered gateway handlers offer a linked server with recovery-aware avai
 	const view = await call(messages.GetGatewayConfigRequest, {instanceId: 1});
 	assert.deepEqual(view.gateways[0], {gatewayName: messages.ONE_GATE_NAME, targets: [{instanceId: 2, instanceName: "Destination",
 		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: []}]}, "the hub offers the linked server, with no planets before it reports what its game applied");
-	assert.deepEqual(view.gateways[1], {gatewayName: "surfexp_gateway_2", targets: [{instanceId: 2, instanceName: "Destination",
-		targetGateway: messages.ONE_GATE_NAME, online: false, address: "", planets: []}]}, "the other server's colour leads to its hub");
-	assert.equal(view.gateways.length, 2, "a server's own colour does not lead to itself");
-	assert.deepEqual(view.activeGatewayNames, [messages.ONE_GATE_NAME, "surfexp_gateway_2"]);
-	assert.equal(view.ownGatewayName, "surfexp_gateway_1");
+	assert.equal(view.gateways.length, 1, "the Gateway is the only stop that leads to another server");
+	assert.deepEqual(view.activeGatewayNames, [messages.ONE_GATE_NAME]);
 	assert.deepEqual(view.passengerCarry, {armor: true, inventory: false});
 	plugin.recoveryReservations.delete(2);
 	const back = await call(messages.GetGatewayConfigRequest, {instanceId: 2});
 	assert.deepEqual(back.gateways[0].targets.map(target => [target.instanceId, target.online]), [[1, true]]);
-	assert.deepEqual(await call(messages.GetGatewaysRequest, {}), {portals: [
-		{slot: 1, colour: "blue", gatewayName: "surfexp_gateway_1", instanceId: 1, instanceName: "1"},
-		{slot: 2, colour: "green", gatewayName: "surfexp_gateway_2", instanceId: 2, instanceName: "Destination"},
-	], pluginOff: [], unassigned: [], retired: [], links: [[1, 2]]});
-	await plugin.gatewayConfig.slots.flush();
-	assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, "surface_export_portal_slots.json"), "utf8")), {version: 1, slots: [[1, 1], [2, 2]], released: []},
-		"colour assignments are kept in the controller database directory");
+	assert.deepEqual(await call(messages.GetGatewaysRequest, {}), {links: [[1, 2]]});
 });
 
 test("a gateway link file left by an older version is read at startup as pairs and not rewritten", async t => {

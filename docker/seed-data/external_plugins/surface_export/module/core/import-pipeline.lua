@@ -430,7 +430,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		Timing.start(job_id, "schedule_restoration", "execution", "platform_preparation")
 		local route_arrival, resume_route, unavailable_planet = false, false, nil
 		if park_target then
-			imported_schedule, route_arrival, unavailable_planet = Gateway.route_schedule(park_target, imported_schedule, platform_meta.route_portal)
+			imported_schedule, route_arrival, unavailable_planet = Gateway.route_schedule(park_target, imported_schedule, platform_meta.route_stop)
 		end
 
 		if imported_schedule then
@@ -449,7 +449,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 				resume_route = unavailable_planet == nil and Gateway.can_resume(imported_schedule)
 				log(string.format("[Gateway] Route arrival at '%s' — continuing the schedule at record %s of %d (%s)",
 					park_target, tostring(imported_schedule.current), #(imported_schedule.records or {}),
-					resume_route and "resumes at go-live" or unavailable_planet and "this server does not have the planet; holding" or "next stop is this server; holding"))
+					resume_route and "resumes at go-live" or unavailable_planet and "this server does not have the planet; holding" or "no next stop; holding"))
 			end
 			local schedule_apply_ok, schedule_apply_err = PlatformSchedule.apply(new_platform, imported_schedule)
 			if not schedule_apply_ok then

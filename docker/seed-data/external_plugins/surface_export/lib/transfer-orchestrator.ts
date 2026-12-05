@@ -341,12 +341,12 @@ export class TransferOrchestrator {
 
 
 
-	private linkRefusal(sourceInstanceId: number, targetInstanceId: number, viaPortal: string | null): string | null {
+	private linkRefusal(sourceInstanceId: number, targetInstanceId: number): string | null {
 		const gateways = this.plugin.gatewayConfig;
-		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId, viaPortal) : "Gateway links are not loaded yet; retry in a moment.";
+		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId) : "Gateway links are not loaded yet; retry in a moment.";
 	}
 
-	async transferPlatform(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null = null, transferStartedAt: number | null = null, targetPlanet: string | null = null, fromGame = false): Promise<TransferStartResult> {
+	async transferPlatform(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null = null, transferStartedAt: number | null = null, targetPlanet: string | null = null): Promise<TransferStartResult> {
 		// Automatic gateway requests reach this path without browser queue admission.
 		// An unreadable journal cannot prove that an earlier delivery never happened.
 		if (this.requestQueue.admissionError) {
@@ -362,7 +362,7 @@ export class TransferOrchestrator {
 			return starting.result;
 		}
 		const result = Promise.resolve().then(() => timingContext.run(this.txLogger.clock(transferId), () =>
-			this.startTransfer(exportId, targetInstanceId, exportMetrics, transferStartedAt, targetPlanet, fromGame)));
+			this.startTransfer(exportId, targetInstanceId, exportMetrics, transferStartedAt, targetPlanet)));
 		this.startingTransfers.set(transferId, { targetInstanceId, result });
 		try {
 			return await result;
@@ -371,7 +371,7 @@ export class TransferOrchestrator {
 		}
 	}
 
-	private async startTransfer(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null, transferStartedAt: number | null, targetPlanet: string | null, fromGame: boolean): Promise<TransferStartResult> {
+	private async startTransfer(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null, transferStartedAt: number | null, targetPlanet: string | null): Promise<TransferStartResult> {
 		const exportData = this.plugin.platformStorage.get(exportId);
 		if (!exportData) {
 			return { success: false, error: `Export not found: ${exportId}`, safeToUnlockSource: true };
@@ -410,8 +410,7 @@ export class TransferOrchestrator {
 				&& entry.operation.sourceExportId === sourceExportId);
 		const clusterPaused = admitted ? null : this.plugin.clusterPauseRefusal?.([exportData.instanceId, targetInstanceId]);
 		if (clusterPaused) return { success: false, safeToUnlockSource: true, error: `${clusterPaused} The source platform is unchanged.` };
-		const routePortal = (exportData.exportData as { platform?: { route_portal?: unknown } } | undefined)?.platform?.route_portal;
-		const unlinked = this.linkRefusal(exportData.instanceId, targetInstanceId, fromGame && !admitted && typeof routePortal === "string" ? routePortal : null);
+		const unlinked = this.linkRefusal(exportData.instanceId, targetInstanceId);
 		if (unlinked) return { success: false, safeToUnlockSource: true, error: `${unlinked} The source platform is unchanged.` };
 		if (!this.plugin.isInstanceOnline(targetInstanceId)) {
 			const name = this.plugin.platformTree.resolveInstanceName(targetInstanceId);
@@ -1176,7 +1175,7 @@ export class TransferOrchestrator {
 		}
 		const pausedSinceCheck = this.plugin.clusterPauseRefusal?.([source.id, target.id]);
 		if (pausedSinceCheck) return reject(`${pausedSinceCheck} Nothing was locked or exported.`);
-		const unlinked = this.linkRefusal(source.id, target.id, null);
+		const unlinked = this.linkRefusal(source.id, target.id);
 		if (unlinked) return reject(`${unlinked} Nothing was locked or exported.`);
 		if ([...this.plugin.activeTransfers.values()].some(operation => operation.sourceInstanceId === source.id
 			&& operation.platformIndex === request.sourcePlatformIndex && operation.forceName === (request.forceName || "player")
@@ -1284,7 +1283,7 @@ export class TransferOrchestrator {
 			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
 			if (refusal) return { success: false, error: `${refusal} Nothing was locked or exported.` };
 		}
-		const unlinked = this.linkRefusal(sourceInstanceId, resolvedTarget.id, null);
+		const unlinked = this.linkRefusal(sourceInstanceId, resolvedTarget.id);
 		if (unlinked) return { success: false, error: `${unlinked} Nothing was locked or exported.` };
 
 		let sourceJobId: string | undefined;
@@ -1387,7 +1386,7 @@ export class TransferOrchestrator {
 		}
 	}
 
-	async handleTransferPlatformRequest(request: { exportId: string; targetInstanceId: number; sourceInstanceId?: number | null; sourceExportId?: string | null }, fromGame = false) {
+	async handleTransferPlatformRequest(request: { exportId: string; targetInstanceId: number; sourceInstanceId?: number | null; sourceExportId?: string | null }) {
 		const resolved = this.plugin.platformTree.resolveTargetInstance(request.targetInstanceId);
 		if (!resolved) {
 			return { success: false, safeToUnlockSource: true, error: `Unknown instance ${request.targetInstanceId}` };
@@ -1398,7 +1397,7 @@ export class TransferOrchestrator {
 				: (request.sourceInstanceId && request.sourceExportId
 					? makeCanonicalTransferId(Number(request.sourceInstanceId), request.sourceExportId)
 					: request.exportId);
-			return await this.transferPlatform(exportId, resolved.id, null, null, null, fromGame);
+			return await this.transferPlatform(exportId, resolved.id);
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
 			this.logger.error(`Error transferring export ${request.exportId}: ${errMsg}`);

@@ -216,7 +216,7 @@ body.surface-export-page .site-layout-content-container {
 
 .surface-export-instance-node-online .surface-export-instance-face {
 	opacity: 1;
-	filter: drop-shadow(0 0 8px var(--surface-export-portal-glow, rgba(22, 104, 220, 0.85)));
+	filter: drop-shadow(0 0 8px rgba(22, 104, 220, 0.85));
 }
 
 .surface-export-instance-node-offline .surface-export-instance-face {
@@ -260,46 +260,6 @@ body.surface-export-page .site-layout-content-container {
 	cursor: default;
 }
 
-.surface-export-instance-portal {
-	position: absolute;
-	transform: translate(-50%, -50%);
-	width: 32px;
-	height: 32px;
-	z-index: 1;
-	cursor: help;
-	filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.9));
-}
-
-.surface-export-instance-portal img {
-	display: block;
-	width: 100%;
-	height: 100%;
-}
-
-.surface-export-instance-portal .surface-export-portal-handle {
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	transform: none;
-	border: none;
-	border-radius: 50%;
-	background: transparent;
-	min-width: 0;
-	min-height: 0;
-	pointer-events: none;
-}
-
-.surface-export-instance-portal-none .surface-export-instance-portal-ring {
-	display: block;
-	box-sizing: border-box;
-	width: 26px;
-	height: 26px;
-	margin: 6px;
-	border-radius: 50%;
-	border: 2px dashed #595959;
-}
-
 .surface-export-instance-footer {
 	position: absolute;
 	left: 50%;
@@ -314,16 +274,6 @@ body.surface-export-page .site-layout-content-container {
 	border-radius: 6px;
 	background: rgba(10, 10, 10, 0.78);
 	z-index: 1;
-}
-
-.surface-export-instance-portal-label {
-	font-size: 10px;
-	line-height: 1.2;
-	font-weight: 600;
-	max-width: 136px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .surface-export-instance-planets {
@@ -343,22 +293,6 @@ body.surface-export-page .site-layout-content-container {
 .surface-export-instance-planet-default {
 	border-color: #faad14;
 	box-shadow: 0 0 4px rgba(250, 173, 20, 0.7);
-}
-
-.surface-export-edge-heading {
-	position: absolute;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	padding: 1px 6px;
-	border-radius: 6px;
-	background: rgba(10, 10, 10, 0.85);
-	font-size: 10px;
-	line-height: 1.3;
-	font-weight: 600;
-	white-space: nowrap;
-	pointer-events: auto;
-	cursor: default;
 }
 
 .surface-export-platform-list {
@@ -513,17 +447,6 @@ body.surface-export-page .site-layout-content-container {
 	border-radius: 0;
 }
 
-.surface-export-geometry-portal {
-	position: absolute;
-	inset: auto;
-	width: 60%;
-	height: 60%;
-	left: 20%;
-	top: calc(20% - 16px);
-	border: 1px dashed #faad14;
-	border-radius: 50%;
-}
-
 .surface-export-geometry-anchor {
 	position: absolute;
 	inset: auto;
@@ -546,12 +469,6 @@ body.surface-export-page .site-layout-content-container {
 	line-height: 1;
 	color: #52c41a;
 	white-space: nowrap;
-}
-
-.surface-export-geometry-tag-portal {
-	color: #faad14;
-	left: 50%;
-	transform: translateX(-50%);
 }
 
 /* React Flow v12 puts these on the handle UNPREFIXED — connectingfrom / connectingto / valid.
@@ -597,36 +514,6 @@ body.surface-export-page .site-layout-content-container {
 	width: 20px;
 	height: 20px;
 	flex-shrink: 0;
-}
-
-.surface-export-retired-portals {
-	display: flex;
-	justify-content: flex-end;
-	gap: 6px;
-	margin-bottom: 4px;
-}
-
-.surface-export-retired-portals img {
-	width: 24px;
-	height: 24px;
-	filter: grayscale(1);
-	opacity: 0.5;
-	cursor: help;
-}
-
-.surface-export-plugin-off-portal {
-	display: flex;
-	justify-content: flex-end;
-	align-items: center;
-	gap: 6px;
-	margin-bottom: 4px;
-	cursor: help;
-}
-
-.surface-export-plugin-off-portal img {
-	width: 24px;
-	height: 24px;
-	opacity: 0.6;
 }
 
 .se-tab-warning { color: #ff4d4f; }
