@@ -4,7 +4,7 @@ import { getErrorMessage } from "../helpers.js";
 import { timed } from "./timing.js";
 import { instanceAddress } from "./platform-tree.js";
 import { PortalSlots, type PortalHolderChange } from "./portal-slots.js";
-import { planetSettings } from "../shared/planets.js";
+import { listedPlanets, planetSettings } from "../shared/planets.js";
 import { PORTAL_COLOURS, PORTAL_SLOT_COUNT, portalColour, portalColourName, portalGatewayName, type PortalAssignment } from "../shared/portals.js";
 
 export class GatewayConfig {
@@ -127,7 +127,7 @@ export class GatewayConfig {
 		const config = inst.config as { get(key: string): unknown };
 		const settings = planetSettings(config.get("surface_export.planets"), config.get("surface_export.default_planet"),
 			config.get("surface_export.disabled_planets"));
-		return settings.enabledPlanets.length ? settings.enabledPlanets : [settings.defaultPlanet];
+		return listedPlanets(settings);
 	}
 
 	private resolveTarget(instanceId: number, targetGateway: string): messages.ResolvedGatewayTarget {

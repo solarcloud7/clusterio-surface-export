@@ -38,6 +38,10 @@ export function planetSettings(planets: unknown, defaultPlanet: unknown, disable
 	return { defaultPlanet: String(defaultPlanet ?? "nauvis").trim(), disabledPlanets: planetList(disabledPlanets), enabledPlanets };
 }
 
+export function listedPlanets(settings: PlanetSettings): string[] {
+	return settings.enabledPlanets.length ? settings.enabledPlanets : [settings.defaultPlanet];
+}
+
 export type SpaceConnectionLike = { from?: unknown; to?: unknown };
 
 export function selectNavigableLocationNames(connections: Iterable<SpaceConnectionLike>): string[] {
