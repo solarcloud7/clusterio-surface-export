@@ -2,9 +2,11 @@
 #           from tools/shared/test-surface-prefixes.json unless -Prefixes is given
 # produces: each host's platforms classed PROTECTED, THROWAWAY or UNKNOWN, and removal of throwaway platforms (UNKNOWN ones
 #           too with -IncludeUnknown) and of plain surfaces and player-force logistic groups whose names start with a
-#           throwaway prefix; -DryRun lists what would be removed and changes nothing
-# does not: touch protected fixtures, remove a locked platform or one with a destination hold or active job (the host's
-#           sweep stops with an error), or remove a platform that has no surface (it clears on save reload)
+#           throwaway prefix; a game that lost platforms or plain surfaces is advanced with /step-tick 5 after each of those
+#           sweeps; -DryRun lists what would be removed
+# does not: touch protected fixtures, or remove a locked platform or one with a destination hold or active job: a matched
+#           platform that is not idle stops the whole script with an error, also under -DryRun, so later hosts and the
+#           surface and logistic-group sweeps do not run; nor remove a platform that has no surface (it clears on reload)
 [CmdletBinding()]
 param(
     [int[]]$Hosts = @(1, 2),

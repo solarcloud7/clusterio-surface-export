@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // requires: Docker with the development controller and both host containers, a built plugin dist/node (lib/timing.js), and retained transfers whose platform name starts with the prefix argument (default hub-req-sections-)
-// produces: for the last two matching transfers, a check that every stored raw timing reading appears in a host's factorio-current.log and parses to the stored fields, written to ci-artifacts/timing/reconciliation.json and stdout
+// produces: for the last two matching transfers, a check that every stored raw timing reading appears in a host's factorio-current.log and parses to the stored fields, written to ci-artifacts/timing/reconciliation.json relative to the current directory and to stdout
 // does not: start transfers, check matches older than the last two, or find readings already rotated out of the current Factorio log
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

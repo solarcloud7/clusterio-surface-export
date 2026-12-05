@@ -1,7 +1,9 @@
 # requires: the checkout that runs the development cluster with its controller and host containers running, and the seed
-#           saves under /clusterio/seed-data; without -LuaOnly, build-plugin.ps1's requirements
-# produces: a bumped plugin version (unless -SkipIncrement), a rebuilt dist (skipped by -LuaOnly when dist is fresh), a
-#           rescue save of each running instance, archived source-retirement journals, the seed saves uploaded under new
+#           saves under /clusterio/seed-data; -SkipIncrement when the plugin version is a prerelease (the automatic bump
+#           refuses prereleases); without -LuaOnly, build-plugin.ps1's requirements
+# produces: the plugin version (bumped unless -SkipIncrement) written to package.json, module/module.json,
+#           package-lock.json and module/version.lua, and module/build-id.lua always restamped; a rebuilt dist (skipped
+#           by -LuaOnly when dist is fresh), a rescue save of each running instance, archived source-retirement journals, the seed saves uploaded under new
 #           names, restarted containers, both instances' factorio.settings replaced (auto_pause off, 10-minute autosaves
 #           in 5 slots) and started on those saves, and a boot and readiness check; -Help prints the full sequence
 # does not: delete saves, autosaves, backups or journals, keep the running worlds (deploy.ps1 -KeepSaves does), or run

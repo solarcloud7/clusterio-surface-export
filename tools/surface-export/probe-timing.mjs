@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// requires: the running development cluster on Factorio 2.1.17 with the plugin's timing_selftest remote interface, a built plugin dist/node (lib/timing.js), and Docker
-// produces: timing_selftest runs on host 1 (a waited stage, same-tick runs in baseline, normal and debug mode, a capped batch run) checked against the readings in its factorio-current.log, saved as ci-artifacts/timing/<run>.log and .json, and a summary on stdout
+// requires: the running development cluster on Factorio 2.1.17 with the plugin's debug_mode on (timing_selftest refuses without it), a built plugin dist/node (lib/timing.js), and Docker
+// produces: timing_selftest runs on host 1 (a waited stage, same-tick runs in baseline, normal and debug mode, a capped batch run) checked against the readings in its factorio-current.log, saved as ci-artifacts/timing/<run>.log and .json relative to the current directory, and a summary on stdout
 // does not: change platforms or world state, run on another engine version (it asserts 2.1.17), or take readings on host 2
 // Bounded, world-state-free profiler checks on the running Factorio 2.1.17 instance.
 import assert from "node:assert/strict";

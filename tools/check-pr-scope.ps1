@@ -1,8 +1,9 @@
 # requires: git with a fetchable origin remote; without -Base, gh for the current branch's open pull request (its base
 #           is used; with no gh, no pull request or a merged or closed one, the base is main)
-# produces: a fetch of origin, then the base and where it came from, HEAD, local and origin base commits, merge base,
-#           whether the plugin package-lock.json differs, and the commits and diff stat against origin/<base>; exit 0
-#           when origin/<base> is an ancestor of HEAD, 1 when it is not, 2 on a git error or a base missing on origin
+# produces: git fetch --prune origin (stale remote-tracking refs are deleted), then the base and where it came from,
+#           HEAD, local and origin base commits, merge base, whether the plugin package-lock.json differs, and the
+#           commits and diff stat against origin/<base>; exit 0 when origin/<base> is an ancestor of HEAD, 1 when it is
+#           not, 2 on a git error, a base missing on origin, unparsable gh JSON or a failed package-lock.json diff
 # does not: rebase, merge or push, judge which listed files are unrelated to the change, look at uncommitted work, or
 #           tell a failed gh call from a branch with no pull request (both fall back to main)
 [CmdletBinding()]

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // requires: a built plugin dist/node (shared/transfer-timeline.js and shared/utils.js); optionally --log with a copy of the transaction-log store, otherwise the plugin's test/fixtures/real-transfer-timelines.json
-// produces: a static HTML page of the Transfer Flow timeline for the last twelve transfers with events (or each fixture), written to the plugin's dist/transfer-timeline-preview.html or --out, and each case's total and unattributed share on stdout
+// produces: a static HTML page of the Transfer Flow timeline for the last twelve transfers with more than one event (or each fixture), written to the plugin's dist/transfer-timeline-preview.html or --out, and each case's total and unattributed share on stdout
 // does not: read the cluster, build the plugin, or render the web UI's own components (it reuses only the timeline builder)
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
