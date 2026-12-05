@@ -191,8 +191,53 @@
 	{
 		"name": "a half-built panel is not mistaken for a finished one",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned)\n",
-		"replace": "\tfill(frame, rows, choices, owned)\n",
+		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned, denied)\n",
+		"replace": "\tfill(frame, rows, choices, owned, denied)\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a denied permission group cannot add a stop",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not ClusterRoute.may_edit(player) then return false, \"your permission group cannot edit schedules\" end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the permission asked about is adding a station",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "group.allows_action(defines.input_action.add_train_station)",
+		"replace": "group.allows_action(defines.input_action.remove_train_station)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a player in no group may edit",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "return not group or group.allows_action",
+		"replace": "return group and group.allows_action",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a denied group sees no add buttons",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif denied then\n\t\tframe.add{type = \"label\", caption = \"Your permission group cannot edit schedules.\"}.style.font_color = WAIT\n\t\treturn\n\tend\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a permission change redraws the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local parts = {owned and \"owned\" or \"free\", denied and \"denied\" or \"allowed\"}",
+		"replace": "local parts = {owned and \"owned\" or \"free\"}",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]

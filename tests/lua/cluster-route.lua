@@ -49,7 +49,7 @@ local researched = {vulcanus = true, fulgora = true, gleba = true}
 local locked_index, held_platform
 local players, logged = {}, {}
 local env = setmetatable({
-	defines = {gui_type = {entity = 1, none = 0}, relative_gui_type = {space_platform_hub_gui = "hub-gui"}, relative_gui_position = {right = "right"},
+	defines = {input_action = {add_train_station = "add-station", remove_train_station = "remove-station"}, gui_type = {entity = 1, none = 0}, relative_gui_type = {space_platform_hub_gui = "hub-gui"}, relative_gui_position = {right = "right"},
 		space_platform_state = {waiting_at_station = 7, no_path = 6}},
 	prototypes = {space_location = locations}, storage = {}, log = function(text) logged[#logged + 1] = text end,
 	helpers = {is_valid_sprite_path = function(path) return path ~= "space-location/aquilo" end},
@@ -209,6 +209,22 @@ configure({server(2, "Sigma", false, {"vulcanus"})})
 Route.refresh(who)
 assert(frame.clears == clears + 2 and captioned(frame, "Sigma is offline"), "a server going offline updates the panel")
 configure(default_targets())
+
+local denied_actions = {}
+who.permission_group = {allows_action = function(action) return not denied_actions[action] end}
+denied_actions["remove-station"] = true
+Route.refresh(who)
+assert(add_button(frame, "vulcanus") and Route.may_edit(who), "a group that allows adding a station may add a stop")
+denied_actions["add-station"] = true
+Route.refresh(who)
+assert(captioned(frame, "Your permission group cannot edit schedules.") and not add_button(frame, "vulcanus"), "a group that denies adding a station sees no add buttons")
+assert(captioned(frame, "on Sigma"), "the stops are still listed")
+local before = #ship.records
+ok, reason = Route.add(who, "vulcanus")
+assert(not ok and reason == "your permission group cannot edit schedules" and #ship.records == before, "a group that denies adding a station cannot add a stop")
+who.permission_group = nil
+Route.refresh(who)
+assert(add_button(frame, "vulcanus") and Route.may_edit(who), "a player in no group may add a stop")
 
 locked_index = ship.index
 Route.refresh(who)

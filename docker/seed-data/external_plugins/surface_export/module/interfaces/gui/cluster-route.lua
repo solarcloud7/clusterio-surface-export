@@ -85,6 +85,11 @@ function ClusterRoute.platform_for(player)
 	return platform
 end
 
+function ClusterRoute.may_edit(player)
+	local group = player.permission_group
+	return not group or group.allows_action(defines.input_action.add_train_station)
+end
+
 function ClusterRoute.owned_by_a_transfer(platform)
 	return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
 end
@@ -92,6 +97,7 @@ end
 function ClusterRoute.add(player, planet)
 	local platform = ClusterRoute.platform_for(player)
 	if not platform then return false, "open a platform hub first" end
+	if not ClusterRoute.may_edit(player) then return false, "your permission group cannot edit schedules" end
 	if ClusterRoute.owned_by_a_transfer(platform) then return false, "this platform is being transferred" end
 	local offered = false
 	for _, choice in ipairs(ClusterRoute.choices(platform.force)) do
@@ -105,8 +111,8 @@ function ClusterRoute.add(player, planet)
 	return true
 end
 
-local function signature(rows, choices, owned)
-	local parts = {owned and "owned" or "free"}
+local function signature(rows, choices, owned, denied)
+	local parts = {owned and "owned" or "free", denied and "denied" or "allowed"}
 	for _, row in ipairs(rows) do
 		parts[#parts + 1] = table.concat({row.index, tostring(row.station), row.current and "c" or "", row.kind, row.text}, "|")
 	end
@@ -116,7 +122,7 @@ local function signature(rows, choices, owned)
 	return table.concat(parts, ";")
 end
 
-local function fill(frame, rows, choices, owned)
+local function fill(frame, rows, choices, owned, denied)
 	frame.clear()
 	local stops_frame = frame.add{type = "frame", style = "inside_shallow_frame", direction = "vertical"}
 	stops_frame.style.horizontally_stretchable = true
@@ -143,6 +149,10 @@ local function fill(frame, rows, choices, owned)
 	if #choices == 0 then return end
 	local heading = frame.add{type = "label", caption = "Add a stop on another server", style = "caption_label"}
 	heading.style.top_margin = 6
+	if denied then
+		frame.add{type = "label", caption = "Your permission group cannot edit schedules."}.style.font_color = WAIT
+		return
+	end
 	if owned then
 		frame.add{type = "label", caption = "This platform is being transferred."}.style.font_color = WAIT
 		return
@@ -191,10 +201,11 @@ local function render(player)
 			anchor = {gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position.right}}
 		frame.style.width = WIDTH
 	end
-	local wanted = signature(rows, choices, owned)
+	local denied = not ClusterRoute.may_edit(player)
+	local wanted = signature(rows, choices, owned, denied)
 	if frame.tags.signature == wanted then return end
 	frame.tags = {}
-	fill(frame, rows, choices, owned)
+	fill(frame, rows, choices, owned, denied)
 	frame.tags = {signature = wanted}
 end
 
