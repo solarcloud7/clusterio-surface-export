@@ -187,7 +187,6 @@ export const plugin = {
 		messages.ImportPlatformRequest,
 		messages.JobsStatusRequest,
 		messages.ReadExportRequest,
-		messages.ImportPlatformFromFileRequest,
 		messages.ListExportsRequest,
 		messages.GetStoredExportRequest,
 		messages.ImportUploadedExportRequest,

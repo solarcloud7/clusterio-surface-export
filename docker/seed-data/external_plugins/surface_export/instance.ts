@@ -129,7 +129,6 @@ export class InstancePlugin {
 		this.i.handle(messages.AnnouncePlayerTravelRequest, request => this.lua.announcePlayerTravel(request));
 		this.i.handle(messages.RelayRouteAlertRequest, request => this.lua.relayRouteAlert(request));
 		this.i.handle(messages.ReadExportRequest, this.handleReadExportRequest.bind(this));
-		this.i.handle(messages.ImportPlatformFromFileRequest, this.handleImportPlatformFromFileRequest.bind(this));
 		this.i.handle(messages.DeleteSourcePlatformRequest, this.handleDeleteSourcePlatform.bind(this));
 		this.i.handle(messages.DestinationTransferGateRequest, this.handleDestinationTransferGate.bind(this));
 		this.i.handle(messages.UnlockSourcePlatformRequest as never, this.handleUnlockSourcePlatform.bind(this) as never);
@@ -868,10 +867,6 @@ export class InstancePlugin {
 			(request.exportData as Record<string, unknown>)._targetPlanet = request.targetPlanet;
 		}
 		return await this.importPlatform(request.exportData, request.forceName || "player");
-	}
-
-	async handleImportPlatformFromFileRequest(request: { filename: string; platformName?: string | null; forceName?: string }) {
-		return await this.importPlatformFromFile(request.filename, request.platformName ?? null, request.forceName || "player");
 	}
 
 	async handleInstanceListPlatformsRequest(request: { forceName?: string }) {

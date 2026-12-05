@@ -1441,42 +1441,6 @@ export class PushGatewayConfigRequest {
 	};
 }
 
-export class ImportPlatformFromFileRequest {
-	declare ["constructor"]: typeof ImportPlatformFromFileRequest;
-	static plugin = PLUGIN_NAME;
-	static type = "request" as const;
-	static src = ["controller", "instance"] as const;
-	static dst = "instance" as const;
-	static jsonSchema: JsonSchema = {
-		type: "object",
-		properties: {
-			filename: { type: "string" },
-			platformName: { type: ["string", "null"], default: null },
-			forceName: { type: "string", default: "player" },
-		},
-		required: ["filename"],
-		additionalProperties: false,
-	};
-
-	filename: string;
-	platformName: string | null;
-	forceName: string;
-
-	constructor(json: { filename: string; platformName?: string | null; forceName?: string }) {
-		this.filename = json.filename;
-		this.platformName = json.platformName ?? null;
-		this.forceName = json.forceName || "player";
-	}
-
-	static fromJSON(json: { filename: string; platformName?: string | null; forceName?: string }) {
-		return new ImportPlatformFromFileRequest(json);
-	}
-
-	toJSON() { return { filename: this.filename, platformName: this.platformName, forceName: this.forceName }; }
-
-	static Response = ImportPlatformRequest.Response;
-}
-
 export class TransferValidationEvent {
 	declare ["constructor"]: typeof TransferValidationEvent;
 	static plugin = PLUGIN_NAME;
