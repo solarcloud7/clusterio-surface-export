@@ -1031,8 +1031,7 @@ export class TransferOrchestrator {
 			this.plugin.persistPendingTransfer({ ...intent, rollbackPending: true, destinationCopy: "pending", discardAttempts: 0,
 				...(sourcePlatformUid ? { sourcePlatformUid } : {}) });
 			await this.plugin.persistPendingTransfers(transferId);
-			sourceKept = `a copy of '${transfer.platformName}' may remain on ${this.instanceLabel(transfer.targetInstanceId)}; `
-				+ `the source on ${this.instanceLabel(transfer.sourceInstanceId)} stays locked until the destination confirms that copy is discarded`;
+			sourceKept = `a copy of '${transfer.platformName}' may remain on ${this.instanceLabel(transfer.targetInstanceId)}; ${this.keptLockNotice(transfer)}`;
 			this.txLogger.logTransactionEvent(transferId, "source_kept_locked", sourceKept, { destinationCleanupError });
 		} else {
 			rollbackError = await this.tryUnlockSource(transferId, transfer);
@@ -1091,8 +1090,11 @@ export class TransferOrchestrator {
 		}
 		const transfer = this.plugin.activeTransfers.get(transferId);
 		if (!transfer) {
-			return { success: false, error: `Transfer ${transferId} is not restored yet; recovery restores it once its source server `
-				+ `${this.instanceLabel(intent.sourceInstanceId)} is online${this.plugin.isInstanceOnline(intent.sourceInstanceId) ? " (it is, so within 30 seconds)" : " (it is offline)"}. Nothing was changed` };
+			const source = this.instanceLabel(intent.sourceInstanceId);
+			return { success: false, error: this.plugin.isInstanceOnline(intent.sourceInstanceId)
+				? `Transfer ${transferId} is not restored yet although its source server ${source} is online; recovery restores it on a later pass `
+					+ "unless its saved transaction log names other servers or another platform index. Nothing was changed"
+				: `Transfer ${transferId} is not restored yet; recovery restores it once its source server ${source} is online, and that server is offline. Nothing was changed` };
 		}
 		if (this.settlingTransfers.has(transferId)) {
 			return { success: false, error: `Recovery of transfer ${transferId} is running now; retry when it finishes. Nothing was changed` };
@@ -1213,6 +1215,10 @@ export class TransferOrchestrator {
 		return { sourceResolved: false };
 	}
 
+	private keptLockNotice(transfer: ActiveTransfer) {
+		return `the source on ${this.instanceLabel(transfer.sourceInstanceId)} stays locked until the destination confirms that copy is discarded`;
+	}
+
 	private markCopyMayRemain(transfer: ActiveTransfer) {
 		const warning = `a copy of '${transfer.platformName}' may remain on ${this.instanceLabel(transfer.targetInstanceId)}`;
 		transfer.status = "cleanup_failed";
@@ -1225,7 +1231,7 @@ export class TransferOrchestrator {
 		if (copy === "discarded" || (transfer.status !== "cleanup_failed" && !destinationCleanupError)) {
 			transfer.status = "failed";
 			transfer.error = String(transfer.validationResult?.mismatchDetails || "Validation failed");
-		}
+		} else if (transfer.error) transfer.error = transfer.error.replace(`; ${this.keptLockNotice(transfer)}`, "");
 		if (!destinationCleanupError || copy !== undefined) transfer.timingPendingRecovery = false;
 		transfer.awaitingLateVerdict = false;
 		delete transfer.jobObservation;
