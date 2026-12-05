@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: an output JSON path, then "--" and an executable with its arguments (run without a shell)
+// produces: the command's own output, and a JSON record of its start and completion times, whole-command elapsed milliseconds, exit code, signal and spawn error; exit 0 only when the command exited 0
+// does not: split startup, setup or cleanup out of the elapsed time, expand shell syntax, or pass on the command's exit code (every failure is 1)
 // Record whole-command elapsed time, including startup, setup and cleanup.
 // Usage: node tools/tests/measure-command.mjs result.json -- executable args...
 import { spawn } from "node:child_process";

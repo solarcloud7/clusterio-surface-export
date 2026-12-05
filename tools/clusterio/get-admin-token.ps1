@@ -1,3 +1,9 @@
+# requires: Docker and the running surface-export-controller container; INIT_CLUSTERIO_ADMIN in the repository .env
+#           (default admin) only names the user in the output
+# produces: the controller token from /clusterio/tokens/config-control.json printed to the console and, when a clipboard is
+#           available, copied to it
+# does not: keep the token out of captured output (it is for a human pasting into the login form; automated logins use
+#           serve-admin-token.mjs), read another cluster's controller, or check that the token is accepted
 $ErrorActionPreference = "Stop"
 
 $EnvFile = Join-Path $PSScriptRoot "../../.env"

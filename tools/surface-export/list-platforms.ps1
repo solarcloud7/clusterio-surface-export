@@ -1,3 +1,7 @@
+# requires: Docker, the surface-export-controller container, and the instances assigned to hosts 1 and 2 running with the
+#           plugin's /list-platforms command
+# produces: the /list-platforms RCON reply from host 1, host 2, or both when -Instance is empty
+# does not: read hosts other than 1 and 2, parse or filter the reply, or change game state
 param(
     [ValidateSet("1","2","")]
     [string]$Instance = ""

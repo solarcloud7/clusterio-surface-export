@@ -1,4 +1,10 @@
 #!/usr/bin/env pwsh
+# requires: Docker and the surface-export-controller container holding the transaction-log store named in
+#           tools/shared/cluster-paths.json
+# produces: one line per stored transfer with start time, platform, source and destination, status, duration and transfer
+#           id, followed by its stored error
+# does not: stop at the ten transfers its banner names (it prints every stored entry), tell an unreadable store from an
+#           empty one (both exit 0), or change the store
 
 $ErrorActionPreference = "Stop"
 
