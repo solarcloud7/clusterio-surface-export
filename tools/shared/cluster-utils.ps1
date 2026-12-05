@@ -362,14 +362,15 @@ function Invoke-RconWhenReady {
         [Parameter(Mandatory)][string]$InstanceName,
         [Parameter(Mandatory)][string]$Command,
         [ValidateRange(1, 3600)][int]$TimeoutSec = 120,
-        [ValidateRange(1, 60)][int]$RetryIntervalSec = 2
+        [ValidateRange(1, 60)][int]$RetryIntervalSec = 2,
+        [ValidateRange(1, 600)][int]$RequestTimeoutSec = 60
     )
     $started = Get-Date
     $deadline = $started.AddSeconds($TimeoutSec)
     $attempt = 0
     while ($true) {
         $attempt++
-        $out = docker exec surface-export-controller npx clusterioctl --config $script:ControlConfig --log-level error instance send-rcon $InstanceId $Command 2>&1
+        $out = docker exec surface-export-controller timeout -k 10 $RequestTimeoutSec npx clusterioctl --config $script:ControlConfig --log-level error instance send-rcon $InstanceId $Command 2>&1
         $code = $LASTEXITCODE
         $text = ($out | Out-String).Trim()
         if ($code -eq 0) { return $text }
