@@ -11,6 +11,10 @@ import { developmentCluster } from "../shared/cluster-transport.mjs";
 
 const HUB = "surfexp_gateway_hub";
 const PORTALS = [1, 2, 3, 4].map(i => `surfexp_gateway_${i}`);
+export function portalsRemoved(version) {
+	const [major, minor] = String(version ?? "").split(".").map(Number);
+	return major > 0 || minor >= 8;
+}
 const portalRoute = name => name.replace("surfexp_gateway_", "surfexp_gateway_link_");
 const hubRoute = planet => `surfexp_gateway_link_hub${planet === "nauvis" ? "" : `_${planet}`}`;
 export function verifyGatewayMap(state, { version, baseline, hubPlanets, hiddenPortals = false } = {}) {
@@ -19,7 +23,8 @@ export function verifyGatewayMap(state, { version, baseline, hubPlanets, hiddenP
 		hubPlanets = Object.entries(state.routes).filter(([name]) => name.startsWith("surfexp_gateway_link_hub")).map(([, route]) => route.from);
 		assert.ok(hubPlanets.includes("nauvis"), "Nauvis links to the Gateway");
 	}
-	const portalRoutes = hiddenPortals ? [] : PORTALS.map(portalRoute);
+	const portals = portalsRemoved(state.mod) ? [] : PORTALS;
+	const portalRoutes = hiddenPortals ? [] : portals.map(portalRoute);
 	const fixedRoutes = Object.keys(state.routes).filter(name => !portalRoutes.includes(name));
 	assert.deepEqual(fixedRoutes.sort(), hubPlanets.map(hubRoute).sort(),
 		"only the expected planets link to the Gateway; hidden flags do not remove map lines");
@@ -27,10 +32,11 @@ export function verifyGatewayMap(state, { version, baseline, hubPlanets, hiddenP
 		assert.equal(state.routes[hubRoute(planet)].from, planet, `${hubRoute(planet)} origin`);
 		assert.equal(state.routes[hubRoute(planet)].to, HUB, `${hubRoute(planet)} destination`);
 	}
-	assert.deepEqual(Object.keys(state.locations).sort(), [HUB, ...PORTALS].sort(), "the Gateway and its four coloured portals");
+	assert.deepEqual(Object.keys(state.locations).sort(), [HUB, ...portals].sort(),
+		portals.length ? "the Gateway and its four coloured portals" : "the Gateway is the only gateway location");
 	assert.equal(state.locations[HUB].hidden, false, `${HUB} visibility`);
-	for (const name of PORTALS) assert.equal(state.locations[name].hidden, hiddenPortals, `${name} visibility`);
-	for (const name of hiddenPortals ? [] : PORTALS) {
+	for (const name of portals) assert.equal(state.locations[name].hidden, hiddenPortals, `${name} visibility`);
+	for (const name of hiddenPortals ? [] : portals) {
 		const route = state.routes[portalRoute(name)];
 		assert.ok(route, `${name} has one route from the Gateway`);
 		assert.equal(route.from, HUB, `${name} route origin`);

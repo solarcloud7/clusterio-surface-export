@@ -16,7 +16,8 @@ must resolve inside the initially empty `/consumer/node_modules` installation.
   instances by host name.
 - Create both saves through the public CLI, without development seed saves.
 - Require real locale/prototype/icon exports and an authenticated browser loading the plugin.
-- Require the visible Gateway and its four visible coloured portals on each instance. From
+- Require the visible Gateway on each instance, with its four visible coloured portals for
+  companion 0.7.0 to 0.7.11 and no other gateway location from 0.8.0 on. From
   companion 0.7.11 on, every exported planet has a route to the Gateway; 0.7.0 to 0.7.10 connect
   Nauvis only. Companion ZIPs before 0.7 are checked against their one visible gateway connected
   to the five basic planets.

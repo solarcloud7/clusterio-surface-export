@@ -1,6 +1,6 @@
 {
 	"modPack": {
-		"name": "Space Age 2.1.25 - Surface Export 0.7.11",
+		"name": "Space Age 2.1.25 - Surface Export 0.8.0",
 		"factorioVersion": "2.1.25",
 		"mods": {
 			"base": "2.1.25",
@@ -8,7 +8,7 @@
 			"quality": "2.1.25",
 			"elevated-rails": "2.1.25",
 			"recycler": "2.1.25",
-			"surfexp_gateways": "0.7.11",
+			"surfexp_gateways": "0.8.0",
 			"PlanetsLib": "2.5.4",
 			"maraxsis": "1.42.1",
 			"FluidMustFlow": "1.5.1",
@@ -16,7 +16,7 @@
 			"SpidertronPatrols": "2.7.1"
 		},
 		"sha1": {
-			"surfexp_gateways": "e938514aaf7c44745ed13a236a092b33c051a5b1",
+			"surfexp_gateways": "589fbf11a674d45eeb7bbea8476b8da3d4a27ac3",
 			"PlanetsLib": "01ea77b52e067946add96c0f32b2065202927ed6",
 			"maraxsis": "44f5f8b2aa23586f84f21ea8e3246db5396d4314",
 			"FluidMustFlow": "c8820efe820b4f30358b491c8e9d96a7207bbef4",

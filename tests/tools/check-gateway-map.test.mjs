@@ -17,6 +17,19 @@ test("accepts the Gateway with its four coloured portals", () => {
 	verifyGatewayMap(snapshot(), { version: "0.7.9" });
 });
 
+test("from 0.8.0 the Gateway is the only gateway location", () => {
+	const alone = () => ({ instance: "test-instance", mod: "0.8.0", locations: { surfexp_gateway_hub: { hidden: false } },
+		routes: { surfexp_gateway_link_hub: { from: "nauvis", to: "surfexp_gateway_hub" } }, platforms: [] });
+	verifyGatewayMap(alone(), { version: "0.8.0" });
+	const leftover = alone();
+	leftover.locations.surfexp_gateway_1 = { hidden: false };
+	assert.throws(() => verifyGatewayMap(leftover), /the Gateway is the only gateway location/);
+	const route = alone();
+	route.routes.surfexp_gateway_link_1 = { from: "surfexp_gateway_hub", to: "surfexp_gateway_1" };
+	assert.throws(() => verifyGatewayMap(route), /only the expected planets link to the Gateway/);
+	assert.throws(() => verifyGatewayMap({ ...snapshot(), mod: "0.8.0" }), /only the expected planets link to the Gateway/, "portals under 0.8.0 are rejected");
+});
+
 test("rejects dangling connections even when hidden is true", () => {
 	const state = snapshot();
 	state.routes.surfexp_gateway_link_extra = { from: "nauvis", to: "surfexp_gateway_1", hidden: true };

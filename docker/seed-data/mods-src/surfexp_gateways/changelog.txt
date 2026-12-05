@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.8.0
+  Changes:
+    - Remove the four coloured portals (Blue, Green, Orange and Purple) and their routes. Every trip to another
+      server goes through the Gateway.
+---------------------------------------------------------------------------------------------------
 Version: 0.7.11
   Changes:
     - Every planet has a straight route to the Gateway, so servers that start on a planet other than Nauvis can fly
