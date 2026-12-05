@@ -3,8 +3,9 @@
 #           tools/shared/cluster-paths.json
 # produces: one line per stored transfer with start time, platform, source and destination, status, duration and transfer
 #           id, followed by its stored error, under a banner naming how many it lists (every stored entry); exit 0 for
-#           a readable store, empty or not, and 1 when docker cannot read the store (including a missing file, which a
-#           controller that has not yet recorded a transfer does not have) or its JSON does not parse
+#           a readable store, empty or not, and for a running controller with no store file (no transfer recorded yet,
+#           reported in its own words); exit 1 when docker cannot reach the controller, cannot read the file, or its
+#           JSON does not parse
 # does not: limit how many stored transfers it prints, or change the store
 
 $ErrorActionPreference = "Stop"
@@ -14,19 +15,20 @@ Write-Host "`n=== Available Transaction Logs ===" -ForegroundColor Cyan
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
 try {
-    $logs = Get-TransactionLogStore
+    $store = Get-TransactionLogStore
 
-    if ($null -eq $logs) {
-        Write-Host "No transaction logs found yet." -ForegroundColor Yellow
+    if (-not $store.FilePresent) {
+        Write-Host "No transaction logs yet: $($store.Container) has no store file at $($store.Path) because the controller has not recorded a transfer." -ForegroundColor Yellow
         exit 0
     }
 
+    $logs = @($store.Logs)
     if ($logs.Count -eq 0) {
-        Write-Host "No transaction logs found." -ForegroundColor Yellow
+        Write-Host "No transaction logs: the store file $($store.Path) holds 0 stored transfers." -ForegroundColor Yellow
         exit 0
     }
 
-    $count = @($logs).Count
+    $count = $logs.Count
     Write-Host "Showing all $count stored transfer$(if ($count -ne 1) { 's' }):`n" -ForegroundColor Green
 
     $logs | ForEach-Object {

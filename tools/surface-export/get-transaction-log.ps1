@@ -3,8 +3,9 @@
 #           tools/shared/cluster-paths.json
 # produces: one transfer's information and event timeline (metrics, payload, phase timing, import counts and errors) for
 #           -TransferId, by default the latest stored transfer; for an unknown id, the stored ids and exit 1; for a
-#           readable empty store, a no-logs message and exit 0; exit 1 when docker cannot read the store (including a
-#           missing file, which a controller that has not yet recorded a transfer does not have) or its JSON does not parse
+#           readable empty store, a no-logs message and exit 0; for a running controller with no store file (no
+#           transfer recorded yet), exit 0 by default and exit 1 for a named -TransferId, saying the file is absent;
+#           exit 1 when docker cannot reach the controller, cannot read the file, or its JSON does not parse
 # does not: change the store, or turn the import tick span into elapsed time
 
 param(
@@ -24,15 +25,21 @@ if ($TransferId -eq "latest") {
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
 try {
-    $allLogs = Get-TransactionLogStore
+    $store = Get-TransactionLogStore
 
-    if ($null -eq $allLogs) {
-        Write-Host "No transaction logs found yet. Transfer a platform first." -ForegroundColor Yellow
+    if (-not $store.FilePresent) {
+        $absent = "$($store.Container) has no store file at $($store.Path) because the controller has not recorded a transfer"
+        if ($TransferId -ne "latest") {
+            Write-Host "Error: Transfer ID not found: $TransferId ($absent)." -ForegroundColor Red
+            exit 1
+        }
+        Write-Host "No transaction logs yet: $absent. Transfer a platform first." -ForegroundColor Yellow
         exit 0
     }
 
-    if (-not $allLogs -or $allLogs.Count -eq 0) {
-        Write-Host "No transaction logs available yet." -ForegroundColor Yellow
+    $allLogs = @($store.Logs)
+    if ($allLogs.Count -eq 0) {
+        Write-Host "No transaction logs: the store file $($store.Path) holds 0 stored transfers." -ForegroundColor Yellow
         exit 0
     }
 

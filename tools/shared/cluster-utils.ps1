@@ -168,6 +168,9 @@ function Start-InstanceWithDeadline {
     throw "instance start $InstanceId$(if ($Save) { " --save $Save" }) did not return within ${StartTimeoutSec}s twice; the instance was left as it is. $($diagnoses -join ' ') Nothing was deleted."
 }
 
+$script:StoreFileAbsentExit = 3
+$script:StoreFileAbsentProbeScript = 'test -e "$1" || exit 3'
+
 function Get-TransactionLogStore {
     param(
         [string]$Container,
@@ -185,16 +188,27 @@ function Get-TransactionLogStore {
         if (-not $StorePath) { $StorePath = "/clusterio/data/database/surface_export_transaction_logs.json" }
     }
 
+    $result = [pscustomobject]@{ Container = $Container; Path = $StorePath; FilePresent = $false; Logs = @() }
+
+    $null = docker exec $Container sh -c $script:StoreFileAbsentProbeScript sh $StorePath
+    $probeExit = $LASTEXITCODE
+    if ($probeExit -eq $script:StoreFileAbsentExit) { return $result }
+    if ($probeExit -ne 0) {
+        throw "Could not look for $StorePath in $Container (docker exec exit $probeExit; docker's message is above)."
+    }
+    $result.FilePresent = $true
+
     $raw = docker exec $Container cat $StorePath
     if ($LASTEXITCODE -ne 0) {
-        throw "Could not read $StorePath in $Container (docker exec exit $LASTEXITCODE; docker's message is above). The controller writes this file when it records its first transfer."
+        throw "Could not read $StorePath in $Container (docker exec exit $LASTEXITCODE; docker's message is above)."
     }
 
     $json = ($raw -join "`n").Trim()
-    if ([string]::IsNullOrWhiteSpace($json)) { return @() }
+    if ([string]::IsNullOrWhiteSpace($json)) { return $result }
 
     try {
-        return $json | ConvertFrom-Json
+        $result.Logs = @($json | ConvertFrom-Json)
+        return $result
     } catch {
         Write-Host "Failed to parse the transaction log store ($StorePath). Content preview:" -ForegroundColor Red
         Write-Host ($json.Substring(0, [Math]::Min(400, $json.Length))) -ForegroundColor Gray

@@ -20,7 +20,14 @@ function entry(index) {
 		events: [] };
 }
 
-function run(t, script, { store = null, dockerExit = 0, args = [] } = {}) {
+const { container, path: storePath } = paths.transactionLogStore;
+const probeCall = ["exec", container, "sh", "-c", "test -e \"$1\" || exit 3", "sh", storePath];
+const readCall = ["exec", container, "cat", storePath];
+const ABSENT_EXIT = 3;
+const absentWording = /has no store file at .* because the controller has not recorded a transfer/;
+const emptyWording = /holds 0 stored transfers/;
+
+function run(t, script, { store = null, probeExit = 0, catExit = 0, args = [] } = {}) {
 	const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "transaction-log-tools-")));
 	assert.ok(root.startsWith(realpathSync.native(tmpdir()) + path.sep));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -31,12 +38,13 @@ function run(t, script, { store = null, dockerExit = 0, args = [] } = {}) {
 	const command = `
 function global:docker {
  ConvertTo-Json -InputObject @($args) -Compress | Add-Content -LiteralPath $env:TXLOG_CALLS
- $global:LASTEXITCODE = [int]$env:TXLOG_DOCKER_EXIT
- if ($global:LASTEXITCODE -ne 0) {
+ $exit = if ($args[2] -eq 'cat') { [int]$env:TXLOG_CAT_EXIT } else { [int]$env:TXLOG_PROBE_EXIT }
+ $global:LASTEXITCODE = $exit
+ if ($exit -ne 0) {
   [Console]::Error.WriteLine('Error response from daemon: No such container: surface-export-controller')
   return
  }
- Get-Content -LiteralPath $env:TXLOG_STORE
+ if ($args[2] -eq 'cat') { Get-Content -LiteralPath $env:TXLOG_STORE }
 }
 $scriptArguments = @(ConvertFrom-Json $env:TXLOG_ARGS)
 & $env:TXLOG_SCRIPT @scriptArguments
@@ -45,34 +53,60 @@ exit $LASTEXITCODE
 	const result = spawnSync("pwsh", ["-NoProfile", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")],
 		{ cwd: root, encoding: "utf8", timeout: 15000,
 			env: { ...process.env, TXLOG_SCRIPT: script, TXLOG_STORE: storeFile, TXLOG_CALLS: calls,
-				TXLOG_DOCKER_EXIT: String(dockerExit), TXLOG_ARGS: JSON.stringify(args) } });
+				TXLOG_PROBE_EXIT: String(probeExit), TXLOG_CAT_EXIT: String(catExit), TXLOG_ARGS: JSON.stringify(args) } });
 	const lines = readFileSync(calls, "utf8").trim().split(/\r?\n/).filter(Boolean);
 	return { ...result, calls: lines.map(line => JSON.parse(line)) };
 }
 
-const readCall = ["exec", paths.transactionLogStore.container, "cat", paths.transactionLogStore.path];
-
 for (const [name, script] of [["list-transaction-logs", listScript], ["get-transaction-log", getScript]]) {
-	test(`${name} exits non-zero when the store cannot be read`, { skip: toolSkip }, t => {
-		const result = run(t, script, { dockerExit: 1 });
+	test(`${name} exits 1 when the controller cannot be asked for the store file`, { skip: toolSkip }, t => {
+		for (const probeExit of [1, 125, 126, 127, 137]) {
+			const result = run(t, script, { probeExit });
+			assert.equal(result.status, 1, `${probeExit}: ${result.stderr || result.stdout}`);
+			assert.ok(result.stdout.includes(`Could not look for ${storePath} in ${container}`), result.stdout);
+			assert.match(result.stdout, new RegExp(`docker exec exit ${probeExit}\\b`));
+			assert.doesNotMatch(result.stdout, /No transaction logs/);
+			assert.deepEqual(result.calls, [probeCall]);
+		}
+	});
+
+	test(`${name} exits 1 when the store file exists but cannot be read`, { skip: toolSkip }, t => {
+		const result = run(t, script, { catExit: 1 });
 		assert.equal(result.status, 1, result.stderr || result.stdout);
-		assert.ok(result.stdout.includes(`Could not read ${paths.transactionLogStore.path} in ${paths.transactionLogStore.container}`),
-			result.stdout);
-		assert.match(result.stdout, /docker exec exit 1/);
+		assert.ok(result.stdout.includes(`Could not read ${storePath} in ${container}`), result.stdout);
+		assert.match(result.stdout, /docker exec exit 1\b/);
 		assert.doesNotMatch(result.stdout, /No transaction logs/);
-		assert.deepEqual(result.calls, [readCall]);
+		assert.deepEqual(result.calls, [probeCall, readCall]);
 	});
 
 	test(`${name} reports a readable empty store with exit 0`, { skip: toolSkip }, t => {
 		for (const store of ["[]", "", "\n"]) {
 			const result = run(t, script, { store });
 			assert.equal(result.status, 0, result.stderr || result.stdout);
-			assert.match(result.stdout, /No transaction logs/);
-			assert.doesNotMatch(result.stdout, /Could not read/);
-			assert.deepEqual(result.calls, [readCall]);
+			assert.match(result.stdout, emptyWording);
+			assert.doesNotMatch(result.stdout, absentWording);
+			assert.doesNotMatch(result.stdout, /Could not/);
+			assert.deepEqual(result.calls, [probeCall, readCall]);
 		}
 	});
+
+	test(`${name} reports an absent store file as no transfer recorded yet with exit 0`, { skip: toolSkip }, t => {
+		const result = run(t, script, { probeExit: ABSENT_EXIT });
+		assert.equal(result.status, 0, result.stderr || result.stdout);
+		assert.match(result.stdout, absentWording);
+		assert.doesNotMatch(result.stdout, emptyWording);
+		assert.doesNotMatch(result.stdout, /Could not/);
+		assert.deepEqual(result.calls, [probeCall]);
+	});
 }
+
+test("get-transaction-log keeps exit 1 for a named transfer when the store file is absent", { skip: toolSkip }, t => {
+	const result = run(t, getScript, { probeExit: ABSENT_EXIT, args: ["fixture-transfer-00"] });
+	assert.equal(result.status, 1, result.stderr || result.stdout);
+	assert.match(result.stdout, /Transfer ID not found: fixture-transfer-00/);
+	assert.match(result.stdout, absentWording);
+	assert.deepEqual(result.calls, [probeCall]);
+});
 
 test("list-transaction-logs states the number of transfers it lists", { skip: toolSkip }, t => {
 	for (const count of [1, 12]) {
