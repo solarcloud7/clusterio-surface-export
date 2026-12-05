@@ -237,7 +237,7 @@ held_platform.scheduled_for_deletion = 0
 held_platform.paused, held_platform.state = true, states.paused
 RouteAlerts.raise(held_platform, "stopped", "vulcanus", "the transfer stopped")
 assert(RouteAlerts.icon(held_platform, "stopped") == "vulcanus" and RouteAlerts.icon(held_platform, "held") == nil
-	and RouteAlerts.held_icon(held_platform) == nil, "a stopped transfer's alert is not a hold")
+	and RouteAlerts.held_icon(held_platform) == nil and RouteAlerts.kind(held_platform) == "stopped", "a stopped transfer's alert is not a hold")
 RouteAlerts.refresh()
 assert(RouteAlerts.icon(held_platform, "stopped") == "vulcanus", "a stopped transfer's alert stays while the platform is paused")
 held_platform.paused = false

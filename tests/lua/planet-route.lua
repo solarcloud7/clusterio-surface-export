@@ -26,7 +26,14 @@ env.require = function(name)
 			clear = function(p) cleared[#cleared + 1] = p held_icons[p] = nil stopped_icons[p] = nil end,
 			held_icon = function(p) return held_icons[p] end,
 			icon = function(p, kind) return (kind == "held" and held_icons or kind == "stopped" and stopped_icons or {})[p] end,
+			kind = function(p) return held_icons[p] and "held" or stopped_icons[p] and "stopped" or nil end,
 		}
+	end
+	if name:find("game-utils", 1, true) then
+		return {pcall_warn = function(context, fn)
+			local ok, err = pcall(fn)
+			if not ok then env.warnings[#env.warnings + 1] = context .. ": " .. tostring(err) end
+		end}
 	end
 	if name:find("surface-lock", 1, true) then
 		return {destination_hold_owns_surface = function(_, p) return p.held == true end, is_locked = function(index) return index == 99 or env.locked_now[index] == true end}
@@ -37,7 +44,7 @@ env.require = function(name)
 	end
 	return {}
 end
-env.locked_now, env.receipts = {}, {}
+env.locked_now, env.receipts, env.warnings = {}, {}, {}
 env.Gateway = assert(loadfile(root .. "core/gateway.lua", "t", env))()
 local Gateway = env.Gateway
 local Route = assert(loadfile(root .. "core/planet-route.lua", "t", env))()
@@ -292,6 +299,45 @@ assert(cleared[#cleared] == ship and stopped_icons[ship] == nil and tracked()["p
 env.storage.surface_export_route_transfers["player:7"] = nil
 print("PASS only the player's unpause retries a stopped route transfer; holds still leave by themselves")
 
+local racing = at_gateway(15)
+Route.on_arrival(racing, start({started = true, job_id = "job-15"}))
+racing.paused = false
+configure(false)
+before = #alerts
+assert(Route.on_arrival(racing, start({started = true, job_id = "job-15b"})) == true and racing.paused == true and alerts[#alerts].kind == "held")
+assert(tracked()["player:15"] == nil, "an arrival that starts nothing forgets the transfer it replaced")
+Route.watch_transfers()
+reply = Route.transfer_failed("job-15", "late refusal")
+assert(reply.tracked == false and #alerts == before + 1 and held_icons[racing] == "vulcanus",
+	"a transfer that stopped before the player unpaused does not overwrite the new hold")
+configure(true)
+Route.recheck()
+assert(racing.paused == false, "that hold still leaves by itself")
+
+local overtaken = at_gateway(16)
+Route.on_arrival(overtaken, start({started = true, job_id = "job-16"}))
+env.require("route-alerts").raise(overtaken, "held", "vulcanus", {"", "holding"})
+before = #alerts
+Route.watch_transfers()
+assert(#alerts == before and held_icons[overtaken] == "vulcanus" and tracked()["player:16"] == nil,
+	"a watched transfer does not overwrite another kind of alert on the platform")
+print("PASS a stopped transfer never replaces a hold raised after it")
+
+local throwing = at_gateway(17)
+Route.on_arrival(throwing, start({started = true, job_id = "job-17"}))
+setmetatable(throwing, {__index = function(_, field) if field == "scheduled_for_deletion" then error("injected read failure") end end})
+local healthy = at_gateway(18)
+Route.on_arrival(healthy, start({started = true, job_id = "job-18"}))
+before = #alerts
+Route.watch_transfers()
+assert(#alerts == before + 1 and alerts[#alerts].platform == healthy, "one failing record does not stop the others")
+assert(tracked()["player:17"] and env.warnings[#env.warnings]:find("injected read failure", 1, true),
+	"a failing record is logged and left for the next pass")
+setmetatable(throwing, nil)
+env.storage.surface_export_route_transfers["player:17"] = nil
+env.storage.surface_export_route_transfers["player:18"] = nil
+print("PASS each watched transfer is settled on its own")
+
 local early = at_gateway(8)
 Route.on_arrival(early, start({started = true, job_id = "job-8"}))
 env.locked_now[8] = true
@@ -335,7 +381,10 @@ moving.paused = false
 local gone = at_gateway(14)
 Route.on_arrival(gone, start({started = true, job_id = "job-14"}))
 gone.valid = false
+env.storage.surface_export_route_transfers["missing:1"] = {force_name = "missing", platform_index = 1, platform_uid = "uid:1",
+	planet = "vulcanus", job_id = "job-missing"}
+local warnings_before = #env.warnings
 Route.watch_transfers()
-assert(#alerts == before, "a delivered, deleted, replaced, moving or missing platform raises nothing")
+assert(#alerts == before and #env.warnings == warnings_before, "a delivered, deleted, replaced, moving or missing platform raises nothing")
 assert(next(tracked()) == nil, "and is no longer watched")
 print("PASS a transfer that completed, or a platform that changed, is not reported as stopped")

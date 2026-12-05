@@ -72,6 +72,11 @@ function RouteAlerts.held_icon(platform)
 	return record and record.kind == "held" and record.icon or nil
 end
 
+function RouteAlerts.kind(platform)
+	local record = records()[key(platform)]
+	return record and record.kind or nil
+end
+
 function RouteAlerts.icon(platform, kind)
 	local record = records()[key(platform)]
 	return record and record.kind == kind and record.icon or nil

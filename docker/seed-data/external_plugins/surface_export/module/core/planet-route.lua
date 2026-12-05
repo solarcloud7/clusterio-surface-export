@@ -3,6 +3,7 @@ local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local Receipts = require("modules/surface_export/utils/transfer-receipts")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 local platform_identity = require("modules/surface_export/utils/platform-identity")
 
 local PlanetRoute = {}
@@ -89,6 +90,7 @@ function PlanetRoute.on_arrival(platform, start_transfer)
 	local next_record = PlanetRoute.reached_gateway(platform)
 	if not next_record then return false end
 	if owned_by_a_transfer(platform) then return false end
+	PlanetRoute.forget_transfer(platform)
 	local planet, target, reason = PlanetRoute.resolve(platform.force, next_record)
 	if not planet then return false end
 	platform.paused = true
@@ -137,6 +139,10 @@ function PlanetRoute.track_transfer(platform, planet, job_id)
 		platform_index = platform.index, platform_uid = uid, planet = planet, job_id = job_id}
 end
 
+function PlanetRoute.forget_transfer(platform)
+	route_transfers()[platform.force.name .. ":" .. platform.index] = nil
+end
+
 local function stopped_reason(record)
 	local result = (storage.async_job_results or {})[record.job_id]
 	local failure = record.failure or (type(result) == "table" and result.error) or nil
@@ -161,6 +167,11 @@ local function settle_transfer(key, record)
 		route_transfers()[key] = nil
 		return
 	end
+	local present = RouteAlerts.kind(platform)
+	if present and present ~= "stopped" then
+		route_transfers()[key] = nil
+		return
+	end
 	if record.raised and not record.failure then return end
 	RouteAlerts.raise(platform, "stopped", record.planet, stopped_reason(record))
 	log(string.format("[Gateway] Planet route transfer %s stopped: platform '%s' holds at the Gateway for '%s'",
@@ -171,7 +182,8 @@ end
 
 function PlanetRoute.watch_transfers()
 	for key, record in pairs(route_transfers()) do
-		settle_transfer(key, record)
+		GameUtils.pcall_warn("[Gateway] planet route transfer " .. tostring(record.job_id),
+			function() settle_transfer(key, record) end)
 	end
 end
 
