@@ -39,7 +39,7 @@ import { PORTAL_LINK_COLOUR, portalHex } from "./gateway-colours.js";
 import { portalColourName } from "../../shared/portals.js";
 import { PORTAL_ART } from "./InstanceNode.js";
 import type { PortalListingResponse } from "../../shared/dto.js";
-import { linkKey, parseLinkKey } from "../../shared/gateway-links.js";
+import { appliedLinkKeys, linkKey, parseLinkKey, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
 import { getErrorMessage } from "../utils.js";
 import type { PlatformLike, Portal, TrafficPair, TrafficRouteModel } from "./gateway-graph.js";
@@ -111,11 +111,6 @@ function connectionRefusal(link: Connection | Edge): string | null {
 
 function linkEdgePair(edge: Edge): GatewayLinkPair | null {
 	return edge.id.startsWith("link:") ? parseLinkKey(edge.id.slice("link:".length)) : null;
-}
-
-function savablePairs(keys: readonly string[]): GatewayLinkPair[] {
-	return keys.map(parseLinkKey)
-		.filter((pair): pair is GatewayLinkPair => pair !== null && !pair.some(id => isMockInstanceId(id)));
 }
 
 const HEADING_NAMES_SHOWN = 2;
@@ -207,28 +202,11 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	}, [plugin, tree?.revision, listingRequest]);
 
 	const savedKeys = useMemo(() => (links ?? []).map(([a, b]) => linkKey(a, b)), [links]);
-	const linkKeys = useMemo(() => {
-		const keys = new Set(savedKeys);
-		for (const [key, linked] of edits) {
-			if (linked) keys.add(key);
-			else keys.delete(key);
-		}
-		return [...keys].sort();
-	}, [edits, savedKeys]);
-	const pending = useMemo(() => ({
-		link: savablePairs([...edits].filter(([key, linked]) => linked && !savedKeys.includes(key)).map(([key]) => key)),
-		unlink: savablePairs([...edits].filter(([key, linked]) => !linked && savedKeys.includes(key)).map(([key]) => key)),
-	}), [edits, savedKeys]);
+	const linkKeys = useMemo(() => appliedLinkKeys(savedKeys, edits), [edits, savedKeys]);
+	const pending = useMemo(() => pendingLinkChanges(savedKeys, edits, isMockInstanceId), [edits, savedKeys]);
 	const pendingCount = pending.link.length + pending.unlink.length;
 	const stageLinks = useCallback((pairs: ReadonlyArray<readonly [number, number]>, linked: boolean) => {
-		setEdits(current => {
-			const next = new Map(current);
-			for (const [a, b] of pairs) {
-				if (a === b || isMockInstanceId(a) !== isMockInstanceId(b)) continue;
-				next.set(linkKey(a, b), linked);
-			}
-			return next;
-		});
+		setEdits(current => stageLinkEdits(current, pairs, linked, isMockInstanceId));
 	}, []);
 
 	const effectiveTree = useMemo(
