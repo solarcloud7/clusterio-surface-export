@@ -34,7 +34,7 @@ local function fixture(fault, deletion, real_gateway)
     else
         modules['core/gateway'] = {evacuate_passengers = function() return {success=true,failures=0} end, arrival_park = function() return nil end}
     end
-    modules['utils/game-utils'] = {ACTIVATABLE_ENTITY_TYPES = {}, delete_platform = function(target)
+    modules['utils/game-utils'] = {ACTIVATABLE_ENTITY_TYPES = {}, pcall_warn = function(_, fn) return fn() end, delete_platform = function(target)
         deletes = deletes + 1
         if deletion == "throw" then error("injected deletion error") end
         if deletion ~= "success" then return false end
