@@ -195,30 +195,8 @@ SurfaceExportModule.events = {
 
 		storage.platform_flight_data = storage.platform_flight_data or {}
 		if platform.state == sps.on_the_path then
-			local est_ticks = nil
-			local ok, result = pcall(function()
-				local src = platform.space_location
-				local schedule = platform.schedule
-				local tgt_name = nil
-				if schedule and schedule.records and schedule.current then
-					tgt_name = schedule.records[schedule.current].station
-				end
-				if src and tgt_name and platform.speed and platform.speed > 0 then
-					local tgt = game.space_location_prototypes[tgt_name]
-					if tgt then
-						return math.floor(math.abs((tgt.distance or 0) - (src.distance or 0)) / platform.speed)
-					end
-				end
-			end)
-			if ok then
-				est_ticks = result
-			else
-				log(string.format("[Surface Export] ERROR computing flight duration estimate for '%s': %s",
-					tostring(platform.name), tostring(result)))
-			end
 			storage.platform_flight_data[platform.name] = {
 				departure_tick = game.tick,
-				estimated_duration_ticks = est_ticks,
 			}
 		elseif platform.state == sps.waiting_at_station then
 			storage.platform_flight_data[platform.name] = nil

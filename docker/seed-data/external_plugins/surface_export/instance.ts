@@ -762,7 +762,6 @@ export class InstancePlugin {
 				speed: typeof platform.speed === "number" ? platform.speed : 0,
 				state: platform.state ?? null,
 				departureTick: platform.departure_tick ?? null,
-				estimatedDurationTicks: platform.estimated_duration_ticks ?? null,
 			}));
 		} catch (err: unknown) {
 			this.logger.error(`List platforms failed: ${getErrorMessage(err)}`);

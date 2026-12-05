@@ -15,6 +15,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   transfer cleared from a locked platform.
 - The `ImportPlatformFromFileRequest` plugin message is removed. Nothing sent it;
   `/plugin-import-file` keeps importing a platform from a file.
+- Platform listings no longer carry a flight-time estimate. It was never computed and
+  the web interface never showed it.
 
 ## 0.13.0-beta.2
 

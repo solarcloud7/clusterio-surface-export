@@ -18,11 +18,9 @@ export type PlatformStatusFields = {
 	currentTarget?: string | null;
 	speed?: number;
 	transferStatus?: string;
-	departureDateMs?: number | null;
-	estimatedDurationTicks?: number | null;
 };
 
-export function platformStatus(platform: PlatformStatusFields, nowMs: number | null): { text: string; tag?: string } {
+export function platformStatus(platform: PlatformStatusFields): { text: string; tag?: string } {
 	if (platform.transferStatus && platform.transferStatus !== "idle") {
 		return { text: platform.transferStatus.replace(/_/g, " "), tag: "processing" };
 	}
@@ -33,11 +31,6 @@ export function platformStatus(platform: PlatformStatusFields, nowMs: number | n
 		return { text: "parked" };
 	}
 	if (platform.currentTarget) {
-		if (nowMs !== null && platform.departureDateMs != null && platform.estimatedDurationTicks != null) {
-			const totalMs = (platform.estimatedDurationTicks / 60) * 1000;
-			const remainingMs = Math.max(0, totalMs - (nowMs - platform.departureDateMs));
-			return { text: `→ ${platform.currentTarget} (ETA ~${Math.round(remainingMs / 60000)}min)`, tag: "blue" };
-		}
 		return { text: `→ ${platform.currentTarget}`, tag: "blue" };
 	}
 	if (platform.speed && platform.speed > 0) {
