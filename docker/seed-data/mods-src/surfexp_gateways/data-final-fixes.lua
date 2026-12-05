@@ -3,6 +3,9 @@ local NAUVIS_ROUTE = "surfexp_gateway_link_hub"
 local SPOKE_LENGTH = 15001
 local MIN_RING_RADIUS = 12
 local LABEL_ROOM = 3
+local MOON_DISTANCE = 2
+local MOON_ORIENTATION = 0.625
+local MOON_MAGNITUDE = 0.6
 
 local function parent_of(location)
 	local parent = location.orbit and location.orbit.parent
@@ -80,14 +83,27 @@ local function ring_layout()
 	end
 end
 
-if settings and settings.startup and settings.startup["surfexp-ring-layout"] and settings.startup["surfexp-ring-layout"].value then ring_layout() end
+local ring = settings and settings.startup and settings.startup["surfexp-ring-layout"] and settings.startup["surfexp-ring-layout"].value
+local moon = not ring
+if ring then ring_layout() end
+
+local hub = data.raw["space-location"] and data.raw["space-location"][HUB]
+local nauvis = data.raw.planet and data.raw.planet.nauvis
+if moon and hub and nauvis then
+	local x, y = rectangular(nauvis.distance, nauvis.orientation)
+	hub.origin = {x, y}
+	hub.distance = MOON_DISTANCE
+	hub.orientation = MOON_ORIENTATION
+	hub.magnitude = MOON_MAGNITUDE
+	hub.label_orientation = MOON_ORIENTATION
+end
 
 local nauvis_route = data.raw["space-connection"] and data.raw["space-connection"][NAUVIS_ROUTE]
 if nauvis_route then nauvis_route.shape = "line" end
 
 local spokes = {}
 for name, planet in pairs(data.raw.planet or {}) do
-	if name ~= "nauvis" and not planet.hidden and data.raw["space-location"][HUB] then
+	if not moon and name ~= "nauvis" and not planet.hidden and data.raw["space-location"][HUB] then
 		spokes[#spokes + 1] = {
 			type = "space-connection",
 			name = "surfexp_gateway_link_hub_" .. name,
@@ -106,7 +122,7 @@ end
 if #spokes > 0 then data:extend(spokes) end
 
 local sprites = data.raw["utility-sprites"] and data.raw["utility-sprites"].default
-if not sprites then return end
+if not sprites or moon then return end
 
 sprites.starmap_star = {
 	type = "sprite",

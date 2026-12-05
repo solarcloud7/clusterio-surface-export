@@ -22,14 +22,19 @@ client synchronization. `-Upload` changes the configured mod pack and restarts
 hosts; schedule this as a deployment, not a compile-only check. Inspect its
 `-ModPack` argument if the installation does not use the development pack.
 
-The mod defines one Gateway, `surfexp_gateway_hub`, at the centre of the star map.
+The mod defines one Gateway, `surfexp_gateway_hub`. With the startup setting
+`surfexp-ring-layout` on (the default) it sits at the centre of the star map.
 Every visible planet, including modded planets, has a straight 15,001 km route
 (`surfexp_gateway_link_hub_<planet>`, `surfexp_gateway_link_hub` for Nauvis) to it,
 so a platform at any server's planet can reach the Gateway. Outer locations such as
-the Shattered Planet keep only their existing routes. The startup setting
-`surfexp-ring-layout` (on by default) places the planets evenly on a ring around
-the Gateway, with a radius that grows with the planet count; moons keep their
-offset from their planet.
+the Shattered Planet keep only their existing routes. The planets sit evenly on a
+ring around the Gateway, with a radius that grows with the planet count; moons keep
+their offset from their planet.
+
+With the setting off, the Gateway is a moon of Nauvis: it orbits Nauvis, its only
+route is `surfexp_gateway_link_hub` from Nauvis, every planet keeps its original
+position and the sun is shown. A server on which Nauvis is locked has no path to
+the Gateway in that layout.
 
 ## Publish to the Mod Portal
 

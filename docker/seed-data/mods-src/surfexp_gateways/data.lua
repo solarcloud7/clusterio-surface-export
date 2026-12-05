@@ -35,6 +35,16 @@ connections[#connections + 1] = {
 data:extend(locations)
 data:extend(connections)
 
+data:extend({
+	{
+		type = "sprite",
+		name = "surfexp-teleport",
+		filename = "__surfexp_gateways__/graphics/icons/teleport.png",
+		size = 64,
+		flags = {"gui-icon"},
+	},
+})
+
 local lab_select = function(color)
 	return {
 		border_color = color,

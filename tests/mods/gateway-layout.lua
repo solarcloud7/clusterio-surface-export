@@ -14,16 +14,25 @@ assert(ring_setting.type == "bool-setting" and ring_setting.setting_type == "sta
 assert(#setting_names == 2, "only the boarding and ring layout settings exist")
 
 local function load_layout()
-  local locations, connections = {}, {}
+  local locations, connections, sprites = {}, {}, {}
   settings = nil
   data = {extend = function(_, list)
     for _, prototype in ipairs(list) do
       if prototype.type == "space-location" then locations[prototype.name] = prototype end
       if prototype.type == "space-connection" then connections[prototype.name] = prototype end
+      if prototype.type == "sprite" then sprites[prototype.name] = prototype end
     end
   end}
   dofile(root .. "data.lua")
-  return locations, connections
+  return locations, connections, sprites
+end
+
+do
+  local _, _, sprites = load_layout()
+  local teleport = assert(sprites["surfexp-teleport"], "the teleport button's icon is a sprite of its own")
+  assert(teleport.size == 64, "the teleport icon is 64 pixels square")
+  local file = assert(io.open(root .. teleport.filename:gsub("__surfexp_gateways__/", ""), "rb"), "teleport icon artwork")
+  file:close()
 end
 
 do
@@ -90,7 +99,7 @@ print("backdrop: PASS (the Gateway drawn under parked platforms)")
 
 do
   local original = {type = "sprite", filename = "__core__/graphics/icons/starmap-star.png", size = 512}
-  settings = nil
+  settings = {startup = {["surfexp-ring-layout"] = {value = true}}}
   data = {raw = {["utility-sprites"] = {default = {starmap_star = original}}}}
   dofile(root .. "data-final-fixes.lua")
   local star = data.raw["utility-sprites"].default.starmap_star
@@ -120,6 +129,7 @@ local function final_stage(ring_on)
       ["shattered-planet"] = {type = "space-location", name = "shattered-planet", distance = 70, orientation = 0.3},
     },
     ["space-connection"] = {surfexp_gateway_link_hub = {type = "space-connection", name = "surfexp_gateway_link_hub", from = "nauvis", to = "surfexp_gateway_hub", length = 15001}},
+    ["utility-sprites"] = {default = {starmap_star = {type = "sprite", filename = "__core__/graphics/icons/starmap-star.png", size = 512}}},
   }
   settings = {startup = {["surfexp-ring-layout"] = {value = ring_on}}}
   data = {raw = raw, extend = function(_, list) for _, p in ipairs(list) do raw[p.type] = raw[p.type] or {} raw[p.type][p.name] = p end end}
@@ -170,7 +180,24 @@ end
 
 do
   local raw = final_stage(false)
-  assert(raw.planet.vulcanus.distance == 10 and raw.planet.vulcanus.orientation == 0.1, "ring off keeps the original positions")
-  assert(raw["space-connection"].surfexp_gateway_link_hub_fulgora, "spokes exist with the ring off")
-  print("ring off: PASS (original positions, spokes still present)")
+  local hub = raw["space-location"].surfexp_gateway_hub
+  local nx, ny = position(raw.planet.nauvis)
+  assert(raw.planet.vulcanus.distance == 10 and raw.planet.vulcanus.orientation == 0.1 and raw.planet.nauvis.distance == 15, "the moon layout keeps the original positions")
+  assert(math.abs(hub.origin[1] - nx) < 1e-9 and math.abs(hub.origin[2] - ny) < 1e-9, "the Gateway orbits Nauvis")
+  assert(hub.distance == 2 and hub.orientation == 0.625 and hub.label_orientation == 0.625, "the Gateway sits beside Nauvis")
+  assert(hub.magnitude < raw.planet.nauvis.magnitude, "the Gateway is drawn smaller than Nauvis")
+  assert(raw["utility-sprites"].default.starmap_star.filename == "__core__/graphics/icons/starmap-star.png", "the sun stays visible")
+  local routes = 0
+  for name, connection in pairs(raw["space-connection"]) do
+    if connection.to == "surfexp_gateway_hub" or connection.from == "surfexp_gateway_hub" then
+      routes = routes + 1
+      assert(name == "surfexp_gateway_link_hub" and connection.from == "nauvis" and connection.shape == "line", name .. ": the Gateway is reached from Nauvis only")
+    end
+  end
+  assert(routes == 1, "the moon has one route")
+  local wheel = final_stage(true)
+  local centre = wheel["space-location"].surfexp_gateway_hub
+  assert(centre.origin == nil and centre.distance == 0 and centre.magnitude == nil, "with the ring on the Gateway stays at the centre, unchanged")
+  assert(wheel["utility-sprites"].default.starmap_star.filename:find("starmap-clear.png", 1, true), "with the ring on the sun is blacked out")
+  print("moon: PASS (ring off: the Gateway orbits Nauvis with one route from it, planets keep their positions, the sun stays)")
 end
