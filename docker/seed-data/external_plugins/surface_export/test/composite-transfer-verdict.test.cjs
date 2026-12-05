@@ -150,6 +150,9 @@ function makeTransferHarness() {
 		},
 		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
 		removePendingTransfer: noop,
+		persistPendingTransfer: noop,
+		persistPendingTransfers: async () => {},
+		platformTree: { resolveInstanceName: id => (id === 1 ? "source" : "dest") },
 		controller: { sendTo: async () => ({ success: true }) },
 	};
 	const orch = new TransferOrchestrator(plugin, require(path.join(distNode, "messages.js")));

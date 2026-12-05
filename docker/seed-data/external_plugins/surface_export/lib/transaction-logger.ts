@@ -324,6 +324,7 @@ export class TransactionLogger {
 			...snapshotAvailability(storedExport?.exportData),
 			snapshotTimestamp: storedExport?.timestamp ?? null,
 			platformName: info.platformName,
+			...(info.platformUid ? { platformUid: info.platformUid } : {}),
 			sourceInstanceId: info.sourceInstanceId,
 			sourceInstanceName: info.sourceInstanceName,
 			targetInstanceId: info.targetInstanceId,

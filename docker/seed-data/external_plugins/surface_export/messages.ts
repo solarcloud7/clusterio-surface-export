@@ -346,6 +346,29 @@ export class AbandonPlatformResolutionRequest {
 	static Response = ResolvePlatformLineageRequest.Response;
 }
 
+export class ReleaseTransferSourceRequest {
+	declare ["constructor"]: typeof ReleaseTransferSourceRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static permission = PERMISSIONS.RECOVERY_RESOLVE;
+	static jsonSchema: JsonSchema = {
+		type: "object",
+		properties: { transferId: { type: "string", minLength: 1 }, platformUid: { type: ["string", "null"], minLength: 1 } },
+		required: ["transferId"], additionalProperties: false,
+	};
+	transferId: string;
+	platformUid: string | null;
+	constructor(json: { transferId: string; platformUid?: string | null }) { this.transferId = json.transferId; this.platformUid = json.platformUid ?? null; }
+	static fromJSON(json: { transferId: string; platformUid?: string | null }) { return new ReleaseTransferSourceRequest(json); }
+	toJSON() { return { transferId: this.transferId, platformUid: this.platformUid }; }
+	static Response = {
+		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, message: { type: "string" } }, required: ["success"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as SimpleResponse & { message?: string }; },
+	};
+}
+
 export class ApplyLineageResolutionRequest {
 	declare ["constructor"]: typeof ApplyLineageResolutionRequest;
 	static plugin = PLUGIN_NAME;
@@ -1956,6 +1979,9 @@ export interface PendingTransferIntent {
 	lineage?: string | null;
 	lineageGeneration?: number | null;
 	rollbackPending?: boolean;
+	sourcePlatformUid?: string;
+	destinationCopy?: "pending" | "discarded" | "released";
+	discardAttempts?: number;
 }
 
 export interface IControllerPlugin {

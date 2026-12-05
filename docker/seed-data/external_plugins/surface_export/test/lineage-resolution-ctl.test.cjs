@@ -57,3 +57,17 @@ test("abandon-resolution sends the request ID and fails loudly unless the resolu
 	await assert.rejects(invoke(command, { requestId }, { success: false, requestId, status: "in_progress", step: "deleted",
 		error: "This resolution has already deleted or committed a copy" }), /already deleted or committed/);
 });
+
+test("release-transfer-source sends the transfer and the optional source identity and fails loudly while the source stays locked", async () => {
+	const command = find("release-transfer-source");
+	assert.match(command.definition[0], /^release-transfer-source <transferId> \[platformUid\]$/);
+	assert.equal(messages.ReleaseTransferSourceRequest.permission, messages.PERMISSIONS.RECOVERY_RESOLVE);
+	let { sent, printed } = await invoke(command, { transferId: "1:job" }, { success: true, message: "The destination copy was discarded and the source released" });
+	assert.ok(sent[0].message instanceof messages.ReleaseTransferSourceRequest);
+	assert.equal(sent[0].target, "controller");
+	assert.deepEqual(sent[0].message.toJSON(), { transferId: "1:job", platformUid: null }, "a retry without an identity became a release");
+	assert.equal(JSON.parse(printed[0]).success, true);
+	({ sent } = await invoke(command, { transferId: "1:job", platformUid: "boot:15" }, { success: true }));
+	assert.deepEqual(sent[0].message.toJSON(), { transferId: "1:job", platformUid: "boot:15" });
+	await assert.rejects(invoke(command, { transferId: "1:job" }, { success: false, error: "Discard not confirmed; the source stays locked" }), /stays locked/);
+});

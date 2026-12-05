@@ -276,6 +276,8 @@ export class ControllerPlugin {
 		this.c.handle(messages.ListLineageConflictsRequest, this.handleListLineageConflictsRequest.bind(this));
 		this.c.handle(messages.ResolvePlatformLineageRequest, this.handleResolvePlatformLineageRequest.bind(this));
 		this.c.handle(messages.AbandonPlatformResolutionRequest, this.handleAbandonPlatformResolutionRequest.bind(this));
+		this.c.handle(messages.ReleaseTransferSourceRequest, (request: messages.ReleaseTransferSourceRequest) =>
+			this.orchestrator.releaseUndiscardedSource(request.transferId, request.platformUid));
 		this.c.handle(messages.GetInstanceRosterRequest, this.handleGetInstanceRosterRequest.bind(this));
 
 		this.clusterPause = new ClusterPauseParticipant(this, this.logger);

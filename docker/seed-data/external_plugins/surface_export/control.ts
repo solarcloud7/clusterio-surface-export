@@ -82,6 +82,23 @@ surfaceExportCommands.add(new Command({
 }));
 
 surfaceExportCommands.add(new Command({
+	definition: ["release-transfer-source <transferId> [platformUid]",
+		"Retry the destination discard of a failed transfer whose copy may remain there; the source unlocks only on a confirmed discard. "
+			+ "With the source platformUid from list-transfers, the source is released even when the discard stays unconfirmed",
+		(yargs: YargsLike) => {
+			yargs.positional("transferId", { type: "string", describe: "Transfer ID shown by list-transfers" });
+			yargs.positional("platformUid", { type: "string", describe: "Source platform identity (platformUid) of that transfer" });
+		}],
+	handler: async (args: { transferId: string; platformUid?: string }, control: ControlLike) => {
+		const response = await control.sendTo("controller", new messages.ReleaseTransferSourceRequest({
+			transferId: args.transferId, platformUid: args.platformUid ?? null,
+		})) as ReturnType<typeof messages.ReleaseTransferSourceRequest.Response.fromJSON>;
+		if (!response.success) throw new Error(response.error || "The source stays locked");
+		control.output.result(response, () => console.log(JSON.stringify(response)));
+	},
+}));
+
+surfaceExportCommands.add(new Command({
 	definition: ["list", "List stored platform exports"],
 	handler: async function(_args: Record<string, unknown>, control: ControlLike) {
 		const entries = await control.sendTo("controller", new messages.ListExportsRequest()) as messages.StoredExportSummaryModel[];

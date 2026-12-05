@@ -211,6 +211,7 @@ export const plugin = {
 		messages.AbandonPlatformResolutionRequest,
 		messages.LineageCandidatesRequest,
 		messages.ApplyLineageResolutionRequest,
+		messages.ReleaseTransferSourceRequest,
 		messages.GetInstanceRosterRequest,
 		messages.AnnouncePlayerTravelRequest,
 		messages.RouteAlertEvent,
