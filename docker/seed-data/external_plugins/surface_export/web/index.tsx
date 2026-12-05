@@ -28,6 +28,7 @@ const {
 	PERMISSIONS,
 	GetPlatformTreeRequest,
 	GetGatewaysRequest,
+	SetGatewayLinkRequest,
 	GetStoredExportRequest,
 	ImportUploadedExportRequest,
 	ExportPlatformForDownloadRequest,
@@ -484,6 +485,10 @@ export class WebPlugin {
 
 	async getPortals() {
 		return this.link.send(new GetGatewaysRequest()) as Promise<messageDefs.PortalListingResponse>;
+	}
+
+	async setGatewayLinks(payload: { link: messageDefs.GatewayLinkPair[]; unlink: messageDefs.GatewayLinkPair[] }) {
+		return this.link.send(new SetGatewayLinkRequest(payload)) as Promise<messageDefs.SimpleResponse>;
 	}
 
 	async getStoredExport(exportId: string) {
