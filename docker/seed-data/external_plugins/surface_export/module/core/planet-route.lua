@@ -48,8 +48,14 @@ function PlanetRoute.on_no_path(platform)
 	local schedule = platform.get_schedule()
 	if not schedule then return false end
 	local index = schedule.current
-	local planet, target, reason = PlanetRoute.resolve(platform.force, schedule.get_record{schedule_index = index})
-	if not planet then return false end
+	local record = schedule.get_record{schedule_index = index}
+	local planet, target, reason = PlanetRoute.resolve(platform.force, record)
+	if not planet then
+		local here = type(record) == "table" and not record.temporary and record.station
+		if not (here and game.planets[here]) or platform.force.is_space_location_unlocked(here) then return false end
+		unreachable(platform, here, "it is not researched on this server")
+		return true
+	end
 	if not target then
 		unreachable(platform, planet, reason)
 		return true

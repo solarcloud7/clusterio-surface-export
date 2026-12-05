@@ -214,5 +214,23 @@
 		"tests": [
 			"tests/lua/import-setup-cleanup.lua"
 		]
+	},
+	{
+		"name": "a planet on this server that is unlocked raises no alert",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not (here and game.planets[here]) or platform.force.is_space_location_unlocked(here) then return false end",
+		"replace": "if not (here and game.planets[here]) then return false end",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a locked planet on this server is explained",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\t\tunreachable(platform, here, \"it is not researched on this server\")\n\t\treturn true\n",
+		"replace": "\t\treturn false\n",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
 	}
 ]

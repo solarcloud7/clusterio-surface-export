@@ -45,8 +45,8 @@ local function configure(beta_online, extra)
 end
 configure(true)
 
-local hub_unlocked = true
-local force = {name = "player", index = 1, is_space_location_unlocked = function(name) return name ~= HUB or hub_unlocked end, platforms = {}}
+local hub_unlocked, locked_here = true, {}
+local force = {name = "player", index = 1, is_space_location_unlocked = function(name) return not locked_here[name] and (name ~= HUB or hub_unlocked) end, platforms = {}}
 env.game.forces = {force}
 local function platform(location, stations, current, state)
 	local p = {valid = true, name = "Hauler", index = 1, paused = false, state = state or states.no_path, space_location = location and {name = location}, force = force}
@@ -122,6 +122,12 @@ hub_unlocked = false
 local no_gateway = platform("nauvis", {"vulcanus"}, 1)
 assert(Route.on_no_path(no_gateway) == true and #no_gateway.records == 1 and alerts[3].reason[5] == "the Gateway is not available on this server")
 hub_unlocked = true
+local local_stop = platform(HUB, {"nauvis"}, 1)
+assert(Route.on_no_path(local_stop) == false and #alerts == 3, "no path to an unlocked planet on this server is not this route's to explain")
+locked_here.nauvis = true
+assert(Route.on_no_path(local_stop) == true and #local_stop.records == 1 and alerts[4].icon == "nauvis" and alerts[4].reason[5] == "it is not researched on this server",
+	"a planet this server has but has not unlocked is explained")
+locked_here.nauvis = nil
 print("PASS no path to another server's planet detours through the Gateway; unresearched, offline and no Gateway stay put with a reason")
 
 local calls = {}
