@@ -1,3 +1,13 @@
+# requires: Docker; -OutputDirectory and -PackageDirectory under ci-artifacts; -RestartController and -RestartHosts only
+#           from the checkout that runs the development cluster
+# produces: the surface_export plugin (or -Plugin cluster_pause) built, linted or tested in a throwaway node:24-bookworm-slim
+#           container under this checkout's workflow lock, with npm ci into a dependency volume (se_plugin_build_nm, or
+#           one per linked worktree) whenever package-lock.json changed, and -Fresh deleting that volume first; output in
+#           -OutputDirectory, or else in the plugin's dist/, which is the live plugin mount; -RestartController restarts
+#           the controller container; -RestartHosts stops every running instance on hosts 1 and 2, then restarts both
+#           host containers
+# does not: install packages into the plugin mount, change package-lock.json (it fails when the lock changes during the
+#           build), restart anything for an -OutputDirectory build, or run the repository tool tests under tests/
 param(
     [ValidateSet('all', 'node', 'web', 'lint', 'test', 'smoke')][string]$Target = 'all',
     [switch]$Fresh,

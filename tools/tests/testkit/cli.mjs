@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: a subcommand (check, inspect, probe, blackbox, log, api, mutation, coverage or client) and its arguments; inspect, probe, log without --from-file, check --live and coverage --live need the running development cluster; mutation --lua needs Docker and committed sources; mutation --file needs Docker and the repository's main working tree with nothing uncommitted; client needs Docker and the testkit client image's requirements
+// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
+// does not: prove that a field present in an export payload survives restoration, show skipped anchor checks as passed (check without --live still exits 0 with them skipped), or choose between several matching debug dumps without --newest
 import { readFileSync } from "node:fs";
 import { testkit } from "./index.mjs";
 import { probeProperty } from "./live-probe.mjs";

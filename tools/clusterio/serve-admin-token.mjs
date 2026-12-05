@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// requires: Docker and the running surface-export-controller container whose /clusterio/tokens/config-control.json holds a controller token; optional --origin (default http://localhost:8080) and --timeout in seconds (default 60, at most 600)
+// produces: a single-use http://127.0.0.1:<port>/<nonce> URL on stdout that answers one GET with the token, with CORS for the origin, then exits 0; exit 3 when nobody fetches it before the timeout
+// does not: print the token, serve it twice or on a non-loopback address, or check that the token is accepted
 
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";

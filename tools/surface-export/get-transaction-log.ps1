@@ -1,4 +1,10 @@
 #!/usr/bin/env pwsh
+# requires: Docker and the surface-export-controller container holding the transaction-log store named in
+#           tools/shared/cluster-paths.json
+# produces: one transfer's information and event timeline (metrics, payload, phase timing, import counts and errors) for
+#           -TransferId, by default the latest stored transfer; for an unknown id, the stored ids and exit 1
+# does not: tell an unreadable store from an empty one (both report no logs and exit 0), change the store, or turn the
+#           import tick span into elapsed time
 
 param(
     [Parameter(Mandatory=$false)]

@@ -193,6 +193,12 @@ export class LuaInterface {
 		return JSON.parse(raw.trim());
 	}
 
+	async routeTransferFailed(jobId: string, failure: string): Promise<import("../messages.js").SimpleResponse> {
+		const args = [jobId, failure].map(value => `"${escapeString(value)}"`).join(", ");
+		const raw = await this.host.sendRcon(`/sc rcon.print(helpers.table_to_json(remote.call("surface_export", "route_transfer_failed", ${args})))`);
+		return JSON.parse(raw.trim());
+	}
+
 	async announcePlayerTravel(request: { playerName: string; sourceName: string; targetName: string }): Promise<import("../messages.js").SimpleResponse> {
 		const args = [request.playerName, request.sourceName, request.targetName].map(value => `"${escapeString(value)}"`).join(", ");
 		const raw = await this.host.sendRcon(`/sc rcon.print(helpers.table_to_json(remote.call("surface_export", "announce_player_travel", ${args})))`);

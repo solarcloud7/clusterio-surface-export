@@ -179,6 +179,9 @@ assert(arrival == false and #routed.records == 1 and routed.records[1].station =
 	"a manual or older transfer without a reached portal keeps the legacy strip")
 routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", {current = 1, records = records("vulcanus", "surfexp_gateway_3", "nauvis")}, "surfexp_gateway_9")
 assert(arrival == false and #routed.records == 2 and routed.records[1].station == "vulcanus", "a reached portal that is not a location here is ignored")
+routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", {current = 1, records = records("surfexp_gateway_5", "nauvis")}, "surfexp_gateway_5")
+assert(arrival == false and #routed.records == 1 and routed.records[1].station == "nauvis",
+	"a reached gateway that is not a coloured portal here is not an arrival, even as the current stop")
 local lone = {current = 1, records = records("surfexp_gateway_3")}
 routed, arrival = Gateway.route_schedule("surfexp_gateway_hub", lone, "surfexp_gateway_2")
 assert(arrival == false and routed == lone, "a gateway-only schedule is kept")
@@ -234,6 +237,15 @@ held_platform.scheduled_for_deletion = 5000
 RouteAlerts.refresh()
 assert(next(alert_env.storage.surface_export_route_alerts) == nil, "a platform scheduled for deletion no longer holds an alert")
 held_platform.scheduled_for_deletion = 0
+held_platform.paused, held_platform.state = true, states.paused
+RouteAlerts.raise(held_platform, "stopped", "vulcanus", "the transfer stopped")
+assert(RouteAlerts.icon(held_platform, "stopped") == "vulcanus" and RouteAlerts.icon(held_platform, "held") == nil
+	and RouteAlerts.held_icon(held_platform) == nil and RouteAlerts.kind(held_platform) == "stopped", "a stopped transfer's alert is not a hold")
+RouteAlerts.refresh()
+assert(RouteAlerts.icon(held_platform, "stopped") == "vulcanus", "a stopped transfer's alert stays while the platform is paused")
+held_platform.paused = false
+RouteAlerts.refresh()
+assert(next(alert_env.storage.surface_export_route_alerts) == nil, "a stopped transfer's alert clears once the platform moves again")
 print("PASS route holds raise map alerts on the hub, refresh while they apply and clear when the platform moves")
 
 local sent = {}

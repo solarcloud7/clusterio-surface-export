@@ -332,6 +332,7 @@ function GatewayTransferGui.start_transfer(platform, force_name, gateway_name, t
 	local result = GatewayGuard.guard_and_transfer(guard)
 	if result.started then
 		PassengerTransit.assign_job(parked, job_id)
+		result.job_id = job_id
 	else
 		PassengerTransit.return_parked(parked)
 	end

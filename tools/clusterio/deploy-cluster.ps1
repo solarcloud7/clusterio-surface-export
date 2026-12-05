@@ -297,6 +297,7 @@ while ($true) {
     }
     Start-Sleep -Seconds $pollS
 }
+foreach ($container in $expectedHostContainers) { Wait-BootRaceGuard -Container $container | Out-Null }
 
 Write-Host "Expecting one running instance on each seeded host: $($expectedHosts -join ', ')" -ForegroundColor Cyan
 $instanceTimeout = 300
@@ -370,16 +371,12 @@ if ($instancesDone) {
 
 Write-Host ""
 Write-Host "Verifying the save-patched module VERSION on every seeded instance..." -ForegroundColor Cyan
-$versionProbe = Get-ModuleDeploymentProbe
 foreach ($h in $expectedHosts) {
     $probeInstance = $byHost[$h].Name
-    $probe = docker exec surface-export-controller npx clusterioctl --config /clusterio/tokens/config-control.json `
-        --log-level error instance send-rcon $byHost[$h].Id $versionProbe 2>&1
-    $probeText = ($probe | Out-String).Trim()
+    $probeText = Read-ModuleDeploymentWhenReady -InstanceId $byHost[$h].Id -InstanceName $probeInstance
     $reported = Get-ModuleDeploymentResponse $probeText
-    if ($LASTEXITCODE -ne 0 -or $probeText -match 'plugin-missing' -or
-        -not $reported) {
-        throw "surface_export interface is NOT loaded on ${probeInstance} (exit $LASTEXITCODE): $probeText"
+    if ($probeText -match 'plugin-missing' -or -not $reported) {
+        throw "surface_export interface is NOT loaded on ${probeInstance}: $probeText"
     }
     if (Test-ModuleDeploymentResponse -Output $probeText -Version $NewVersion -BuildId $ModuleBuildId) {
         Write-Host "  OK - $probeInstance runs module version $($reported.version), build $($reported.buildId)" -ForegroundColor Green

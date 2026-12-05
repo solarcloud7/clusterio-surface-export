@@ -574,11 +574,22 @@ export class InstancePlugin {
 			}
 		}
 
+		const refusal = transferResponse.error || "the controller gave no reason";
+		await this.reportRouteTransferFailure(exportId, refusal);
 		if (transferResponse.safeToUnlockSource !== true) return;
 		try {
-			await this.lua.printToGame(`Platform '${platformName}' aborted transfer: ${String(transferResponse.error)}`, "{1, 0.3, 0.3}");
+			await this.lua.printToGame(`Platform '${platformName}' aborted transfer: ${refusal}`, "{1, 0.3, 0.3}");
 		} catch (printErr: unknown) {
 			this.logger.warn(`Could not print the transfer refusal in game: ${getErrorMessage(printErr)}`);
+		}
+	}
+
+	private async reportRouteTransferFailure(jobId: string, failure: string) {
+		try {
+			const result = await this.lua.routeTransferFailed(jobId, failure);
+			if (result?.success === false) this.logger.warn(`The planet route refused the failure of transfer ${jobId}: ${result.error ?? "no reason"}`);
+		} catch (err: unknown) {
+			this.logger.warn(`Could not hand the failure of transfer ${jobId} to the planet route: ${getErrorMessage(err)}`);
 		}
 	}
 
@@ -1156,8 +1167,10 @@ export class InstancePlugin {
 			return { state: "unknown/offline", transferId: request.transferId, error: getErrorMessage(err) };
 		}
 	}
-	async handleTransferStatusUpdate(request: { message: string; color?: string }) {
+	async handleTransferStatusUpdate(request: { transferId?: string; message: string; color?: string | null }) {
 		this.logger.info(`Transfer status: ${request.message}`);
+		const identity = parseCanonicalTransferId(request.transferId);
+		if (identity?.sourceInstanceId === this.i.id) await this.reportRouteTransferFailure(identity.sourceJobId, String(request.message ?? ""));
 
 		try {
 			const colorMap: Record<string, string> = {

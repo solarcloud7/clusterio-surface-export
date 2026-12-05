@@ -26,14 +26,15 @@ local CommunityLinks = require("modules/surface_export/interfaces/gui/community-
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 local PassengerArrival = require("modules/surface_export/core/passenger-arrival")
 
-local function refresh_player(event, use_default)
+local function refresh_player(event, use_default, warn)
 	local player = game.get_player(event.player_index)
 	if not player then return end
 	if not PassengerTransit.owns(player) then PlanetPolicy.ensure_player(player, use_default) end
-	InstancePanel.refresh_button(player)
-	DebugControls.refresh(player)
-	GatewayPortal.refresh(player)
-	CommunityLinks.refresh(player)
+	warn = warn or GameUtils.pcall_warn
+	warn("[Surface Export] instance panel button refresh", function() InstancePanel.refresh_button(player) end)
+	warn("[Surface Export] debug controls refresh", function() DebugControls.refresh(player) end)
+	warn("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
+	warn("[Community] links refresh", function() CommunityLinks.refresh(player) end)
 end
 
 local SurfaceExportModule = {}
@@ -80,24 +81,29 @@ local e = defines.events
 
 SurfaceExportModule.events = {
 	[e.on_tick] = function()
-		GatewayTransferGui.on_tick()
-		for _, player in pairs(game.connected_players) do InstancePanel.refresh_position(player) end
+		GameUtils.pcall_warn_limited("[Gateway] transfer dialog tick", GatewayTransferGui.on_tick)
+		for _, player in pairs(game.connected_players) do
+			GameUtils.pcall_warn_limited("[Surface Export] instance panel position", function() InstancePanel.refresh_position(player) end)
+		end
 		if game.tick % 10 == 0 then
-			for _, player in pairs(game.connected_players) do InstancePanel.refresh(player) end
+			for _, player in pairs(game.connected_players) do
+				GameUtils.pcall_warn_limited("[Surface Export] instance panel refresh", function() InstancePanel.refresh(player) end)
+			end
 		end
 		if game.tick % 600 == 0 then
 			GameUtils.pcall_warn("[Gateway] route alert refresh", RouteAlerts.refresh)
 		end
 		if game.tick % 60 == 0 then
 			for player_index in pairs(storage.surface_export_pending_arrivals or {}) do
-				if game.get_player(player_index) then refresh_player{player_index = player_index}
+				if game.get_player(player_index) then refresh_player({player_index = player_index}, nil, GameUtils.pcall_warn_limited)
 				else storage.surface_export_pending_arrivals[player_index] = nil end
 			end
-			TeleportGui.flush_announcements()
+			GameUtils.pcall_warn_limited("[Teleport] arrival announcements", TeleportGui.flush_announcements)
 			GameUtils.pcall_warn("[Passenger] transit tick", PassengerTransit.on_tick)
 			GameUtils.pcall_warn("[Passenger] arrival tick", PassengerArrival.process_connected)
+			GameUtils.pcall_warn("[Gateway] planet route transfer watch", PlanetRoute.watch_transfers)
 			for _, player in pairs(game.connected_players) do
-				GatewayPortal.refresh(player)
+				GameUtils.pcall_warn_limited("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
 				ClusterRoute.refresh(player)
 			end
 		end
@@ -139,7 +145,9 @@ SurfaceExportModule.events = {
 	[e.on_player_clicked_gps_tag] = function(event)
 		local player = game.get_player(event.player_index)
 		if not player then return end
-		RouteAlerts.connect_from_gps(player, event.surface, TeleportGui.is_allowed, Gateway.find_target)
+		GameUtils.pcall_warn("[Gateway] route alert connect prompt", function()
+			RouteAlerts.connect_from_gps(player, event.surface, TeleportGui.is_allowed, Gateway.find_target)
+		end)
 	end,
 	[e.on_player_joined_game] = function(event)
 		local player = game.get_player(event.player_index)
@@ -148,7 +156,7 @@ SurfaceExportModule.events = {
 			GameUtils.pcall_warn("[Passenger] arrival on join", function() PassengerArrival.process(player, true) end)
 		end
 		refresh_player(event)
-		if player then GatewayTransferGui.offer(player) end
+		if player then GameUtils.pcall_warn("[Gateway] transfer dialog offer", function() GatewayTransferGui.offer(player) end) end
 		if player then GameUtils.pcall_warn("[Community] join notice", function() CommunityLinks.on_join(player) end) end
 		if player then GameUtils.pcall_warn("[SourceRecovery] quarantine notice", function() SourceRecovery.announce_pending(player) end) end
 	end,
@@ -168,10 +176,12 @@ SurfaceExportModule.events = {
 	[e.on_space_platform_changed_state] = function(event)
 		local platform = event.platform
 		if not (platform and platform.valid) then return end
-		GatewayTransferGui.platform_state_changed(platform)
+		GameUtils.pcall_warn("[Gateway] transfer dialog state", function() GatewayTransferGui.platform_state_changed(platform) end)
 		local platform_surface = platform.surface
 		for _, player in pairs(platform_surface and game.connected_players or {}) do
-			if player.physical_surface_index == platform_surface.index then GatewayPortal.refresh(player) end
+			if player.physical_surface_index == platform_surface.index then
+				GameUtils.pcall_warn("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
+			end
 		end
 
 		local sps = defines.space_platform_state

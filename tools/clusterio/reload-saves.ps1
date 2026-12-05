@@ -1,3 +1,11 @@
+# requires: the checkout that runs the development cluster, exactly two instances listed and both running, each with save
+#           patching and auto-start enabled, and the controller and both host containers
+# produces: a predeploy-<stamp> save on each instance and a world snapshot in ci-artifacts, the tracked file
+#           module/build-id.lua restamped, both instances stopped, the controller container restarted to serve the web
+#           bundle (Sync-ControllerWebBundle -Force), both host containers restarted, then a census and player comparison
+#           with the snapshot and a check that the new Lua build loaded
+# does not: delete or replace saves, run with any other number of running instances, or roll back after a failed check
+#           (it stops and keeps the backups)
 # Internal implementation for deploy.ps1 -KeepSaves. Never deletes or replaces saves.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../shared/cluster-utils.ps1"
@@ -62,10 +70,11 @@ foreach ($instance in $instances) {
 Sync-ControllerWebBundle -Force
 docker restart surface-export-host-1 surface-export-host-2 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Host restart failed; backups and existing saves are retained.' }
+foreach ($container in 'surface-export-host-1', 'surface-export-host-2') { Wait-BootRaceGuard -Container $container | Out-Null }
 node "$PSScriptRoot/../tests/cluster-readiness.mjs" --runtime --compare $evidence
 if ($LASTEXITCODE -ne 0) { throw "Preserving reload did not pass verification. Before-state: $evidence. Existing saves and backups are retained." }
 foreach ($instance in $instances) {
-    $loaded = Invoke-Control instance send-rcon $instance.Id (Get-ModuleDeploymentProbe)
+    $loaded = Read-ModuleDeploymentWhenReady -InstanceId $instance.Id -InstanceName $instance.Name
     if (-not (Test-ModuleDeploymentResponse $loaded $expectedVersion $moduleBuildId)) {
         throw "$($instance.Name): expected Lua build $moduleBuildId was not loaded. Existing saves and backups are retained."
     }
