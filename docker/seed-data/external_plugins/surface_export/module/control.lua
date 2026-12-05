@@ -101,6 +101,7 @@ SurfaceExportModule.events = {
 			GameUtils.pcall_warn_limited("[Teleport] arrival announcements", TeleportGui.flush_announcements)
 			GameUtils.pcall_warn("[Passenger] transit tick", PassengerTransit.on_tick)
 			GameUtils.pcall_warn("[Passenger] arrival tick", PassengerArrival.process_connected)
+			GameUtils.pcall_warn("[Gateway] planet route transfer watch", PlanetRoute.watch_transfers)
 			for _, player in pairs(game.connected_players) do
 				GameUtils.pcall_warn_limited("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
 				ClusterRoute.refresh(player)
