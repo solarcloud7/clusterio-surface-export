@@ -64,3 +64,14 @@ test("the VM desired state pins the gateway mod built from the current source", 
   assert.ok(existsSync(new URL(`../../${zip}`, import.meta.url)), `${zip} is missing`);
   assert.equal(desired.modPack.sha1.surfexp_gateways, createHash("sha1").update(read(zip)).digest("hex"), `vm.json sha1 does not match ${zip}`);
 });
+
+test("the VM desired state gives each server the planet list the Lua policy test applies, and no planet to two servers", () => {
+  const desired = JSON.parse(readFileSync(new URL("../../tools/clusterio/desired/vm.json", import.meta.url)));
+  const lists = Object.values(desired.instances).map(instance => instance["surface_export.planets"]);
+  assert.deepEqual(lists, ["nauvis,maraxsis", "vulcanus", "fulgora", "gleba,aquilo"], "tests/lua/planet-policy.lua DESIRED must match");
+  const names = lists.flatMap(list => list.split(","));
+  assert.equal(new Set(names).size, names.length, "a planet is listed by two servers");
+  for (const instance of Object.values(desired.instances)) {
+    for (const key of Object.keys(instance)) assert.ok(!["surface_export.default_planet", "surface_export.disabled_planets"].includes(key), `${key} is retired`);
+  }
+});

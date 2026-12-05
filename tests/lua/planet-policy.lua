@@ -101,3 +101,46 @@ assert(policy3.apply(listed({}, "nauvis", {"gleba"})).success)
 applied = env3.storage.surface_export_planet_policy
 assert(applied.disabled.gleba and not applied.disabled.fulgora, "an empty planets list uses the unavailable list")
 print("PASS planet policy rejection, research reconciliation, re-enable, player relocation and listed-planet decisions")
+
+local SPACE_AGE = {"nauvis", "vulcanus", "fulgora", "gleba", "aquilo", "maraxsis", "maraxsis-trench"}
+local function space_age()
+	local env4, policy4 = fixture()
+	for _, name in ipairs(SPACE_AGE) do
+		if not env4.game.planets[name] then
+			local surface = {valid = true, index = #SPACE_AGE + 10, name = name}
+			surface.find_non_colliding_position = function() return {1, 1} end
+			surface.request_to_generate_chunks = function() end
+			surface.force_generate_chunk_requests = function() end
+			env4.game.planets[name] = {name = name, surface = surface, prototype = {localised_name = name, hidden = name == "maraxsis-trench"}}
+			surface.planet = env4.game.planets[name]
+		end
+	end
+	return env4, policy4
+end
+local function available(env4)
+	local names = {}
+	for _, name in ipairs(SPACE_AGE) do
+		if not env4.storage.surface_export_planet_policy.disabled[name] and not env4.game.planets[name].prototype.hidden then names[#names + 1] = name end
+	end
+	return table.concat(names, ",")
+end
+local DESIRED = {{"nauvis", "maraxsis"}, {"vulcanus"}, {"fulgora"}, {"gleba", "aquilo"}}
+local offered = {}
+for _, list in ipairs(DESIRED) do
+	local env4, policy4 = space_age()
+	assert(policy4.apply(listed(list, list[1])).success)
+	local sorted = {}
+	for index, name in ipairs(list) do sorted[index] = name end
+	table.sort(sorted, function(a, b)
+		local position = {}
+		for index, name in ipairs(SPACE_AGE) do position[name] = index end
+		return position[a] < position[b]
+	end)
+	assert(available(env4) == table.concat(sorted, ","), "a desired list makes exactly its planets available: " .. available(env4))
+	assert(env4.storage.surface_export_planet_policy.default_planet == list[1])
+	for _, name in ipairs(list) do
+		assert(not offered[name], name .. " is offered by two desired servers")
+		offered[name] = true
+	end
+end
+print("PASS each desired server list makes exactly its planets available and no planet is on two servers")
