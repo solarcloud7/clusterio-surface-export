@@ -228,7 +228,11 @@ function Gateway.arrival_park(requested_park, gateway_target)
 		log(string.format("[Gateway] Ignoring gateway_target '%s' — not a gateway on this instance", tostring(gateway_target)))
 		gateway_target = nil
 	end
-	return requested_park or gateway_target
+	local park_target = requested_park or gateway_target
+	if park_target and park_target ~= Gateway.HUB and Gateway.is_gateway(park_target) then
+		park_target = Gateway.is_gateway(Gateway.HUB) and Gateway.HUB or nil
+	end
+	return park_target
 end
 
 function Gateway.route_schedule(park_target, schedule_payload, route_stop)

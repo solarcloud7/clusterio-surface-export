@@ -250,5 +250,23 @@
 		"tests": [
 			"tests/lua/gateway-dialog.lua"
 		]
+	},
+	{
+		"name": "a gateway location other than the Gateway arrives at the Gateway",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
+		"find": "\tif park_target and park_target ~= Gateway.HUB and Gateway.is_gateway(park_target) then",
+		"replace": "\tif false then",
+		"tests": [
+			"tests/lua/gateway-route.lua"
+		]
+	},
+	{
+		"name": "an arrival without a Gateway parks nowhere",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
+		"find": "\t\tpark_target = Gateway.is_gateway(Gateway.HUB) and Gateway.HUB or nil",
+		"replace": "\t\tpark_target = Gateway.HUB",
+		"tests": [
+			"tests/lua/gateway-route.lua"
+		]
 	}
 ]

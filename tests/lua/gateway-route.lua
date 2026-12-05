@@ -46,6 +46,13 @@ assert(Gateway.arrival_park(nil, "nauvis") == nil and Gateway.arrival_park(nil, 
 	"a gateway target that is not a gateway here is ignored")
 assert(Gateway.arrival_park(nil, nil) == nil)
 assert(Gateway.arrival_park("vulcanus", HUB) == "vulcanus", "an explicit park request wins")
+locations.surfexp_gateway_2 = {}
+assert(Gateway.arrival_park(nil, "surfexp_gateway_2") == HUB and Gateway.arrival_park("surfexp_gateway_2", nil) == HUB,
+	"a gateway location other than the Gateway, as gateway mod 0.7.11 still defines, arrives at the Gateway")
+local hub_location = locations[HUB]
+locations[HUB] = nil
+assert(Gateway.arrival_park(nil, "surfexp_gateway_2") == nil, "without a Gateway there is nowhere to arrive")
+locations[HUB], locations.surfexp_gateway_2 = hub_location, nil
 print("PASS an arrival parks at the Gateway and a transfer without a route stop drops its Gateway stops")
 
 env.storage.surface_export_config = nil
