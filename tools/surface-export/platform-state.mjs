@@ -163,6 +163,7 @@ export async function readPlatforms(cluster, { instance = null, platform = null 
 		const problems = [];
 		let rows = parseInstanceList(io.ctl("instance", "list"));
 		let unresolved = false;
+		if (rows.length === 0) { problems.push("the controller listed no instances"); unresolved = true; }
 		if (instance !== null) {
 			rows = rows.filter(row => row.name === instance || row.id === instance);
 			if (rows.length === 0) { problems.push(`instance ${instance} not found`); unresolved = true; }
@@ -223,27 +224,45 @@ function itemLabel(item) {
 	return `${item.name}${item.quality && item.quality !== "normal" ? `@${item.quality}` : ""} ${item.count}`;
 }
 
+const COLUMNS = ["instance", "tick", "index", "name", "surface", "state", "paused", "where", "deletion", "schedule", "lock", "hold", "route alert", "entities"];
+
+export function table(header, rows) {
+	const widths = header.map((title, column) => Math.max(title.length, ...rows.map(row => String(row[column]).length)));
+	const line = cells => cells.map((cell, column) => String(cell).padEnd(widths[column])).join(" | ").trimEnd();
+	return [line(header), widths.map(width => "-".repeat(width)).join("-+-"), ...rows.map(line)];
+}
+
+function scheduleLabel(schedule) {
+	if (schedule?.error) return `UNREADABLE (${schedule.error})`;
+	if (!schedule || schedule.records.length === 0) return "none";
+	return `@${schedule.current ?? "?"} ${schedule.records.map((r, i) => `${i + 1}.${r.temporary ? "~" : ""}${r.station ?? "?"}[${r.waitConditions}]`).join(" ")}`;
+}
+
+function platformRow(entry, p) {
+	const where = p.connection ? `${p.connection} ${p.distance === null ? "?" : Number(p.distance).toFixed(3)}` : p.location ?? "?";
+	const lock = p.lock ? [p.lock.kind ?? "plain", p.lock.phase, p.lock.jobId && `job ${p.lock.jobId}`, p.lock.unreadable && `unreadable ${p.lock.unreadable}`].filter(Boolean).join(" ") : "-";
+	const alert = p.routeAlert ? `${p.routeAlert.kind}: ${p.routeAlert.reason}${p.routeAlert.stale ? ` (stale, for ${p.routeAlert.platformName})` : ""}` : "-";
+	return [entry.name, entry.tick, p.index, p.name, p.surfaceIndex ?? "?", p.state, p.paused ? "yes" : "no", where,
+		p.scheduledForDeletion || "-", scheduleLabel(p.schedule), lock, p.destinationHold ?? "-", alert, p.cargoError ? "?" : p.entities];
+}
+
 export function formatReport(report) {
-	const lines = [];
+	const rows = [];
+	const notes = [];
+	const cargo = [];
 	for (const entry of report.instances) {
-		if (entry.observation !== "observed") { lines.push(`${entry.name}: UNAVAILABLE (${entry.reason})`); continue; }
-		if (entry.absent !== undefined) { lines.push(`${entry.name} (tick ${entry.tick}): platform ${entry.absent} absent`); continue; }
-		lines.push(`${entry.name} (tick ${entry.tick}): ${entry.platforms.length} platform${entry.platforms.length === 1 ? "" : "s"}`);
+		if (entry.observation !== "observed") { notes.push(`${entry.name}: UNAVAILABLE (${entry.reason})`); continue; }
+		if (entry.absent !== undefined) { notes.push(`${entry.name} (tick ${entry.tick}): platform ${entry.absent} absent`); continue; }
+		if (entry.platforms.length === 0) notes.push(`${entry.name} (tick ${entry.tick}): no platforms`);
 		for (const p of entry.platforms) {
-			const where = p.connection ? `on ${p.connection} at ${p.distance === null ? "?" : Number(p.distance).toFixed(3)}` : `at ${p.location ?? "?"}`;
-			const flags = [p.paused ? "paused" : null, p.scheduledForDeletion ? `deletion scheduled at ${p.scheduledForDeletion}` : null].filter(Boolean);
-			lines.push(`  #${p.index} ${JSON.stringify(p.name)} surface ${p.surfaceIndex ?? "?"}: ${p.state}, ${where}${flags.length ? `, ${flags.join(", ")}` : ""}`);
-			if (p.schedule?.error) lines.push(`    schedule: UNREADABLE (${p.schedule.error})`);
-			else if (!p.schedule || p.schedule.records.length === 0) lines.push("    schedule: none");
-			else lines.push(`    schedule (current ${p.schedule.current ?? "?"}): ${p.schedule.records.map((r, i) => `${i + 1}.${r.temporary ? "~" : ""}${r.station ?? "?"}[${r.waitConditions}]`).join(" ")}`);
-			const lock = p.lock ? `${p.lock.kind ?? "plain"}${p.lock.phase ? ` ${p.lock.phase}` : ""}${p.lock.jobId ? ` job ${p.lock.jobId}` : ""}${p.lock.unreadable ? ` unreadable ${p.lock.unreadable}` : ""}` : "none";
-			const alert = p.routeAlert ? `${p.routeAlert.kind} ${p.routeAlert.reason}${p.routeAlert.stale ? ` (stale: recorded for ${p.routeAlert.platformName})` : ""}` : "none";
-			lines.push(`    lock: ${lock} | destination hold: ${p.destinationHold ?? "none"} | route alert: ${alert}`);
-			if (p.cargoError) lines.push(`    cargo: UNREADABLE (${p.cargoError})`);
-			else lines.push(`    entities ${p.entities}; items: ${p.items.length ? p.items.map(itemLabel).join(", ") : "none"}`);
+			rows.push(platformRow(entry, p));
+			const items = p.cargoError ? `UNREADABLE (${p.cargoError})` : p.items.length ? p.items.map(itemLabel).join(", ") : "none";
+			cargo.push(`  ${entry.name} #${p.index} ${p.name}: ${items}`);
 		}
 	}
-	if (report.instances.length === 0 && report.problems.length === 0) lines.push("no instances");
+	const lines = rows.length ? table(COLUMNS, rows) : [];
+	if (cargo.length) lines.push("", "items across entity inventories:", ...cargo);
+	if (notes.length) lines.push(...(lines.length ? [""] : []), ...notes);
 	for (const problem of report.problems) lines.push(`PROBLEM: ${problem}`);
 	return `${lines.join("\n")}\n`;
 }

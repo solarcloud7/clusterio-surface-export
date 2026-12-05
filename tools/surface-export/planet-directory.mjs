@@ -175,7 +175,9 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 	return run(cluster, async io => {
 		const problems = [];
 		const instances = [];
-		for (const row of parseInstanceList(io.ctl("instance", "list"))) {
+		const rows = parseInstanceList(io.ctl("instance", "list"));
+		if (rows.length === 0) problems.push("the controller listed no instances");
+		for (const row of rows) {
 			const entry = { name: row.name, id: row.id ?? null, status: row.status || "unknown", config: null, settings: null, loadPlugin: null, game: null };
 			instances.push(entry);
 			try {

@@ -151,6 +151,12 @@ test("a stopped instance, a failing game and an unreadable configuration exit 1 
 	assert.match(unreadable.out, /PROBLEM: Other: configuration unreadable: permission denied/);
 });
 
+test("an empty instance list is a failure, not an empty success", async () => {
+	const result = await runMain([], { list: "", configs: {}, games: {} });
+	assert.equal(result.code, 1);
+	assert.match(result.out, /PROBLEM: the controller listed no instances/);
+});
+
 test("a Gateway directory distinguishes no directory, an empty one and a target without planets", async () => {
 	const games = { ...GOOD.games,
 		Home: game(GOOD.games.Home.policy, { directory: [{ instance_name: "Other", instance_id: 2, online: false, has_planets: false }] }),

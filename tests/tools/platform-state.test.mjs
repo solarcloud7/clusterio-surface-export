@@ -99,7 +99,21 @@ test("a full read reports every running platform with state name, lock, hold, al
 	assert.deepEqual(report.instances.find(entry => entry.name === "Beta").platforms, []);
 	assert.ok(calls.some(call => call[0] === "lua" && call[2] === cargoLua(4, 9)), "cargo is counted by integer index and surface");
 	assert.ok(!calls.some(call => call[0] === "lua" && call[1] === "Gamma"), "a stopped instance is not queried");
-	assert.match(formatReport(report), /#4 "ship" surface 9: on_the_path, on nauvis-vulcanus at 0\.250/);
+	const lines = formatReport(report).split("\n");
+	assert.match(lines[0], /^instance \| tick \| index \| name \| surface \| state +\| paused \| where +\| deletion \| schedule +\| lock +\| hold +\| route alert +\| entities$/);
+	assert.match(lines[1], /^-+-\+-/);
+	assert.match(lines[2], /^Alpha +\| 100 +\| 4 +\| ship \| 9 +\| on_the_path \| no +\| nauvis-vulcanus 0\.250 \| - +\| @1 1\.vulcanus\[2\] \| transfer pre_commit job job-7 \| 11:job-3 \| no_path: cannot reach vulcanus \| 3$/);
+	assert.ok(lines.includes("  Alpha #4 ship: iron-plate 5"));
+	assert.ok(lines.includes("Beta (tick 200): no platforms"));
+	assert.ok(lines.includes("Gamma: UNAVAILABLE (instance stopped)"));
+});
+
+test("an empty instance list is a failure, not an empty success", async () => {
+	const result = await runMain([], { list: "" });
+	assert.equal(result.code, 1);
+	assert.match(result.out, /PROBLEM: the controller listed no instances/);
+	const named = await runMain(["--platform", "ship"], { list: "" });
+	assert.doesNotMatch(named.out, /platform ship not found/);
 });
 
 test("a stopped instance makes the run fail rather than succeed empty", async () => {
@@ -145,7 +159,7 @@ test("Lua errors and transport failures are reported, never an empty success", a
 	const cargo = await runMain([], { list: "name | id | status\nAlpha | 11 | running\n",
 		platforms: { Alpha: { success: true, tick: 1, states: STATES, platforms: [platform()] } }, cargo: { Alpha: { success: false, error: "platform 4 on surface 9 is gone" } } });
 	assert.equal(cargo.code, 1);
-	assert.match(cargo.out, /cargo: UNREADABLE \(cargo count failed: platform 4 on surface 9 is gone\)/);
+	assert.match(cargo.out, /Alpha #4 ship: UNREADABLE \(cargo count failed: platform 4 on surface 9 is gone\)/);
 	const out = sink(), err = sink();
 	assert.equal(await main([], { out, err, read: async () => { throw new Error("controller unreachable"); } }), 1);
 	assert.match(err.text(), /^dev: controller unreachable/);
@@ -155,7 +169,7 @@ test("a stale route alert left by a reused platform index is marked", async () =
 	const platforms = { Alpha: { success: true, tick: 1, states: STATES, platforms: [platform({ alert: { kind: "held", reason: "waiting", platform_name: "old ship" } })] } };
 	const report = await readPlatforms("test", {}, { run: fakeRun({ list: "name | id | status\nAlpha | 11 | running\n", platforms }) });
 	assert.equal(report.instances[0].platforms[0].routeAlert.stale, true);
-	assert.match(formatReport(report), /stale: recorded for old ship/);
+	assert.match(formatReport(report), /held: waiting \(stale, for old ship\)/);
 });
 
 test("--out writes the JSON report", async () => {
