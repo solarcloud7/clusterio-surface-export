@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl instance list --output json; for each running instance, one fixed read-only Lua command sent with instance send-rcon
-// produces: every instance's status from the instance list and, for each running instance, its connected player names and whether its game is tick-paused, as a table or JSON; exit 0, 3 with --require-empty when anyone is online, 4 when any instance's state could not be read, 1 when the instance list could not be read, 2 for usage
-// does not: run a command given on the command line, change game state, count a running instance whose reply failed or a starting, stopping, unassigned or unknown instance as empty, see players who connect after their instance was read, or authorize stopping or deploying a cluster
+// produces: every instance's status from the instance list and, for each running instance, its connected player names and whether its game is tick-paused, as a table or JSON; exit 0, 3 with --require-empty when anyone is online, 4 when any instance's state could not be read or, with --require-empty, when the controller lists no instances (printed as 0 instances listed), 1 when the instance list could not be read, 2 for usage
+// does not: run a command given on the command line, change game state, count a running instance whose reply failed, a starting, stopping, unassigned or unknown instance, or an empty instance list as evidence that nobody is online, see players who connect after their instance was read, or authorize stopping or deploying a cluster
 import url from "node:url";
 import { parseCtlJson } from "../shared/cluster-instances.mjs";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
@@ -18,7 +18,8 @@ Lists every instance with its status and, for each running instance, the connect
 game is tick-paused. A stopped instance counts as empty; a running instance whose reply could not be read and
 any instance that is neither running nor stopped is UNKNOWN, never empty.
 Exit 0; ${EXIT_ONLINE} with --require-empty when any player is online (it wins over unknown); ${EXIT_UNKNOWN} when any instance's
-state is unknown; 1 when the instance list cannot be read; 2 for usage.`;
+state is unknown, or with --require-empty when the controller lists no instances (no evidence);
+1 when the instance list cannot be read; 2 for usage.`;
 
 export function parseArgs(argv) {
 	const options = { cluster: DEVELOPMENT, json: false, requireEmpty: false, help: false };
@@ -97,6 +98,7 @@ export function summarize(cluster, instances) {
 
 export function exitCode(summary, { requireEmpty }) {
 	if (requireEmpty && summary.online > 0) return EXIT_ONLINE;
+	if (requireEmpty && summary.instances.length === 0) return EXIT_UNKNOWN;
 	if (summary.unknown > 0) return EXIT_UNKNOWN;
 	return 0;
 }
@@ -109,6 +111,8 @@ export function formatTable(summary) {
 	])];
 	const widths = rows[0].map((_, column) => Math.max(...rows.map(row => row[column].length)));
 	const lines = rows.map(row => row.map((cell, column) => column === row.length - 1 ? cell : cell.padEnd(widths[column])).join("  ").trimEnd());
+	if (summary.instances.length === 0) return `${summary.cluster}: 0 instances listed
+`;
 	lines.push(`${summary.cluster}: ${summary.online} player${summary.online === 1 ? "" : "s"} online; `
 		+ `${summary.unknown} of ${summary.instances.length} instance${summary.instances.length === 1 ? "" : "s"} unknown`);
 	return `${lines.join("\n")}\n`;
@@ -130,7 +134,9 @@ export async function main(argv, { run = withCluster, out = process.stdout, err 
 	out.write(options.json ? `${JSON.stringify(summary, null, 2)}\n` : formatTable(summary));
 	const code = exitCode(summary, options);
 	if (code === EXIT_ONLINE) err.write(`NOT EMPTY: ${summary.online} player${summary.online === 1 ? "" : "s"} online on ${options.cluster}\n`);
-	if (code === EXIT_UNKNOWN) err.write(`UNKNOWN: ${summary.unknown} instance${summary.unknown === 1 ? "" : "s"} on ${options.cluster} could not be read\n`);
+	if (code === EXIT_UNKNOWN && summary.instances.length === 0) err.write(`UNKNOWN: ${options.cluster} listed 0 instances, so there is no evidence that nobody is online
+`);
+	else if (code === EXIT_UNKNOWN) err.write(`UNKNOWN: ${summary.unknown} instance${summary.unknown === 1 ? "" : "s"} on ${options.cluster} could not be read\n`);
 	return code;
 }
 

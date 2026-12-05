@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import {
-	MAX_COMMAND_BYTES, RESULT_MARKER, buildCommand, main, parseArgs, parseRunReply, substitute, wrapChunk,
+	EXIT_RECORD_FAILED, MAX_COMMAND_BYTES, RESULT_MARKER, buildCommand, findRunningInstance, main, parseArgs, parseRunReply, substitute, wrapChunk,
 } from "../../tools/clusterio/run-lua.mjs";
 
 const require = createRequire(import.meta.url);
@@ -13,13 +13,21 @@ function capture() {
 	return { text, out: { write: s => { text.out += s; } }, err: { write: s => { text.err += s; } } };
 }
 
-function fakeCluster(answer, calls = []) {
+const listed = [{ name: "Dev One", id: 11, status: "running" }, { name: "Sigma", id: 12, status: "running" }, { name: "Nope", id: 13, status: "running" }];
+
+function fakeCluster(answer, calls = [], instances = listed) {
 	return async (cluster, fn) => fn({ ctl: (...args) => {
 		calls.push([cluster, ...args]);
+		if (args[1] === "list") {
+			if (instances instanceof Error) throw instances;
+			return JSON.stringify(instances);
+		}
 		if (answer instanceof Error) throw answer;
 		return answer;
 	} });
 }
+
+const sends = calls => calls.filter(call => call[2] === "send-rcon");
 
 const files = source => (file, encoding) => {
 	assert.equal(encoding, "utf8");
@@ -42,7 +50,8 @@ test("arguments: instance and file are required, --set collects KEY=value pairs,
 		["--instance", "x", "--file"], ["--instance", "--file", "a.lua"], ["--instance=", "--file", "a.lua"],
 		["--instance", "x", "--instance", "y", "--file", "a.lua"], ["--instance", "x", "--file", "a.lua", "--set", "NOEQUALS"],
 		["--instance", "x", "--file", "a.lua", "--set", "1BAD=x"], ["--instance", "x", "--file", "a.lua", "--set", "A=1", "--set", "A=2"],
-		["--instance", "x", "--file", "a.lua", "--write=yes"]]) {
+		["--instance", "x", "--file", "a.lua", "--write=yes"], ["--instance=-x", "--file", "a.lua"], ["--instance", "x", "--file=--write"],
+		["--instance", "x", "--file", "a.lua", "--out=-"], ["--cluster=-vm", "--instance", "x", "--file", "a.lua"]]) {
 		assert.throws(() => parseArgs(argv), Error, argv.join(" "));
 	}
 });
@@ -81,14 +90,15 @@ test("the file is normalized, an empty chunk is refused, and a command over the 
 });
 
 test("replies: the last result line wins, other lines are the chunk's output, and anything without a result is an error", () => {
-	assert.deepEqual(parseRunReply(`hello\n${result({ ok: true, value: { tick: 5 } })}\n`), { ok: true, value: { tick: 5 }, output: ["hello"] });
-	assert.deepEqual(parseRunReply(`${RESULT_MARKER}fake\n${result({ ok: true, value: false })}`), { ok: true, value: false, output: [`${RESULT_MARKER}fake`] });
-	assert.deepEqual(parseRunReply(result({ ok: true })), { ok: true, value: null, output: [] }, "a nil return is null");
+	assert.deepEqual(parseRunReply(`hello\n${result({ ok: true, value: { tick: 5 } })}\n`), { ok: true, ran: true, value: { tick: 5 }, output: ["hello"] });
+	assert.deepEqual(parseRunReply(`${RESULT_MARKER}fake\n${result({ ok: true, value: false })}`), { ok: true, ran: true, value: false, output: [`${RESULT_MARKER}fake`] });
+	assert.deepEqual(parseRunReply(result({ ok: true })), { ok: true, ran: true, value: null, output: [] }, "a nil return is null");
 	assert.deepEqual(parseRunReply(result({ ok: false, error: "[string \"...\"]:2: attempt to index nil" })),
-		{ ok: false, error: "[string \"...\"]:2: attempt to index nil", output: [] });
-	assert.match(parseRunReply("Cannot execute command. Error: [string \"...\"]:1: unexpected symbol near 'end'").error,
-		/replied without a result: Cannot execute command/);
-	assert.match(parseRunReply("").error, /replied without a result: \(empty\)/);
+		{ ok: false, ran: true, error: "[string \"...\"]:2: attempt to index nil", output: [] });
+	const noResult = parseRunReply("Cannot execute command. Error: [string \"...\"]:1: unexpected symbol near 'end'");
+	assert.equal(noResult.ran, null);
+	assert.match(noResult.error, /replied without a result, so whether the chunk ran is not known: Cannot execute command/);
+	assert.match(parseRunReply("").error, /replied without a result, so whether the chunk ran is not known: \(empty\)/);
 	assert.match(parseRunReply(`${RESULT_MARKER}{broken`).error, /result line is not JSON/);
 	assert.match(parseRunReply(`${RESULT_MARKER}{"value":1}`).error, /has no ok flag/);
 });
@@ -115,23 +125,24 @@ test("a successful run sends the wrapped chunk to the named instance, prints out
 		append: (file, text) => appended.push([file, text]), now: () => new Date("2026-12-05T10:00:00.000Z"),
 	});
 	assert.equal(code, 0, io.text.err);
-	assert.equal(calls.length, 1);
-	assert.deepEqual(calls[0].slice(0, 4), ["dev", "instance", "send-rcon", "Dev One"]);
-	assert.ok(calls[0][4].includes("game.get_surface(\"nauvis\")") && !calls[0][4].includes("@SURFACE@"));
+	assert.deepEqual(calls.map(call => call.slice(0, 4)), [["dev", "instance", "list", "--output"], ["dev", "instance", "send-rcon", "11"]],
+		"the instance is resolved to a running id before the send");
+	assert.ok(calls[1][4].includes("game.get_surface(\"nauvis\")") && !calls[1][4].includes("@SURFACE@"));
 	assert.equal(io.text.out, "printed by the chunk\n{\n  \"tick\": 99\n}\n");
 	assert.equal(io.text.err, "", "no reminder on dev");
-	assert.equal(appended.length, 1);
-	assert.equal(appended[0][0], "runs.jsonl");
-	assert.ok(appended[0][1].endsWith("\n") && !appended[0][1].slice(0, -1).includes("\n"));
-	assert.deepEqual(JSON.parse(appended[0][1]), { at: "2026-12-05T10:00:00.000Z", cluster: "dev", instance: "Dev One", file: "probe.lua",
-		set: { SURFACE: "nauvis" }, ok: true, value: { tick: 99 }, output: ["printed by the chunk"] });
+	assert.deepEqual(appended[0], ["runs.jsonl", ""], "--out is checked for appending before the send");
+	assert.equal(appended.length, 2);
+	assert.equal(appended[1][0], "runs.jsonl");
+	assert.ok(appended[1][1].endsWith("\n") && !appended[1][1].slice(0, -1).includes("\n"));
+	assert.deepEqual(JSON.parse(appended[1][1]), { at: "2026-12-05T10:00:00.000Z", cluster: "dev", instance: "Dev One", file: "probe.lua",
+		set: { SURFACE: "nauvis" }, ok: true, ran: true, value: { tick: 99 }, output: ["printed by the chunk"] });
 });
 
-test("a Lua error, a reply without a result and a cluster failure exit 1 with {ok:false,error}, and each is recorded", async () => {
-	for (const [answer, pattern] of [
-		[result({ ok: false, error: "[string \"...\"]:1: boom" }), /\[string "\.\.\."\]:1: boom/],
-		["Cannot execute command. Error: [string \"...\"]:1: '=' expected near 'x'", /replied without a result: Cannot execute command/],
-		[new Error("Error: Instance with name \"Nope\" not found"), /the command failed without a result line, so whether the chunk ran is not known: Error: Instance with name "Nope" not found/],
+test("a Lua error, a reply without a result and a failure after the send exit 1 with {ok:false,error}, and each is recorded", async () => {
+	for (const [answer, pattern, ran] of [
+		[result({ ok: false, error: "[string \"...\"]:1: boom" }), /\[string "\.\.\."\]:1: boom/, true],
+		["Cannot execute command. Error: [string \"...\"]:1: '=' expected near 'x'", /replied without a result, so whether the chunk ran is not known: Cannot execute command/, null],
+		[new Error("Error: RCON connection lost"), /the command failed after it was sent, so whether the chunk ran is not known: Error: RCON connection lost/, null],
 	]) {
 		const appended = [];
 		const io = capture();
@@ -143,9 +154,38 @@ test("a Lua error, a reply without a result and a cluster failure exit 1 with {o
 		assert.equal(printed.ok, false);
 		assert.match(printed.error, pattern);
 		assert.match(io.text.err, /^Nope on dev: /);
-		assert.equal(JSON.parse(appended[0]).ok, false);
-		assert.match(JSON.parse(appended[0]).error, pattern);
+		assert.equal(printed.ran, ran);
+		assert.equal(appended[0], "");
+		assert.equal(JSON.parse(appended[1]).ok, false);
+		assert.match(JSON.parse(appended[1]).error, pattern);
 	}
+});
+
+test("failures before the send say nothing was sent: an unknown cluster, a failed instance list, an unknown or stopped instance", async () => {
+	for (const [run, pattern] of [
+		[async () => { throw new Error("No cluster \"vm\" in tools/clusterio/remote-clusters.local.json. Known: none"); }, /nothing was sent: No cluster "vm"/],
+		[fakeCluster(result({ ok: true, value: 1 }), [], Object.assign(new Error("docker: error during connect"), { stderr: "error during connect: Docker Desktop is not running" })),
+			/nothing was sent: error during connect: Docker Desktop is not running/],
+		[fakeCluster(result({ ok: true, value: 1 }), [], [{ name: "Other", id: 1, status: "running" }]), /nothing was sent: no instance matches "Gone"; instances: Other \(id 1, running\)/],
+		[fakeCluster(result({ ok: true, value: 1 }), [], [{ name: "Gone", id: 2, status: "stopped" }]), /nothing was sent: instance Gone \(id 2\) is stopped, not running/],
+		[fakeCluster(result({ ok: true, value: 1 }), [], [{ name: "Gone", id: 2, status: "running" }, { name: "Gone", id: 3, status: "running" }]), /nothing was sent: 2 instances match "Gone"/],
+	]) {
+		const calls = [];
+		const appended = [];
+		const io = capture();
+		const wrapped = async (cluster, fn) => run(cluster, transport => fn({ ctl: (...args) => { calls.push(args); return transport.ctl(...args); } }));
+		const code = await main(["--instance", "Gone", "--file", "probe.lua", "--write", "--json", "--out", "runs.jsonl"],
+			{ ...io, run: wrapped, read: files({ "probe.lua": "return 1" }), append: (file, text) => appended.push(text) });
+		assert.equal(code, 1);
+		const printed = JSON.parse(io.text.out);
+		assert.equal(printed.ran, false);
+		assert.match(printed.error, pattern);
+		assert.ok(!printed.error.includes("not known"));
+		assert.equal(sends(calls.map(args => ["", ...args])).length, 0);
+		assert.equal(JSON.parse(appended[1]).ran, false);
+	}
+	assert.deepEqual(findRunningInstance(JSON.stringify(listed), "12"), listed[1], "an all-digit value is an id");
+	assert.throws(() => findRunningInstance("error: not connected", "Dev One"), /no JSON array/);
 });
 
 test("a remote cluster gets a one-line reminder before the run; --json prints the envelope", async () => {
@@ -155,8 +195,9 @@ test("a remote cluster gets a one-line reminder before the run; --json prints th
 		{ ...io, run: fakeCluster(result({ ok: true, value: 7 }), calls), read: files({ "probe.lua": "return 7" }) });
 	assert.equal(code, 0);
 	assert.equal(io.text.err, "run-lua: running probe.lua on instance Sigma of cluster vm\n");
-	assert.deepEqual(JSON.parse(io.text.out), { ok: true, value: 7, output: [] });
-	assert.equal(calls[0][0], "vm");
+	assert.deepEqual(JSON.parse(io.text.out), { ok: true, ran: true, value: 7, output: [] });
+	assert.equal(sends(calls)[0][0], "vm");
+	assert.equal(sends(calls)[0][4], wrapChunk("return 7"));
 });
 
 test("placeholder problems, an unreadable file and an oversized chunk exit 2 before anything is sent", async () => {
@@ -177,15 +218,47 @@ test("placeholder problems, an unreadable file and an oversized chunk exit 2 bef
 	}
 });
 
-test("a failed record write is reported and exits 1 after the run", async () => {
+test("an --out file that cannot be appended is refused with exit 2 before anything is sent", async () => {
+	const calls = [];
 	const io = capture();
 	const code = await main(["--instance", "Dev One", "--file", "probe.lua", "--write", "--out", "missing/runs.jsonl"], {
-		...io, run: fakeCluster(result({ ok: true, value: 1 })), read: files({ "probe.lua": "return 1" }),
+		...io, run: fakeCluster(result({ ok: true, value: 1 }), calls), read: files({ "probe.lua": "return 1" }),
 		append: () => { throw new Error("ENOENT: no such file or directory, open 'missing/runs.jsonl'"); },
 	});
-	assert.equal(code, 1);
-	assert.equal(io.text.out, "1\n");
-	assert.match(io.text.err, /missing\/runs\.jsonl: the run record was not written: ENOENT/);
+	assert.equal(code, 2);
+	assert.equal(calls.length, 0);
+	assert.equal(io.text.out, "");
+	assert.match(io.text.err, /^missing\/runs\.jsonl: the run record cannot be appended, so nothing was sent: ENOENT/);
+});
+
+test("a record that fails after the send exits with the record-failed code and says whether the chunk ran", async () => {
+	for (const [answer, sentence, json] of [
+		[result({ ok: true, value: 1 }), /The chunk DID run; do not run it again/, 1],
+		[result({ ok: false, error: "boom" }), /The chunk DID run/, null],
+		[new Error("timeout"), /Whether the chunk ran is not known/, null],
+	]) {
+		const calls = [];
+		let appends = 0;
+		const io = capture();
+		const code = await main(["--instance", "Dev One", "--file", "probe.lua", "--write", "--out", "runs.jsonl"], {
+			...io, run: fakeCluster(answer, calls), read: files({ "probe.lua": "return 1" }),
+			append: () => { appends += 1; if (appends > 1) throw new Error("ENOSPC: no space left on device"); },
+		});
+		assert.equal(code, EXIT_RECORD_FAILED);
+		assert.equal(sends(calls).length, 1);
+		assert.match(io.text.err, /runs\.jsonl: the run record was not written \(/);
+		assert.match(io.text.err, sentence);
+		assert.match(io.text.err, /ENOSPC/);
+		if (json !== null) assert.equal(io.text.out, `${json}\n`);
+	}
+	assert.equal(EXIT_RECORD_FAILED, 5);
+	const io = capture();
+	let appends = 0;
+	assert.equal(await main(["--instance", "Gone", "--file", "probe.lua", "--write", "--out", "runs.jsonl"], {
+		...io, run: fakeCluster(result({ ok: true, value: 1 }), [], []), read: files({ "probe.lua": "return 1" }),
+		append: () => { appends += 1; if (appends > 1) throw new Error("ENOSPC"); },
+	}), 1, "nothing was sent, so the plain failure code stands");
+	assert.match(io.text.err, /\(Nothing was sent\.\)/);
 });
 
 test("usage errors exit 2 and help exits 0 without reaching the cluster", async () => {

@@ -106,7 +106,6 @@ test("exit codes: 0 when known, 3 for anyone online with --require-empty (over u
 		[[row("A", 1, "running"), row("B", 2, "running")], { 1: reply([]), 2: new Error("timeout") }, ["--require-empty"], EXIT_UNKNOWN],
 		[[row("A", 1, "running"), row("B", 2, "running")], { 1: reply([]), 2: new Error("timeout") }, [], EXIT_UNKNOWN],
 		[[row("A", 1, "stopping")], {}, ["--require-empty"], EXIT_UNKNOWN],
-		[[], {}, ["--require-empty"], 0],
 	];
 	for (const [instances, replies, argv, expected] of cases) {
 		const io = capture();
@@ -116,6 +115,20 @@ test("exit codes: 0 when known, 3 for anyone online with --require-empty (over u
 		if (expected === 0) assert.equal(io.text.err, "");
 	}
 	assert.equal(exitCode({ online: 2, unknown: 1 }, { requireEmpty: false }), EXIT_UNKNOWN);
+});
+
+test("an empty instance list is no evidence: it prints 0 instances listed and fails --require-empty with the unknown code", async () => {
+	let io = capture();
+	assert.equal(await main(["--require-empty"], { ...io, run: fakeCluster([], {}) }), EXIT_UNKNOWN);
+	assert.equal(io.text.out, "dev: 0 instances listed\n");
+	assert.equal(io.text.err, "UNKNOWN: dev listed 0 instances, so there is no evidence that nobody is online\n");
+	io = capture();
+	assert.equal(await main(["--require-empty", "--json"], { ...io, run: fakeCluster("[]", {}) }), EXIT_UNKNOWN);
+	assert.deepEqual(JSON.parse(io.text.out), { cluster: "dev", online: 0, unknown: 0, instances: [] });
+	io = capture();
+	assert.equal(await main([], { ...io, run: fakeCluster([], {}) }), 0, "without the gate an empty list is only reported");
+	assert.equal(io.text.out, "dev: 0 instances listed\n");
+	assert.equal(io.text.err, "");
 });
 
 test("--json prints the summary; an unreadable instance list exits 1 and is never reported as empty", async () => {
