@@ -20,10 +20,24 @@ local function status_of(force, name, here, servers, directory_present)
 	return #servers == 0 and "nowhere" or "waiting", nil, reason
 end
 
+local function targets_of(hub)
+	local targets = {}
+	for _, received in ipairs(type(hub) == "table" and type(hub.targets) == "table" and hub.targets or {}) do
+		local planets = nil
+		if type(received.planets) == "table" then
+			planets = {}
+			for _, name in ipairs(received.planets) do planets[#planets + 1] = tostring(name) end
+		end
+		targets[#targets + 1] = {id = received.instanceId, name = tostring(received.instanceName), online = received.online == true, planets = planets}
+	end
+	return targets
+end
+
 function PlanetDirectory.list(force)
 	if not (force and force.valid) then return {error = "no valid force"} end
 	local policy_applied = storage.surface_export_planet_policy ~= nil
-	local directory_present = Gateway.get_gateway_config(Gateway.HUB) ~= nil
+	local hub = Gateway.get_gateway_config(Gateway.HUB)
+	local directory_present = hub ~= nil
 	local names = {}
 	for name in pairs(game.planets) do names[#names + 1] = name end
 	table.sort(names)
@@ -47,7 +61,9 @@ function PlanetDirectory.list(force)
 	return {
 		force = force.name,
 		policy_applied = policy_applied,
+		instance_name = policy_applied and storage.surface_export_planet_policy.instance_name or nil,
 		directory_present = directory_present,
+		gateway_targets = targets_of(hub),
 		planets = planets,
 	}
 end

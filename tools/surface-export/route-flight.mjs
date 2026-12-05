@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// requires: a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); two running instances on the same surface_export module version; --dry-run, or --yes (plus --allow-remote on a cluster other than dev, and --allow-players while any player is connected to either instance); the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write
-// produces: a JSON record of the preconditions (planet unavailable on --from under its applied policy, the Gateway directory on --from listing exactly one online server with the planet and it is --to, the planet available for the player force on both, no route-flight- platform on either, the connected player counts); with --yes, one throwaway route-flight-<hex> platform on --from (starter pack, foundation, one fuelled thruster, a known hub cargo) given a single stop at the planet and followed with wall-clock times and instance ticks through the temporary Gateway stop, departure, arrival at the Gateway (observed by poll or reported by the module's log line, named in arrivalEvidence), the controller's transfer record, absence on --from, presence on --to with the planet as current stop and an independent item and hub/thruster census on both sides (thruster fluids burn in flight and are excluded); the platform is removed through the guarded probe cleanup after a PASS or after a failure before any transfer started, and otherwise kept and named for inspection (--keep keeps it always, --remove-on-failure removes a completed transfer's destination copy after a failure); exit 0 PASS, 1 FAIL, failed cleanup, an unknown or unreachable cluster or a held workflow lock, 2 usage or refused cluster, 3 unmet precondition
-// does not: unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, remove the source copy once a lock, Gateway arrival, the module's transfer log line or a controller transfer row naming it was seen, or the log or transfer list could not be read, remove a destination copy whose receipt lineage differs from the one predicted at creation, count items on the ground, on belts or in inserter hands, compare fluids or tiles, keep players from joining mid-run, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
+// requires: Node 24 or newer (through planet-directory.mjs it imports the plugin's shared TypeScript); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); two running instances on the same surface_export module version with the get_planet_directory_json remote; --dry-run, or --yes (plus --allow-remote on a cluster other than dev, and --allow-players while any player is connected to either instance); the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write
+// produces: a JSON record of the preconditions, read per instance by id from the module's planet directory (get_planet_directory_json) plus its module version, connected players and route-flight- platforms (planet installed on both, unavailable on --from under its applied policy with a known default planet, the directory on --from listing exactly one online server with the planet and it is --to, the route's own verdict on --from is routed (otherwise its reason, such as not researched or the Gateway locked), the planet unlocked for the player force on --to, no route-flight- platform on either, the connected player counts; a build without the directory remote fails "state readable" with "this build has no planet directory"); with --yes, one throwaway route-flight-<hex> platform on --from (starter pack, foundation, one fuelled thruster, a known hub cargo) given a single stop at the planet and followed with wall-clock times and instance ticks through the temporary Gateway stop, departure, arrival at the Gateway (observed by poll or reported by the module's log line, named in arrivalEvidence), the controller's transfer record, absence on --from, presence on --to with the planet as current stop and an independent item and hub/thruster census on both sides (thruster fluids burn in flight and are excluded); the platform is removed through the guarded probe cleanup after a PASS or after a failure before any transfer started, and otherwise kept and named for inspection (--keep keeps it always, --remove-on-failure removes a completed transfer's destination copy after a failure); exit 0 PASS, 1 FAIL, failed cleanup, an unknown or unreachable cluster or a held workflow lock, 2 usage or refused cluster, 3 unmet precondition
+// does not: evaluate planet policy, research or routing itself (only the route's first reason is reported), unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, remove the source copy once a lock, Gateway arrival, the module's transfer log line or a controller transfer row naming it was seen, or the log or transfer list could not be read, remove a destination copy whose receipt lineage differs from the one predicted at creation, count items on the ground, on belts or in inserter hands, compare fluids or tiles, keep players from joining mid-run, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -11,6 +11,8 @@ import { lastLine } from "../shared/cluster-transport.mjs";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 import { withWorkflowLock } from "../shared/workflow-lock.mjs";
 import { array, checked, destinationReceiptLua, identity, listPlatforms, quote, unique, waitForTransfer } from "./platform-transfer.mjs";
+import { DIRECTORY_CALL, DIRECTORY_CHECK, parseDirectory } from "./planet-directory.mjs";
+import { MODULE_CHECK } from "./platform-state.mjs";
 import { cleanupProbe } from "./transfer-probe.mjs";
 
 export const NAME_PREFIX = "route-flight-";
@@ -90,39 +92,29 @@ function platformAt(index, name) {
 if not (p and p.valid and p.name == ${quote(name)} and p.surface and p.surface.valid) then p = nil end`;
 }
 
-export function precheckLua(planet) {
-	const wanted = quote(planet);
-	return sized(`local force = game.forces.player
-local wanted = ${wanted}
-local planet = game.planets[wanted]
-local policy = storage.surface_export_planet_policy
-local gateways = (storage.surface_export_config or {}).gateways or {}
-local hub = gateways[${quote(GATEWAY_HUB)}]
-local targets = {}
-for _, t in ipairs(type(hub) == "table" and type(hub.targets) == "table" and hub.targets or {}) do
-local lists = false
-for _, n in ipairs(type(t.planets) == "table" and t.planets or {}) do if n == wanted then lists = true end end
-targets[#targets + 1] = {instance_id = t.instanceId, instance_name = t.instanceName, online = t.online == true, lists_planet = lists}
-end
-local researched = false
-for _, tech in pairs(force.technologies) do
-if tech.researched then for _, effect in pairs(tech.prototype.effects) do
-if effect.type == "unlock-space-location" and effect.space_location == wanted then researched = true end
-end end
-end
-local previous = policy and type(policy.previous) == "table" and policy.previous[force.index] or {}
-local prior = previous[wanted]
+export function precheckLua() {
+	return sized(`${MODULE_CHECK.replace("success = false,", "success = false, kind = \"precheck\",")}
+${DIRECTORY_CHECK.replace("success = false,", "success = false, kind = \"precheck\",")}
 local prefixed = {}
-for _, q in pairs(force.platforms) do
+for _, q in pairs(game.forces.player.platforms) do
 if q.valid and string.sub(q.name, 1, ${NAME_PREFIX.length}) == ${quote(NAME_PREFIX)} then prefixed[#prefixed + 1] = q.name end
 end
 return {success = true, kind = "precheck", tick = game.tick, version = remote.call("surface_export", "get_module_version"),
-planet_installed = planet ~= nil, policy_applied = policy ~= nil, default_planet = policy and policy.default_planet or nil,
-disabled = policy ~= nil and type(policy.disabled) == "table" and policy.disabled[wanted] == true,
-unlocked = planet ~= nil and force.is_space_location_unlocked(wanted), researched = researched,
-prior_unlocked = type(prior) == "table" and prior.unlocked == true,
-hub_unlocked = force.is_space_location_unlocked(${quote(GATEWAY_HUB)}), targets = targets, prefixed = prefixed,
-players = #game.connected_players}`);
+prefixed = prefixed, players = #game.connected_players, directory = ${DIRECTORY_CALL}}`);
+}
+
+export function precheckState(raw, planet) {
+	if (raw?.success !== true) {
+		return { success: false, kind: "precheck", no_directory: raw?.no_directory === true, error: raw?.error ?? "the game returned no result" };
+	}
+	let directory;
+	try { directory = parseDirectory(raw.directory); }
+	catch (error) { return { success: false, kind: "precheck", error: error.message }; }
+	const entry = directory.planets.find(candidate => candidate.planet === planet) ?? null;
+	return { success: true, kind: "precheck", tick: raw.tick ?? null, version: raw.version ?? null, players: raw.players ?? null, prefixed: raw.prefixed ?? [],
+		policy_applied: directory.policy_applied === true, directory_present: directory.directory_present === true,
+		default_planet: directory.planets.find(candidate => candidate.default === true)?.planet ?? null,
+		planet_installed: entry !== null, disabled: entry !== null && entry.here === false, unlocked: entry?.unlocked === true, planet: entry };
 }
 
 export function createLua(name, origin) {
@@ -246,16 +238,17 @@ export function evaluatePreconditions({ planet, from, to, allowPlayers = false }
 	add(`planet installed on both`, fs.planet_installed === true && ts.planet_installed === true, `${from.name} ${fs.planet_installed}, ${to.name} ${ts.planet_installed}`);
 	add(`${planet} unavailable on ${from.name} under its applied policy`, fs.policy_applied === true && fs.disabled === true,
 		fs.policy_applied ? `default ${fs.default_planet}; ${planet} ${fs.disabled ? "disabled" : "not disabled"}` : "no planet policy is applied");
-	const owners = array(fs.targets).filter(target => target.lists_planet === true);
+	add(`default planet known on ${from.name}`, typeof fs.default_planet === "string", fs.default_planet ?? "the directory names no default planet");
+	const owners = array(fs.planet?.other_servers ?? []);
 	add(`Gateway directory on ${from.name} lists exactly one server with ${planet}`, owners.length === 1,
-		owners.map(target => `${target.instance_name} (id ${target.instance_id})`).join(", ") || "none");
+		owners.map(server => `${server.name} (id ${server.id})`).join(", ") || "none");
 	if (owners.length === 1) {
-		add(`that server is ${to.name}`, owners[0].instance_id === to.id, `${owners[0].instance_name} (id ${owners[0].instance_id})`);
-		add(`${owners[0].instance_name} is online in the directory`, owners[0].online === true, owners[0].online ? "online" : "offline");
+		add(`that server is ${to.name}`, owners[0].id === to.id, `${owners[0].name} (id ${owners[0].id})`);
+		add(`${owners[0].name} is online in the directory`, owners[0].online === true, owners[0].online ? "online" : "offline");
 	}
-	add(`Gateway available on ${from.name}`, fs.hub_unlocked === true, fs.hub_unlocked ? "unlocked" : "locked");
-	add(`${planet} researched or previously unlocked for the player force on ${from.name}`, fs.researched === true || fs.prior_unlocked === true,
-		`researched ${fs.researched}, unlocked before the policy ${fs.prior_unlocked}`);
+	const route = fs.planet ?? {};
+	add(`the route on ${from.name} sends a stop at ${planet} through the Gateway`, route.status === "routed",
+		`${route.status ?? "not listed"}${route.target ? ` to ${route.target}` : ""}${route.reason ? `: ${route.reason}` : ""}`);
 	add(`${planet} unlocked for the player force on ${to.name}`, ts.unlocked === true, ts.unlocked ? "unlocked" : "locked");
 	const prefixed = [...array(fs.prefixed).map(name => `${name} on ${from.name}`), ...array(ts.prefixed).map(name => `${name} on ${to.name}`)];
 	add(`no ${NAME_PREFIX} platform on either instance`, prefixed.length === 0, prefixed.join(", ") || "none");
@@ -284,7 +277,7 @@ async function resolveInstance(io, role, value) {
 async function readState(io, side, planet) {
 	if (side.error) return side;
 	try {
-		return { ...side, state: await io.lua(String(side.id), precheckLua(planet)) };
+		return { ...side, state: precheckState(await io.luaById(String(side.id), precheckLua()), planet) };
 	} catch (error) {
 		return { ...side, state: { success: false, error: error.message } };
 	}

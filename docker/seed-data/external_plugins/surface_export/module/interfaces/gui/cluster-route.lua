@@ -1,4 +1,5 @@
 local Gateway = require("modules/surface_export/core/gateway")
+local PlanetDirectory = require("modules/surface_export/core/planet-directory")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local PlanetRoute = require("modules/surface_export/core/planet-route")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
@@ -24,18 +25,20 @@ local function sprite(name)
 	return helpers.is_valid_sprite_path(path) and path or "utility/questionmark"
 end
 
+local function verdict(target, reason)
+	if target then return {kind = "routed", text = "on " .. target, color = GOOD} end
+	if reason then return {kind = "waiting", text = tostring(reason), color = WAIT} end
+	return {kind = "here", text = "here", color = PLAIN}
+end
+
 function ClusterRoute.describe(force, record)
 	local station = type(record) == "table" and record.station
 	if not station then return {kind = "none", text = "", color = PLAIN} end
 	if record.temporary and station == Gateway.HUB then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
 	if not game.planets[station] then return {kind = "location", text = "", color = PLAIN} end
-	if not PlanetPolicy.is_disabled(station) then
-		if force.is_space_location_unlocked(station) then return {kind = "here", text = "here", color = PLAIN} end
-		return {kind = "waiting", text = "not researched on this server", color = WAIT}
-	end
-	local _, target, reason = PlanetRoute.resolve(force, record)
-	if target then return {kind = "routed", text = "on " .. tostring(target.instanceName), color = GOOD} end
-	return {kind = "waiting", text = tostring(reason), color = WAIT}
+	if record.temporary and PlanetPolicy.is_disabled(station) then return {kind = "waiting", text = "", color = WAIT} end
+	local _, target, reason = PlanetRoute.detour(force, {station = station})
+	return verdict(target and tostring(target.instanceName), reason)
 end
 
 function ClusterRoute.rows(platform)
@@ -54,24 +57,14 @@ function ClusterRoute.rows(platform)
 end
 
 function ClusterRoute.choices(force)
-	local hub = Gateway.get_gateway_config(Gateway.HUB)
-	local servers, names = {}, {}
-	for _, target in ipairs(type(hub) == "table" and hub.targets or {}) do
-		for _, name in ipairs(type(target.planets) == "table" and target.planets or {}) do
-			if game.planets[name] and PlanetPolicy.is_disabled(name) then
-				if not servers[name] then
-					servers[name] = {}
-					names[#names + 1] = name
-				end
-				table.insert(servers[name], tostring(target.instanceName))
-			end
-		end
-	end
-	table.sort(names)
 	local choices = {}
-	for _, name in ipairs(names) do
-		local status = ClusterRoute.describe(force, {station = name})
-		choices[#choices + 1] = {planet = name, servers = servers[name], kind = status.kind, text = status.text, color = status.color}
+	for _, entry in ipairs(PlanetDirectory.list(force).planets or {}) do
+		if not entry.here and not entry.hidden and #entry.other_servers > 0 then
+			local servers = {}
+			for _, server in ipairs(entry.other_servers) do servers[#servers + 1] = server.name end
+			local status = verdict(entry.target, entry.reason)
+			choices[#choices + 1] = {planet = entry.planet, servers = servers, kind = status.kind, text = status.text, color = status.color}
+		end
 	end
 	return choices
 end

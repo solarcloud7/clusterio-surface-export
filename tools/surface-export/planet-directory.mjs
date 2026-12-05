@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances that load the surface_export module and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
-// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule), the planet policy its game applied, each planet's player-force unlock and research state (no technology unlocks it, not researched, researched), whether the Gateway is installed and unlocked, the Gateway directory the game holds (target instance, online, planets), the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when its game applied a policy other than its configuration (edited but not restarted), applied none, or lacks a configured planet; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name and a game without the surface_export module while the plugin is loaded), 3 when every instance was read and something is flagged
-// does not: change configuration or game state, print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
+// requires: Node 24 or newer (it imports the plugin's shared/planets.ts and shared/dto.ts through type stripping); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); clusterioctl "instance config list --output json" for every instance; for the game side, running instances whose surface_export module has the get_planet_directory_json remote, and the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write, used here only for reads and addressed by instance id
+// produces: per instance, its configured surface_export.planets, default_planet and disabled_planets with the planets the controller lists for it (the plugin's own planetSettings rule); for a running game, the module's own planet directory for the player force (each installed planet with hidden, here, unlocked, default, the other servers that list it and the route's status, target and reason), the applied default, unavailable planets and recorded instance name and every Gateway target as received (count, name, online, planets) as read from that directory, those targets regrouped by the planets installed here, which player-force technologies unlock each planet and whether each is researched, whether the planet was unlocked before the policy, whether the Gateway is installed and unlocked, the loaded module version and the connected player count; then each planet with the servers that list it, flagged when none or several do, and each server with the plugin loaded flagged when the policy read from its game's directory differs from its configuration (edited but not restarted), it applied none, its policy names another instance, or it lacks a configured planet; duplicate instance names are reported; a report, or JSON with --json and in --out; exit 1 when an instance's configuration or game could not be read (including a configuration reply without instance.name, a game without the surface_export module while the plugin is loaded, and a game whose build has no planet directory), 3 when every instance was read and something is flagged
+// does not: change configuration or game state, evaluate availability or routing itself (the game's directory is the only source of a planet's status), print or keep any instance setting other than instance.name, surface_export.load_plugin and the three planet settings, read instances at the same instant, decide whether a flagged planet matters (a planet no schedule stops at can be listed by none, so exit 3 carries little signal on a cluster that does not place every planet), check that the controller pushed the current directory, or authorize running it on a shared or production cluster
 import { writeFileSync } from "node:fs";
 import url from "node:url";
 import { listedPlanets, planetList, planetSettings } from "../../docker/seed-data/external_plugins/surface_export/shared/planets.ts";
@@ -61,51 +61,30 @@ export function parseConfigReply(text, expectedId) {
 	return keptSettings(config);
 }
 
+export const NO_DIRECTORY = "this build has no planet directory";
+export const DIRECTORY_CHECK = `if not remote.interfaces["surface_export"].get_planet_directory_json then return {success = false, no_directory = true, error = "${NO_DIRECTORY}"} end`;
+export const DIRECTORY_CALL = `remote.call("surface_export", "get_planet_directory_json")`;
+
 export function gameLua() {
 	return flat(`${MODULE_CHECK.replace("success = false,", "success = false, module_missing = true,")}
+${DIRECTORY_CHECK}
 local f = game.forces.player
-local pol = storage.surface_export_planet_policy
 local research = {}
 for _, t in pairs(f.technologies) do
 for _, e in pairs(t.prototype.effects) do
 if e.type == "unlock-space-location" then
-local r = research[e.space_location] or {researched = false, technologies = {}}
-research[e.space_location] = r
-if t.researched then r.researched = true end
-r.technologies[#r.technologies + 1] = t.name
+local list = research[e.space_location] or {}
+research[e.space_location] = list
+list[#list + 1] = {name = t.name, researched = t.researched}
 end
 end
 end
 local prior = {}
-if pol and pol.previous and pol.previous[f.index] then prior = pol.previous[f.index] end
-local planets = {}
-for name, planet in pairs(game.planets) do
-local row = {name = name, hidden = planet.prototype.hidden, unlocked = f.is_space_location_unlocked(name)}
-local r = research[name]
-if r then row.researched = r.researched row.technologies = r.technologies end
-if prior[name] then row.prior_unlocked = prior[name].unlocked == true end
-planets[#planets + 1] = row
+local pol = storage.surface_export_planet_policy
+if pol and pol.previous and pol.previous[f.index] then
+for name, record in pairs(pol.previous[f.index]) do prior[name] = record.unlocked == true end
 end
-local policy = nil
-if pol then
-local disabled = {}
-for name, v in pairs(pol.disabled or {}) do if v then disabled[#disabled + 1] = name end end
-policy = {default_planet = pol.default_planet, disabled = disabled, instance_name = pol.instance_name}
-end
-local cfg = storage.surface_export_config
-local hub = nil
-if cfg and cfg.gateways then hub = cfg.gateways["${GATEWAY_HUB}"] end
-local directory = nil
-if type(hub) == "table" then
-directory = {}
-local targets = {}
-if type(hub.targets) == "table" then targets = hub.targets end
-for _, t in ipairs(targets) do
-directory[#directory + 1] = {instance_name = t.instanceName, instance_id = t.instanceId, online = t.online == true,
-planets = t.planets, has_planets = type(t.planets) == "table"}
-end
-end
-local result = {success = true, tick = game.tick, players = #game.connected_players, planets = planets, policy = policy, directory = directory,
+local result = {success = true, tick = game.tick, players = #game.connected_players, research = research, prior = prior, directory = ${DIRECTORY_CALL},
 gateway_installed = prototypes.space_location["${GATEWAY_HUB}"] ~= nil}
 if result.gateway_installed then result.gateway_unlocked = f.is_space_location_unlocked("${GATEWAY_HUB}") end
 local ok, version = pcall(remote.call, "surface_export", "get_module_version")
@@ -115,7 +94,59 @@ return result`);
 
 const message = error => String(error?.stderr || error?.message || error).trim().split("\n")[0];
 
+export function parseDirectory(text) {
+	if (typeof text !== "string") throw new Error("the planet directory reply is not a JSON string");
+	let directory;
+	try { directory = JSON.parse(text); }
+	catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		throw new Error("the planet directory reply is not JSON");
+	}
+	if (directory && typeof directory === "object" && typeof directory.error === "string") throw new Error(`the planet directory refused: ${directory.error}`);
+	if (!directory || typeof directory !== "object" || !Array.isArray(directory.planets)) throw new Error("the planet directory reply has no planet list");
+	return directory;
+}
+
+function targetsOf(planets) {
+	const targets = new Map();
+	for (const planet of planets) {
+		for (const server of planet.otherServers) {
+			if (!targets.has(server.id)) targets.set(server.id, { instanceName: server.name, instanceId: server.id, online: server.online, planets: [] });
+			targets.get(server.id).planets.push(planet.name);
+		}
+	}
+	return [...targets.values()];
+}
+
+function researchOf(raw, name) {
+	const research = raw.research && typeof raw.research === "object" && !Array.isArray(raw.research) ? raw.research : {};
+	const technologies = Object.hasOwn(research, name) ? array(research[name]).map(technology => ({ name: technology.name, researched: technology.researched === true })) : [];
+	const prior = raw.prior && typeof raw.prior === "object" && !Array.isArray(raw.prior) ? raw.prior : {};
+	return {
+		research: technologies.length === 0 ? "no technology" : technologies.some(technology => technology.researched) ? "researched" : "not researched",
+		technologies,
+		priorUnlocked: Object.hasOwn(prior, name) ? prior[name] === true : null,
+	};
+}
+
+function receivedTargets(directory) {
+	if (directory.directory_present !== true || !Array.isArray(directory.gateway_targets)) return null;
+	return directory.gateway_targets.map(target => ({
+		instanceName: target.name ?? null, instanceId: target.id ?? null, online: target.online === true,
+		planets: Array.isArray(target.planets) ? target.planets : null,
+	}));
+}
+
 export function normalizeGame(raw) {
+	const directory = parseDirectory(raw.directory);
+	const planets = directory.planets.map(planet => ({
+		name: planet.planet, hidden: planet.hidden === true, here: planet.here === true, unlocked: planet.unlocked === true, default: planet.default === true,
+		status: planet.status ?? null, target: planet.target ?? null, reason: planet.reason ?? null,
+		otherServers: array(planet.other_servers ?? []).map(server => ({ id: server.id ?? null, name: server.name ?? null, online: server.online === true })),
+		...researchOf(raw, planet.planet),
+	})).sort((a, b) => a.name.localeCompare(b.name));
+	const policyApplied = directory.policy_applied === true;
+	const directoryPresent = directory.directory_present === true;
 	return {
 		tick: raw.tick ?? null,
 		version: raw.version ?? null,
@@ -123,20 +154,16 @@ export function normalizeGame(raw) {
 		players: raw.players ?? 0,
 		gatewayInstalled: raw.gateway_installed === true,
 		gatewayUnlocked: raw.gateway_installed === true ? raw.gateway_unlocked === true : null,
-		planets: array(raw.planets ?? []).map(planet => ({
-			name: planet.name, hidden: planet.hidden === true, unlocked: planet.unlocked === true,
-			research: planet.researched === undefined || planet.researched === null ? "no technology" : planet.researched ? "researched" : "not researched",
-			technologies: array(planet.technologies ?? []), priorUnlocked: planet.prior_unlocked ?? null,
-		})).sort((a, b) => a.name.localeCompare(b.name)),
-		policy: raw.policy ? {
-			defaultPlanet: raw.policy.default_planet ?? null,
-			disabled: array(raw.policy.disabled ?? []).slice().sort(),
-			instanceName: raw.policy.instance_name ?? null,
+		policyApplied,
+		directoryPresent,
+		planets,
+		policy: policyApplied ? {
+			defaultPlanet: planets.find(planet => planet.default)?.name ?? null,
+			disabled: planets.filter(planet => !planet.here).map(planet => planet.name),
+			instanceName: directory.instance_name ?? null,
 		} : null,
-		directory: raw.directory === undefined || raw.directory === null ? null : array(raw.directory).map(target => ({
-			instanceName: target.instance_name ?? null, instanceId: target.instance_id ?? null, online: target.online === true,
-			planets: target.has_planets ? array(target.planets ?? []) : null,
-		})),
+		directory: receivedTargets(directory),
+		installedTargets: directoryPresent ? targetsOf(planets) : null,
 	};
 }
 
@@ -224,7 +251,7 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 			try { raw = await io.luaById(address, gameLua()); }
 			catch (error) { raw = { success: false, error: message(error) }; }
 			if (raw?.success !== true) {
-				entry.gameReason = `game query failed: ${raw?.error ?? "the game returned no result"}`;
+				entry.gameReason = raw?.no_directory === true ? NO_DIRECTORY : `game query failed: ${raw?.error ?? "the game returned no result"}`;
 				if (raw?.module_missing === true && entry.loadPlugin === false) {
 					entry.gameReason = "the surface_export module is not loaded, and surface_export.load_plugin is false";
 					continue;
@@ -232,7 +259,11 @@ export async function readDirectory(cluster, { run = withCluster } = {}) {
 				problems.push(`${label}: ${entry.gameReason}`);
 				continue;
 			}
-			entry.game = normalizeGame(raw);
+			try { entry.game = normalizeGame(raw); }
+			catch (error) {
+				entry.gameReason = `game query failed: ${message(error)}`;
+				problems.push(`${label}: ${entry.gameReason}`);
+			}
 		}
 		return { cluster, takenAt: new Date().toISOString(), instances, summary: summarize(instances), notes, problems };
 	});
@@ -251,13 +282,20 @@ export function formatReport(report) {
 		lines.push(`  game: tick ${g.tick}, module ${g.version ?? `unknown (${g.versionError})`}, ${g.players} player${g.players === 1 ? "" : "s"} connected, Gateway ${gatewayLabel(g)}`);
 		lines.push(g.policy ? `  applied policy: default ${g.policy.defaultPlanet}, unavailable ${g.policy.disabled.join(", ") || "none"}` : "  applied policy: NONE");
 		for (const planet of g.planets) {
-			const unavailable = g.policy?.disabled.includes(planet.name);
-			lines.push(`    ${planet.name}${planet.hidden ? " (hidden)" : ""}: ${planet.unlocked ? "unlocked" : "locked"}, ${planet.research}${unavailable ? ", unavailable here" : ""}${planet.priorUnlocked !== null ? `, unlocked before the policy: ${planet.priorUnlocked}` : ""}`);
+			const others = planet.otherServers.length ? `; other servers: ${planet.otherServers.map(server => `${server.name} (${server.id})`).join(", ")}` : "";
+			const research = planet.technologies.length
+				? `; ${planet.research} (${planet.technologies.map(technology => `${technology.name} ${technology.researched ? "researched" : "not researched"}`).join(", ")})`
+				: "; no technology unlocks this planet";
+			lines.push(`    ${planet.name}${planet.hidden ? " (hidden)" : ""}: ${planet.unlocked ? "unlocked" : "locked"}${planet.here ? "" : ", unavailable here"}, ${planet.status}${planet.target ? ` to ${planet.target}` : ""}${planet.reason ? ` (${planet.reason})` : ""}${others}${research}${planet.priorUnlocked !== null ? `; unlocked before the policy: ${planet.priorUnlocked}` : ""}`);
 		}
-		if (g.directory === null) lines.push("  Gateway directory: none received");
+		if (!g.directoryPresent) lines.push("  Gateway directory: none received");
+		else if (g.directory === null) lines.push("  Gateway directory: received, but this build does not report its targets");
 		else if (g.directory.length === 0) lines.push("  Gateway directory: empty");
-		else for (const target of g.directory) {
-			lines.push(`  Gateway -> ${target.instanceName} (${target.instanceId}) ${target.online ? "online" : "OFFLINE"}: ${target.planets === null ? "no planets field" : target.planets.join(", ") || "no planets"}`);
+		else {
+			lines.push(`  Gateway directory: ${g.directory.length} target${g.directory.length === 1 ? "" : "s"}`);
+			for (const target of g.directory) {
+				lines.push(`  Gateway -> ${target.instanceName} (${target.instanceId}) ${target.online ? "online" : "OFFLINE"}: ${target.planets === null ? "no planets field" : target.planets.join(", ") || "no planets"}`);
+			}
 		}
 	}
 	lines.push("planets:");

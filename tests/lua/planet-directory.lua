@@ -123,6 +123,23 @@ assert(dump(env.storage) == before_storage and changes.count == before_changes, 
 assert(dump(directory.list(player)) == dump(result), "two listings of the same state differ")
 plain(result, "result")
 assert(result.force == "player" and result.policy_applied == true and result.directory_present == true and result.error == nil)
+assert(result.instance_name == "Alpha", "the instance name the applied policy recorded is reported")
+local function targets(listing)
+	local parts = {}
+	for _, target in ipairs(listing.gateway_targets) do
+		parts[#parts + 1] = table.concat({tostring(target.id), target.name, tostring(target.online), target.planets and table.concat(target.planets, "+") or "none"}, ":")
+	end
+	return table.concat(parts, ",")
+end
+assert(targets(result) == "2:Beta:true:vulcanus,3:Gamma:true:fulgora+gleba,4:Delta:false:fulgora,5:Omega:true:aquilo", targets(result))
+env.storage.surface_export_config.gateways[HUB].targets[5] = {instanceId = 6, instanceName = "Bare", targetGateway = HUB, online = false}
+env.storage.surface_export_config.gateways[HUB].targets[6] = server(7, "Empty", true, {})
+local raw = directory.list(player)
+plain(raw, "raw")
+assert(targets(raw) == "2:Beta:true:vulcanus,3:Gamma:true:fulgora+gleba,4:Delta:false:fulgora,5:Omega:true:aquilo,6:Bare:false:none,7:Empty:true:",
+	"every Gateway target is reported as received, with or without a planet list: " .. targets(raw))
+configure(env, true)
+print("PASS the directory reports the applied policy's instance name and every Gateway target as received")
 local order = {}
 for index, entry in ipairs(result.planets) do order[index] = entry.planet end
 assert(table.concat(order, ",") == "aquilo,fulgora,gleba,nauvis,pelagos,trench,vulcanus", "planets are sorted by name: " .. table.concat(order, ","))
@@ -206,7 +223,7 @@ assert(result.directory_present == true and #by_planet(result).vulcanus.other_se
 env.storage.surface_export_config = nil
 result = directory.list(player)
 plain(result, "result")
-assert(result.policy_applied == true and result.directory_present == false and #result.planets == #names)
+assert(result.policy_applied == true and result.directory_present == false and #result.planets == #names and #result.gateway_targets == 0)
 for _, entry in ipairs(result.planets) do assert(#entry.other_servers == 0, entry.planet .. " lists servers without a directory") end
 planets = by_planet(result)
 assert(planets.vulcanus.status == "unknown" and planets.vulcanus.reason == "no server has this planet" and planets.vulcanus.target == nil)
@@ -227,6 +244,7 @@ configure(env, true)
 result = directory.list(player)
 plain(result, "result")
 assert(result.policy_applied == false and result.directory_present == true and #result.planets == #names)
+assert(result.instance_name == nil, "no instance name is reported before a policy is applied")
 planets = by_planet(result)
 for _, entry in ipairs(result.planets) do
 	assert(entry.here == true and entry.default == false and entry.target == nil, entry.planet .. " without a policy")

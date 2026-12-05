@@ -44,7 +44,7 @@ local function add_button(element, planet) return find(element, function(child) 
 
 local locations = {[HUB] = {localised_name = "Gateway"}, nauvis = {localised_name = "Nauvis"}, vulcanus = {localised_name = "Vulcanus"},
 	fulgora = {localised_name = "Fulgora"}, gleba = {localised_name = "Gleba"}, aquilo = {localised_name = "Aquilo"}, maraxsis = {localised_name = "Maraxsis"}}
-local disabled = {vulcanus = true, fulgora = true, gleba = true, aquilo = true}
+local disabled = {vulcanus = true, fulgora = true, gleba = true, aquilo = true, trench = true}
 local researched = {vulcanus = true, fulgora = true, gleba = true}
 local locked_index, held_platform
 local players, logged = {}, {}
@@ -53,7 +53,8 @@ local env = setmetatable({
 		space_platform_state = {waiting_at_station = 7, no_path = 6}},
 	prototypes = {space_location = locations}, storage = {}, log = function(text) logged[#logged + 1] = text end,
 	helpers = {is_valid_sprite_path = function(path) return path ~= "space-location/aquilo" end},
-	game = {planets = {nauvis = {}, vulcanus = {}, fulgora = {}, gleba = {}, aquilo = {}, maraxsis = {}}, forces = {},
+	game = {planets = {nauvis = {prototype = {}}, vulcanus = {prototype = {}}, fulgora = {prototype = {}}, gleba = {prototype = {}}, aquilo = {prototype = {}},
+		maraxsis = {prototype = {}}, trench = {prototype = {hidden = true}}}, forces = {},
 		get_player = function(index) return players[index] end},
 }, {__index = _G})
 env.require = function(name)
@@ -63,6 +64,7 @@ env.require = function(name)
 			available_elsewhere = function(_, planet) return researched[planet] == true end}
 	end
 	if name:find("planet-route", 1, true) then return env.PlanetRoute end
+	if name:find("planet-directory", 1, true) then return env.PlanetDirectory end
 	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
 	if name:find("surface-lock", 1, true) then
 		return {is_locked = function(index) return index == locked_index end,
@@ -72,6 +74,7 @@ env.require = function(name)
 end
 env.Gateway = assert(loadfile(root .. "core/gateway.lua", "t", env))()
 env.PlanetRoute = assert(loadfile(root .. "core/planet-route.lua", "t", env))()
+env.PlanetDirectory = assert(loadfile(root .. "core/planet-directory.lua", "t", env))()
 local Route = assert(loadfile(root .. "interfaces/gui/cluster-route.lua", "t", env))()
 
 local function server(id, name, online, planets)
@@ -87,7 +90,7 @@ end
 configure(default_targets())
 
 local unlocked = {nauvis = true, [HUB] = true}
-local force = {name = "player", index = 1, is_space_location_unlocked = function(name) return unlocked[name] == true end}
+local force = {name = "player", index = 1, valid = true, is_space_location_unlocked = function(name) return unlocked[name] == true end}
 local other_force = {name = "enemy", index = 2}
 local function platform(stations, current)
 	local p = {valid = true, name = "Hauler", index = 4, paused = true, force = force, surface = {}}
@@ -114,7 +117,7 @@ local function kind(record) local d = Route.describe(force, record) return d.kin
 local k, text = kind({station = "nauvis"})
 assert(k == "here" and text == "here")
 k, text = kind({station = "maraxsis"})
-assert(k == "waiting" and text == "not researched on this server", "a planet this server has but has not unlocked says so")
+assert(k == "waiting" and text == "it is not researched on this server", "a planet this server has but has not unlocked says so")
 k, text = kind({station = "vulcanus"})
 assert(k == "routed" and text == "on Sigma", "a planet one online server has names that server")
 k, text = kind({station = "fulgora"})
@@ -128,6 +131,28 @@ assert(k == "detour")
 k, text = kind({station = HUB})
 assert(k == "location" and text == "", "a Gateway stop the player added is not a detour")
 assert(kind({}) == "none" and kind(nil) == "none")
+
+local GOOD, WAIT, PLAIN = "0.55,0.9,0.55", "1,0.75,0.3", "0.8,0.8,0.8"
+local function shown(record)
+	local d = Route.describe(force, record)
+	return table.concat({d.kind, d.text, table.concat(d.color, ",")}, "|")
+end
+assert(shown({station = "nauvis"}) == "here|here|" .. PLAIN)
+assert(shown({station = "maraxsis"}) == "waiting|it is not researched on this server|" .. WAIT)
+assert(shown({station = "vulcanus"}) == "routed|on Sigma|" .. GOOD)
+assert(shown({station = "fulgora"}) == "waiting|Theta is offline|" .. WAIT)
+assert(shown({station = "gleba"}) == "waiting|more than one server has this planet|" .. WAIT)
+assert(shown({station = "aquilo"}) == "waiting|it is not researched|" .. WAIT)
+assert(shown({station = HUB, temporary = true}) == "detour|via the Gateway|" .. PLAIN)
+assert(shown({station = HUB}) == "location||" .. PLAIN)
+assert(shown({station = "nowhere"}) == "location||" .. PLAIN, "a station that is no planet is a location")
+assert(shown({}) == "none||" .. PLAIN and shown(nil) == "none||" .. PLAIN)
+assert(shown({station = "nauvis", temporary = true}) == "here|here|" .. PLAIN, "a temporary stop at a planet here is described like a plain one")
+assert(shown({station = "maraxsis", temporary = true}) == "waiting|it is not researched on this server|" .. WAIT)
+assert(shown({station = "vulcanus", temporary = true}) == "waiting||" .. WAIT, "a temporary stop at a planet this server lacks waits without a reason")
+unlocked[HUB] = false
+assert(shown({station = "vulcanus"}) == "waiting|the Gateway is not available on this server|" .. WAIT, "a locked Gateway holds the stop as the route does")
+unlocked[HUB] = true
 
 local ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 3)
 local rows = Route.rows(ship)
@@ -144,10 +169,27 @@ assert(#choices == 4, "only planets this server lacks are offered, a target with
 assert(choices[1].planet == "aquilo" and choices[2].planet == "fulgora" and choices[3].planet == "gleba" and choices[4].planet == "vulcanus", "choices are sorted")
 assert(table.concat(choices[3].servers, ",") == "Omega,Kappa" and choices[3].kind == "waiting")
 assert(choices[4].kind == "routed" and choices[4].text == "on Sigma")
+local function offered(list)
+	local parts = {}
+	for _, choice in ipairs(list) do
+		parts[#parts + 1] = table.concat({choice.planet, table.concat(choice.servers, ","), choice.kind, choice.text, table.concat(choice.color, ",")}, "|")
+	end
+	return table.concat(parts, ";")
+end
+assert(offered(choices) == table.concat({"aquilo|Omega|waiting|it is not researched|" .. WAIT, "fulgora|Theta|waiting|Theta is offline|" .. WAIT,
+	"gleba|Omega,Kappa|waiting|more than one server has this planet|" .. WAIT, "vulcanus|Sigma|routed|on Sigma|" .. GOOD}, ";"), offered(choices))
+configure({server(8, "Deep", true, {"trench", "nauvis"}), server(2, "Sigma", true, {"vulcanus"})})
+assert(offered(Route.choices(force)) == "vulcanus|Sigma|routed|on Sigma|" .. GOOD, "a hidden planet another server lists is not offered")
+assert(shown({station = "trench"}) == "waiting|it is not researched|" .. WAIT, "a stop at a hidden planet is still described")
+unlocked[HUB] = false
+assert(offered(Route.choices(force)) == "vulcanus|Sigma|waiting|the Gateway is not available on this server|" .. WAIT, "a choice waits while the Gateway is locked")
+unlocked[HUB] = true
+configure(default_targets())
 configure(nil)
 env.storage.surface_export_config = nil
 assert(#Route.choices(force) == 0, "no Gateway configuration offers nothing")
 configure(default_targets())
+assert(#Route.choices({valid = false}) == 0, "a directory that refuses the force offers nothing")
 
 assert(Route.platform_for(player(nil)) == nil)
 local who = player(ship.hub)
@@ -180,6 +222,10 @@ for _, name in ipairs({"nauvis", "maraxsis", "nowhere", HUB}) do
 	ok, reason = Route.add(who, name)
 	assert(not ok and reason == "no server offers that planet" and #ship.records == 3, name .. " is not offered")
 end
+configure({server(8, "Deep", true, {"trench"})})
+ok, reason = Route.add(who, "trench")
+assert(not ok and reason == "no server offers that planet" and #ship.records == 3, "a hidden planet cannot be added")
+configure(default_targets())
 ok = Route.add(who, "vulcanus")
 assert(ok and #ship.records == 4 and ship.records[4].station == "vulcanus" and ship.records[4].temporary == nil and ship.records[4].index == nil,
 	"the stop is appended as a plain record")

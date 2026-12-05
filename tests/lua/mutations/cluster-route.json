@@ -74,8 +74,8 @@
 	{
 		"name": "planets this server has are not offered",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if game.planets[name] and PlanetPolicy.is_disabled(name) then",
-		"replace": "if game.planets[name] then",
+		"find": "if not entry.here and not entry.hidden and #entry.other_servers > 0 then",
+		"replace": "if not entry.hidden and #entry.other_servers > 0 then",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -108,10 +108,10 @@
 		]
 	},
 	{
-		"name": "an unresearched planet on this server is not shown as here",
+		"name": "a verdict with a route reason waits with that reason instead of reading as here",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if force.is_space_location_unlocked(station) then return {kind = \"here\", text = \"here\", color = PLAIN} end",
-		"replace": "if true then return {kind = \"here\", text = \"here\", color = PLAIN} end",
+		"find": "\tif reason then return {kind = \"waiting\", text = tostring(reason), color = WAIT} end\n",
+		"replace": "",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -238,6 +238,69 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "local parts = {owned and \"owned\" or \"free\", denied and \"denied\" or \"allowed\"}",
 		"replace": "local parts = {owned and \"owned\" or \"free\"}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "hidden planets are not offered",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not entry.here and not entry.hidden and #entry.other_servers > 0 then",
+		"replace": "if not entry.here and #entry.other_servers > 0 then",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a planet no server has is not offered",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not entry.here and not entry.hidden and #entry.other_servers > 0 then",
+		"replace": "if not entry.here and not entry.hidden then",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a choice takes the directory's verdict",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local status = verdict(entry.target, entry.reason)",
+		"replace": "local status = verdict(nil, entry.reason)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a directory that refuses the force offers nothing",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "for _, entry in ipairs(PlanetDirectory.list(force).planets or {}) do",
+		"replace": "for _, entry in ipairs(PlanetDirectory.list(force).planets) do",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a temporary stop at a planet this server lacks shows no reason",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif record.temporary and PlanetPolicy.is_disabled(station) then return {kind = \"waiting\", text = \"\", color = WAIT} end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a stop's verdict is the route's detour, not the bare resolve",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local _, target, reason = PlanetRoute.detour(force, {station = station})",
+		"replace": "local _, target, reason = PlanetRoute.resolve(force, {station = station})",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a temporary stop is judged as a plain stop at its planet",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "PlanetRoute.detour(force, {station = station})",
+		"replace": "PlanetRoute.detour(force, record)",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
