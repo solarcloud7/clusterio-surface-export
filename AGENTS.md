@@ -121,6 +121,9 @@ Ordinary prose and unrelated UI/tooling changes do not require its full live lad
 - Mutating probes own cleanup of temporary surfaces and persistent state. Missing
   fixtures, failed injection, invalid API calls and cleanup failures are not passes.
   Do not clear protections to force cleanup.
+- Do not build test fixtures in the game when a test runs: no entities, tiles or
+  scratch areas created at run time. Fixtures belong in the banked save files. Use
+  what a save already holds, or propose re-banking the saves with the new fixture.
 - Never mutate production guards in a live mounted runtime. Commit the actual fix
   before mutation checks and use isolated execution or in-memory test doubles.
 - Read and apply hub schedules and interrupts through `module/utils/platform-schedule.lua`.
