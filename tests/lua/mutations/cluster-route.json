@@ -493,5 +493,50 @@
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
+	},
+	{
+		"name": "a detour names the planet and server it leads to",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif not server then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
+		"replace": "\t\tif true then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a detour whose server is not known keeps the plain text",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif not server then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
+		"replace": "\t\tif not planet then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a detour is described by the stop right after it",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "records[index + 1]",
+		"replace": "records[index + 2]",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a detour is named by where its arrival would send the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "PlanetRoute.resolve(force, following)",
+		"replace": "PlanetRoute.detour(force, following)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the detour row shows the planet by its own name",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "caption = row.caption or row.text",
+		"replace": "caption = row.text",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
 	}
 ]

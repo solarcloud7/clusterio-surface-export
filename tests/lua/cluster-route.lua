@@ -167,9 +167,32 @@ unlocked[HUB] = false
 assert(shown({station = "vulcanus"}) == "waiting|the Gateway is not available on this server|" .. WAIT, "a locked Gateway holds the stop as the route does")
 unlocked[HUB] = true
 
+local function detour(following)
+	local d = Route.describe(force, {station = HUB, temporary = true}, following)
+	return table.concat({d.kind, d.text, flat(d.caption), table.concat(d.color, ",")}, "|")
+end
+local plain_detour = "detour|via the Gateway||" .. PLAIN
+assert(detour({station = "vulcanus"}) == "detour|via the Gateway to vulcanus on Sigma|via the Gateway to Vulcanus on Sigma|" .. PLAIN,
+	"a detour names the planet and the server it leads to: " .. detour({station = "vulcanus"}))
+assert(type(Route.describe(force, {station = HUB, temporary = true}, {station = "vulcanus"}).caption[3]) == "table", "the planet is shown by its localised name")
+assert(detour(nil) == plain_detour, "a detour with no stop after it keeps the plain text")
+assert(detour({station = "fulgora"}) == plain_detour, "a detour for a planet whose server is offline keeps the plain text")
+assert(detour({station = "gleba"}) == plain_detour, "a detour for a planet more than one server has keeps the plain text")
+assert(detour({station = "aquilo"}) == plain_detour and detour({station = "nauvis"}) == plain_detour and detour({station = "nowhere"}) == plain_detour)
+assert(detour({station = "vulcanus", temporary = true}) == plain_detour and detour({station = HUB, temporary = true}) == plain_detour and detour({rail = {}}) == plain_detour)
+unlocked[HUB] = false
+assert(detour({station = "vulcanus"}) == "detour|via the Gateway to vulcanus on Sigma|via the Gateway to Vulcanus on Sigma|" .. PLAIN,
+	"a detour is named by where its arrival would send the platform")
+unlocked[HUB] = true
+assert(shown({station = HUB}) == "location||" .. PLAIN and Route.describe(force, {station = HUB}, {station = "vulcanus"}).kind == "location")
+assert(Route.describe(force, {station = "nauvis"}, {station = "vulcanus"}).text == "here" and Route.describe(force, {station = "nauvis"}, {station = "vulcanus"}).caption == nil)
+
 local ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 3)
 local rows = Route.rows(ship)
 assert(#rows == 3 and rows[1].station == "nauvis" and rows[2].kind == "detour" and rows[3].kind == "routed")
+assert(rows[2].text == "via the Gateway to vulcanus on Sigma" and flat(rows[2].caption) == "via the Gateway to Vulcanus on Sigma", "a detour is described by the stop after it")
+assert(Route.rows(platform({"vulcanus", {station = HUB, temporary = true}}, 1))[2].text == "via the Gateway", "a detour at the end of the schedule does not wrap to the first stop")
+assert(Route.rows(platform({{station = HUB, temporary = true}, "nauvis", "vulcanus"}, 1))[1].text == "via the Gateway", "a detour is not described by a later stop")
 assert(rows[3].current and not rows[1].current and rows[3].index == 3)
 ship.records[4] = {rail = {}}
 ship.records[5] = {station = "fulgora"}
@@ -432,6 +455,15 @@ assert(frame.clears == clears + 1 and choose_button(frame) and add_button(frame,
 print("PASS a platform parked at the Gateway opens the server chooser from the hub screen")
 
 configure(default_targets())
+ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 2)
+who = player(ship.hub)
+Route.refresh(who)
+frame = who.gui.relative[FRAME]
+assert(captioned(frame, "via the Gateway to Vulcanus on Sigma") and not captioned(frame, "via the Gateway to vulcanus"), "the detour row shows the planet's name and its server")
+clears = frame.clears
+ship.records[3] = {station = "gleba"}
+Route.refresh(who)
+assert(frame.clears == clears + 1 and labelled(frame, "via the Gateway") and not captioned(frame, "via the Gateway to"), "a detour that no longer resolves goes back to the plain text")
 local broken = player(platform({"nauvis", "vulcanus"}, 1).hub)
 broken.gui.relative.add = function() error("style member missing") end
 Route.refresh(broken)

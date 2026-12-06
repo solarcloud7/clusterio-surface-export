@@ -37,10 +37,16 @@ local function verdict(target, reason)
 	return {kind = "here", text = "here", color = PLAIN}
 end
 
-function ClusterRoute.describe(force, record)
+function ClusterRoute.describe(force, record, following)
 	local station = type(record) == "table" and record.station
 	if not station then return {kind = "none", text = "", color = PLAIN} end
-	if record.temporary and station == Gateway.HUB then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
+	if record.temporary and station == Gateway.HUB then
+		local planet, server = PlanetRoute.resolve(force, following)
+		if not server then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
+		local name = tostring(server.instanceName)
+		return {kind = "detour", text = "via the Gateway to " .. planet .. " on " .. name, color = PLAIN,
+			caption = {"", "via the Gateway to ", label(planet), " on ", name}}
+	end
 	if not game.planets[station] then return {kind = "location", text = "", color = PLAIN} end
 	if record.temporary and PlanetPolicy.is_disabled(station) then return {kind = "waiting", text = "", color = WAIT} end
 	local _, target, reason = PlanetRoute.detour(force, {station = station})
@@ -52,9 +58,10 @@ function ClusterRoute.rows(platform)
 	local rows = {}
 	if not schedule then return rows end
 	local current = schedule.current
-	for index, record in pairs(schedule.get_records() or {}) do
+	local records = schedule.get_records() or {}
+	for index, record in pairs(records) do
 		if type(record.station) == "string" then
-			local row = ClusterRoute.describe(platform.force, record)
+			local row = ClusterRoute.describe(platform.force, record, records[index + 1])
 			row.index, row.station, row.current = index, record.station, index == current
 			rows[#rows + 1] = row
 		end
@@ -173,7 +180,7 @@ local function fill(frame, rows, servers, owned, denied, parked)
 		text.style.vertical_spacing = 0
 		text.add{type = "label", caption = label(row.station)}.style.font = "default-bold"
 		if row.text ~= "" then
-			local status = text.add{type = "label", caption = row.text}
+			local status = text.add{type = "label", caption = row.caption or row.text}
 			status.style.font_color = row.color
 			status.style.single_line = false
 			status.style.maximal_width = WIDTH - 126

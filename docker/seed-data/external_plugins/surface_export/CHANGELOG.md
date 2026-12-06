@@ -26,6 +26,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
   amber button, and its tooltip gives the reason. An offline server has "offline" under its name. A
   planet that more than one server has appears under each of them and adds the same stop. Before,
   each planet had a full-width button and a line of text.
+- In the Cluster route panel, the temporary Gateway stop a platform takes on its way to another
+  server names where it leads, for example "via the Gateway to Vulcanus on Dev Two". It still reads
+  "via the Gateway" when the stop after it cannot be sent to one server.
 - The teleport button takes its icon from gateway mod 0.8.3 (the sprite `surfexp-teleport`).
   With an older gateway mod it shows a generic icon.
 - Gateway links are back: a server's Gateway offers only the servers an administrator has
