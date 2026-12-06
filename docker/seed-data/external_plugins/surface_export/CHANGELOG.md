@@ -83,11 +83,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
   their cargo back in one tick on the destination. Before, a belt network larger than
   `belt_capture_budget` or `belt_batch_size` was handled over several ticks while its belts
   kept moving, and a full belt loop arrived with stacks shifted or sharing a position. A
-  network now takes one tick at each end however large it is, so a callback can exceed either
-  setting by up to one network; both settings remain targets for packing separate networks
-  together. A platform whose belt connections cannot all be resolved, for example one with a
-  loader, has all its belts read in one tick on the source, as the destination already
-  restored them.
+  network now takes one tick at each end however large it is, so a network larger than either
+  setting still takes one callback, and a source callback finishes the network it has started;
+  both settings remain targets for packing separate networks together. A platform whose belt
+  connections cannot all be resolved, for example one with a loader, has all its belts read in
+  one tick on the source and restored in one tick on the destination.
 
 ## 0.13.0-beta.2
 
