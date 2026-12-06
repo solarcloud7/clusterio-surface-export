@@ -57,9 +57,10 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - A machine that only its circuit condition had stopped was left disabled by script, and
   stayed off when the condition turned true: an assembling machine, furnace or mining drill
   after a transfer, a platform lock and unlock or a server start, and a turret after a
-  transfer. These now keep their own state. While a platform is locked or held, such a
-  machine is stopped with the rest and cannot start if its condition turns true. Machines an
-  earlier version left disabled are not repaired.
+  transfer. These now keep their own state. While a platform is locked or held, an
+  assembling machine, furnace or mining drill stopped by its circuit condition is stopped
+  with the rest and cannot start if the condition turns true; turrets are not stopped by a
+  lock or a hold, as before. Machines an earlier version left disabled are not repaired.
 
 ## 0.13.0-beta.2
 
