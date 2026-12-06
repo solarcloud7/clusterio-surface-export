@@ -2578,6 +2578,349 @@
 			"note": "Companion to the fix in surface-lock.lua (capture wider than freeze) and active_state_restoration.lua (restore with NO type filter)."
 		},
 		{
+			"id": "script-state-parity",
+			"padKind": "platform",
+			"anchors": [
+				{
+					"name": "turret-enabled",
+					"entity": "gun-turret",
+					"x": 128,
+					"y": -22
+				},
+				{
+					"name": "turret-script",
+					"entity": "gun-turret",
+					"x": 131,
+					"y": -22
+				},
+				{
+					"name": "turret-circuit",
+					"entity": "gun-turret",
+					"x": 134,
+					"y": -22
+				},
+				{
+					"name": "assembler-circuit",
+					"entity": "assembling-machine-2",
+					"x": 128.5,
+					"y": -17.5
+				},
+				{
+					"name": "furnace-circuit",
+					"entity": "electric-furnace",
+					"x": 132.5,
+					"y": -17.5
+				},
+				{
+					"name": "drill-circuit",
+					"entity": "electric-mining-drill",
+					"x": 136.5,
+					"y": -17.5
+				},
+				{
+					"name": "inserter-circuit",
+					"entity": "inserter",
+					"x": 137.5,
+					"y": -21.5
+				},
+				{
+					"name": "assembler-script",
+					"entity": "assembling-machine-2",
+					"x": 140.5,
+					"y": -17.5
+				},
+				{
+					"name": "condition-source",
+					"entity": "constant-combinator",
+					"x": 133.5,
+					"y": -19.5
+				}
+			],
+			"revision": 1,
+			"labId": "state-dimensions-lab",
+			"name": "Script and circuit stop state across a transfer",
+			"purpose": "A turret or machine stopped by a script must stay stopped, and one stopped only by its circuit condition must not become disabled by script. The lock, the hold and the transfer recorded LuaEntity.active as if it meant not disabled by a script, so an assembling machine, furnace, mining drill or turret whose circuit condition was false arrived disabled by script and stayed off when the condition turned true. The exact gate cannot see this: it counts items and fluids.",
+			"category": "physical-lab",
+			"owningRunner": "tests/integration/gallery-suite/run-tests.mjs",
+			"saveRole": "source",
+			"platformName": "lab-omnibus-state-v1",
+			"engineVersion": "2.1.11",
+			"mods": {
+				"base": "2.1.11",
+				"elevated-rails": "2.1.11",
+				"FluidMustFlow": "1.5.0",
+				"PlanetsLib": "1.22.0",
+				"quality": "2.1.11",
+				"recycler": "2.1.11",
+				"SpidertronEnhancements": "1.11.0",
+				"space-age": "2.1.11",
+				"SpidertronPatrols": "2.7.0",
+				"surfexp_gateways": "0.6.0",
+				"maraxsis": "1.34.51"
+			},
+			"invariant": "Every anchored entity reads the same disabled_by_script, disabled_by_control_behavior and active on the destination board as on the source board. The enabled turret and the wired inserter are controls: the turret must stay enabled, and a wired inserter whose condition is false reads active true and disabled_by_control_behavior false, so only its status reports it as stopped.",
+			"independentOracleRequired": true,
+			"fingerprint": {},
+			"lifecycle": {
+				"version": 1,
+				"act": "transfer",
+				"verify": [
+					{
+						"check": "fingerprint",
+						"enabled": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-enabled"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-enabled"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-enabled"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-script"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-script"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-script"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "turret-circuit"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "assembler-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "assembler-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "assembler-circuit"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "furnace-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "furnace-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "furnace-circuit"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "drill-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "drill-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "drill-circuit"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "inserter-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "inserter-circuit"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "inserter-circuit"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "assembler-script"
+						},
+						"read": "property",
+						"path": "disabled_by_script",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "assembler-script"
+						},
+						"read": "property",
+						"path": "disabled_by_control_behavior",
+						"op": "eq",
+						"expected": false
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"anchor": "assembler-script"
+						},
+						"read": "property",
+						"path": "active",
+						"op": "eq",
+						"expected": false
+					}
+				]
+			},
+			"testCard": {
+				"law": "An entity keeps the reason it is stopped: by script, by its circuit condition, or not at all.",
+				"build": "Not baked. tests/lab-gallery/build-script-state-strip.mjs builds the strip at x 125..142, y -24..-15 from this entry's anchors: three gun turrets (one loaded, one disabled by script, one wired), a wired assembling machine, furnace, mining drill and inserter, an assembling machine disabled by script, and one constant combinator with no signals; each wired entity has the enable condition signal-A > 0. The gallery suite builds it on the source after loading the golden pair.",
+				"action": "Read on the source board, ride the whole-gallery transfer, read again on the destination board.",
+				"expected": "Each strip entity reads its declared disabled_by_script, disabled_by_control_behavior and active on both boards.",
+				"forbidden": "Do not compare active alone: a circuit-stopped machine and a script-stopped machine both read active false. Do not bake the strip by saving a running instance: that save carries the instance's recovery journal and another instance refuses it."
+			},
+			"note": "Companion to GameUtils.script_enabled in utils/game-utils.lua, used by the source lock (utils/surface-lock.lua) and the destination hold (core/destination-hold.lua). A world without the strip fails this fixture with a missing anchor; build the strip there first."
+		},
+		{
 			"id": "oneofeach-type-coverage",
 			"padKind": "platform",
 			"revision": 1,
