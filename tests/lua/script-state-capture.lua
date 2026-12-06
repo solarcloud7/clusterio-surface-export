@@ -1,0 +1,145 @@
+local root = "docker/seed-data/external_plugins/surface_export/module/"
+local noop = function() end
+
+local function entity(spec)
+	spec.valid = true
+	local script = spec.script == true
+	return setmetatable({}, {
+		__index = function(_, key)
+			if key == "active" then return spec.updatable and not script and not spec.circuit end
+			if key == "is_updatable" then return spec.updatable end
+			if key == "disabled_by_script" then return script end
+			if key == "disabled_by_control_behavior" then return spec.circuit == true end
+			return spec[key]
+		end,
+		__newindex = function(_, key, value)
+			assert(key == "disabled_by_script", "unexpected write to " .. tostring(key))
+			if spec.updatable then script = value end
+		end,
+	})
+end
+
+local env = setmetatable({storage = {}, game = {tick = 1, forces = {}, print = noop}, log = noop}, {__index = _G})
+local modules = {
+	["utils/version-compat"] = {},
+	["utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end},
+	["utils/platform-identity"] = function(platform) return "uid:" .. platform.index end,
+	["import_phases/latch_rearm"] = {pending_on_surface = function() return false end},
+	["core/passenger-transit"] = {transfer_released = noop},
+	["core/source-belt-cargo"] = {},
+	["core/route-alerts"] = {raise = noop},
+	["core/gateway"] = {},
+	["core/deserializer"] = {restore_segmented_unit_state = function() return false end},
+}
+env.require = function(name)
+	local short = name:match("^modules/surface_export/(.*)$")
+	return assert(short and modules[short], "unexpected module " .. name)
+end
+local function load(short)
+	modules[short] = assert(loadfile(root .. short .. ".lua", "t", env))()
+	return modules[short]
+end
+load("utils/game-utils")
+local SurfaceLock = load("utils/surface-lock")
+load("utils/transfer-receipts")
+load("utils/platform-lineage")
+local DestinationHold = load("core/destination-hold")
+local Restoration = load("import_phases/active_state_restoration")
+env.require = function() error("Require cannot be used outside control.lua parsing") end
+
+local BUILT = {running = false, stopped = true, circuit = false, turret = false, turret_stopped = true, turret_circuit = false}
+
+local function world(arriving)
+	local specs = {
+		running = {unit_number = 1, type = "assembling-machine", updatable = true},
+		stopped = {unit_number = 2, type = "assembling-machine", updatable = true, script = true},
+		circuit = {unit_number = 3, type = "assembling-machine", updatable = true, circuit = true},
+		bay = {unit_number = 4, type = "cargo-bay", updatable = false},
+		belt = {unit_number = 5, type = "transport-belt", updatable = false},
+		turret = {unit_number = 6, type = "ammo-turret", updatable = true},
+		turret_stopped = {unit_number = 7, type = "ammo-turret", updatable = true, script = true},
+		turret_circuit = {unit_number = 8, type = "ammo-turret", updatable = true, circuit = true},
+	}
+	local entities, list = {}, {}
+	for name, spec in pairs(specs) do
+		spec.name = name
+		if arriving then spec.script = spec.updatable end
+		entities[name] = entity(spec)
+		list[#list + 1] = entities[name]
+	end
+	local surface = {valid = true, index = 8, find_entities_filtered = function(filter)
+		return filter.name and {} or list
+	end}
+	local hidden = false
+	local force = {valid = true, name = "player", get_surface_hidden = function() return hidden end,
+		set_surface_hidden = function(_, value) hidden = value end}
+	local platform = {valid = true, name = "fixture", index = 3, surface = surface, hidden = false, paused = false, force = force}
+	force.platforms = {[3] = platform}
+	env.game.forces = {player = force}
+	env.storage.locked_platforms = nil
+	return {specs = specs, entities = entities, list = list, platform = platform, force = force}
+end
+
+local function assert_as_built(w, when)
+	for name, script in pairs(BUILT) do
+		assert(w.entities[name].disabled_by_script == script,
+			string.format("%s: %s must read disabled_by_script == %s", when, name, tostring(script)))
+	end
+end
+
+for _, kind in ipairs({"manual", "startup"}) do
+	local w = world()
+	assert(SurfaceLock.lock_platform(w.platform, w.force, kind == "startup" and {kind = "startup"} or nil))
+	local lock = env.storage.locked_platforms[3]
+	local states = lock.frozen_states
+	assert(states[1] == true and w.entities.running.disabled_by_script == true, "a running machine is recorded enabled and frozen")
+	assert(states[2] == false and w.entities.stopped.disabled_by_script == true, "a script-disabled machine is recorded disabled")
+	assert(states[3] == true, "a machine stopped only by its circuit condition must be recorded enabled")
+	assert(w.entities.circuit.disabled_by_script == true, "a machine stopped only by its circuit condition must be frozen while locked")
+	assert(states[4] == false and states[5] == false, "entities that cannot be stopped keep their false record")
+	assert(lock.frozen_count == 2, "only the two machines that can run are counted frozen, got " .. tostring(lock.frozen_count))
+	assert(states[6] == nil and w.entities.turret.disabled_by_script == false, "an enabled turret is neither recorded nor frozen")
+	assert(states[7] == false, "a script-disabled turret is recorded disabled")
+	assert(states[8] == nil, "a turret stopped only by its circuit condition must not be recorded disabled")
+	w.specs.circuit.circuit = false
+	assert(w.entities.circuit.active == false, "a locked machine must not start when its circuit condition turns true")
+	w.specs.circuit.circuit = true
+	assert(SurfaceLock.unlock_platform(3, nil, kind == "startup"))
+	assert_as_built(w, kind .. " lock then unlock")
+end
+print("PASS source lock: records the script state, freezes every machine that can run, and unlock returns each entity as built")
+
+for _, turns_true in ipairs({false, true}) do
+	local w = world()
+	local id = "hold-" .. tostring(turns_true)
+	local staged, hold = DestinationHold.stage(id, w.platform, w.force, true)
+	assert(staged, tostring(hold))
+	local states = hold.active_states
+	assert(states["1"] == true and states["2"] == false, "running and script-disabled machines are recorded as such")
+	assert(states["3"] == true, "a held machine stopped only by its circuit condition must be recorded enabled")
+	assert(states["4"] == false, "a cargo bay keeps its false record")
+	assert(states["5"] == nil and states["6"] == nil and states["8"] == nil, "the hold records activatable types only")
+	assert(hold.deactivated_count == 2, "only the two machines that can run are deactivated, got " .. tostring(hold.deactivated_count))
+	assert(w.entities.circuit.disabled_by_script == true, "a held machine stopped only by its circuit condition must be deactivated")
+	if turns_true then
+		w.specs.circuit.circuit = false
+		assert(w.entities.circuit.active == false, "a held machine must not start when its circuit condition turns true")
+	end
+	assert(DestinationHold.go_live(id))
+	assert_as_built(w, "hold then go-live" .. (turns_true and " after the circuit condition turned true" or ""))
+end
+print("PASS destination hold: records the script state, deactivates every machine that can run, and go-live returns each entity as built")
+
+local source = world()
+assert(SurfaceLock.lock_platform(source.platform, source.force))
+local payload = {}
+for id, state in pairs(env.storage.locked_platforms[3].frozen_states) do payload[tostring(id)] = state end
+local arrival = world(true)
+local entities_to_create, entity_map = {}, {}
+for name, spec in pairs(arrival.specs) do
+	entities_to_create[#entities_to_create + 1] = {entity_id = spec.unit_number, type = spec.type}
+	entity_map[spec.unit_number] = arrival.entities[name]
+end
+Restoration.restore(entities_to_create, entity_map, payload)
+assert_as_built(arrival, "captured states applied to an arrival whose entities all start script-disabled")
+print("PASS transfer: the states the source lock records restore each arriving entity as built")

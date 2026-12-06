@@ -40,9 +40,9 @@ local function capture_and_deactivate(surface, active_states)
 	local deactivated = 0
 	for _, entity in pairs(surface.find_entities_filtered({})) do
 		if entity.valid and GameUtils.ACTIVATABLE_ENTITY_TYPES[entity.type] then
-			local key = entity_key(entity)
-			active_states[key] = entity.active == true
-			if entity.active then
+			local enabled = GameUtils.script_enabled(entity)
+			active_states[entity_key(entity)] = enabled
+			if enabled then
 				entity.disabled_by_script = true
 				deactivated = deactivated + 1
 			end

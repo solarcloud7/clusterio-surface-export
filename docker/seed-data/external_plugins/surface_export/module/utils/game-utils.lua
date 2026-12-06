@@ -109,6 +109,10 @@ GameUtils.ACTIVATABLE_ENTITY_TYPES = {
   ["cargo-landing-pad"] = true,
 }
 
+function GameUtils.script_enabled(entity)
+  return entity.is_updatable == true and entity.disabled_by_script == false
+end
+
 GameUtils.BELT_ENTITY_TYPES = {
   ["transport-belt"] = true,
   ["underground-belt"] = true,

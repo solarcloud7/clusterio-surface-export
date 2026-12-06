@@ -3,6 +3,8 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
+local script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t",
+    setmetatable({require = function() return {} end}, {__index = _G})))().script_enabled
 
 local function scenario(options)
     local events, spans, open, scratch, cache = {}, {}, {}, 0, {}
@@ -52,6 +54,7 @@ local function scenario(options)
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
     cache["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
+        script_enabled = script_enabled,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
 		go_live = function() mark("release"); return true end,
@@ -160,7 +163,7 @@ local function scenario(options)
                 if options.quarantineFailure then error("injected quarantine failure") end
             end}
         job.target_platform.force = env.game.forces.player
-        job.entity_map[1].unit_number, job.entity_map[1].active = 1, true
+        job.entity_map[1].unit_number, job.entity_map[1].active, job.entity_map[1].is_updatable = 1, true, true
     end
     if not options.standalone then job.transfer_id = "transfer" end
     if options.route then

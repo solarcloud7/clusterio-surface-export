@@ -1,7 +1,8 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local noop = function() end
-local first = {valid = true, unit_number = 1, type = "inserter", active = true}
-local second = setmetatable({valid = true, unit_number = 2, type = "inserter", active = true}, {
+local first = {valid = true, unit_number = 1, type = "inserter", active = true, is_updatable = true, disabled_by_script = false}
+local second = setmetatable({valid = true, unit_number = 2, type = "inserter", active = true, is_updatable = true}, {
+    __index = {disabled_by_script = false},
     __newindex = function() error("injected entity deactivation failure") end,
 })
 local surface = {valid = true, index = 8, find_entities_filtered = function(filter)
@@ -30,8 +31,10 @@ env.require = function(name)
     if name:find("route-alerts", 1, true) then return {raise = function(p, kind, icon, reason) env.route_alert = {platform = p, kind = kind, icon = icon, reason = reason} end} end
     if name:find("platform-identity", 1, true) then return function() return uid end end
     if name:find("transfer-receipts", 1, true) then return assert(loadfile(root .. "utils/transfer-receipts.lua", "t", env))() end
+    if name:find("version-compat", 1, true) then return {} end
     if name:find("game-utils", 1, true) then return {
         ACTIVATABLE_ENTITY_TYPES = {inserter = true}, delete_platform = function() deleteCalls = deleteCalls + 1; return deleteAccepted end,
+        script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
     } end
     if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
