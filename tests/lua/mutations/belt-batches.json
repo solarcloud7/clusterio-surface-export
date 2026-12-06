@@ -1,0 +1,101 @@
+[
+	{
+		"name": "groups are packed into batches without regard to their network",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "        local key = group_slots[i][1] and network_of_entity[group_slots[i][1]] or (\"group:\" .. i)",
+		"replace": "        local key = \"group:\" .. i",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "a network past the target is cut at the target",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "        for _, i in ipairs(network.indices) do current.indices[#current.indices + 1] = i end\n        current.cost = current.cost + network.cost",
+		"replace": "        for _, i in ipairs(network.indices) do\n            if current.cost >= budget then current = { indices = {}, cost = 0 }; batches[#batches + 1] = current end\n            current.indices[#current.indices + 1] = i\n            current.cost = current.cost + 1\n        end",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "whole networks are never packed together",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "if not current or current.cost + network.cost > budget then",
+		"replace": "if true then",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "linked belts are not joined",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "if entity.type == \"linked-belt\" and not connect(i, entity.linked_belt_neighbour) then",
+		"replace": "if false then",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "an underground pair is not joined",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "if entity.type == \"underground-belt\" and not connect(i, entity.underground_belt_neighbour) then",
+		"replace": "if false then",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "belts sharing one captured line are not joined",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "        for _, index in ipairs(indices) do join(indices[1], index) end",
+		"replace": "",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "a neighbour outside the captured belts is ignored",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "        if not other then return false end",
+		"replace": "        if not other then return true end",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "an unsupported belt type is planned as its own network",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "        if not ISOLATED_TYPES[entity.type] then return nil, nil, \"unsupported isolation boundary: \" .. entity.type end",
+		"replace": "",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "a missing destination belt is planned around",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "            if not entity or not entity.valid then return atomic(\"missing destination entity\") end",
+		"replace": "            if not entity then return atomic(\"missing destination entity\") end",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "a failing connection read aborts instead of falling back",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "    local ok, root, join, reason = pcall(connect_entities, entities)\n    if not ok then\n        reason, root = \"belt connections could not be read: \" .. tostring(root), nil\n        log(\"[Belt batches] \" .. reason .. \"; every belt is treated as one network\")\n    end",
+		"replace": "    local root, join, reason = connect_entities(entities)",
+		"tests": [
+			"tests/lua/belt-side-partition.lua"
+		]
+	},
+	{
+		"name": "a batch lists its groups out of captured order",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "    for _, batch in ipairs(batches) do table.sort(batch.indices) end",
+		"replace": "",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	}
+]

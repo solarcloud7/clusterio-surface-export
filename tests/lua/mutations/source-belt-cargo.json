@@ -286,5 +286,32 @@
 		"tests": [
 			"tests/lua/source-belt-cargo.lua"
 		]
+	},
+	{
+		"name": "a connected network is split when the target is reached",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/source-belt-cargo.lua",
+		"find": "if processed >= budget and not same_network then break end",
+		"replace": "if processed >= budget then break end",
+		"tests": [
+			"tests/lua/source-belt-cargo.lua"
+		]
+	},
+	{
+		"name": "belts are captured in export order, not network by network",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/source-belt-cargo.lua",
+		"find": "local index = order and order[state.cursor] or state.cursor",
+		"replace": "local index = state.cursor",
+		"tests": [
+			"tests/lua/source-belt-cargo.lua"
+		]
+	},
+	{
+		"name": "a capture begun before networks were recorded is read as one network",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/source-belt-cargo.lua",
+		"find": "local same_network = order and processed > 0 and network_of[index] == network_of[order[state.cursor - 1]]",
+		"replace": "local same_network = processed > 0 and (not order or network_of[index] == network_of[order[state.cursor - 1]])",
+		"tests": [
+			"tests/lua/source-belt-cargo.lua"
+		]
 	}
 ]

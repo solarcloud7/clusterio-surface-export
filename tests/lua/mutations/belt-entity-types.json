@@ -65,8 +65,8 @@
 	{
 		"name": "the import planner treats a lane splitter as unsupported",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
-		"find": "and entity.type ~= \"lane-splitter\" and entity.type ~= \"linked-belt\" then",
-		"replace": "and entity.type ~= \"linked-belt\" then",
+		"find": "[\"lane-splitter\"] = true, [\"linked-belt\"] = true,",
+		"replace": "[\"linked-belt\"] = true,",
 		"tests": [
 			"tests/lua/belt-entity-types.lua"
 		]

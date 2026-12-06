@@ -325,7 +325,7 @@ local cases = {
 		agree = true,
 		staggered = {
 			[10] = {membership = "e1/1,e2/1|e1/2,e2/2", slots = "1:iron-plate@e1/1", merged = 0, listed = 2, placed = 1},
-			[1] = {pinned = true, slots = "1:iron-plate@e1/1", left = 1},
+			[1] = {membership = "e1/1,e2/1|e1/2,e2/2", slots = "1:iron-plate@e1/1", merged = 0, listed = 2, placed = 1},
 		},
 	},
 }
