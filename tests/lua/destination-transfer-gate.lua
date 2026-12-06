@@ -22,9 +22,7 @@ env.game.print = function(message)
     notices[#notices + 1] = message
 end
 env.require = function(name)
-    if name:find("core/gateway", 1, true) then return {own_portal = function() return "surfexp_gateway_2" end,
-        location_label = function(portal) return portal == "surfexp_gateway_2" and "Green" or portal end,
-        evacuate_passengers = function()
+    if name:find("core/gateway", 1, true) then return {evacuate_passengers = function()
         if evacuation == "throw" then error("injected evacuation failure") end
         if evacuation == "missing" then return nil end
         return {success = evacuation == "success", failures = evacuation == "success" and 0 or 1}
@@ -99,7 +97,7 @@ local _, blocked_hold = holds.stage("route-blocked", platform, force, true)
 blocked_hold.route_hold = true
 assert(holds.go_live("route-blocked"))
 assert(platform.paused == true and env.route_alert and env.route_alert.icon == "surfexp_gateway_hub", "an arrival that cannot continue stays parked and raises an alert")
-assert(env.route_alert.reason[3] == "Green", "the held alert names this server's own portal")
+assert(env.route_alert.reason[2] == "holding at the Gateway: edit the schedule and unpause it", "the held alert says what to do")
 platform.paused = true
 local _, planet_hold = holds.stage("route-planet", platform, force, true)
 planet_hold.route_hold, planet_hold.route_hold_planet = true, "gleba"

@@ -164,8 +164,8 @@
 	{
 		"name": "the transfer start forwards the planet to the export",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/gateway-transfer.lua",
-		"find": "local route_portal = route_stop or (Gateway.is_portal(gateway_name) and gateway_name or nil)",
-		"replace": "local route_portal = Gateway.is_portal(gateway_name) and gateway_name or nil",
+		"find": "target.targetGateway or gateway_name, route_stop)",
+		"replace": "target.targetGateway or gateway_name)",
 		"tests": [
 			"tests/lua/gateway-dialog.lua"
 		]
@@ -173,7 +173,7 @@
 	{
 		"name": "an arrival resumes only when heading for the named planet",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "local heading = type(record) == \"table\" and record.station == route_portal",
+		"find": "local heading = type(record) == \"table\" and record.station == route_stop",
 		"replace": "local heading = true",
 		"tests": [
 			"tests/lua/planet-route.lua"
@@ -182,7 +182,7 @@
 	{
 		"name": "a server without the planet names it for the hold",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "return stripped, heading, heading and PlanetPolicy.is_disabled(route_portal) and route_portal or nil",
+		"find": "return stripped, heading, heading and PlanetPolicy.is_disabled(route_stop) and route_stop or nil",
 		"replace": "return stripped, heading, nil",
 		"tests": [
 			"tests/lua/planet-route.lua"

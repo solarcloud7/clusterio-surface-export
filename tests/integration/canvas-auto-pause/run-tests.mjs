@@ -102,12 +102,12 @@ try {
 				{ name: "south (auto-pause)", platforms: ["beta"], autoPause: true },
 				{ name: "east", host: "scenario east", platforms: ["gamma"] },
 			],
-			routes: [[0, 1], [1, 0], [0, 2]],
+			links: [[0, 1], [1, 0], [0, 2]],
 		}));
 		await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge").length === 2
 			&& document.querySelectorAll(".surface-export-autopause-badge").length === 1, null, { timeout: 10_000 });
-		assert.deepEqual((await geometry(page)).edges.map(edge => edge.id).filter(id => String(id).includes("link:")), [],
-			"the scenario's servers are not linked, so only its two traffic lines are drawn");
+		assert.equal((await geometry(page)).edges.map(edge => edge.id).filter(id => String(id).includes("link:")).length, 2,
+			"the scenario's three links join two pairs of servers, so two link lines are drawn");
 		await page.locator(".react-flow__controls-fitview").click();
 		await page.waitForTimeout(400);
 		await settle(page);

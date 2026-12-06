@@ -22,7 +22,7 @@ const HELP = `surfaceExportCanvas — gateway canvas debug API
 
   mocks(instances, platforms) fake instances appended to the real cluster
                               e.g. mocks(6, 3)
-  geometry(true|false)        outline the measured node box, portal and edge anchor
+  geometry(true|false)        outline the measured node box and edge anchor
 
   ships(...phases)            draw a fake transfer per phase; no args = all, ships(false) = none
                               phases: ${SHIP_PHASE_NAMES.join(", ")}
@@ -41,11 +41,11 @@ A scenario is one object. Instances are referred to by index:
       { name: "spoke-1", platforms: ["gamma"] },
       { name: "spoke-2", online: false, autoPause: true },
     ],
-    routes: [[0, 1], [0, 2]],
+    links: [[0, 1], [0, 2]],
     ships: [{ from: 0, to: 1, status: "awaiting_validation" }],
   })
 
-A route [from, to] adds a platform on "from" whose schedule heads to the portal of "to".
+A link [a, b] links the two servers.
 
 Nothing here can change the cluster: every scenario instance gets a negative id, and platforms on
 mock instances cannot be exported or transferred. It only changes what this browser draws.`;
@@ -99,12 +99,9 @@ export function installCanvasDebugApi(controls: CanvasDebugControls): () => void
 				throw new Error("a scenario needs an `instances` array — see surfaceExportCanvas.help()");
 			}
 			const count = scenario.instances.length;
-			if ((scenario as { links?: unknown }).links !== undefined) {
-				throw new Error("scenarios no longer take `links`; draw traffic with `routes` — see surfaceExportCanvas.help()");
-			}
-			for (const [from, to] of scenario.routes || []) {
+			for (const [from, to] of scenario.links || []) {
 				if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= count || to >= count) {
-					throw new Error(`route [${from}, ${to}] is out of range — instances are indexed 0..${count - 1}`);
+					throw new Error(`link [${from}, ${to}] is out of range — instances are indexed 0..${count - 1}`);
 				}
 			}
 			for (const ship of scenario.ships || []) {

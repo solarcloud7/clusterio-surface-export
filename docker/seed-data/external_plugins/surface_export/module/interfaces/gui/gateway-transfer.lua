@@ -188,8 +188,7 @@ function GatewayTransferGui.open(player, platform, gateway_name)
 	local cfg = Gateway.get_gateway_config(gateway_name)
 	local targets = (cfg and cfg.targets) or {}
 	if #targets == 0 then
-		player.print(Gateway.is_portal(gateway_name) and "No other servers are available right now."
-			or "No linked server is available; an administrator links servers on the Gateways page.")
+		player.print("No linked server is available; an administrator links servers on the Gateways page.")
 		return false
 	end
 	local state = {
@@ -312,8 +311,7 @@ function GatewayTransferGui.start_transfer(platform, force_name, gateway_name, t
 	end
 	local job_id
 	guard.start_fn = function()
-		local route_portal = route_stop or (Gateway.is_portal(gateway_name) and gateway_name or nil)
-		local ok, id, err = pcall(TransferTrigger.start, force, platform.index, target.instanceId, target.targetGateway or gateway_name, route_portal)
+		local ok, id, err = pcall(TransferTrigger.start, force, platform.index, target.instanceId, target.targetGateway or gateway_name, route_stop)
 		if not ok then
 			log("[Gateway] transfer start raised: " .. tostring(id))
 			local lock = SurfaceLock.get_lock_data(platform.index)

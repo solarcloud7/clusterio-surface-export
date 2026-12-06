@@ -17,9 +17,8 @@ configures instances that exist; it does not create them, so steps 1, 2 and 4 ar
 | Theta | Fulgora | none |
 | Omega | Gleba | Aquilo |
 
-Hosts: `clusterio-host-1` and `clusterio-host-2`, two servers each. Every server
-reaches every other server through the coloured portals; the controller assigns
-the colours. The file also carries the mod pack (the Space Age and
+Hosts: `clusterio-host-1` and `clusterio-host-2`, two servers each. The file links
+every server to every other (`gatewayLinks`). It also carries the mod pack (the Space Age and
 `surfexp_gateways` versions and the other mods), each server's public settings,
 `debug_mode` off, and the controller's Discord invite.
 
@@ -155,13 +154,13 @@ npx clusterioctl instance start Delta
 Start the other stopped servers the same way. Then, per server:
 
 - `npx clusterioctl instance list` shows `running` and the mod pack's Factorio version.
-- The Surface Export page's Gateways tab shows all four servers with a portal
-  colour each and no quarantined platforms.
+- The Surface Export page's Gateways tab shows all four servers, a line
+  between every pair and no quarantined platforms.
 - `npx clusterioctl instance export-data Delta` once, so the web interface has
   item icons and locale for the mod pack.
 - Join each server from the Factorio server browser; the join message prints the
   Discord invite.
-- Move one disposable platform from one server to another through a portal and
+- Move one disposable platform from one server to another through the Gateway and
   back, and confirm it arrives with its cargo. Delete it afterwards.
 
 Re-run `reconcile.mjs plan` at the end: it should report nothing to change.

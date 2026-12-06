@@ -5,20 +5,7 @@ export const GATEWAY_PREFIX = "surfexp_gateway_";
 export const ONE_GATE_NAME = `${GATEWAY_PREFIX}hub`;
 export const ONE_GATE_NAMES: string[] = [ONE_GATE_NAME];
 
-export interface PortalListing {
-	slot: number;
-	colour: import("./portals.js").PortalColour;
-	gatewayName: string;
-	instanceId: number;
-	instanceName: string;
-}
-
-export interface PortalListingResponse {
-	portals: PortalListing[];
-	pluginOff: PortalListing[];
-	unassigned: Array<{ instanceId: number; instanceName: string }>;
-	retired: Array<{ slot: number; colour: import("./portals.js").PortalColour; gatewayName: string; formerInstanceId: number; formerInstanceName: string }>;
-	error?: string;
+export interface GatewayListingResponse {
 	links: import("./gateway-links.js").GatewayLinkPair[];
 	linkError?: string;
 }
@@ -131,7 +118,6 @@ export interface InstanceNodeModel {
 	platformError: string | null;
 	planets: string[] | null;
 	modPackId: number | null;
-	portal: import("./portals.js").PortalAssignment | null;
 }
 export interface HostNodeModel {
 	hostId: number;

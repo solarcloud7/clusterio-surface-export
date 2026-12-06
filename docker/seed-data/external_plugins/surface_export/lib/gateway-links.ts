@@ -86,7 +86,7 @@ export class GatewayLinks {
 			if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
 			this.state = { keys: new Set(), ignored: [] };
 			this.loadError = `Gateway links in ${file} are unreadable (${getErrorMessage(err)}); `
-				+ "no server reaches another through its Gateway (coloured portals still lead to their servers) "
+				+ "no server reaches another through its Gateway "
 				+ "and links cannot be changed until the file is repaired and the controller restarted";
 			this.logger.error(this.loadError);
 		}

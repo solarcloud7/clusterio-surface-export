@@ -1,135 +1,9 @@
 [
 	{
-		"name": "arrival requires the current stop",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if not (record and record.station == location.name) then",
-		"replace": "if not record then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "arrival requires a coloured portal",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if not (location and Gateway.is_portal(location.name)) then",
-		"replace": "if not location then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "only four portals",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "slot <= Gateway.PORTAL_COUNT and ",
-		"replace": "",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "own portal needs the own flag",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "and type(cfg) == \"table\" and cfg.own == true",
-		"replace": "and type(cfg) == \"table\"",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "the Gateway is not a portal target",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if not (Gateway.is_portal(name) and type(cfg) == \"table\" and type(cfg.targets) == \"table\") then",
-		"replace": "if not (type(cfg) == \"table\" and type(cfg.targets) == \"table\") then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "portal label names where it leads",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if target and target.instanceName then",
-		"replace": "if false then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
 		"name": "alert links find a server by id",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
 		"find": "if target.instanceId == instance_id then",
 		"replace": "if true then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "pause before start",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\tplatform.paused = true\n\tif Gateway.is_own_portal",
-		"replace": "\tif Gateway.is_own_portal",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "own portal holds instead of sending",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\tif Gateway.is_own_portal(gateway_name) then\n",
-		"replace": "\tif false then\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "unassigned portal holds",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\tif not target then\n",
-		"replace": "\tif false then\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "offline target holds",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "if not target.online then",
-		"replace": "if false then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "hold-owned platforms are skipped",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "if SurfaceLock.destination_hold_owns_surface(platform.surface, platform) then return false end",
-		"replace": "",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "held alert names where the portal leads",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "{\"\", \"holding at \", Gateway.location_label(gateway_name), \": \", reason}",
-		"replace": "{\"\", \"holding at \", gateway_name, \": \", reason}",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "records kept on advance",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "\t\trecords = records,\n",
-		"replace": "\t\trecords = {records[current % #records + 1]},\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "resume refused before own portal",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "and not Gateway.is_own_portal(record.station)",
-		"replace": "",
 		"tests": [
 			"tests/lua/gateway-route.lua"
 		]
@@ -162,15 +36,6 @@
 		]
 	},
 	{
-		"name": "held route raises an alert",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\tRouteAlerts.raise(platform, \"held\", gateway_name,",
-		"replace": "\tlocal _ = (platform), \"held\", gateway_name, (",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
 		"name": "alert clears when the platform moves",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
 		"find": "\treturn platform.paused == true\n",
@@ -189,46 +54,10 @@
 		]
 	},
 	{
-		"name": "portal no_path alert",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\tif not Gateway.is_portal(station) then return end\n",
-		"replace": "\tif true then return end\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "own portal no_path reason",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\tif Gateway.is_own_portal(station) then\n",
-		"replace": "\tif false then\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "unassigned portal no_path reason",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway-route.lua",
-		"find": "\telseif not Gateway.portal_target(station) then\n",
-		"replace": "\telseif false then\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
 		"name": "blocked arrival raises an alert",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua",
 		"find": "\telseif hold.route_hold then",
 		"replace": "\telseif false then",
-		"tests": [
-			"tests/lua/destination-transfer-gate.lua"
-		]
-	},
-	{
-		"name": "blocked arrival names this server's portal",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua",
-		"find": "own and Gateway.location_label(own) or",
-		"replace": "false or",
 		"tests": [
 			"tests/lua/destination-transfer-gate.lua"
 		]
@@ -306,51 +135,6 @@
 		]
 	},
 	{
-		"name": "route arrival follows the reached portal",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "\t\tarrived = reached.station == route_portal\n",
-		"replace": "\t\tarrived = Gateway.is_own_portal(reached.station)\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "reached portal must be the current stop",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "\t\tarrived = reached.station == route_portal\n",
-		"replace": "\t\tarrived = true\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "own-colour fallback without a reached portal",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "\telse\n\t\tarrived = Gateway.is_own_portal(reached.station)\n",
-		"replace": "\telse\n\t\tarrived = false\n",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "reached portal must be a portal here",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if route_portal ~= nil and not Gateway.is_portal(route_portal) then",
-		"replace": "if false then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "portal park arrives at the Gateway",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if park_target and Gateway.is_portal(park_target) then",
-		"replace": "if false then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
 		"name": "gateway target must be a gateway here",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
 		"find": "if gateway_target and not Gateway.is_gateway(gateway_target) then",
@@ -378,9 +162,9 @@
 		]
 	},
 	{
-		"name": "import passes the reached portal",
+		"name": "import passes the route stop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/import-pipeline.lua",
-		"find": "Gateway.route_schedule(park_target, imported_schedule, platform_meta.route_portal)",
+		"find": "Gateway.route_schedule(park_target, imported_schedule, platform_meta.route_stop)",
 		"replace": "Gateway.route_schedule(park_target, imported_schedule)",
 		"tests": [
 			"tests/lua/import-setup-cleanup.lua"
@@ -441,73 +225,46 @@
 		]
 	},
 	{
-		"name": "export carries the reached portal",
+		"name": "export carries the route stop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/export-pipeline.lua",
-		"find": "\t\t\t\troute_portal = route_portal,\n",
+		"find": "\t\t\t\troute_stop = route_stop,\n",
 		"replace": "",
 		"tests": [
 			"tests/lua/preparation-timing.lua"
 		]
 	},
 	{
-		"name": "scheduler passes the reached portal",
+		"name": "scheduler passes the route stop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/async-processor.lua",
-		"find": "clone_dest_name, operation_id, expected_uid, route_portal, purpose)\nend",
+		"find": "clone_dest_name, operation_id, expected_uid, route_stop, purpose)\nend",
 		"replace": "clone_dest_name, operation_id, expected_uid, nil, purpose)\nend",
 		"tests": [
 			"tests/lua/import-setup-cleanup.lua"
 		]
 	},
 	{
-		"name": "trigger passes the reached portal",
+		"name": "trigger passes the route stop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/transfer-trigger.lua",
-		"find": "gateway_target, nil, nil, nil, route_portal)",
+		"find": "gateway_target, nil, nil, nil, route_stop)",
 		"replace": "gateway_target)",
 		"tests": [
 			"tests/lua/gateway-dialog.lua"
 		]
 	},
 	{
-		"name": "portal transfers carry the reached portal",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/gateway-transfer.lua",
-		"find": "local route_portal = route_stop or (Gateway.is_portal(gateway_name) and gateway_name or nil)",
-		"replace": "local route_portal = route_stop",
-		"tests": [
-			"tests/lua/gateway-dialog.lua"
-		]
-	},
-	{
-		"name": "only a changed lead is announced",
+		"name": "a gateway location other than the Gateway arrives at the Gateway",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "if previous ~= nil and previous ~= target.instanceId then",
-		"replace": "if previous ~= target.instanceId then",
+		"find": "\tif park_target and park_target ~= Gateway.HUB and Gateway.is_gateway(park_target) then",
+		"replace": "\tif false then",
 		"tests": [
 			"tests/lua/gateway-route.lua"
 		]
 	},
 	{
-		"name": "the last lead is remembered",
+		"name": "an arrival without a Gateway parks nowhere",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "\t\t\tleads[name] = target.instanceId\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "a changed lead is printed",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua",
-		"find": "        game.print({",
-		"replace": "        local _ = ({",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "the own colour is remembered as held",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/gateway.lua",
-		"find": "\t\t\tleads[name] = Gateway.OWN_LEAD\n",
-		"replace": "",
+		"find": "\t\tpark_target = Gateway.is_gateway(Gateway.HUB) and Gateway.HUB or nil",
+		"replace": "\t\tpark_target = Gateway.HUB",
 		"tests": [
 			"tests/lua/gateway-route.lua"
 		]

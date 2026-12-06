@@ -202,7 +202,6 @@ export const plugin = {
 		messages.PlatformStateChangedEvent,
 		messages.GetGatewaysRequest,
 		messages.SetGatewayLinkRequest,
-		messages.SetPortalRequest,
 		messages.GetGatewayConfigRequest,
 		messages.RecoveryPolicyRequest,
 		messages.LineageClassifyRequest,

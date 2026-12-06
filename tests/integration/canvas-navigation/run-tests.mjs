@@ -33,6 +33,7 @@ try {
 	await assertPageMatchesDisk(page, { context: "canvas-navigation" });
 	const nodeIds = await page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => node.dataset.id).sort());
 	const positions = await page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => [node.dataset.id, node.style.transform]));
+	const edgeIds = await page.locator(".react-flow__edge").evaluateAll(edges => edges.map(edge => edge.dataset.id).sort());
 	const sidebar = page.getByRole("menu");
 	for (const destination of ["Hosts", "Plugins", "Instances"]) {
 		await sidebar.getByRole("link", { name: destination, exact: true }).click();
@@ -43,12 +44,12 @@ try {
 		await visibleNodes();
 		assert.deepEqual(await page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => node.dataset.id).sort()), nodeIds);
 		assert.deepEqual(await page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => [node.dataset.id, node.style.transform])), positions);
-		await page.waitForFunction(() => document.querySelectorAll(".react-flow__edge").length
-			>= window.surfaceExportCanvas.describe().trafficLines);
+		await page.waitForFunction(expected => JSON.stringify([...document.querySelectorAll(".react-flow__edge")].map(edge => edge.dataset.id).sort()) === expected,
+			JSON.stringify(edgeIds), { timeout: 5000 });
 		await page.getByRole("tab", { name: "Transaction Logs", exact: true }).click();
 		await page.getByRole("tab", { name: "Gateways", exact: true }).click();
 		await visibleNodes();
-		console.log(`PASS ${destination} → Surface Export: nodes, positions, traffic lines and tab visibility survive navigation`);
+		console.log(`PASS ${destination} → Surface Export: nodes, positions, lines and tab visibility survive navigation`);
 	}
 	assert.deepEqual(errors, []);
 } catch (error) {

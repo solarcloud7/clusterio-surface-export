@@ -37,7 +37,7 @@ test("each server carries the planets its game applied, not its configuration, a
 		[3, {}],
 	] });
 	const applied = new Map([[1, ["fulgora"]], [3, ["nauvis", "gleba"]]]);
-	tree.plugin.gatewayConfig = { portalOf: () => null, appliedPlanetsOf: id => applied.get(id) ?? null };
+	tree.plugin.gatewayConfig = { appliedPlanetsOf: id => applied.get(id) ?? null };
 	assert.deepEqual((await nodes(tree)).map(node => node.planets), [["fulgora"], null, ["nauvis", "gleba"]]);
 	assert.equal(Object.hasOwn((await nodes(tree))[0], "defaultPlanet"), false, "no planet field is derived from the configuration");
 	tree.plugin.gatewayConfig = undefined;
@@ -53,25 +53,7 @@ test("each server carries the mod pack its instance config names, so its card dr
 	assert.deepEqual((await nodes(tree)).map(node => node.modPackId), [1435814603, null, null]);
 });
 
-test("a server's portal colour and label come from the controller's portal assignment", async () => {
-	const tree = makeTree({ instances: [[1, {}], [2, {}], [3, {}]] });
-	tree.plugin.gatewayConfig = { portalOf: id => id === 3 ? null : { slot: id, colour: id === 1 ? "blue" : "green", label: `instance-${id}` }, appliedPlanetsOf: () => null };
-	assert.deepEqual((await nodes(tree)).map(node => node.portal), [
-		{ slot: 1, colour: "blue", label: "instance-1" },
-		{ slot: 2, colour: "green", label: "instance-2" },
-		null,
-	]);
-});
-
-test("an unreadable portal assignment leaves the portal empty and is logged", async () => {
-	const warnings = [];
-	const tree = makeTree({ instances: [[1, {}]], warnings });
-	tree.plugin.gatewayConfig = { portalOf() { throw new Error("assignment unavailable"); }, appliedPlanetsOf: () => ["gleba"] };
-	assert.deepEqual([(await nodes(tree))[0].portal, (await nodes(tree))[0].planets], [null, ["gleba"]], "the planets survive an unreadable portal");
-	assert.match(warnings.join("\n"), /portal colour of instance 1: assignment unavailable/);
-});
-
 test("a controller without gateway config still builds the tree", async () => {
 	const tree = makeTree({ instances: [[1, {}]] });
-	assert.equal((await nodes(tree))[0].portal, null);
+	assert.equal((await nodes(tree))[0].planets, null);
 });

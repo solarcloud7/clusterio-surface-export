@@ -22,19 +22,19 @@ const SCENARIOS = {
 			{ name: "spoke-2", platforms: [] },
 			{ name: "spoke-3", online: false, platforms: ["epsilon"] },
 		],
-		routes: [[0, 1], [0, 2], [0, 3]],
+		links: [[0, 1], [0, 2], [0, 3]],
 		ships: [{ from: 0, to: 1, status: "awaiting_validation" }, { from: 3, to: 0, status: "failed" }],
 	},
 	chain: {
 		instances: [{ name: "a" }, { name: "b" }, { name: "c" }, { name: "d" }],
-		routes: [[0, 1], [1, 2], [2, 3]],
+		links: [[0, 1], [1, 2], [2, 3]],
 	},
 	"list-edges": {
 		instances: [
 			{ name: "twelve", platforms: Array.from({ length: 12 }, (_, i) => `pad-${i + 1}`) },
 			{ name: "empty", platforms: [] },
 		],
-		routes: [[0, 1]],
+		links: [[0, 1]],
 	},
 };
 
@@ -99,7 +99,7 @@ if (args.help) {
 		"  --platforms <n>         fake platforms per mock instance",
 		"  --ships                 one fake ship per transfer phase",
 		"  --replay <n>            the n most recent REAL transfers, as ships",
-		"  --geometry              outline the measured node box, portal and edge anchor",
+		"  --geometry              outline the measured node box and edge anchor",
 		"  --list-transfers        print the real transfers this page can draw",
 		"  --width / --height      viewport size (default 1600x1000)",
 	].join("\n"));

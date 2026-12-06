@@ -29,7 +29,7 @@ local function fixture(fault, deletion, real_gateway)
         return platform
     end
     if real_gateway then
-        env.prototypes = {space_location = {surfexp_gateway_hub = {}, surfexp_gateway_1 = {}, surfexp_gateway_2 = {}, surfexp_gateway_3 = {}, surfexp_gateway_4 = {}, nauvis = {}}}
+        env.prototypes = {space_location = {surfexp_gateway_hub = {}, nauvis = {}}}
         force.unlock_space_location = noop
     else
         modules['core/gateway'] = {evacuate_passengers = function() return {success=true,failures=0} end, arrival_park = function() return nil end}
@@ -243,31 +243,21 @@ local function routed_job(platform_meta, records, config, policy)
     return job, platform
 end
 local function stops(...) local list={} for i,station in ipairs({...}) do list[i]={station=station} end return list end
-local job,routed_platform=routed_job({gateway_target='surfexp_gateway_hub',route_portal='surfexp_gateway_3'},
-    stops('surfexp_gateway_3','nauvis','surfexp_gateway_1'))
+local job,routed_platform=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops('nauvis','surfexp_gateway_hub'))
 assert(job.park_target=='surfexp_gateway_hub' and routed_platform.space_location=='surfexp_gateway_hub',
     'a route arrival parks at the Gateway')
-assert(job.imported_schedule.current==2 and #job.imported_schedule.records==3, 'a route arrival without config keeps its loop')
-assert(job.resume_route==true and job.route_hold==false, 'a route arrival whose next stop leads elsewhere resumes at release')
-job=routed_job({gateway_target='surfexp_gateway_2',route_portal='surfexp_gateway_3'},stops('surfexp_gateway_3','nauvis'))
-assert(job.park_target=='surfexp_gateway_hub', 'a portal park target is redirected to the Gateway')
-job=routed_job({gateway_target='surfexp_gateway_hub'},stops('surfexp_gateway_3','nauvis','surfexp_gateway_1'))
-assert(#job.imported_schedule.records==1 and job.imported_schedule.records[1].station=='nauvis', 'a manual Gateway transfer keeps the legacy strip')
-assert(job.resume_route==false and job.route_hold==false, 'a manual Gateway transfer neither resumes nor raises a route hold')
-job=routed_job({gateway_target='surfexp_gateway_hub',route_portal='surfexp_gateway_3'},stops('surfexp_gateway_3','surfexp_gateway_1','nauvis'),
-    {gateways={surfexp_gateway_1={targets={},own=true}}})
-assert(job.imported_schedule.current==2 and job.resume_route==false and job.route_hold==true,
-    'a route arrival whose next stop is this server holds at release')
-job=routed_job({gateway_target='surfexp_gateway_hub',route_portal='nauvis'},stops('nauvis','surfexp_gateway_1'))
 assert(job.resume_route==true and job.route_hold==false and job.route_hold_planet==nil, 'a planet arrival this server has resumes at release')
-job=routed_job({gateway_target='surfexp_gateway_hub',route_portal='nauvis'},stops('nauvis','surfexp_gateway_1'),nil,{default_planet='vulcanus',disabled={nauvis=true}})
+job=routed_job({gateway_target='surfexp_gateway_hub'},stops('surfexp_gateway_hub','nauvis'))
+assert(#job.imported_schedule.records==1 and job.imported_schedule.records[1].station=='nauvis', 'a transfer that names no route stop drops its Gateway stops')
+assert(job.resume_route==false and job.route_hold==false, 'a transfer that names no route stop neither resumes nor raises a route hold')
+job=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops('nauvis','surfexp_gateway_hub'),nil,{default_planet='vulcanus',disabled={nauvis=true}})
 assert(job.resume_route==false and job.route_hold==true and job.route_hold_planet=='nauvis',
     'a planet arrival this server does not have holds at release and names the planet')
-print('PASS a route arrival reaches the import job with its loop, park target and resume flags')
+print('PASS a route arrival reaches the import job with its park target and resume flags')
 
 local relay=fixture(nil,'success')
 local exported
 relay.modules['core/export-pipeline']={queue=function(...) exported=table.pack(...); return 'job-export' end}
-assert(relay.load('core/async-processor').queue_export(3,'player','TRANSFER',22,'surfexp_gateway_hub',nil,nil,nil,'surfexp_gateway_2')=='job-export')
-assert(exported[5]=='surfexp_gateway_hub' and exported[9]=='surfexp_gateway_2', 'the scheduler hands the reached portal to the export pipeline')
-print('PASS the reached portal passes through the export scheduler')
+assert(relay.load('core/async-processor').queue_export(3,'player','TRANSFER',22,'surfexp_gateway_hub',nil,nil,nil,'vulcanus')=='job-export')
+assert(exported[5]=='surfexp_gateway_hub' and exported[9]=='vulcanus', 'the scheduler hands the route stop to the export pipeline')
+print('PASS the route stop passes through the export scheduler')

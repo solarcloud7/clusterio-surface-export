@@ -9,7 +9,6 @@ local TeleportGui = require("modules/surface_export/interfaces/gui/teleport-gui"
 local GatewayTransferGui = require("modules/surface_export/interfaces/gui/gateway-transfer")
 local SelectionLab = require("modules/surface_export/interfaces/gui/selection-lab")
 local Gateway = require("modules/surface_export/core/gateway")
-local GatewayRoute = require("modules/surface_export/core/gateway-route")
 local PlanetRoute = require("modules/surface_export/core/planet-route")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 RouteAlerts.sender = function(payload)
@@ -188,14 +187,13 @@ SurfaceExportModule.events = {
 			GameUtils.pcall_warn("[Gateway] route alert clear", function() RouteAlerts.clear(platform) end)
 		elseif platform.state == sps.no_path then
 			GameUtils.pcall_warn("[Gateway] route no_path alert", function()
-				if not PlanetRoute.on_no_path(platform) then GatewayRoute.on_no_path(platform) end
+				PlanetRoute.on_no_path(platform)
 			end)
 		end
 
 		if platform.state == sps.waiting_at_station then
 			local route_ok, routed = pcall(function()
 				return PlanetRoute.on_arrival(platform, GatewayTransferGui.start_transfer)
-					or GatewayRoute.on_arrival(platform, GatewayTransferGui.start_transfer)
 			end)
 			if not route_ok then
 				log("[Gateway] route arrival failed; offering the manual chooser: " .. tostring(routed))

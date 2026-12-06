@@ -28,7 +28,7 @@ async function addressFixture(settings = {}) {
 	};
 	const logger = Object.fromEntries(["info", "warn", "error", "verbose"].map(level => [level, () => {}]));
 	const plugin = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `instance-${id}` },
-		undefined, await everyPairLinked(logger, [1, 2, 3]));
+		await everyPairLinked(logger, [1, 2, 3]));
 	return { plugin, controller, config, sends };
 }
 
@@ -41,17 +41,13 @@ test("resolved gateway targets carry the destination join address", async () => 
 	assert.deepEqual(sends[0].message.gateways, view.gateways);
 });
 
-test("a deleted server is no longer offered by the hub and frees its colour", async () => {
+test("a deleted server is no longer offered by the hub", async () => {
 	const { plugin, controller } = await addressFixture();
-	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways.length, 3);
+	const offered = async () => (await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways
+		.map(gateway => [gateway.gatewayName, gateway.targets.map(entry => entry.instanceId)]);
+	assert.deepEqual(await offered(), [[ONE_GATE_NAME, [2, 3]]]);
 	controller.instances.get(2).isDeleted = true;
-	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
-	assert.deepEqual(view.gateways.map(gateway => [gateway.gatewayName, gateway.targets.map(entry => entry.instanceId)]), [
-		[ONE_GATE_NAME, [3]],
-		["surfexp_gateway_3", [3]],
-	], "the remaining server keeps its colour");
-	assert.equal(view.ownGatewayName, "surfexp_gateway_1");
-	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME, "surfexp_gateway_3"], "a freed colour is locked");
+	assert.deepEqual(await offered(), [[ONE_GATE_NAME, [3]]]);
 });
 
 test("gateway pushes and pulls carry passenger carry settings with defaults", async () => {
@@ -69,7 +65,7 @@ test("gateway pushes and pulls carry passenger carry settings with defaults", as
 	assert.ok(sends.slice(1).every(send => send.message.passengerCarry.inventory === true), "every server receives the changed setting");
 });
 
-async function portalFixture(names, slots) {
+async function namedFixture(names) {
 	const logger = Object.fromEntries(["info", "warn", "error", "verbose"].map(level => [level, () => {}]));
 	const instance = (id, name) => ({ id, gamePort: 34100 + id, config: { get: key => key === "instance.name" ? name : undefined } });
 	const current = [...names];
@@ -80,86 +76,52 @@ async function portalFixture(names, slots) {
 		async sendTo() { return { success: true }; },
 	};
 	const context = { isInstanceOnline: () => true, resolveInstanceName: id => current[id - 1] ?? null };
-	return { controller, current, plugin: new GatewayConfig(controller, logger, context, slots, await everyPairLinked(logger, names.map((_name, index) => index + 1))) };
+	return { controller, current, plugin: new GatewayConfig(controller, logger, context, await everyPairLinked(logger, names.map((_name, index) => index + 1))) };
 }
 
-test("each other server's colour leads to that server's hub, the Gateway to every linked server, and a server's own colour is locked", async () => {
-	const { plugin } = await portalFixture(["Delta", "Sigma", "Theta"]);
+test("the Gateway is the only stop that leads to another server, and it leads to every linked server", async () => {
+	const { plugin } = await namedFixture(["Delta", "Sigma", "Theta"]);
 	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 2 });
-	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME, "surfexp_gateway_1", "surfexp_gateway_3"]);
-	assert.equal(view.ownGatewayName, "surfexp_gateway_2");
+	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME]);
 	assert.deepEqual(view.gateways.map(gateway => [gateway.gatewayName, gateway.targets.map(entry => [entry.instanceId, entry.targetGateway])]), [
 		[ONE_GATE_NAME, [[1, ONE_GATE_NAME], [3, ONE_GATE_NAME]]],
-		["surfexp_gateway_1", [[1, ONE_GATE_NAME]]],
-		["surfexp_gateway_3", [[3, ONE_GATE_NAME]]],
 	]);
-	assert.deepEqual(await plugin.handleGetGatewaysRequest({}), {
-		portals: [
-			{ slot: 1, colour: "blue", gatewayName: "surfexp_gateway_1", instanceId: 1, instanceName: "Delta" },
-			{ slot: 2, colour: "green", gatewayName: "surfexp_gateway_2", instanceId: 2, instanceName: "Sigma" },
-			{ slot: 3, colour: "orange", gatewayName: "surfexp_gateway_3", instanceId: 3, instanceName: "Theta" },
-		],
-		pluginOff: [],
-		unassigned: [],
-		retired: [],
-		links: [[1, 2], [1, 3], [2, 3]],
-	});
-	assert.deepEqual(plugin.portalOf(3), { slot: 3, colour: "orange", label: "Theta" });
+	assert.deepEqual(await plugin.handleGetGatewaysRequest({}), { links: [[1, 2], [1, 3], [2, 3]] });
 });
 
-test("a lone server's Gateway and portals lead nowhere", async () => {
-	const { plugin } = await portalFixture(["fact1"]);
+test("a lone server's Gateway leads nowhere", async () => {
+	const { plugin } = await namedFixture(["fact1"]);
 	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
 	assert.deepEqual(view.gateways, [{ gatewayName: ONE_GATE_NAME, targets: [] }]);
 	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME]);
-	assert.equal(view.ownGatewayName, "surfexp_gateway_1");
 });
 
 test("every live server is pushed its gateway config and failures are reported per server", async () => {
-	const { plugin, controller } = await portalFixture(["fact1", "fact2", "fact3"]);
+	const { plugin, controller } = await namedFixture(["fact1", "fact2", "fact3"]);
 	controller.instances.get(3).isDeleted = true;
 	const pushed = [];
 	controller.sendTo = async (target, message) => {
-		pushed.push([target.instanceId, message.gateways[0].targets.map(entry => entry.instanceId), message.toJSON().ownGatewayName]);
+		pushed.push([target.instanceId, message.gateways[0].targets.map(entry => entry.instanceId)]);
 		return target.instanceId === 2 ? { success: false, error: "instance 2 unreachable" } : { success: true };
 	};
 	const results = await plugin.pushGatewayConfigToAllSources();
-	assert.deepEqual(pushed, [[1, [2], "surfexp_gateway_1"], [2, [1], "surfexp_gateway_2"]]);
+	assert.deepEqual(pushed, [[1, [2]], [2, [1]]]);
 	assert.equal(results.get(1), null);
 	assert.equal(results.get(2), "instance 2 unreachable");
 	assert.equal(results.has(3), false);
 });
 
-test("names do not identify portals: shared, renamed or unusual names keep their colour", async () => {
-	const { plugin, controller, current } = await portalFixture(["fact1", "fact1", "my server!"]);
-	assert.deepEqual(plugin.activeGatewayNamesFor(1), [ONE_GATE_NAME, "surfexp_gateway_2", "surfexp_gateway_3"]);
+test("a renamed server is offered under its new name", async () => {
+	const { plugin, current } = await namedFixture(["fact1", "fact1", "my server!"]);
 	current[2] = "Renamed";
-	assert.deepEqual(plugin.portalOf(3), { slot: 3, colour: "orange", label: "Renamed" }, "a rename keeps the colour and shows the new name");
-	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways[2].targets[0].instanceName, "Renamed");
-	controller.instances.get(3).isDeleted = true;
-	assert.deepEqual(plugin.activeGatewayNamesFor(1), [ONE_GATE_NAME, "surfexp_gateway_2"], "a deleted server has no portal");
+	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways[0].targets.map(entry => [entry.instanceId, entry.instanceName]),
+		[[2, "fact1"], [3, "Renamed"]]);
 });
 
-test("at most four servers hold a colour; a fifth is reported and does not take a colour freed by a deletion", async () => {
-	const { plugin, controller } = await portalFixture(["a", "b", "c", "d", "e"]);
-	assert.deepEqual(plugin.activeGatewayNamesFor(1), [ONE_GATE_NAME, "surfexp_gateway_2", "surfexp_gateway_3", "surfexp_gateway_4"],
-		"no colour leads to the fifth server");
-	const fifth = await plugin.handleGetGatewayConfigRequest({ instanceId: 5 });
-	assert.equal(fifth.ownGatewayName, undefined);
-	assert.deepEqual(fifth.activeGatewayNames, [ONE_GATE_NAME, "surfexp_gateway_1", "surfexp_gateway_2", "surfexp_gateway_3", "surfexp_gateway_4"],
-		"the fifth server can still travel to the four others");
-	assert.deepEqual(fifth.gateways[0].targets.map(entry => entry.instanceId), [1, 2, 3, 4]);
-	assert.deepEqual((await plugin.handleGetGatewaysRequest({})).unassigned, [{ instanceId: 5, instanceName: "e" }]);
-	assert.equal(plugin.portalOf(5), null);
-	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways[0].targets.map(entry => entry.instanceId), [2, 3, 4, 5],
-		"the Gateway still reaches a server without a colour");
-	controller.instances.delete(2);
-	assert.equal(plugin.portalOf(5), null, "a colour freed by deleting its holder is retired, not reassigned");
-	assert.deepEqual(plugin.portalOf(3), { slot: 3, colour: "orange", label: "c" }, "other servers keep their colours");
-	const listing = await plugin.handleGetGatewaysRequest({});
-	assert.deepEqual(listing.unassigned, [{ instanceId: 5, instanceName: "e" }], "the waiting server is still reported");
-	assert.deepEqual(listing.retired, [{ slot: 2, colour: "green", gatewayName: "surfexp_gateway_2", formerInstanceId: 2, formerInstanceName: "b" }], "the retired colour names the server it last led to");
-	assert.deepEqual(plugin.activeGatewayNamesFor(1), [ONE_GATE_NAME, "surfexp_gateway_3", "surfexp_gateway_4"], "a retired colour is locked everywhere");
+test("the Gateway reaches every linked server, however many there are", async () => {
+	const { plugin } = await namedFixture(["a", "b", "c", "d", "e"]);
+	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 5 })).gateways[0].targets.map(entry => entry.instanceId), [1, 2, 3, 4]);
+	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways[0].targets.map(entry => entry.instanceId), [2, 3, 4, 5]);
 });
 
 test("the Discord invite rides the gateway push and pull, trimmed, and an unset invite is sent as empty", async () => {

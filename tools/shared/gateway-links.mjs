@@ -1,6 +1,6 @@
 // requires: a clusterioctl runner for the cluster whose controller stores the Gateway links
 // produces: the stored links as instance-id pairs, and a refusal naming both servers when two are not linked
-// does not: create or remove links, consider coloured portals, or prove the controller will admit a transfer
+// does not: create or remove links, or prove the controller will admit a transfer
 export class NotLinkedError extends Error {
 	constructor(message) {
 		super(message);

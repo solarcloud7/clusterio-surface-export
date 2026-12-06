@@ -31,12 +31,10 @@ Base.admin_command("gateway-transfer",
       return
     end
 
-    local arrival = Gateway.is_portal(gw_name) and Gateway.HUB or gw_name
-    ctx.print(string.format("🛰  Gateway transfer: '%s' parked at '%s' → instance %d, arriving at '%s'",
-      platform.name, gw_name, dest_instance_id, arrival))
+    ctx.print(string.format("🛰  Gateway transfer: '%s' parked at '%s' → instance %d",
+      platform.name, gw_name, dest_instance_id))
 
-    local route_portal = Gateway.is_portal(gw_name) and gw_name or nil
-    local job_id, err = TransferTrigger.start(ctx.force, platform_index, dest_instance_id, arrival, route_portal)
+    local job_id, err = TransferTrigger.start(ctx.force, platform_index, dest_instance_id, gw_name)
     if not job_id then
       log(string.format("[Gateway Transfer] start failed for '%s' (index %d): %s",
         platform.name, platform_index, err or "unknown"))

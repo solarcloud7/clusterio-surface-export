@@ -58,7 +58,7 @@ function PlatformRow({ platform, instanceId, instanceName, canEdit }: {
 			{}
 			<Tooltip title={isMock
 				? mockNote
-				: `Drag onto another instance's portal to transfer ${platform.platformName} there — or click to choose a destination`}>
+				: `Drag onto another server's Gateway to transfer ${platform.platformName} there — or click to choose a destination`}>
 				<Handle
 					type="source"
 					position={Position.Right}

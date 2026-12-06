@@ -79,7 +79,7 @@ export type SurfaceExportPlugin = {
 	startTransfer(payload: JsonObject): Promise<JsonObject>;
 	loadTransactionLog(transferId: string): Promise<void>;
 	refreshSnapshots?(): Promise<void>;
-	getPortals?(): Promise<import("../shared/dto.js").PortalListingResponse>;
+	getGatewayLinks?(): Promise<import("../shared/dto.js").GatewayListingResponse>;
 	setGatewayLinks?(payload: { link: import("../shared/gateway-links.js").GatewayLinkPair[]; unlink: import("../shared/gateway-links.js").GatewayLinkPair[] }):
 		Promise<import("../messages.js").SimpleResponse>;
 	listLineageConflicts?(): Promise<ReturnType<typeof import("../messages.js").ListLineageConflictsRequest.Response.fromJSON>>;

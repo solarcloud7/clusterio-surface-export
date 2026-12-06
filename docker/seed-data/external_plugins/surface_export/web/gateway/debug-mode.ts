@@ -1,8 +1,7 @@
 
 import { createContext, useContext } from "react";
 
-import type { InstanceLike, PlatformLike, Portal, TreeLike } from "./gateway-graph.js";
-import { PORTAL_COLOURS, portalColour, portalGatewayName } from "./gateway-graph.js";
+import type { InstanceLike, PlatformLike, TreeLike } from "./gateway-graph.js";
 import { shipPhaseFor } from "./transfer-motion.js";
 import type { ShipTransfer } from "./transfer-motion.js";
 import type { TransferSummary } from "../view-models.js";
@@ -107,10 +106,6 @@ export function saveDebugState(state: DebugState): void {
 
 const MOCK_HOST_ID = -1;
 
-function mockPortal(slot: number | undefined, label: string): Portal | null {
-	return slot === undefined ? null : { slot, colour: portalColour(slot), label };
-}
-
 export function withMockInstances(tree: TreeLike | null | undefined, state: DebugState): TreeLike | null | undefined {
 	if (!state.enabled || state.mockInstances <= 0) {
 		return tree;
@@ -119,9 +114,6 @@ export function withMockInstances(tree: TreeLike | null | undefined, state: Debu
 		return tree;
 	}
 	const instances: InstanceLike[] = [];
-	const held = new Set([...(tree.hosts || []).flatMap(host => host.instances || []), ...(tree.unassignedInstances || [])]
-		.map(instance => instance.portal?.slot));
-	const freeSlots = PORTAL_COLOURS.map((_colour, index) => index + 1).filter(slot => !held.has(slot));
 	for (let index = 0; index < state.mockInstances; index += 1) {
 		const instanceId = mockInstanceId(index);
 		instances.push({
@@ -131,7 +123,6 @@ export function withMockInstances(tree: TreeLike | null | undefined, state: Debu
 			connected: true,
 			status: "running",
 			planets: ["nauvis"],
-			portal: mockPortal(freeSlots[index], `mock-instance-${index + 1}`),
 			platforms: Array.from({ length: state.mockPlatforms }, (_, platformIndex) => ({
 				platformIndex: platformIndex + 1,
 				platformName: `mock-pad-${platformIndex + 1}`,
@@ -231,11 +222,17 @@ export type DebugScenario = {
 		autoPause?: boolean;
 		platforms?: Array<string | { name?: string; location?: string; status?: string; locked?: boolean }>;
 	}>;
-	routes?: Array<[number, number]>;
+	links?: Array<[number, number]>;
 	ships?: Array<import("../../shared/transfer-status.js").PositionedTransfer & { from: number; to: number; status: string }>;
 };
 
 const SCENARIO_HOST = "scenario (debug)";
+
+export function scenarioLinks(scenario: DebugScenario): Array<[number, number]> {
+	const count = scenario.instances.length;
+	return (scenario.links || []).filter(([from, to]) => from !== to && from < count && to < count)
+		.map(([from, to]) => [mockInstanceId(from), mockInstanceId(to)]);
+}
 
 export function scenarioToTree(scenario: DebugScenario): TreeLike {
 	const byHost = new Map<string, InstanceLike[]>();
@@ -254,19 +251,6 @@ export function scenarioToTree(scenario: DebugScenario): TreeLike {
 				isLocked: Boolean(row.locked),
 			};
 		});
-		for (const [from, to] of scenario.routes || []) {
-			if (from !== index || to === from || !names[to] || to >= PORTAL_COLOURS.length) {
-				continue;
-			}
-			platforms.push({
-				platformIndex: platforms.length + 1,
-				platformName: `to-${names[to]}`,
-				forceName: "player",
-				hasSpaceHub: true,
-				spaceLocation: null,
-				currentTarget: portalGatewayName(to + 1),
-			});
-		}
 		const list = byHost.get(host) || [];
 		list.push({
 			instanceId: mockInstanceId(index),
@@ -276,7 +260,6 @@ export function scenarioToTree(scenario: DebugScenario): TreeLike {
 			status: spec.online === false ? "stopped" : "running",
 			autoPause: spec.autoPause === true,
 			planets: ["nauvis"],
-			portal: mockPortal(index < PORTAL_COLOURS.length ? index + 1 : undefined, names[index]),
 			platforms,
 		});
 		byHost.set(host, list);

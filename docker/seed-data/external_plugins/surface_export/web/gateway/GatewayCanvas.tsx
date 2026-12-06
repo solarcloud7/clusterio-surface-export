@@ -35,14 +35,11 @@ import {
 	sourceHandleId,
 	targetHandleId,
 } from "./gateway-graph.js";
-import { PORTAL_LINK_COLOUR, portalHex } from "./gateway-colours.js";
-import { portalColourName } from "../../shared/portals.js";
-import { PORTAL_ART } from "./InstanceNode.js";
-import type { PortalListingResponse } from "../../shared/dto.js";
+import { LINK_COLOUR } from "./gateway-colours.js";
 import { appliedLinkKeys, linkKey, parseLinkKey, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
 import { getErrorMessage } from "../utils.js";
-import type { PlatformLike, Portal, TrafficPair, TrafficRouteModel } from "./gateway-graph.js";
+import type { PlatformLike, TrafficPair } from "./gateway-graph.js";
 import { NodeActionsContext, ShowPlanetsContext, platformActionKey } from "./node-actions.js";
 import DebugPanel from "./DebugPanel.js";
 import AutoPauseIcon, { AUTO_PAUSE_LABEL } from "./AutoPauseIcon.js";
@@ -56,6 +53,7 @@ import {
 	replayCandidates,
 	replayShips,
 	saveDebugState,
+	scenarioLinks,
 	scenarioToShips,
 	scenarioToTree,
 	withMockInstances,
@@ -98,10 +96,10 @@ function connectionRefusal(link: Connection | Edge): string | null {
 		return "A mock instance can only be dragged to another mock instance.";
 	}
 	if (platformIndexFromHandleId(link.targetHandle) != null) {
-		return "Drop it on the other instance's PORTAL, not on one of its platforms.";
+		return "Drop it on the other server's Gateway, not on one of its platforms.";
 	}
 	if (fromPlatform) {
-		return gatewayFromHandleId(link.targetHandle) != null ? null : "Drop a platform on a gateway portal.";
+		return gatewayFromHandleId(link.targetHandle) != null ? null : "Drop a platform on a server's Gateway.";
 	}
 	if (gatewayFromHandleId(link.sourceHandle) == null || gatewayFromHandleId(link.targetHandle) == null) {
 		return "Drag from one server's Gateway to another server's Gateway to link them.";
@@ -111,19 +109,6 @@ function connectionRefusal(link: Connection | Edge): string | null {
 
 function linkEdgePair(edge: Edge): GatewayLinkPair | null {
 	return edge.id.startsWith("link:") ? parseLinkKey(edge.id.slice("link:".length)) : null;
-}
-
-const HEADING_NAMES_SHOWN = 2;
-
-function headingText(route: TrafficRouteModel, portal: Portal | null, targetName: string) {
-	const names = route.platforms.map(platform => platform.platformName);
-	const label = portal?.label || targetName;
-	const shown = names.length > HEADING_NAMES_SHOWN ? `${names.length} platforms` : names.join(", ");
-	return {
-		text: `${shown} → ${label}`,
-		title: `Heading to the portal of ${targetName}: ${names.join(", ")}`,
-		colour: portalHex(portal?.colour),
-	};
 }
 
 export default function GatewayCanvas({ plugin, state, onOpenImport }: {
@@ -180,8 +165,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	}, [setNodes]);
 
 	const tree = state?.tree;
-	const [retiredPortals, setRetiredPortals] = useState<PortalListingResponse["retired"]>([]);
-	const [pluginOffPortals, setPluginOffPortals] = useState<PortalListingResponse["pluginOff"]>([]);
 	const [links, setLinks] = useState<GatewayLinkPair[] | null>(null);
 	const [linkError, setLinkError] = useState<string | null>(null);
 	const [edits, setEdits] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -189,19 +172,17 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	const [listingRequest, setListingRequest] = useState(0);
 	useEffect(() => {
 		let cancelled = false;
-		plugin.getPortals?.().then(listing => {
+		plugin.getGatewayLinks?.().then(listing => {
 			if (cancelled) return;
-			setRetiredPortals(listing.retired || []);
-			setPluginOffPortals(listing.pluginOff || []);
 			setLinks(listing.links || []);
 			setLinkError(listing.linkError ?? null);
 		}).catch((err: unknown) => {
-			console.warn("surface_export: could not read the gateway links and portal colours", err);
+			console.warn("surface_export: could not read the gateway links", err);
 		});
 		return () => { cancelled = true; };
 	}, [plugin, tree?.revision, listingRequest]);
 
-	const savedKeys = useMemo(() => (links ?? []).map(([a, b]) => linkKey(a, b)), [links]);
+	const savedKeys = useMemo(() => [...new Set((scenario ? scenarioLinks(scenario) : links ?? []).map(([a, b]) => linkKey(a, b)))], [links, scenario]);
 	const linkKeys = useMemo(() => appliedLinkKeys(savedKeys, edits), [edits, savedKeys]);
 	const pending = useMemo(() => pendingLinkChanges(savedKeys, edits, isMockInstanceId), [edits, savedKeys]);
 	const pendingCount = pending.link.length + pending.unlink.length;
@@ -275,7 +256,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		if (!debug.enabled) {
 			return realShips;
 		}
-		const linked = graph.routes.map(route => [route.sourceInstanceId, route.targetInstanceId] as const);
 		const drawnIds = graph.nodes
 			.map(node => instanceIdFromNodeId(node.id))
 			.filter((id): id is number => id !== null);
@@ -283,10 +263,9 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		for (let a = 0; a < drawnIds.length; a += 1) {
 			for (let b = a + 1; b < drawnIds.length; b += 1) { pairs.push([drawnIds[a], drawnIds[b]] as const); }
 		}
-		const routes = linked.length ? linked : pairs;
 		const replayed = replayShips(state?.transferSummaries, debug.replayTransferIds)
 			.filter(ship => !realShips.some(live => live.transferId === ship.transferId));
-		return [...replayed, ...realShips, ...mockShips(routes, debug.shipPhases)];
+		return [...replayed, ...realShips, ...mockShips(pairs, debug.shipPhases)];
 	}, [realShips, debug.enabled, debug.shipPhases, debug.replayTransferIds, state?.transferSummaries, scenario, graph]);
 
 	useEffect(() => {
@@ -317,14 +296,12 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 				graph.nodes.filter(node => !node.data.dimmed).map(node => instanceIdFromNodeId(node.id)),
 			);
 			const byInstance = new Map(graph.nodes.map(node => [node.data.instanceId as number, node.data]));
-			const portalOf = (instanceId: number) => (byInstance.get(instanceId)?.portal ?? null) as Portal | null;
-			const nameOf = (instanceId: number) => String(byInstance.get(instanceId)?.instanceName || instanceId);
 			const dimStyle = (a: number, b: number) => (
 				focused.has(a) || focused.has(b) ? undefined : { opacity: DIMMED_OPACITY }
 			);
 			const anchorGateway = ONE_GATE_NAME;
 
-			const traffic = new Map(groupTraffic<ShipTransfer>(graph.routes, ships, new Set(byInstance.keys()))
+			const traffic = new Map(groupTraffic<ShipTransfer>(ships, new Set(byInstance.keys()))
 				.map(pair => [pair.key, pair]));
 			const drawnIds = new Set(byInstance.keys());
 			const linked = new Set(linkKeys);
@@ -332,17 +309,14 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			for (const [a, b] of linkKeys.map(parseLinkKey).filter((pair): pair is GatewayLinkPair => pair !== null)) {
 				const key = `${a}|${b}`;
 				if (!traffic.has(key) && drawnIds.has(a) && drawnIds.has(b)) {
-					pairs.push({ key, sourceInstanceId: a, targetInstanceId: b, forward: false, reverse: false, routes: [], ships: [] });
+					pairs.push({ key, sourceInstanceId: a, targetInstanceId: b, forward: false, reverse: false, ships: [] });
 				}
 			}
-			const reachable = { type: MarkerType.ArrowClosed, color: PORTAL_LINK_COLOUR };
+			const reachable = { type: MarkerType.ArrowClosed, color: LINK_COLOUR };
 
 			return pairs.map(pair => {
-				const colour = portalHex(portalOf(pair.targetInstanceId)?.colour);
-				const reverseColour = portalHex(portalOf(pair.sourceInstanceId)?.colour);
-				const heading = pair.routes.length > 0;
 				const isLinked = linked.has(pair.key);
-				if (!heading && pair.ships.length === 0) {
+				if (pair.ships.length === 0) {
 					const unsaved = !savedKeys.includes(pair.key);
 					return {
 						id: `link:${pair.key}`,
@@ -359,11 +333,11 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 						},
 						markerEnd: reachable,
 						markerStart: reachable,
-						data: { colour: PORTAL_LINK_COLOUR, headings: [], shape: edgeShape, sourceInstanceId: pair.sourceInstanceId, transfers: [] },
+						data: { colour: LINK_COLOUR, shape: edgeShape, sourceInstanceId: pair.sourceInstanceId, transfers: [] },
 					};
 				}
 				return {
-					id: heading ? `route:${pair.key}` : transientEdgeId(pair.key),
+					id: transientEdgeId(pair.key),
 					source: instanceNodeId(pair.sourceInstanceId),
 					sourceHandle: sourceHandleId(anchorGateway),
 					target: instanceNodeId(pair.targetInstanceId),
@@ -373,15 +347,13 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 					selectable: false,
 					style: {
 						...dimStyle(pair.sourceInstanceId, pair.targetInstanceId),
-						...(heading ? {} : { strokeDasharray: "6 4" }),
+						strokeDasharray: "6 4",
 					},
-					markerEnd: pair.forward ? { type: MarkerType.ArrowClosed, color: colour } : isLinked ? reachable : undefined,
-					markerStart: pair.reverse ? { type: MarkerType.ArrowClosed, color: reverseColour } : isLinked ? reachable : undefined,
+					markerEnd: pair.forward || isLinked ? reachable : undefined,
+					markerStart: pair.reverse || isLinked ? reachable : undefined,
 					data: {
-						transient: !heading,
-						colour,
-						headings: pair.routes.map(route => headingText(
-							route, portalOf(route.targetInstanceId), nameOf(route.targetInstanceId))),
+						transient: true,
+						colour: LINK_COLOUR,
 						shape: edgeShape,
 						sourceInstanceId: pair.sourceInstanceId,
 						transfers: pair.ships,
@@ -486,9 +458,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		antMessage.info({
 			content: linkedPair
 				? `These servers are linked: platforms on either can travel to the other.${interactive ? " Press Delete to unlink them." : ""}`
-				: edge.data?.transient
-					? "That is a transfer in flight — the line clears itself when it finishes."
-					: "Platforms on this line are scheduled to another server's portal — the line clears itself once they leave.",
+				: "That is a transfer in flight — the line clears itself when it finishes.",
 			key: "canvas-edge-click", duration: 4,
 		});
 	}, [interactive]);
@@ -551,8 +521,8 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 
 	const revert = useCallback(() => setEdits(new Map()), []);
 
-	const liveRef = useRef({ debug, scenario, graph, summaries: state?.transferSummaries });
-	liveRef.current = { debug, scenario, graph, summaries: state?.transferSummaries };
+	const liveRef = useRef({ debug, scenario, graph, lines: edges.length, summaries: state?.transferSummaries });
+	liveRef.current = { debug, scenario, graph, lines: edges.length, summaries: state?.transferSummaries };
 	useEffect(() => debugAllowed ? installCanvasDebugApi({
 		getState: () => liveRef.current.debug,
 		setState: setDebug,
@@ -566,8 +536,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 				instances: current.nodes.length,
 				mockInstances: current.nodes.filter(n => isMockInstanceId(n.data.instanceId as number)).length,
 				platforms: current.nodes.reduce((n, node) => n + ((node.data.platforms as unknown[]) || []).length, 0),
-				trafficLines: new Set(current.routes.map(route =>
-					[route.sourceInstanceId, route.targetInstanceId].sort((a, b) => a - b).join("|"))).size,
+				lines: liveRef.current.lines,
 				debugMode: state.enabled,
 				shipPhases: state.shipPhases,
 				replaying: state.replayTransferIds.length,
@@ -696,7 +665,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 									options={EDGE_SHAPES.map(shape => ({ value: shape, label: shape }))}
 								/>
 							</Tooltip>
-							<Tooltip title="Show each server's active planets under its portal">
+							<Tooltip title="Show each server's active planets under its Gateway">
 								<Space size={4}>
 									<Switch size="small" checked={showPlanets} onChange={changeShowPlanets} aria-label="Show planets" />
 									<Text type="secondary" style={{ fontSize: 12 }}>Planets</Text>
@@ -727,30 +696,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 						</span>
 					</Panel>
 					<Panel position="top-right">
-						{retiredPortals.length ? <div className="surface-export-retired-portals">
-							{retiredPortals.map(portal => (
-								<img
-									key={portal.slot}
-									src={PORTAL_ART[portal.colour]}
-									alt={`${portal.colour} portal, unassigned`}
-									title={`${portalColourName(portal.colour)}: unassigned (last led to ${portal.formerInstanceName}) — an admin can assign it with surface-export portal assign`}
-									draggable={false}
-								/>
-							))}
-						</div> : null}
-						{pluginOffPortals.map(portal => (
-							<div
-								key={portal.slot}
-								className="surface-export-plugin-off-portal"
-								title={`${portalColourName(portal.colour)} is held by ${portal.instanceName}, whose surface_export plugin is off; `
-									+ "it leads there again when the plugin is turned back on"}
-							>
-								<img src={PORTAL_ART[portal.colour]} alt={`${portal.colour} portal, plugin off`} draggable={false} />
-								<Text type="secondary" style={{ fontSize: 12 }}>
-									{`${portalColourName(portal.colour)} — ${portal.instanceName} (plugin off)`}
-								</Text>
-							</div>
-						))}
 						{linkError ? (
 							<Text type="danger" style={{ fontSize: 12, display: "block", maxWidth: 260, textAlign: "right" }}>{linkError}</Text>
 						) : null}
