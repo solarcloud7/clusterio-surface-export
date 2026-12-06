@@ -29,6 +29,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - In the Cluster route panel, the temporary Gateway stop a platform takes on its way to another
   server names where it leads, for example "via the Gateway to Vulcanus on Dev Two". It still reads
   "via the Gateway" when the stop after it cannot be sent to one server.
+- The Cluster route panel can be hidden. A button with the Gateway's icon in the panel's header
+  collapses the panel to that icon beside the hub screen, and a click on the icon shows the panel
+  again. The choice is kept for each player in that server's save. While the panel is hidden, the
+  icon turns amber when the platform is parked at the Gateway or one of its stops is waiting, and
+  its tooltip gives the reason.
 - The teleport button takes its icon from gateway mod 0.8.3 (the sprite `surfexp-teleport`).
   With an older gateway mod it shows a generic icon.
 - Gateway links are back: a server's Gateway offers only the servers an administrator has

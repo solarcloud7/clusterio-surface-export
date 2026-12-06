@@ -140,6 +140,7 @@ SurfaceExportModule.events = {
 	end,
 	[e.on_forces_merged] = function(event) PlanetPolicy.enforce(event.destination) end,
 	[e.on_player_created] = function(event) refresh_player(event, true) end,
+	[e.on_player_removed] = function(event) ClusterRoute.forget(event.player_index) end,
 	[e.on_player_clicked_gps_tag] = function(event)
 		local player = game.get_player(event.player_index)
 		if not player then return end
