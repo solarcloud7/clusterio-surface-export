@@ -1,8 +1,13 @@
 # requires: SX_MEASURE_IMAGE_TAG, SX_MEASURE_SEED_DATA, SX_MEASURE_PLUGINS, SX_MEASURE_MOD_PACK,
-#           SX_MEASURE_CONTROLLER_PORT — all set by tools/tests/measure-rig.ps1
-# produces: sx-measure-{controller,host-1,host-2} on the isolated sx-measure_rig-net, volumes sx-measure_*
-# does not: mount any live-cluster or external volume, publish game ports (measure-rig.gameports.yml
-#           does, on request), install a game client, run export-data, or survive `down -v`
+#           SX_MEASURE_CONTROLLER_PORT — all set by tools/tests/measure-rig.ps1, which also creates the
+#           external volume sx-rig-factorio-headless and fills it (one directory per Factorio version)
+#           before `up`
+# produces: sx-measure-{controller,host-1,host-2} on the isolated sx-measure_rig-net, volumes sx-measure_*,
+#           and both hosts running Factorio from sx-rig-factorio-headless mounted read-only at /opt/factorio
+# does not: mount any live-cluster volume or any external volume other than sx-rig-factorio-headless,
+#           write to that volume, remove it on `down -v`, publish game ports (measure-rig.gameports.yml
+#           does, on request), install a game client, run export-data, or keep any container, network
+#           or sx-measure_* volume after `down -v`
 
 name: sx-measure
 
@@ -58,6 +63,10 @@ services:
     volumes:
       - host-1-data:/clusterio/data
       - tokens:/clusterio/tokens:ro
+      - type: volume
+        source: factorio-headless
+        target: /opt/factorio
+        read_only: true
       - type: bind
         source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/measure-rig.ps1}/mods
         target: /clusterio/seed-mods
@@ -77,6 +86,10 @@ services:
     volumes:
       - host-2-data:/clusterio/data
       - tokens:/clusterio/tokens:ro
+      - type: volume
+        source: factorio-headless
+        target: /opt/factorio
+        read_only: true
       - type: bind
         source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/measure-rig.ps1}/mods
         target: /clusterio/seed-mods
@@ -94,3 +107,6 @@ volumes:
   host-1-data:
   host-2-data:
   tokens:
+  factorio-headless:
+    name: sx-rig-factorio-headless
+    external: true

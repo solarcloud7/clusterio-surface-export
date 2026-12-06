@@ -1,13 +1,25 @@
 #!/usr/bin/env pwsh
 # requires: Windows PowerShell 7+ with Get-NetTCPConnection/Get-NetUDPEndpoint, docker (compose v2),
 #           node on PATH, and a plugin source whose dist/ is already built
-#           (./tools/clusterio/build-plugin.ps1 all)
+#           (./tools/clusterio/build-plugin.ps1 all); an exact factorio.version (x.y.z) in every seeded
+#           instance.json; www.factorio.com answering one headless download for each such version the
+#           volume sx-rig-factorio-headless does not hold yet
 # produces: a disposable sx-measure-* cluster from the SAME pinned images and seed-data convention as
 #           docker-compose.yml, a per-phase timing line, one RCON reply per seeded rig instance, and a
-#           teardown that removes the rig's own containers, volumes and network
+#           teardown that removes the rig's own containers, sx-measure_* volumes and network; the
+#           volume sx-rig-factorio-headless (label sx-rig.owner=measure-rig), created on the first up,
+#           holding one directory of Factorio headless binaries per seeded version, filled by one
+#           download request per missing version before any rig container starts, mounted read-only
+#           at /opt/factorio in both hosts and named by -Action status
 # does not: touch the live surface-export-* cluster, the atlas-* cluster, or any volume it did not
 #           create; does not: verify the live cluster's deploy state — a rig reading measures the
-#           MOUNTED plugin source, never deploy-truth; does not: persist anything after down;
+#           MOUNTED plugin source, never deploy-truth; does not: persist anything after down except
+#           sx-rig-factorio-headless, which holds no save, instance data or mod; does not: retry a
+#           refused download, start the rig when one is refused, verify a download against a published
+#           checksum, remove cached versions or that volume, stop the controller and the game from
+#           making their own requests to factorio.com (version list, multiplayer authentication), or
+#           keep a host from requesting a published version whose number merely starts with the pin
+#           (2.1.25 also matches a later 2.1.250), which it then cannot write to the read-only mount;
 #           does not: publish game ports unless -PublishGamePorts; does not: install a game client or
 #           run export-data, so the rig web UI has no icons
 
@@ -44,6 +56,65 @@ $SeedData = Join-Path $RepoRoot "docker\seed-data"
 $RigHostDirs = @("clusterio-host-1", "clusterio-host-2")
 $GameUdpPorts = 34400..34419
 $ReadySentinel = "rig-plugin-ready"
+$RigHostImage = "ghcr.io/clusterio/clusterio-docker-host"
+$CacheVolume = "sx-rig-factorio-headless"
+$CacheOwnerLabel = "sx-rig.owner"
+$CacheOwner = "measure-rig"
+$CacheWarmContainer = "sx-rig-factorio-warm"
+$CacheHit = "cache-hit"
+$CacheFilled = "cache-filled"
+
+$CacheWarmScript = (@'
+set -eu
+final="/cache/$FACTORIO_VERSION"
+work="/cache/.incoming-$FACTORIO_VERSION"
+installed() {
+	[ -x "$1/bin/x64/factorio" ] || return 1
+	[ -f "$1/data/changelog.txt" ] || return 1
+	[ "$(sed -n 's/^[Vv]ersion:[[:space:]]*//p' "$1/data/changelog.txt" | head -n 1 | tr -d '\r')" = "$FACTORIO_VERSION" ]
+}
+if installed "$final"; then
+	echo "@HIT@"
+	exit 0
+fi
+if [ -e "$final" ]; then
+	echo "$final exists but is not a Factorio $FACTORIO_VERSION install"
+	exit 4
+fi
+rm -rf /cache/.incoming-*
+mkdir -p "$work/tree"
+code=$(curl -sS -L --connect-timeout 30 -D "$work/headers" -o "$work/headless.tar.xz" -w '%{http_code}' "$FACTORIO_URL") || {
+	rc=$?
+	rm -rf "$work"
+	echo "curl exit $rc"
+	exit 5
+}
+if [ "$code" != "200" ]; then
+	wait_hint=$(sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*//p' "$work/headers" | tail -n 1 | tr -d '\r')
+	rm -rf "$work"
+	echo "HTTP $code, Retry-After: ${wait_hint:-not sent}"
+	exit 3
+fi
+tar -xf "$work/headless.tar.xz" -C "$work/tree" --strip-components 1 --no-same-owner || {
+	rm -rf "$work"
+	echo "the downloaded archive did not extract"
+	exit 6
+}
+if ! installed "$work/tree"; then
+	rm -rf "$work"
+	echo "the downloaded archive is not a Factorio $FACTORIO_VERSION install"
+	exit 6
+fi
+mv "$work/tree" "$final"
+rm -rf "$work"
+echo "@FILLED@"
+'@).Replace("`r", "").Replace("@HIT@", $CacheHit).Replace("@FILLED@", $CacheFilled)
+
+$CacheListScript = (@'
+for dir in /cache/*/; do
+	if [ -x "${dir}bin/x64/factorio" ]; then basename "$dir"; fi
+done
+'@).Replace("`r", "")
 
 $DefaultProbe = "/sc local i = remote.interfaces['surface_export'] " +
 	"rcon.print(helpers.table_to_json({tick=game.tick, iface=(i~=nil), " +
@@ -193,6 +264,109 @@ function Get-RigNetworkNames {
 	$names = docker network ls --filter "name=$RigFilter" --format "{{.Name}}"
 	if ($LASTEXITCODE -ne 0) { throw "docker network ls failed (exit $LASTEXITCODE)." }
 	return @($names | Where-Object { $_ })
+}
+
+function Get-SeededFactorioVersions {
+	$hostsDir = Join-Path $SeedData "hosts"
+	$versions = @()
+	foreach ($hostDir in (Get-ChildItem $hostsDir -Directory | Sort-Object Name)) {
+		foreach ($instanceDir in (Get-ChildItem $hostDir.FullName -Directory | Sort-Object Name)) {
+			$configPath = Join-Path $instanceDir.FullName "instance.json"
+			if (-not (Test-Path $configPath)) { throw "No instance.json at $configPath — the rig cannot tell which Factorio version '$($instanceDir.Name)' runs." }
+			$version = (Get-Content $configPath -Raw | ConvertFrom-Json).'factorio.version'
+			if ("$version" -notmatch '^\d+\.\d+\.\d+$') {
+				throw ("$configPath sets factorio.version to '$version'. The rig runs Factorio from a read-only cache of exact " +
+					"versions, so every seeded instance needs an exact x.y.z pin.")
+			}
+			$versions += "$version"
+		}
+	}
+	return @($versions | Sort-Object -Unique)
+}
+
+function Test-FactorioCacheVolume {
+	$names = docker volume ls --filter "name=$CacheVolume" --format "{{.Name}}"
+	if ($LASTEXITCODE -ne 0) { throw "docker volume ls failed (exit $LASTEXITCODE) — cannot tell whether the Factorio cache volume exists." }
+	if ($CacheVolume -notin @($names)) { return $false }
+
+	$owner = docker volume inspect -f "{{index .Labels `"$CacheOwnerLabel`"}}" $CacheVolume
+	if ($LASTEXITCODE -ne 0) { throw "docker volume inspect $CacheVolume failed (exit $LASTEXITCODE)." }
+	if (($owner | Out-String).Trim() -ne $CacheOwner) {
+		throw ("A volume named $CacheVolume exists without the label $CacheOwnerLabel=$CacheOwner, so this script did not " +
+			"create it. Refusing to use or fill it.")
+	}
+	return $true
+}
+
+function Invoke-FactorioCacheHelper {
+	param(
+		[Parameter(Mandatory)][string]$Image,
+		[Parameter(Mandatory)][string]$Script,
+		[hashtable]$Environment = @{},
+		[switch]$Writable
+	)
+
+	$runArgs = @("run", "--rm")
+	if ($Writable) { $runArgs += @("--name", $CacheWarmContainer, "-v", "${CacheVolume}:/cache") }
+	else { $runArgs += @("-v", "${CacheVolume}:/cache:ro") }
+	foreach ($key in $Environment.Keys) { $runArgs += @("-e", "$key=$($Environment[$key])") }
+	$runArgs += @("--entrypoint", "sh", $Image, "-c", $Script)
+
+	$out = docker @runArgs 2>&1
+	return [PSCustomObject]@{ ExitCode = $LASTEXITCODE; Text = ($out | Out-String).Trim() }
+}
+
+function Initialize-FactorioCache {
+	param([Parameter(Mandatory)][string[]]$Versions)
+
+	if (-not (Test-FactorioCacheVolume)) {
+		docker volume create --label "$CacheOwnerLabel=$CacheOwner" $CacheVolume | Out-Null
+		if ($LASTEXITCODE -ne 0) { throw "docker volume create $CacheVolume failed (exit $LASTEXITCODE)." }
+		Write-Host "Factorio cache:  created volume $CacheVolume" -ForegroundColor Gray
+	}
+
+	$image = "${RigHostImage}:$env:SX_MEASURE_IMAGE_TAG"
+	foreach ($version in $Versions) {
+		$url = "https://www.factorio.com/get-download/$version/headless/linux64"
+		$result = Invoke-FactorioCacheHelper -Image $image -Script $CacheWarmScript -Writable `
+			-Environment @{ FACTORIO_VERSION = $version; FACTORIO_URL = $url }
+		$lastLine = @($result.Text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })[-1]
+
+		if ($result.ExitCode -eq 0 -and $lastLine -eq $CacheHit) {
+			Write-Host "Factorio cache:  $version already in volume $CacheVolume — no download" -ForegroundColor Gray
+			continue
+		}
+		if ($result.ExitCode -eq 0 -and $lastLine -eq $CacheFilled) {
+			Write-Host "Factorio cache:  $version downloaded into volume $CacheVolume (one request to $url)" -ForegroundColor Gray
+			continue
+		}
+		if ($result.ExitCode -eq 3) {
+			throw ("factorio.com refused the Factorio $version headless download ($lastLine from $url). One request was made " +
+				"and it is not retried; no rig container was started and volume $CacheVolume still lacks $version. " +
+				"Run -Action up again once factorio.com accepts downloads.")
+		}
+		if ($result.ExitCode -eq 125 -and $result.Text -match 'is already in use') {
+			throw ("Another Factorio cache warm-up is running (container $CacheWarmContainer). No download was requested and " +
+				"no rig container was started — wait for it to finish, then run -Action up again.")
+		}
+		throw ("Filling volume $CacheVolume with Factorio $version failed (helper exit $($result.ExitCode)): $($result.Text). " +
+			"No rig container was started.")
+	}
+}
+
+function Get-FactorioCacheSummary {
+	if (-not (Test-FactorioCacheVolume)) { return "volume $CacheVolume absent — the next -Action up creates and fills it" }
+
+	$tag = Get-EnvFileValue -Key "CLUSTERIO_IMAGE_TAG"
+	if (-not $tag) { return "volume $CacheVolume present — versions not read (no CLUSTERIO_IMAGE_TAG to pick a helper image)" }
+	$image = "${RigHostImage}:$($tag.Value)"
+	docker image inspect $image 2>&1 | Out-Null
+	if ($LASTEXITCODE -ne 0) { return "volume $CacheVolume present — versions not read ($image is not pulled)" }
+
+	$listing = Invoke-FactorioCacheHelper -Image $image -Script $CacheListScript
+	if ($listing.ExitCode -ne 0) { return "volume $CacheVolume present — versions not read (helper exit $($listing.ExitCode): $($listing.Text))" }
+	$versions = @($listing.Text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+	return "volume $CacheVolume present — Factorio headless $(if ($versions) { $versions -join ', ' } else { 'none yet' })"
 }
 
 function Assert-PluginBuilt {
@@ -397,6 +571,7 @@ function Wait-RigReady {
 function Invoke-RigUp {
 	$pluginRoot = Resolve-PluginRoot
 	$instanceNames = Get-SeededInstanceNames
+	$factorioVersions = Get-SeededFactorioVersions
 
 	$existing = Get-RigContainerNames
 	if ($existing -and -not $Reuse) {
@@ -417,14 +592,18 @@ function Invoke-RigUp {
 	if ($LASTEXITCODE -ne 0) { throw "docker compose pull failed (exit $LASTEXITCODE)." }
 	Write-Host ("  pull: {0:n0}s" -f $watch.Elapsed.TotalSeconds) -ForegroundColor Gray
 
+	$cacheStart = $watch.Elapsed.TotalSeconds
+	Initialize-FactorioCache -Versions $factorioVersions
+	Write-Host ("  Factorio cache: {0:n0}s" -f ($watch.Elapsed.TotalSeconds - $cacheStart)) -ForegroundColor Gray
+
 	$upStart = $watch.Elapsed.TotalSeconds
 	Write-Host "Starting the rig..." -ForegroundColor Cyan
 	docker @composeArgs up -d
 	if ($LASTEXITCODE -ne 0) { throw "docker compose up -d failed (exit $LASTEXITCODE)." }
 
 	Wait-RigReady -InstanceNames $instanceNames
-	Write-Host ("Rig ready in {0:n0}s (bring-up {1:n0}s, pull {2:n0}s)." -f
-		$watch.Elapsed.TotalSeconds, ($watch.Elapsed.TotalSeconds - $upStart), $upStart) -ForegroundColor Green
+	Write-Host ("Rig ready in {0:n0}s (bring-up {1:n0}s, Factorio cache {2:n0}s, pull {3:n0}s)." -f
+		$watch.Elapsed.TotalSeconds, ($watch.Elapsed.TotalSeconds - $upStart), ($upStart - $cacheStart), $cacheStart) -ForegroundColor Green
 	Write-Host "Rig web UI: http://localhost:$ControllerPort (admin sx-measure-admin; no icons — export-data is off)" -ForegroundColor Gray
 }
 
@@ -463,6 +642,9 @@ function Invoke-RigDown {
 	foreach ($name in (Get-RigNetworkNames)) { $leftovers += "network $name" }
 	if ($leftovers) { throw "Rig teardown left: $($leftovers -join ', ') — remove them before the next run." }
 	Write-Host "Rig destroyed: zero sx-measure containers, volumes and networks remain." -ForegroundColor Green
+	if (Test-FactorioCacheVolume) {
+		Write-Host "Factorio cache volume $CacheVolume is kept for the next rig (docker volume rm $CacheVolume discards it)." -ForegroundColor Gray
+	}
 }
 
 function Show-RigStatus {
@@ -472,6 +654,7 @@ function Show-RigStatus {
 	Write-Host "Rig containers: $(if ($containers) { $containers -join ', ' } else { 'none' })"
 	Write-Host "Rig volumes:    $(if ($volumes) { $volumes -join ', ' } else { 'none' })"
 	Write-Host "Rig networks:   $(if ($networks) { $networks -join ', ' } else { 'none' })"
+	Write-Host "Factorio cache: $(Get-FactorioCacheSummary)"
 	if ($containers -or $volumes -or $networks) {
 		Write-Host "A rig left up is a defect — destroy it with -Action down." -ForegroundColor Yellow
 	}
