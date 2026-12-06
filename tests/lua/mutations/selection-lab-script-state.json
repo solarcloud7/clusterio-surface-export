@@ -1,0 +1,74 @@
+[
+	{
+		"name": "the pad lab copy records the active read again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "entity_data.lab_active = GameUtils.script_enabled(entity)",
+		"replace": "entity_data.lab_active = entity.active",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "the snapshot of a replaced blocker records the active read again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "snapshot.lab_active = GameUtils.script_enabled(v.entity)",
+		"replace": "snapshot.lab_active = v.entity.active",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "the state the pad lab records is the active read again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/game-utils.lua",
+		"find": "return entity.is_updatable == true and entity.disabled_by_script == false",
+		"replace": "return entity.active == true",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "the pad lab records an entity that cannot be stopped as enabled",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/game-utils.lua",
+		"find": "return entity.is_updatable == true and entity.disabled_by_script == false",
+		"replace": "return entity.disabled_by_script == false",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "a kept record without the field pastes disabled by script",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "entity.disabled_by_script = (rec.lab_active == false)",
+		"replace": "entity.disabled_by_script = (not rec.lab_active)",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "a paste enables every entity whatever its record says",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "entity.disabled_by_script = (rec.lab_active == false)",
+		"replace": "entity.disabled_by_script = false",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "the paste decides by the active read whether to stop an entity it created",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "if GameUtils.script_enabled(entity) then entity.disabled_by_script = true end",
+		"replace": "if entity.active then entity.disabled_by_script = true end",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
+		"name": "a pasted entity is not stopped while it is restored",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "if GameUtils.script_enabled(entity) then entity.disabled_by_script = true end",
+		"replace": "if false then entity.disabled_by_script = true end",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	}
+]

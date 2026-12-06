@@ -74,6 +74,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
   assembling machine, furnace or mining drill stopped by its circuit condition is stopped
   with the rest and cannot start if the condition turns true; turrets are not stopped by a
   lock or a hold, as before. Machines an earlier version left disabled are not repaired.
+- The Selection Lab tool (debug mode) left a machine or turret disabled by script when only
+  its circuit condition had stopped it: in a pasted copy, and in an entity that a forced
+  paste replaced and an undo re-created. These are now disabled by script only if the
+  original was. A selection or an undo entry that a save holds from an earlier version
+  still pastes the state that version recorded.
 
 ## 0.13.0-beta.2
 
