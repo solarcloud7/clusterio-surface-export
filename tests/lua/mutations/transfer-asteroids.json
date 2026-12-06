@@ -1,0 +1,56 @@
+[
+	{
+		"name": "asteroids are exported again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-scanner.lua",
+		"find": "and entity.type ~= \"asteroid\" and entity.type ~= \"explosion\"",
+		"replace": "and entity.type ~= \"explosion\"",
+		"tests": [
+			"tests/lua/transfer-asteroids.lua"
+		]
+	},
+	{
+		"name": "explosion effects are exported again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-scanner.lua",
+		"find": "and entity.type ~= \"asteroid\" and entity.type ~= \"explosion\"",
+		"replace": "and entity.type ~= \"asteroid\"",
+		"tests": [
+			"tests/lua/transfer-asteroids.lua"
+		]
+	},
+	{
+		"name": "a transfer lock leaves the asteroids on the platform",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == \"transfer\")",
+		"replace": "freeze_entities(surface, false)",
+		"tests": [
+			"tests/lua/transfer-asteroids.lua"
+		]
+	},
+	{
+		"name": "every kind of lock removes the asteroids",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == \"transfer\")",
+		"replace": "freeze_entities(surface, true)",
+		"tests": [
+			"tests/lua/transfer-asteroids.lua"
+		]
+	},
+	{
+		"name": "a transfer lock removes entities that are not asteroids",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "if entity.valid and remove_asteroids and entity.type == \"asteroid\" then",
+		"replace": "if entity.valid and remove_asteroids then",
+		"tests": [
+			"tests/lua/transfer-asteroids.lua"
+		]
+	},
+	{
+		"name": "an asteroid the game refuses to remove is counted as removed and the lock still holds",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "local ok, destroyed = pcall(function() return entity.destroy() end)",
+		"replace": "local ok, destroyed = true, entity.destroy()",
+		"tests": [
+			"tests/lua/transfer-asteroids.lua"
+		]
+	}
+]

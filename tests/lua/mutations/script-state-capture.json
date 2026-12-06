@@ -61,5 +61,23 @@
 		"tests": [
 			"tests/lua/script-state-capture.lua"
 		]
+	},
+	{
+		"name": "resume switches on only the listed machine types",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "        if entity.valid then\n            GameUtils.pcall_warn(\"[SurfaceLock] activate_all",
+		"replace": "        if entity.valid and ACTIVATABLE_ENTITY_TYPES[entity.type] then\n            GameUtils.pcall_warn(\"[SurfaceLock] activate_all",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "resume counts entities that cannot run as switched on",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "if entity.is_updatable and entity.disabled_by_script then",
+		"replace": "if not entity.active then",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
 	}
 ]

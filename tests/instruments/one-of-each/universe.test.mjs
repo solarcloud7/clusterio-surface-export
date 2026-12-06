@@ -64,8 +64,10 @@ test("a sole candidate says so rather than claiming it beat something", () => {
 	assert.doesNotMatch(reason, /ahead of/);
 });
 
-test("is_exportable_entity's four types are excluded even when they are buildable", () => {
+test("is_exportable_entity's six types are excluded even when they are buildable", () => {
 	const rows = [
+		proto("big-metallic-asteroid", "asteroid"),
+		proto("big-explosion", "explosion"),
 		proto("character", "character", { pl: 1 }),
 		proto("item-on-ground", "item-entity"),
 		proto("big-demolisher-segment-x0_65", "segment"),
@@ -137,7 +139,7 @@ test("the ephemera note's stated total is the number of entries it actually desc
 
 const CONTROL_COUNTS = {
 	types: 132, player_buildable: 60, script_only: 20, bonus: 2, universe: 82,
-	excluded: 50, excluded_ephemera: 17, excluded_transient_annex: 3,
+	excluded: 50, excluded_ephemera: 16, excluded_transient_annex: 2,
 };
 
 test("checkControls refuses a universe that lost character-corpse — the founding blind spot", () => {
@@ -386,10 +388,10 @@ test("a bonus inclusion carries a rolling-stock type only while the rail under i
 });
 
 test("an annexed type leaves the universe as its own derivation, carrying the measurement that annexed it", () => {
-	const rows = [proto("asteroid", "asteroid"), proto("character-corpse", "character-corpse")];
+	const rows = [proto("capture-robot", "capture-robot"), proto("character-corpse", "character-corpse")];
 	const { entries, exclusions } = classifyTypes({
 		rows, propertyVector: PLATFORM_VECTOR, ephemera: [],
-		annex: [{ type: "asteroid", reason: REASON, measurement: MEASUREMENT }],
+		annex: [{ type: "capture-robot", reason: REASON, measurement: MEASUREMENT }],
 	});
 	assert.deepEqual(entries.map(entry => entry.type), ["character-corpse"]);
 	assert.equal(exclusions[0].derivation, "transient_annex");
@@ -397,11 +399,11 @@ test("an annexed type leaves the universe as its own derivation, carrying the me
 });
 
 test("an annex entry with no MEASUREMENT is refused — the annex is a measured despawn, not a prediction", () => {
-	const rows = [proto("asteroid", "asteroid"), proto("lamp", "lamp", { pl: 1 })];
-	assert.throws(() => loadTransientAnnex({ entries: [{ type: "asteroid", reason: REASON }] }, rows),
+	const rows = [proto("capture-robot", "capture-robot"), proto("lamp", "lamp", { pl: 1 })];
+	assert.throws(() => loadTransientAnnex({ entries: [{ type: "capture-robot", reason: REASON }] }, rows),
 		/carries no measurement/);
 	assert.throws(() => loadTransientAnnex({
-		entries: [{ type: "asteroid", reason: REASON, measurement: "short" }],
+		entries: [{ type: "capture-robot", reason: REASON, measurement: "short" }],
 	}, rows), /carries no measurement/);
 	assert.throws(() => loadTransientAnnex({
 		entries: [{ type: "lamp", reason: REASON, measurement: MEASUREMENT }],
@@ -432,10 +434,10 @@ test("the vendored artifact records the legality of every representative it chos
 		"container must carry a real chest, not the 1-slot bottomless-chest the surface-legal filter left");
 });
 
-test("the vendored annex holds exactly the three transients, each with a measurement", () => {
+test("the vendored annex holds exactly the two transients, each with a measurement", () => {
 	const annexed = VENDORED.exclusions.filter(row => row.derivation === "transient_annex");
 	assert.deepEqual(annexed.map(row => row.type).sort(),
-		["asteroid", "capture-robot", "temporary-container"]);
+		["capture-robot", "temporary-container"]);
 	for (const row of annexed) {
 		assert.equal(typeof row.measurement, "string");
 		assert.match(row.measurement, /tick/, `${row.type} annexed without citing when it went`);
