@@ -19,8 +19,8 @@
 		"source": {
 			"role": "source",
 			"name": "lab-gallery-source-of-truth",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-06-script-state-strip.zip",
-			"sha256": "E73352A2F4F50D804E13D095DE75C29285CE9F0967945305F34D798B31B53AD4",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-06-turrets-on.zip",
+			"sha256": "935ACE30F8F5959D91CBA818E1C4B307799E91635ADF11023ED2B4C5D40BD04F",
 			"expectedCensus": {
 				"totalEntities": 2307,
 				"totalGeneratedChunks": 7241,
@@ -52,7 +52,7 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Re-banked 2026-12-06 at Factorio 2.1.25 from lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip (kept unpinned), with the script-state-parity strip added on lab-omnibus-state-v1, on an instance with surface_export.load_plugin false. Census measured on the re-banked save: 2307 entities, 7241 chunks."
+			"note": "Re-banked 2026-12-06 at Factorio 2.1.25 from lab-gallery-snapshot-2026-12-06-script-state-strip.zip (kept unpinned), with the 192 script-disabled turrets on lab-transfer-fixture-v1 enabled and nothing else changed, on an instance with surface_export.load_plugin false. That save in turn came from lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip with the script-state-parity strip added. Census measured on the re-banked save: 2307 entities, 7241 chunks."
 		},
 		"destination": {
 			"role": "destination",
