@@ -28,7 +28,8 @@ local function inserter(held, side, capacity)
         end,
         __newindex = function(t, key, value)
             if key == "inserter_stack_size_override" then
-                if state.accepts then state.override = value end
+                if not state.accepts then return end
+                state.override = (state.floor and value > 0 and value < state.floor) and state.floor or value
             else
                 rawset(t, key, value)
             end
@@ -91,7 +92,16 @@ do
     gone.valid = false
     HandLimit.service()
     assert(HandLimit.pending_count() == 0 and gone.inserter_stack_size_override == 4, "a removed inserter's record is dropped without a write")
-    print("PASS a changed override or a removed inserter ends the record without a write")
+    local unreadable, healthy = inserter(4, "pickup", 12), inserter(4, "pickup", 12)
+    assert(HandLimit.apply(unreadable) and HandLimit.apply(healthy))
+    unreadable.held_stack_position = nil
+    empty(healthy)
+    logs = {}
+    HandLimit.service()
+    assert(#logs == 1 and logs[1]:find("dropped after an error", 1, true) and HandLimit.pending_count() == 0,
+        "a record whose inserter cannot be read is reported and dropped instead of stopping the tick")
+    assert(healthy.inserter_stack_size_override == 0, "and the other records are still serviced in the same call")
+    print("PASS a changed override, a removed inserter or an unreadable one ends the record without a write")
 end
 
 do
@@ -106,6 +116,11 @@ do
     logs = {}
     assert(not HandLimit.apply(stubborn) and stubborn.inserter_stack_size_override == 0 and #logs == 1
         and logs[1]:find("hand limit of 4 not accepted", 1, true), "a limit the inserter does not take is reported and not recorded")
+    local clamped = inserter(1, "pickup", 12)
+    clamped.state.override, clamped.state.floor = 6, 2
+    logs = {}
+    assert(not HandLimit.apply(clamped) and clamped.inserter_stack_size_override == 6 and #logs == 1,
+        "a limit the inserter changes to another value is undone: its own override is back")
     assert(HandLimit.pending_count() == 0 and env.storage.pending_hand_limits == nil, "none of these left a record")
     HandLimit.service()
     print("PASS only a loaded, part-full inserter that takes the limit is recorded")

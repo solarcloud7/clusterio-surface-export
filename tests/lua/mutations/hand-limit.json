@@ -119,8 +119,8 @@
 	{
 		"name": "the release leaves the temporary limit in place",
 		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
-		"find": "\t\t\t\tentity.inserter_stack_size_override = record.original\n\t\t\t\tpending[unit_number] = nil",
-		"replace": "\t\t\t\tpending[unit_number] = nil",
+		"find": "\t\tentity.inserter_stack_size_override = record.original\n\t\treturn true",
+		"replace": "\t\treturn true",
 		"tests": [
 			"tests/lua/hand-limit.lua"
 		]
@@ -184,6 +184,33 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/async-processor.lua",
 		"find": "\t\tHandLimit.service()\n",
 		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an error while servicing one record stops the tick",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "local ok, done = pcall(finished, record)",
+		"replace": "local ok, done = true, finished(record)",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a limit the inserter changed to another value is left behind",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\t\tentity.inserter_stack_size_override = original\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a record that failed is kept and fails again every tick",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "if not ok or done then pending[unit_number] = nil end",
+		"replace": "if ok and done then pending[unit_number] = nil end",
 		"tests": [
 			"tests/lua/hand-limit.lua"
 		]

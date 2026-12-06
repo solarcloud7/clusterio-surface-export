@@ -12,11 +12,8 @@ end
 
 local function pending_for(entity)
 	local pending = storage.pending_hand_limits
-	local record = pending and entity.unit_number and pending[entity.unit_number] or nil
-	if record and record.entity and record.entity.valid and record.entity.unit_number == entity.unit_number
-		and entity.inserter_stack_size_override == record.limit then
-		return record
-	end
+	local record = pending and pending[entity.unit_number]
+	if record and entity.inserter_stack_size_override == record.limit then return record end
 	return nil
 end
 
@@ -33,7 +30,7 @@ function HandLimit.exported_override(entity)
 end
 
 function HandLimit.apply(entity)
-	if entity.type ~= "inserter" or not entity.unit_number then return false end
+	if entity.type ~= "inserter" then return false end
 	local held = entity.held_stack
 	if not (held and held.valid_for_read) then return false end
 	if pending_for(entity) then return false end
@@ -52,23 +49,29 @@ function HandLimit.apply(entity)
 	return true
 end
 
+local function finished(record)
+	local entity = record.entity
+	if not (entity and entity.valid) or entity.inserter_stack_size_override ~= record.limit then return true end
+	local hand = entity.held_stack_position
+	local waiting = over_drop(entity) and record.x == hand.x and record.y == hand.y
+	if not entity.held_stack.valid_for_read or waiting then
+		entity.inserter_stack_size_override = record.original
+		return true
+	end
+	record.x, record.y = hand.x, hand.y
+	return false
+end
+
 function HandLimit.service()
 	local pending = storage.pending_hand_limits
 	if not pending then return end
 	for unit_number, record in pairs(pending) do
-		local entity = record.entity
-		if not (entity and entity.valid) or entity.inserter_stack_size_override ~= record.limit then
-			pending[unit_number] = nil
-		else
-			local hand = entity.held_stack_position
-			local waiting = over_drop(entity) and record.x == hand.x and record.y == hand.y
-			if not entity.held_stack.valid_for_read or waiting then
-				entity.inserter_stack_size_override = record.original
-				pending[unit_number] = nil
-			else
-				record.x, record.y = hand.x, hand.y
-			end
+		local ok, done = pcall(finished, record)
+		if not ok then
+			log(string.format("[Import] hand limit of %s on inserter %s dropped after an error, so it may keep that stack size override: %s",
+				tostring(record.limit), tostring(unit_number), tostring(done)))
 		end
+		if not ok or done then pending[unit_number] = nil end
 	end
 	if next(pending) == nil then storage.pending_hand_limits = nil end
 end
