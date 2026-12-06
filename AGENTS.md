@@ -172,10 +172,6 @@ Ordinary prose and unrelated UI/tooling changes do not require its full live lad
 - Give tools `requires:`, `produces:` and `does not:` metadata. Explain findings to
   the owner in chat, not commit-message essays. New or expanded documentation is
   by request only; otherwise suggest it and wait for the owner's decision.
-- Build the smallest thing that satisfies what the owner described, restated in one
-  or two plain sentences. Ask at most one plain-text question, and only when
-  blocked. Report edge cases as limits; do not turn them into multiple-choice
-  dialogs or build for them unasked.
 
 ## Review and delivery
 
