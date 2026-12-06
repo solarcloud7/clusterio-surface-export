@@ -54,6 +54,15 @@
 		]
 	},
 	{
+		"name": "the paste decides by the active read whether to stop an entity it created",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
+		"find": "if GameUtils.script_enabled(entity) then entity.disabled_by_script = true end",
+		"replace": "if entity.active then entity.disabled_by_script = true end",
+		"tests": [
+			"tests/lua/selection-lab-script-state.lua"
+		]
+	},
+	{
 		"name": "a pasted entity is not stopped while it is restored",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/selection-lab.lua",
 		"find": "if GameUtils.script_enabled(entity) then entity.disabled_by_script = true end",

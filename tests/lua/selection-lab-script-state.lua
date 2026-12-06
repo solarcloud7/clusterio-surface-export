@@ -24,7 +24,7 @@ local function place(spec)
 	end
 	entity = setmetatable({}, {
 		__index = function(_, key)
-			if key == "active" then return spec.updatable and not script and not spec.circuit end
+			if key == "active" then return spec.updatable and not script and not spec.circuit and not spec.frozen end
 			if key == "is_updatable" then return spec.updatable end
 			if key == "disabled_by_script" then return script end
 			if key == "disabled_by_control_behavior" then return spec.circuit == true end
@@ -79,7 +79,7 @@ local modules = {
 		serialize_entity = function(entity)
 			return {entity_id = entity.unit_number, name = entity.name, type = entity.type,
 				position = {x = entity.position.x, y = entity.position.y},
-				wired = entity.disabled_by_control_behavior}
+				wired = entity.disabled_by_control_behavior, unheated = entity.frozen}
 		end,
 	},
 	["export_scanners/inventory-scanner"] = {},
@@ -87,7 +87,8 @@ local modules = {
 	["validators/cargo-counter"] = {},
 	["core/deserializer"] = {
 		create_entity = function(_, record)
-			return place({name = record.name, type = record.type, position = {x = record.position.x, y = record.position.y}})
+			return place({name = record.name, type = record.type, frozen = record.unheated,
+				position = {x = record.position.x, y = record.position.y}})
 		end,
 		restore_entity_state = noop,
 		restore_inventories = noop,
@@ -115,12 +116,13 @@ local STATES = {
 	stopped = {type = "assembling-machine", script = true},
 	circuit = {type = "assembling-machine", circuit = true},
 	both = {type = "assembling-machine", script = true, circuit = true},
+	unheated = {type = "assembling-machine", frozen = true},
 	turret = {type = "ammo-turret"},
 	turret_stopped = {type = "ammo-turret", script = true},
 	turret_circuit = {type = "ammo-turret", circuit = true},
 	belt = {type = "transport-belt"},
 }
-local BUILT = {running = false, stopped = true, circuit = false, both = true,
+local BUILT = {running = false, stopped = true, circuit = false, both = true, unheated = false,
 	turret = false, turret_stopped = true, turret_circuit = false, belt = false}
 
 local function row(y, order)
@@ -128,7 +130,7 @@ local function row(y, order)
 	for i, name in ipairs(order) do
 		local state = STATES[name]
 		entities[#entities + 1] = place({name = name, type = state.type, script = state.script, circuit = state.circuit,
-			position = {x = i - 0.5, y = y + 0.5}})
+			frozen = state.frozen, position = {x = i - 0.5, y = y + 0.5}})
 	end
 	return entities
 end
@@ -151,17 +153,18 @@ local function assert_row(y, order, when, originals)
 		if originals then assert(entity ~= originals[i], when .. ": " .. name .. " must be a new entity") end
 		assert(entity.disabled_by_script == BUILT[name],
 			string.format("%s: %s must read disabled_by_script == %s", when, name, tostring(BUILT[name])))
-		assert(entity.disabled_by_control_behavior == (STATES[name].circuit == true),
-			string.format("%s: %s lost or gained its circuit stop", when, name))
+		local state = STATES[name]
+		local runs = UPDATABLE[state.type] == true and not (state.script or state.circuit or state.frozen)
+		assert(entity.active == runs, string.format("%s: %s must read active == %s, as it was built", when, name, tostring(runs)))
 	end
 end
 
 local function drive(mode, y, entities)
 	return SelectionLab.handle({player_index = 1, surface = surface, item = "selection-lab-tool", entities = entities or {},
-		area = {left_top = {x = 0, y = y}, right_bottom = {x = 8, y = y + 1}}}, mode)
+		area = {left_top = {x = 0, y = y}, right_bottom = {x = 9, y = y + 1}}}, mode)
 end
 
-local SOURCE = {"running", "stopped", "circuit", "both", "turret", "turret_stopped", "turret_circuit", "belt"}
+local SOURCE = {"running", "stopped", "circuit", "both", "unheated", "turret", "turret_stopped", "turret_circuit", "belt"}
 local source = row(0, SOURCE)
 assert(drive("copy", 0, source).outcome == "copied")
 assert_row(0, SOURCE, "source after copy")
@@ -174,24 +177,24 @@ during_restore = function(records, entity_map)
 end
 assert(drive("paste", 10).outcome == "pasted")
 during_restore = nil
+assert_row(10, SOURCE, "copy then paste", source)
+assert_row(0, SOURCE, "source after paste")
 for _, name in ipairs(SOURCE) do
 	assert(stopped_while_restored[name] == (name ~= "belt"),
 		name .. " must be stopped while the paste restores it, unless it cannot be stopped")
 end
-assert_row(10, SOURCE, "copy then paste", source)
-assert_row(0, SOURCE, "source after paste")
 
 local record = {}
 for i, kept in ipairs(env.storage.selection_lab[1].export.records) do record[SOURCE[i]] = kept.lab_active end
 assert(record.running == true and record.turret == true, "an enabled entity is recorded enabled")
 assert(record.stopped == false and record.turret_stopped == false and record.both == false,
 	"a script-disabled entity is recorded disabled, also when its circuit condition stops it too")
-assert(record.circuit == true and record.turret_circuit == true,
-	"an entity stopped only by its circuit condition must be recorded enabled")
+assert(record.circuit == true and record.turret_circuit == true and record.unheated == true,
+	"an entity that reads inactive without a script having disabled it must be recorded enabled")
 assert(record.belt == false, "an entity that cannot be stopped keeps its false record")
 print("PASS copy and paste: the record holds the script state, and each pasted entity is disabled by script only if its source was")
 
-local BLOCKERS = {"turret_circuit", "circuit", "belt", "running", "both", "stopped", "turret_stopped", "turret"}
+local BLOCKERS = {"turret_circuit", "circuit", "belt", "running", "both", "stopped", "turret_stopped", "turret", "unheated"}
 local blockers = row(20, BLOCKERS)
 local forced = drive("force", 20)
 assert(forced.outcome == "force_pasted" and forced.blockers_replaced == #BLOCKERS, "the forced paste must replace every blocker")
@@ -201,7 +204,12 @@ local undone = SelectionLab.undo({player_index = 1})
 assert(undone.outcome == "undone" and undone.removed == #SOURCE and undone.resurrected == #BLOCKERS
 	and undone.restore_failures == 0, "undo must remove the paste and re-create every blocker")
 assert_row(20, BLOCKERS, "forced paste then undo", blockers)
-print("PASS forced paste and undo: each re-created blocker is disabled by script only if it was before it was replaced")
+local redone = SelectionLab.redo({player_index = 1})
+assert(redone.outcome == "force_repasted" and redone.blockers_replaced == #BLOCKERS, "redo must replace every re-created blocker")
+assert_row(20, SOURCE, "redo of the forced paste")
+assert(SelectionLab.undo({player_index = 1}).outcome == "undone")
+assert_row(20, BLOCKERS, "redo then undo", blockers)
+print("PASS forced paste, undo and redo: each re-created blocker is disabled by script only if it was before it was replaced")
 
 env.storage.selection_lab[1].export = {anchor = {x = 0, y = 0}, surface = "lab", tick = 1, records = {
 	{entity_id = "old-false", name = "old-false", type = "assembling-machine", position = {x = 0.5, y = 0.5}, lab_active = false},
