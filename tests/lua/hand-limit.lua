@@ -101,6 +101,15 @@ do
     assert(#logs == 1 and logs[1]:find("dropped after an error", 1, true) and HandLimit.pending_count() == 0,
         "a record whose inserter cannot be read is reported and dropped instead of stopping the tick")
     assert(healthy.inserter_stack_size_override == 0, "and the other records are still serviced in the same call")
+    local silent = inserter(4, "pickup", 12)
+    assert(HandLimit.apply(silent))
+    local meta = getmetatable(silent)
+    local index = meta.__index
+    meta.__index = function(t, key) if key == "held_stack_position" then error() end return index(t, key) end
+    silent.held_stack_position = nil
+    logs = {}
+    HandLimit.service()
+    assert(#logs == 1 and HandLimit.pending_count() == 0, "a record that fails without an error message is dropped as well")
     print("PASS a changed override, a removed inserter or an unreadable one ends the record without a write")
 end
 
@@ -111,6 +120,10 @@ do
     local chest = inserter(4, "pickup", 12)
     chest.type = "container"
     assert(not HandLimit.apply(chest), "only inserters are limited")
+    local unnumbered = inserter(4, "pickup", 12)
+    unnumbered.unit_number = nil
+    assert(not HandLimit.apply(unnumbered) and unnumbered.inserter_stack_size_override == 0,
+        "an inserter without a unit number cannot be recorded, so it is not limited")
     local stubborn = inserter(4, "pickup", 12)
     stubborn.state.accepts = false
     logs = {}

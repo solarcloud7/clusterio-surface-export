@@ -30,7 +30,7 @@ function HandLimit.exported_override(entity)
 end
 
 function HandLimit.apply(entity)
-	if entity.type ~= "inserter" then return false end
+	if entity.type ~= "inserter" or not entity.unit_number then return false end
 	local held = entity.held_stack
 	if not (held and held.valid_for_read) then return false end
 	if pending_for(entity) then return false end

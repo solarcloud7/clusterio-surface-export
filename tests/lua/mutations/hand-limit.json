@@ -214,5 +214,23 @@
 		"tests": [
 			"tests/lua/hand-limit.lua"
 		]
+	},
+	{
+		"name": "an inserter without a unit number is limited without a record",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "if entity.type ~= \"inserter\" or not entity.unit_number then return false end",
+		"replace": "if entity.type ~= \"inserter\" then return false end",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a record that fails without an error message is kept",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "if not ok or done then pending[unit_number] = nil end",
+		"replace": "if done then pending[unit_number] = nil end",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
 	}
 ]
