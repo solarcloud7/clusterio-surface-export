@@ -32,10 +32,16 @@ local function sprite(name)
 	return helpers.is_valid_sprite_path(path) and path or "utility/questionmark"
 end
 
+local function this_server()
+	local policy = storage.surface_export_planet_policy
+	local name = type(policy) == "table" and policy.instance_name
+	return type(name) == "string" and name ~= "" and "(" .. name .. ")" or ""
+end
+
 local function verdict(target, reason)
-	if target then return {kind = "routed", text = "on " .. target, color = GOOD} end
+	if target then return {kind = "routed", text = "(" .. target .. ")", color = GOOD, inline = true} end
 	if reason then return {kind = "waiting", text = tostring(reason), color = WAIT} end
-	return {kind = "here", text = "here", color = PLAIN}
+	return {kind = "here", text = this_server(), color = PLAIN, inline = true}
 end
 
 local function picked_after(platform, gateway_record, record)
@@ -48,11 +54,9 @@ function ClusterRoute.describe(force, record, following, previous, platform)
 	local station = type(record) == "table" and record.station
 	if not station then return {kind = "none", text = "", color = PLAIN} end
 	if station == Gateway.HUB and (record.temporary or picked_after(platform, record, following)) then
-		local planet, server = PlanetRoute.resolve(force, following, platform)
-		if not server then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
-		local name = tostring(server.instanceName)
-		return {kind = "detour", text = "via the Gateway to " .. planet .. " on " .. name, color = PLAIN,
-			caption = {"", "via the Gateway to ", label(planet), " on ", name}}
+		local _, server = PlanetRoute.resolve(force, following, platform)
+		if not server then return {kind = "detour", text = "", color = PLAIN} end
+		return {kind = "detour", text = "-> " .. tostring(server.instanceName), color = GOOD, inline = true}
 	end
 	if not game.planets[station] then return {kind = "location", text = "", color = PLAIN} end
 	if record.temporary and PlanetPolicy.is_disabled(station) then return {kind = "waiting", text = "", color = WAIT} end
@@ -249,9 +253,13 @@ local function fill(frame, rows, servers, owned, denied, parked)
 		line.add{type = "sprite", sprite = sprite(row.station), resize_to_sprite = false}.style.size = 20
 		local text = line.add{type = "flow", direction = "vertical"}
 		text.style.vertical_spacing = 0
-		text.add{type = "label", caption = label(row.station)}.style.font = "default-bold"
-		if row.text ~= "" then
-			local status = text.add{type = "label", caption = row.caption or row.text}
+		local name = text.add{type = "label", caption = row.inline and row.text ~= "" and {"", label(row.station), " ", row.text} or label(row.station)}
+		name.style.font = "default-bold"
+		name.style.single_line = false
+		name.style.maximal_width = WIDTH - 126
+		if row.color ~= PLAIN then name.style.font_color = row.color end
+		if row.text ~= "" and not row.inline then
+			local status = text.add{type = "label", caption = row.text}
 			status.style.font_color = row.color
 			status.style.single_line = false
 			status.style.maximal_width = WIDTH - 126
