@@ -55,6 +55,7 @@ local function world(destroys)
 		spec.destroy = function()
 			assert(spec.type == "asteroid", "only asteroids may be destroyed, not " .. spec.name)
 			if destroys == false then return false end
+			if destroys == "raises" then error("cannot destroy") end
 			spec.valid = false
 			return true
 		end
@@ -96,7 +97,9 @@ for _, opts in ipairs({false, {kind = "startup"}, {kind = "export", job_id = "jo
 end
 print("PASS other locks: a manual, startup or export lock leaves the asteroids alone")
 
-local stubborn = world(false)
-assert(SurfaceLock.lock_platform(stubborn.platform, stubborn.force, {kind = "transfer", job_id = "job-3"}))
-assert(stubborn.specs.small.valid and frozen(stubborn), "an asteroid that cannot be removed does not stop the lock")
-print("PASS transfer lock: an asteroid the game refuses to remove does not block the lock")
+for _, destroys in ipairs({false, "raises"}) do
+	local stubborn = world(destroys)
+	assert(SurfaceLock.lock_platform(stubborn.platform, stubborn.force, {kind = "transfer", job_id = "job-3"}))
+	assert(stubborn.specs.small.valid and frozen(stubborn), "an asteroid that cannot be removed does not stop the lock")
+end
+print("PASS transfer lock: an asteroid whose removal is refused or raises does not block the lock")

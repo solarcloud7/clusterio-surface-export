@@ -45,7 +45,7 @@
 		]
 	},
 	{
-		"name": "an asteroid the game refuses to remove is counted as removed and the lock still holds",
+		"name": "an error from removing an asteroid escapes the lock",
 		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
 		"find": "local ok, destroyed = pcall(function() return entity.destroy() end)",
 		"replace": "local ok, destroyed = true, entity.destroy()",
