@@ -70,6 +70,9 @@ do
     local e = inserter(3, "pickup", 12)
     e.state.override = 6
     assert(HandLimit.apply(e) and e.inserter_stack_size_override == 3 and HandLimit.exported_override(e) == 6)
+    e.held_stack.count = 2
+    assert(not HandLimit.apply(e) and e.inserter_stack_size_override == 3 and HandLimit.exported_override(e) == 6,
+        "a second apply after part of the hand left keeps the first record, so the temporary limit never becomes the original")
     empty(e)
     HandLimit.service()
     assert(e.inserter_stack_size_override == 6 and HandLimit.pending_count() == 0, "an empty hand releases the limit to the player's own setting")
