@@ -529,4 +529,118 @@ ok, reason = Route.add(who, "vulcanus")
 assert(not ok and reason == "this platform has no schedule" and #traced_ship.records == 2)
 print("PASS adding a stop is one engine call, and none for an owned or unscheduled platform")
 
+local function toggle_button(element) return find(element, function(child) return child.name == "surfexp_cluster_route_toggle" end) end
+local GATEWAY_ICON = "space-location/" .. HUB
+configure(default_targets())
+ship = platform({"nauvis", "vulcanus"}, 1)
+who = player(ship.hub)
+Route.refresh(who)
+frame = who.gui.relative[FRAME]
+local hide = toggle_button(frame)
+assert(frame.caption == nil and labelled(frame, "Cluster route").style.name == "frame_title", "the panel's title is a label in its own header")
+assert(hide and hide.type == "sprite-button" and hide.parent.parent == frame and hide.parent == frame.children[1] and hide.parent.direction == "horizontal" and
+	hide.parent.children[1].caption == "Cluster route" and hide.parent.children[#hide.parent.children] == hide, "the hide button ends the header that starts with the title")
+assert(hide.sprite == GATEWAY_ICON and hide.style.name == "frame_action_button" and hide.tooltip == "Hide the Cluster route panel.", "the hide button carries the Gateway's icon")
+assert(frame.style.width == 300 and frame.tags.layout == "expanded" and not Route.hidden(who) and env.storage.surface_export_cluster_route_hidden == nil,
+	"a player who never hid the panel sees it expanded")
+local stops_before = #ship.records
+Route.on_gui_click{player_index = 1, element = hide}
+local icon = who.gui.relative[FRAME]
+assert(Route.hidden(who) and env.storage.surface_export_cluster_route_hidden[1] == true, "hiding is recorded for the player")
+assert(icon and icon ~= frame and frame.valid == false, "hiding replaces the wide frame")
+assert(icon.anchor.gui == "hub-gui" and icon.anchor.position == "right" and icon.style.width == nil and icon.caption == nil and icon.tags.layout == "collapsed",
+	"the collapsed panel stays beside the hub screen and takes its own width")
+local show = toggle_button(icon)
+assert(#icon.children == 1 and icon.children[1] == show, "a collapsed panel holds only its icon")
+assert(show.type == "sprite-button" and show.sprite == GATEWAY_ICON and show.style.name == "slot_button" and show.style.size == 32 and
+	show.tooltip == "Show the Cluster route panel.", "the collapsed panel is the Gateway's icon in a slot")
+assert(not labelled(icon, "Cluster route") and not captioned(icon, "on Sigma") and not captioned(icon, "Add a stop on another server") and not add_button(icon, "vulcanus"))
+assert(#ship.records == stops_before and #who.printed == 0, "hiding the panel neither edits the schedule nor prints")
+clears = icon.clears
+Route.refresh(who)
+ship.schedule.current = 2
+Route.refresh(who)
+configure({server(2, "Sigma", false, {"vulcanus"})})
+Route.refresh(who)
+configure(default_targets())
+Route.refresh(who)
+assert(who.gui.relative[FRAME] == icon and icon.clears == clears, "a collapsed panel is not rebuilt when the schedule or the servers change")
+
+who.opened, who.opened_gui_type = nil, 0
+Route.on_gui_closed{player_index = 1}
+assert(who.gui.relative[FRAME] == nil and Route.hidden(who), "closing the hub removes the icon and keeps the choice")
+local second_ship = platform({"nauvis", "fulgora"}, 1)
+who.opened, who.opened_gui_type = second_ship.hub, 1
+Route.on_gui_opened{player_index = 1}
+icon = who.gui.relative[FRAME]
+assert(icon and toggle_button(icon).style.name == "slot_button" and #icon.children == 1 and not captioned(icon, "Theta is offline"),
+	"the choice holds for every platform the player opens")
+configure({})
+who.opened = platform({"nauvis"}, 1).hub
+Route.refresh(who)
+assert(who.gui.relative[FRAME] == nil and Route.hidden(who), "a hidden panel shows no icon where the panel itself would not be shown")
+configure(default_targets())
+who.opened = ship.hub
+Route.refresh(who)
+icon = who.gui.relative[FRAME]
+assert(icon and icon.tags.layout == "collapsed")
+
+local first, second = who, player(ship.hub)
+second.index, second.name = 2, "second"
+players[1], players[2] = first, second
+Route.refresh(second)
+assert(not Route.hidden(second) and captioned(second.gui.relative[FRAME], "on Sigma") and toggle_button(second.gui.relative[FRAME]).style.name == "frame_action_button",
+	"one player's choice does not hide another player's panel")
+Route.on_gui_click{player_index = 2, element = toggle_button(second.gui.relative[FRAME])}
+assert(Route.hidden(second) and Route.hidden(first) and second.gui.relative[FRAME].tags.layout == "collapsed" and first.gui.relative[FRAME] == icon)
+Route.on_gui_click{player_index = 2, element = toggle_button(second.gui.relative[FRAME])}
+assert(not Route.hidden(second) and Route.hidden(first) and env.storage.surface_export_cluster_route_hidden[2] == nil and env.storage.surface_export_cluster_route_hidden[1] == true,
+	"showing the panel again clears only that player's choice")
+assert(second.gui.relative[FRAME].tags.layout == "expanded" and first.gui.relative[FRAME] == icon and icon.valid, "and redraws only that player's panel")
+
+Route.on_gui_click{player_index = 1, element = toggle_button(icon)}
+local again = first.gui.relative[FRAME]
+assert(not Route.hidden(first) and again ~= icon and icon.valid == false and again.style.width == 300 and again.tags.layout == "expanded", "showing the panel replaces the icon")
+assert(captioned(again, "on Sigma") and captioned(again, "Add a stop on another server") and add_button(again, "vulcanus") and toggle_button(again).style.name == "frame_action_button",
+	"showing the panel brings back its stops and its list")
+assert(#ship.records == stops_before)
+
+again.tags = {signature = again.tags.signature}
+again.caption = "Cluster route"
+Route.refresh(first)
+local redrawn = first.gui.relative[FRAME]
+assert(redrawn ~= again and again.valid == false and redrawn.caption == nil and toggle_button(redrawn) and add_button(redrawn, "vulcanus"),
+	"a frame drawn before the panel had a hide button is replaced, not reused")
+
+Route.on_gui_click{player_index = 9, element = {valid = true, name = "surfexp_cluster_route_toggle", tags = {}}}
+Route.on_gui_click{player_index = 1, element = {valid = false, name = "surfexp_cluster_route_toggle", tags = {}}}
+assert(not Route.hidden(first) and first.gui.relative[FRAME] == redrawn, "a click from an unknown player or on a dead element hides nothing")
+first.permission_group = {allows_action = function() return false end}
+Route.refresh(first)
+Route.on_gui_click{player_index = 1, element = toggle_button(first.gui.relative[FRAME])}
+assert(Route.hidden(first) and first.gui.relative[FRAME].tags.layout == "collapsed", "a player who cannot edit schedules can still hide the panel")
+Route.on_gui_click{player_index = 1, element = toggle_button(first.gui.relative[FRAME])}
+assert(not Route.hidden(first) and captioned(first.gui.relative[FRAME], "Your permission group cannot edit schedules."), "and show it again")
+first.permission_group = nil
+
+local valid_sprite = env.helpers.is_valid_sprite_path
+env.helpers.is_valid_sprite_path = function(path) return path ~= GATEWAY_ICON end
+Route.on_gui_click{player_index = 1, element = toggle_button(first.gui.relative[FRAME])}
+assert(toggle_button(first.gui.relative[FRAME]).sprite == "entity/space-platform-hub", "without the Gateway's icon the collapsed panel shows the hub's")
+Route.on_gui_click{player_index = 1, element = toggle_button(first.gui.relative[FRAME])}
+assert(toggle_button(first.gui.relative[FRAME]).sprite == "entity/space-platform-hub", "and so does the hide button")
+env.helpers.is_valid_sprite_path = valid_sprite
+
+Route.toggle(first)
+Route.toggle(second)
+Route.forget(2)
+assert(Route.hidden(first) and not Route.hidden(second), "forgetting one player leaves the other's choice")
+Route.forget(1)
+assert(not Route.hidden(first) and next(env.storage.surface_export_cluster_route_hidden) == nil, "a removed player's choice is forgotten")
+env.storage.surface_export_cluster_route_hidden = nil
+Route.forget(1)
+assert(env.storage.surface_export_cluster_route_hidden == nil and not Route.hidden(first), "forgetting with nothing stored stores nothing")
+players[2] = nil
+print("PASS the Cluster route panel hides to the Gateway's icon and shows again, for each player on their own")
+
 print("PASS cluster-route")

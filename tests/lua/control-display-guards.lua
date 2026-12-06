@@ -36,6 +36,8 @@ local modules = {
 	["modules/surface_export/core/source-recovery"] = module("SourceRecovery", {"announce_pending"}),
 	["modules/surface_export/core/gateway"] = module("Gateway", {"find_target", "parked_at_gateway"}),
 }
+local forgotten = {}
+modules["modules/surface_export/interfaces/gui/cluster-route"].forget = function(index) forgotten[#forgotten + 1] = index end
 local parsing = true
 local env = setmetatable({
 	storage = {},
@@ -181,6 +183,10 @@ for _, warn in ipairs({GameUtils.pcall_warn, GameUtils.pcall_warn_limited}) do
 	assert(select("#", warn("[test] failure", function() error("boom") end)) == 0, "a warn wrapper returned a value on failure")
 end
 
+events.on_player_removed({player_index = 4})
+assert(#forgotten == 1 and forgotten[1] == 4, "a removed player's hidden Cluster route panel was not forgotten")
+
 print("PASS control.lua display refreshes log their failures while transfer, lock and relocation failures still stop the handler")
+print("PASS a removed player's hidden Cluster route panel is forgotten")
 print("PASS per-tick display failures are rate limited by context; event-driven sites and the shared pcall_warn log every failure")
 print("PASS platform departures and arrivals store no flight data and leave an old save's flight data alone; only an arrival runs the arrival routing")

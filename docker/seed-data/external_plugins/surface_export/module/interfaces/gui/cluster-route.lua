@@ -11,6 +11,7 @@ local ClusterRoute = {}
 local FRAME = "surfexp_cluster_route"
 local ADD = "surfexp_cluster_route_add"
 local CHOOSE = "surfexp_cluster_route_choose"
+local TOGGLE = "surfexp_cluster_route_toggle"
 local WIDTH = 300
 local STOPS_HEIGHT = 230
 local CHOICES_HEIGHT = 230
@@ -148,6 +149,27 @@ function ClusterRoute.choose(player)
 	return true
 end
 
+function ClusterRoute.hidden(player)
+	return (storage.surface_export_cluster_route_hidden or {})[player.index] == true
+end
+
+function ClusterRoute.toggle(player)
+	local hidden = storage.surface_export_cluster_route_hidden or {}
+	storage.surface_export_cluster_route_hidden = hidden
+	hidden[player.index] = not hidden[player.index] or nil
+end
+
+function ClusterRoute.forget(player_index)
+	local hidden = storage.surface_export_cluster_route_hidden
+	if hidden then hidden[player_index] = nil end
+end
+
+local function toggle_button(parent, style, tooltip)
+	local path = "space-location/" .. Gateway.HUB
+	return parent.add{type = "sprite-button", name = TOGGLE, style = style, tooltip = tooltip,
+		sprite = helpers.is_valid_sprite_path(path) and path or "entity/space-platform-hub"}
+end
+
 local function signature(rows, servers, owned, denied, parked)
 	local parts = {owned and "owned" or "free", denied and "denied" or "allowed"}
 	parts[#parts + 1] = parked and "parked" or "away"
@@ -162,8 +184,20 @@ local function signature(rows, servers, owned, denied, parked)
 	return table.concat(parts, ";")
 end
 
+local function fill_collapsed(frame)
+	frame.clear()
+	toggle_button(frame, "slot_button", "Show the Cluster route panel.").style.size = PLANET_SIZE
+end
+
 local function fill(frame, rows, servers, owned, denied, parked)
 	frame.clear()
+	local header = frame.add{type = "flow", direction = "horizontal"}
+	header.style.horizontal_spacing = 8
+	header.add{type = "label", caption = "Cluster route", style = "frame_title", ignored_by_interaction = true}
+	local filler = header.add{type = "empty-widget", ignored_by_interaction = true}
+	filler.style.horizontally_stretchable = true
+	filler.style.height = 24
+	toggle_button(header, "frame_action_button", "Hide the Cluster route panel.")
 	local stops_frame = frame.add{type = "frame", style = "inside_shallow_frame", direction = "vertical"}
 	stops_frame.style.horizontally_stretchable = true
 	local stops = stops_frame.add{type = "scroll-pane", direction = "vertical", horizontal_scroll_policy = "never"}
@@ -257,18 +291,24 @@ local function render(player)
 	end
 	if not routed then return ClusterRoute.close(player) end
 	local owned = SurfaceLock.owned_by_transfer(platform)
+	local collapsed = ClusterRoute.hidden(player)
+	local layout = collapsed and "collapsed" or "expanded"
 	local frame = player.gui.relative[FRAME]
+	if frame and frame.tags.layout ~= layout then
+		frame.destroy()
+		frame = nil
+	end
 	if not frame then
-		frame = player.gui.relative.add{type = "frame", name = FRAME, caption = "Cluster route", direction = "vertical",
+		frame = player.gui.relative.add{type = "frame", name = FRAME, direction = "vertical", tags = {layout = layout},
 			anchor = {gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position.right}}
-		frame.style.width = WIDTH
+		if not collapsed then frame.style.width = WIDTH end
 	end
 	local denied = not ClusterRoute.may_edit(player)
-	local wanted = signature(rows, servers, owned, denied, parked)
+	local wanted = collapsed and "collapsed" or signature(rows, servers, owned, denied, parked)
 	if frame.tags.signature == wanted then return end
-	frame.tags = {}
-	fill(frame, rows, servers, owned, denied, parked)
-	frame.tags = {signature = wanted}
+	frame.tags = {layout = layout}
+	if collapsed then fill_collapsed(frame) else fill(frame, rows, servers, owned, denied, parked) end
+	frame.tags = {layout = layout, signature = wanted}
 end
 
 function ClusterRoute.refresh(player)
@@ -288,6 +328,14 @@ end
 
 function ClusterRoute.on_gui_click(event)
 	local element = event.element
+	if element and element.valid and element.name == TOGGLE then
+		local viewer = game.get_player(event.player_index)
+		if viewer then
+			ClusterRoute.toggle(viewer)
+			ClusterRoute.refresh(viewer)
+		end
+		return
+	end
 	if element and element.valid and element.name == CHOOSE then
 		local chooser = game.get_player(event.player_index)
 		local opened, why = false, "open a platform hub first"

@@ -182,8 +182,8 @@
 	{
 		"name": "a half-built panel is not mistaken for a finished one",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tframe.tags = {}\n\tfill(frame, rows, servers, owned, denied, parked)\n",
-		"replace": "\tfill(frame, rows, servers, owned, denied, parked)\n",
+		"find": "\tframe.tags = {layout = layout}\n\tif collapsed then fill_collapsed(frame)",
+		"replace": "\tif collapsed then fill_collapsed(frame)",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -537,6 +537,150 @@
 		"replace": "caption = row.text",
 		"tests": [
 			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "one player hiding the panel does not hide it for another",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "return (storage.surface_export_cluster_route_hidden or {})[player.index] == true",
+		"replace": "return (storage.surface_export_cluster_route_hidden or {})[1] == true",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a click hides the panel for the player who clicked",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "hidden[player.index] = not hidden[player.index] or nil",
+		"replace": "hidden[1] = not hidden[1] or nil",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a second click shows the panel again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "hidden[player.index] = not hidden[player.index] or nil",
+		"replace": "hidden[player.index] = true",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a removed player is forgotten",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif hidden then hidden[player_index] = nil end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "forgetting one player keeps the others",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif hidden then hidden[player_index] = nil end\n",
+		"replace": "\tif hidden then storage.surface_export_cluster_route_hidden = nil end\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a collapsed panel draws only its icon",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if collapsed then fill_collapsed(frame) else fill(frame, rows, servers, owned, denied, parked) end",
+		"replace": "fill(frame, rows, servers, owned, denied, parked)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a collapsed panel is not given the panel width",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not collapsed then frame.style.width = WIDTH end",
+		"replace": "frame.style.width = WIDTH",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "hiding and showing replace the frame",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif frame and frame.tags.layout ~= layout then\n\t\tframe.destroy()\n\t\tframe = nil\n\tend\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a frame without a recorded layout is replaced",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if frame and frame.tags.layout ~= layout then",
+		"replace": "if frame and frame.tags.layout and frame.tags.layout ~= layout then",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a collapsed panel is not redrawn when the schedule changes",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local wanted = collapsed and \"collapsed\" or signature(rows, servers, owned, denied, parked)",
+		"replace": "local wanted = signature(rows, servers, owned, denied, parked)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the frame has no caption beside its header",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "frame = player.gui.relative.add{type = \"frame\", name = FRAME, direction = \"vertical\", tags = {layout = layout},",
+		"replace": "frame = player.gui.relative.add{type = \"frame\", name = FRAME, caption = \"Cluster route\", direction = \"vertical\", tags = {layout = layout},",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a click on the hide button records the choice",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\t\tClusterRoute.toggle(viewer)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a click on the hide button redraws at once",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\t\tClusterRoute.toggle(viewer)\n\t\t\tClusterRoute.refresh(viewer)\n",
+		"replace": "\t\t\tClusterRoute.toggle(viewer)\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a hide click from an unknown player is ignored",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif viewer then\n\t\t\tClusterRoute.toggle(viewer)",
+		"replace": "\t\tif true then\n\t\t\tClusterRoute.toggle(viewer)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the hide button falls back to the hub icon",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "sprite = helpers.is_valid_sprite_path(path) and path or \"entity/space-platform-hub\"}",
+		"replace": "sprite = path}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a removed player reaches the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/control.lua",
+		"find": "\t[e.on_player_removed] = function(event) ClusterRoute.forget(event.player_index) end,\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/control-display-guards.lua"
 		]
 	}
 ]
