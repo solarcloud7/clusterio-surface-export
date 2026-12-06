@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle } from "../../lab-gallery/batch-lifecycle.mjs";
 import { loadGalleryManifest, validateGalleryManifest } from "../../lab-gallery/manifest.mjs";
+import { VERDICT_PREFIX as LAB_VERDICT_PREFIX } from "../../lab-gallery/check-lab-script-state.mjs";
 
 const repoRootUrl = new URL("../../../", import.meta.url);
 const repoRoot = fileURLToPath(repoRootUrl);
@@ -45,6 +46,24 @@ function buildStrip(instanceName) {
 	} catch (error) {
 		throw new Error(`script-state strip on ${instanceName} failed:\n${error.stdout || ""}${error.stderr || ""}`, { cause: error });
 	}
+}
+
+function checkLabScriptState(instanceName) {
+	let out;
+	try {
+		out = execFileSync(process.execPath,
+			[`${repoRoot}tests/lab-gallery/check-lab-script-state.mjs`, "--instance", instanceName, "--yes"],
+			{ encoding: "utf8", timeout: 300_000 });
+	} catch (error) {
+		out = `${error.stdout || ""}`;
+		if (!out.includes(LAB_VERDICT_PREFIX)) {
+			throw new Error(`lab script-state check on ${instanceName} ended without a verdict, so its scratch areas may remain:\n`
+				+ `${out}${error.stderr || ""}`, { cause: error });
+		}
+	}
+	const line = out.split(/\r?\n/).find(text => text.startsWith(LAB_VERDICT_PREFIX));
+	if (!line) throw new Error(`lab script-state check on ${instanceName} printed no verdict:\n${out}`);
+	return JSON.parse(line.slice(LAB_VERDICT_PREFIX.length));
 }
 
 function runBoard(host) {
@@ -137,6 +156,13 @@ async function main() {
 
 		for (const host of [1, 2]) console.log(`roster: ${pushRoster(String(ids[host]))}`);
 		console.log(`strip: ${buildStrip(String(ids[1]))}`);
+
+		const lab = checkLabScriptState(String(ids[1]));
+		if (lab.cleanupProblems.length) {
+			throw new Error(`lab script-state check left the source world changed: ${lab.cleanupProblems.join(" | ")}`
+				+ (lab.problems.length ? `; the check itself reported: ${lab.problems.join(" | ")}` : ""));
+		}
+		step("lab.scriptState", lab.problems.length === 0, lab.problems.length ? lab.problems.join(" | ") : lab.detail);
 
 		const boardA = runBoard(1);
 		const verdictA = adjudicateBoard(boardA, manifest);
