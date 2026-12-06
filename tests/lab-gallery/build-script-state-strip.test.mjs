@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadGalleryManifest } from "./manifest.mjs";
-import { FIXTURE_ID, ROLES, STRIP, buildLua, differences, expectedReads, readLua, stripFixture } from "./build-script-state-strip.mjs";
+import { FIXTURE_ID, ROLES, STRIP, buildLua, differences, expectedReads, readLua, stripArea, stripFixture, surveyLua } from "./build-script-state-strip.mjs";
 
 const repoRoot = new URL("../../", import.meta.url);
 const fixture = () => stripFixture(loadGalleryManifest(repoRoot));
@@ -40,6 +40,26 @@ test("the build chunk places each anchor once and applies its role", () => {
 	assert.ok(lua.includes("display_panel_text=\"LAW: \\n" + strip.testCard.law.replace(/"/g, "\\\"") + "\\n\\nACTION: \\n"),
 		"the card keeps its line breaks as escapes");
 	for (const anchor of strip.anchors) assert.ok(readLua(strip).includes(`out['${anchor.name}']`), anchor.name);
+});
+
+test("an offset moves the area, every anchor and the card, and the default builds the strip itself", () => {
+	const strip = fixture();
+	const offset = { x: 40, y: 3 };
+	const moved = buildLua(strip, offset);
+	assert.deepEqual(stripArea(), STRIP);
+	assert.deepEqual(stripArea(offset), { left: STRIP.left + 40, top: STRIP.top + 3, right: STRIP.right + 40, bottom: STRIP.bottom + 3 });
+	assert.equal(buildLua(strip), buildLua(strip, { x: 0, y: 0 }));
+	assert.equal(readLua(strip), readLua(strip, { x: 0, y: 0 }));
+	for (const anchor of strip.anchors) {
+		assert.equal(moved.split(`mk('${anchor.entity}',${anchor.x + 40},${anchor.y + 3})`).length - 1, 1, anchor.name);
+		assert.equal(moved.split(`mk('${anchor.entity}',${anchor.x},${anchor.y})`).length - 1, 0, `${anchor.name} is also built on the strip`);
+		assert.ok(readLua(strip, offset).includes(`area={{${anchor.x + 40 - 0.6},${anchor.y + 3 - 0.6}},{${anchor.x + 40 + 0.6},${anchor.y + 3 + 0.6}}}`), anchor.name);
+	}
+	assert.ok(moved.includes(`local area={{${STRIP.left + 40},${STRIP.top + 3}},{${STRIP.right + 41},${STRIP.bottom + 4}}}`));
+	assert.ok(moved.includes(`for x=${STRIP.left + 40},${STRIP.right + 40} do for y=${STRIP.top + 3},${STRIP.bottom + 3} do`));
+	assert.ok(moved.includes("mk('display-panel',165.5,-20.5)"));
+	assert.ok(surveyLua(strip, offset).includes(`for x=${STRIP.left + 40},${STRIP.right + 40} do for y=${STRIP.top + 3},${STRIP.bottom + 3} do`));
+	assert.ok(readLua(strip).includes("unit_number=e.unit_number"));
 });
 
 test("a manifest whose anchors differ from the strip roles is refused", () => {
