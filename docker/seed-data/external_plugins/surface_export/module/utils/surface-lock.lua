@@ -41,25 +41,22 @@ local function freeze_entities(surface)
     for _, entity in pairs(entities) do
         if entity.valid then
             local activatable = ACTIVATABLE_ENTITY_TYPES[entity.type]
-            local ok, has_active = pcall(function() return entity.active ~= nil end)
+            local ok, was_enabled = pcall(GameUtils.script_enabled, entity)
             if not ok then
                 if activatable then
-                    log(string.format("[SurfaceLock] freeze: reading entity.active failed for '%s': %s",
-                        tostring(entity.name), tostring(has_active)))
+                    log(string.format("[SurfaceLock] freeze: reading the script state failed for '%s': %s",
+                        tostring(entity.name), tostring(was_enabled)))
                 end
-            elseif has_active then
-                local was_active = entity.active
-                if activatable then
-                    original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = was_active
-                    captured_count = captured_count + 1
-                    if was_active then
-                        entity.disabled_by_script = true
-                        frozen_count = frozen_count + 1
-                    end
-                elseif was_active == false then
-                    original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = false
-                    captured_count = captured_count + 1
+            elseif activatable then
+                original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = was_enabled
+                captured_count = captured_count + 1
+                if was_enabled then
+                    entity.disabled_by_script = true
+                    frozen_count = frozen_count + 1
                 end
+            elseif not was_enabled then
+                original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = false
+                captured_count = captured_count + 1
             end
         end
     end

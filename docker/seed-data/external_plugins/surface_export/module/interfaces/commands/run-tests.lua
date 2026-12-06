@@ -361,26 +361,33 @@ local function first_platform_name(name)
 end
 
 local function run_platform(fixture, dispatch)
-  local reads
+  local reads, surface, platform
   if dispatch.args == "none" then
     local first = first_platform_name(fixture.platformName)
-    if not first or not FM.surface_for_platform(first) then
+    surface = first and FM.surface_for_platform(first)
+    if not surface then
       return "missing", "platform " .. tostring(first) .. " absent"
     end
     reads = dispatch.meter()
   else
-    local surface, platform = FM.surface_for_platform(fixture.platformName)
+    surface, platform = FM.surface_for_platform(fixture.platformName)
     if not surface then
       return "missing", "platform " .. tostring(fixture.platformName) .. " absent"
     end
     if dispatch.args == "platform" then
       reads = dispatch.meter(platform)
-    else
+    elseif dispatch.args ~= "lifecycle" then
       reads = dispatch.meter(surface)
     end
   end
-  local drift = compare_fingerprint(reads, fixture.fingerprint)
-  if drift then return "fail", drift end
+  if dispatch.args ~= "lifecycle" then
+    local drift = compare_fingerprint(reads, fixture.fingerprint)
+    if drift then return "fail", drift end
+  end
+  if has_declared_reads(fixture) then
+    local drift = lifecycle_reading(surface, fixture, 0)
+    if drift then return "fail", drift end
+  end
   return "pass"
 end
 

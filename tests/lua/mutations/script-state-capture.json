@@ -1,0 +1,65 @@
+[
+	{
+		"name": "the recorded state is the active read again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/game-utils.lua",
+		"find": "return entity.is_updatable == true and entity.disabled_by_script == false",
+		"replace": "return entity.active == true",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "an entity that cannot be stopped is recorded as enabled",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/game-utils.lua",
+		"find": "return entity.is_updatable == true and entity.disabled_by_script == false",
+		"replace": "return entity.disabled_by_script == false",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "the source lock records the active read for machines",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = was_enabled",
+		"replace": "original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = entity.active",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "a machine stopped by its circuit condition is not frozen under the source lock",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "if was_enabled then",
+		"replace": "if was_enabled and entity.active then",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "a turret stopped by its circuit condition is recorded as disabled",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua",
+		"find": "elseif not was_enabled then",
+		"replace": "elseif not entity.active then",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "the destination hold records the active read again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua",
+		"find": "local enabled = GameUtils.script_enabled(entity)",
+		"replace": "local enabled = entity.active == true",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "a machine stopped by its circuit condition is not deactivated under the destination hold",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua",
+		"find": "if enabled then",
+		"replace": "if enabled and entity.active then",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	}
+]
