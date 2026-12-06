@@ -54,6 +54,12 @@ sees; internal refactors are omitted. Pull request numbers refer to
   to one of them waits with "more than one server". After a controller restart a server
   offers no planets until it reconnects and reports them again; the web map shows such a
   server as not reported.
+- A machine that only its circuit condition had stopped was left disabled by script, and
+  stayed off when the condition turned true: an assembling machine, furnace or mining drill
+  after a transfer, a platform lock and unlock or a server start, and a turret after a
+  transfer. These now keep their own state. While a platform is locked or held, such a
+  machine is stopped with the rest and cannot start if its condition turns true. Machines an
+  earlier version left disabled are not repaired.
 
 ## 0.13.0-beta.2
 
