@@ -52,7 +52,7 @@ local env = setmetatable({
 	storage = {},
 	game = {tick = 1000, forces = {player = force}, get_player = function() return player end,
 		get_surface = function(index) return index == 70 and platform.surface or nil end},
-	prototypes = {space_location = {surfexp_gateway_hub = {localised_name = "Gateway Hub"}}},
+	prototypes = {space_location = {surfexp_gateway_hub = {localised_name = "Gateway Hub"}, fulgora = {localised_name = "Fulgora"}, gleba = {localised_name = "Gleba"}}},
 	helpers = {is_valid_sprite_path = function() return true end},
 	log = function() end,
 }, {__index = _G})
@@ -115,11 +115,13 @@ assert(not captioned(frame, "returned to a planet"), "the dialog should not carr
 print("PASS the dialog preselects the only online destination and shows the players aboard")
 
 gateway_targets = {
-	{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = false},
+	{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = false, planets = {"fulgora", "removed-planet", "gleba"}},
 	{instanceId = 3, instanceName = "Three", targetGateway = "surfexp_gateway_hub", online = true},
 }
 dialog.refresh_open()
 frame = player.gui.screen[FRAME]
+assert(named(frame, "surfexp_gw_planets_1").caption == "[img=space-location/fulgora] [img=space-location/gleba]" and not named(frame, "surfexp_gw_planets_2"),
+	"each destination shows the planets it has, and only ones this game knows")
 assert(not named(frame, "surfexp_gw_target_1").enabled and captioned(frame, "Offline"), "offline destinations should be disabled")
 assert(named(frame, "surfexp_gw_target_2").state == true, "the only online destination should be selected after a status push")
 gateway_targets[1].online = true

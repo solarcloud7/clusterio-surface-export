@@ -65,6 +65,7 @@ env.require = function(name)
 			applied_planets = function() return nil end}
 	end
 	if name:find("planet-route", 1, true) then return env.PlanetRoute end
+	if name:find("gui/gateway-transfer", 1, true) then return env.TransferGui end
 	if name:find("planet-directory", 1, true) then return env.PlanetDirectory end
 	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
 	if name:find("platform-schedule", 1, true) then return assert(loadfile(root .. "utils/platform-schedule.lua", "t", env))() end
@@ -76,6 +77,7 @@ env.require = function(name)
 	end
 	return {}
 end
+env.TransferGui = {open = function() return true end}
 env.Gateway = assert(loadfile(root .. "core/gateway.lua", "t", env))()
 env.PlanetRoute = assert(loadfile(root .. "core/planet-route.lua", "t", env))()
 env.PlanetDirectory = assert(loadfile(root .. "core/planet-directory.lua", "t", env))()
@@ -127,7 +129,7 @@ assert(k == "routed" and text == "on Sigma", "a planet one online server has nam
 k, text = kind({station = "fulgora"})
 assert(k == "waiting" and text == "Theta is offline")
 k, text = kind({station = "gleba"})
-assert(k == "waiting" and text == "more than one server has this planet")
+assert(k == "waiting" and text == "more than one server has this planet; stop at the Gateway and choose one")
 k, text = kind({station = "aquilo"})
 assert(k == "waiting" and text == "it is not researched")
 k = kind({station = HUB, temporary = true})
@@ -145,7 +147,7 @@ assert(shown({station = "nauvis"}) == "here|here|" .. PLAIN)
 assert(shown({station = "maraxsis"}) == "waiting|it is not researched on this server|" .. WAIT)
 assert(shown({station = "vulcanus"}) == "routed|on Sigma|" .. GOOD)
 assert(shown({station = "fulgora"}) == "waiting|Theta is offline|" .. WAIT)
-assert(shown({station = "gleba"}) == "waiting|more than one server has this planet|" .. WAIT)
+assert(shown({station = "gleba"}) == "waiting|more than one server has this planet; stop at the Gateway and choose one|" .. WAIT)
 assert(shown({station = "aquilo"}) == "waiting|it is not researched|" .. WAIT)
 assert(shown({station = HUB, temporary = true}) == "detour|via the Gateway|" .. PLAIN)
 assert(shown({station = HUB}) == "location||" .. PLAIN)
@@ -181,7 +183,7 @@ local function offered(list)
 	return table.concat(parts, ";")
 end
 assert(offered(choices) == table.concat({"aquilo|Omega|waiting|it is not researched|" .. WAIT, "fulgora|Theta|waiting|Theta is offline|" .. WAIT,
-	"gleba|Omega,Kappa|waiting|more than one server has this planet|" .. WAIT, "vulcanus|Sigma|routed|on Sigma|" .. GOOD}, ";"), offered(choices))
+	"gleba|Omega,Kappa|waiting|more than one server has this planet; stop at the Gateway and choose one|" .. WAIT, "vulcanus|Sigma|routed|on Sigma|" .. GOOD}, ";"), offered(choices))
 configure({server(8, "Deep", true, {"trench", "nauvis"}), server(2, "Sigma", true, {"vulcanus"})})
 assert(offered(Route.choices(force)) == "vulcanus|Sigma|routed|on Sigma|" .. GOOD, "a hidden planet another server lists is not offered")
 assert(shown({station = "trench"}) == "waiting|it is not researched|" .. WAIT, "a stop at a hidden planet is still described")
@@ -247,7 +249,7 @@ assert(captioned(frame, "on Sigma") and captioned(frame, "Add a stop on another 
 assert(add_button(frame, "aquilo").tags.planet == "aquilo")
 assert(flat(add_button(frame, "aquilo").caption):find("utility/questionmark", 1, true), "an invalid sprite falls back")
 assert(not add_button(frame, "nauvis"))
-assert(captioned(frame, "Omega: it is not researched") and captioned(frame, "Omega, Kappa: more than one server has this planet"), "a waiting choice names its servers")
+assert(captioned(frame, "Omega: it is not researched") and captioned(frame, "Omega, Kappa: more than one server has this planet; stop at the Gateway and choose one"), "a waiting choice names its servers")
 assert(not captioned(frame, "Theta: Theta is offline"), "a reason that names the server is not prefixed with it again")
 local clears = frame.clears
 Route.refresh(who)
@@ -302,6 +304,57 @@ Route.on_gui_opened{player_index = 1}
 assert(who.gui.relative[FRAME] ~= nil, "opening the hub shows the panel")
 Route.on_gui_opened{player_index = 9}
 Route.on_gui_closed{player_index = 9}
+
+local function choose_button(element) return find(element, function(child) return child.name == "surfexp_cluster_route_choose" end) end
+local opens = {}
+env.TransferGui.open = function(opener, parked_platform, gateway_name) opens[#opens + 1] = {opener, parked_platform, gateway_name} return true end
+configure({server(5, "Kappa", true, {"nauvis"})})
+ship = platform({"nauvis"}, 1)
+who = player(ship.hub)
+Route.refresh(who)
+assert(who.gui.relative[FRAME] == nil, "a platform away from the Gateway with nothing to route shows no panel")
+ship.state, ship.space_location = 7, {name = HUB}
+Route.refresh(who)
+frame = who.gui.relative[FRAME]
+assert(frame and captioned(frame, "Parked at the Gateway") and choose_button(frame), "a platform parked at the Gateway is offered the server chooser with no planet to add")
+Route.on_gui_click{player_index = 1, element = choose_button(frame)}
+assert(#opens == 1 and opens[1][1] == who and opens[1][2] == ship and opens[1][3] == HUB, "the button opens the Gateway's transfer window for that platform")
+ship.state = 6
+assert(Route.choose(who) and #opens == 2, "a platform with no path that sits at the Gateway can still choose")
+who.permission_group = {allows_action = function() return false end}
+Route.refresh(who)
+assert(captioned(frame, "Your permission group cannot choose a server.") and not choose_button(frame), "a group that cannot edit schedules sees no chooser button")
+ok, reason = Route.choose(who)
+assert(not ok and reason == "your permission group cannot choose a server" and #opens == 2, "and cannot open the chooser")
+who.permission_group = nil
+locked_index = ship.index
+Route.refresh(who)
+assert(who.gui.relative[FRAME] == nil, "a platform a transfer owns is not offered the chooser")
+ok, reason = Route.choose(who)
+assert(not ok and reason == "this platform is not parked at the Gateway" and #opens == 2)
+locked_index = nil
+ship.space_location = {name = "nauvis"}
+Route.on_gui_click{player_index = 1, element = {valid = true, name = "surfexp_cluster_route_choose", tags = {}}}
+assert(#opens == 2 and who.printed[#who.printed] == "Cluster route: this platform is not parked at the Gateway.", "a refused choice is explained to the player")
+ship.space_location = {name = HUB}
+configure({})
+assert(not Route.choose(who) and #opens == 2, "with no linked server there is nothing to choose")
+configure({server(5, "Kappa", true, {"nauvis"})})
+env.TransferGui.open = function() return false end
+ok, reason = Route.choose(who)
+assert(not ok and reason == "no linked server is available")
+env.TransferGui.open = function() return true end
+configure(default_targets())
+ship = platform({"nauvis", "vulcanus"}, 1)
+who = player(ship.hub)
+Route.refresh(who)
+frame = who.gui.relative[FRAME]
+clears = frame.clears
+assert(not choose_button(frame) and add_button(frame, "vulcanus"))
+ship.state, ship.space_location = 7, {name = HUB}
+Route.refresh(who)
+assert(frame.clears == clears + 1 and choose_button(frame) and add_button(frame, "vulcanus"), "arriving at the Gateway rebuilds the panel with the chooser and the planet list")
+print("PASS a platform parked at the Gateway opens the server chooser from the hub screen")
 
 configure({server(7, "search", true, {"aquilo"}), server(2, "Sigma", false, {"vulcanus"})})
 who = player(platform({"nauvis", "vulcanus"}, 1).hub)

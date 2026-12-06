@@ -1,6 +1,7 @@
 local run = require("run")
 local ClusterRoute = require("modules/surface_export/interfaces/gui/cluster-route")
 local Policy = require("modules/surface_export/core/planet-policy")
+local GatewayTransferGui = require("modules/surface_export/interfaces/gui/gateway-transfer")
 local HUB = "surfexp_gateway_hub"
 
 local function write(entry)
@@ -60,15 +61,18 @@ script.on_event(defines.events.on_gui_opened, function(event)
 	write({label = "gui-opened", gui_type = event.gui_type, entity = event.entity and event.entity.valid and event.entity.name})
 	ClusterRoute.on_gui_opened(event)
 end)
-script.on_event(defines.events.on_gui_closed, ClusterRoute.on_gui_closed)
+script.on_event(defines.events.on_gui_closed, function(event)
+	GatewayTransferGui.on_gui_closed(event)
+	ClusterRoute.on_gui_closed(event)
+end)
 script.on_event(defines.events.on_gui_click, function(event)
 	write({label = "gui-click", element = event.element.name})
 	ClusterRoute.on_gui_click(event)
 end)
 
-local function add_button(player, planet)
+local function panel_button(player, name)
 	local function find(element)
-		if element.name == "surfexp_cluster_route_add_" .. planet then return element end
+		if element.name == name then return element end
 		for _, child in pairs(element.children) do
 			local found = find(child)
 			if found then return found end
@@ -77,6 +81,8 @@ local function add_button(player, planet)
 	local frame = player.gui.relative.surfexp_cluster_route
 	return frame and find(frame)
 end
+
+local function add_button(player, planet) return panel_button(player, "surfexp_cluster_route_add_" .. planet) end
 
 script.on_event(defines.events.on_tick, function()
 	local player = game.connected_players[1]
@@ -114,8 +120,24 @@ script.on_event(defines.events.on_tick, function()
 	elseif elapsed == 1160 then
 		capture("route-detour.png")
 	elseif elapsed == 1400 then
+		storage.ship.space_location = HUB
+		ClusterRoute.refresh(player)
+		state(player, "parked-at-gateway")
+		write({label = "parked", location = storage.ship.space_location and storage.ship.space_location.name, parked = ClusterRoute.parked(storage.ship) or false,
+			choose_button = panel_button(player, "surfexp_cluster_route_choose") ~= nil})
+	elseif elapsed == 1460 then
+		capture("route-parked-at-gateway.png")
+	elseif elapsed == 1700 then
+		local button = assert(panel_button(player, "surfexp_cluster_route_choose"), "no Choose a server button")
+		ClusterRoute.on_gui_click{player_index = player.index, element = button}
+		local window = player.gui.screen.surfexp_gateway_frame
+		write({label = "chooser-opened", window = window ~= nil, opened_is_window = window ~= nil and player.opened == window,
+			panel_still_shown = player.gui.relative.surfexp_cluster_route ~= nil})
+	elseif elapsed == 1760 then
+		capture("gateway-window.png")
+	elseif elapsed == 2000 then
 		player.opened = nil
-	elseif elapsed == 1430 then
+	elseif elapsed == 2030 then
 		state(player, "closed")
 		helpers.write_file("client-result.json", helpers.table_to_json({runId = run.id, scenario = run.scenario, status = "captured",
 			engineVersion = script.active_mods.base, resolution = player.display_resolution, scale = player.display_scale, screenshots = storage.captures}), false)

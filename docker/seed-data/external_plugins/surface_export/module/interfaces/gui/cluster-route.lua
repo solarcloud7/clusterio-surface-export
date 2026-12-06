@@ -4,11 +4,13 @@ local PlanetPolicy = require("modules/surface_export/core/planet-policy")
 local PlanetRoute = require("modules/surface_export/core/planet-route")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local GatewayTransferGui = require("modules/surface_export/interfaces/gui/gateway-transfer")
 
 local ClusterRoute = {}
 
 local FRAME = "surfexp_cluster_route"
 local ADD = "surfexp_cluster_route_add"
+local CHOOSE = "surfexp_cluster_route_choose"
 local WIDTH = 300
 local STOPS_HEIGHT = 230
 local CHOICES_HEIGHT = 230
@@ -101,8 +103,25 @@ function ClusterRoute.add(player, planet)
 	return true
 end
 
-local function signature(rows, choices, owned, denied)
+function ClusterRoute.parked(platform)
+	local gateway_name = Gateway.parked_at_gateway(platform)
+	local cfg = gateway_name and Gateway.get_gateway_config(gateway_name)
+	if not (cfg and cfg.targets and #cfg.targets > 0) or SurfaceLock.owned_by_transfer(platform) then return nil end
+	return gateway_name
+end
+
+function ClusterRoute.choose(player)
+	local platform = ClusterRoute.platform_for(player)
+	local gateway_name = platform and ClusterRoute.parked(platform)
+	if not gateway_name then return false, "this platform is not parked at the Gateway" end
+	if not ClusterRoute.may_edit(player) then return false, "your permission group cannot choose a server" end
+	if not GatewayTransferGui.open(player, platform, gateway_name) then return false, "no linked server is available" end
+	return true
+end
+
+local function signature(rows, choices, owned, denied, parked)
 	local parts = {owned and "owned" or "free", denied and "denied" or "allowed"}
+	parts[#parts + 1] = parked and "parked" or "away"
 	for _, row in ipairs(rows) do
 		parts[#parts + 1] = table.concat({row.index, tostring(row.station), row.current and "c" or "", row.kind, row.text}, "|")
 	end
@@ -112,7 +131,7 @@ local function signature(rows, choices, owned, denied)
 	return table.concat(parts, ";")
 end
 
-local function fill(frame, rows, choices, owned, denied)
+local function fill(frame, rows, choices, owned, denied, parked)
 	frame.clear()
 	local stops_frame = frame.add{type = "frame", style = "inside_shallow_frame", direction = "vertical"}
 	stops_frame.style.horizontally_stretchable = true
@@ -134,6 +153,17 @@ local function fill(frame, rows, choices, owned, denied)
 			status.style.font_color = row.color
 			status.style.single_line = false
 			status.style.maximal_width = WIDTH - 126
+		end
+	end
+	if parked then
+		local at_gateway = frame.add{type = "label", caption = "Parked at the Gateway", style = "caption_label"}
+		at_gateway.style.top_margin = 6
+		if denied then
+			frame.add{type = "label", caption = "Your permission group cannot choose a server."}.style.font_color = WAIT
+		else
+			local choose = frame.add{type = "button", name = CHOOSE, caption = "Choose a server",
+				tooltip = "Pick a linked server and send this platform there. It keeps its schedule."}
+			choose.style.horizontally_stretchable = true
 		end
 	end
 	if #choices == 0 then return end
@@ -179,7 +209,8 @@ local function render(player)
 	local platform = ClusterRoute.platform_for(player)
 	if not platform then return ClusterRoute.close(player) end
 	local rows, choices = ClusterRoute.rows(platform), ClusterRoute.choices(platform.force)
-	local routed = #choices > 0
+	local parked = ClusterRoute.parked(platform)
+	local routed = #choices > 0 or parked ~= nil
 	for _, row in ipairs(rows) do
 		if row.kind == "routed" or row.kind == "waiting" or row.kind == "detour" then routed = true end
 	end
@@ -192,10 +223,10 @@ local function render(player)
 		frame.style.width = WIDTH
 	end
 	local denied = not ClusterRoute.may_edit(player)
-	local wanted = signature(rows, choices, owned, denied)
+	local wanted = signature(rows, choices, owned, denied, parked)
 	if frame.tags.signature == wanted then return end
 	frame.tags = {}
-	fill(frame, rows, choices, owned, denied)
+	fill(frame, rows, choices, owned, denied, parked)
 	frame.tags = {signature = wanted}
 end
 
@@ -216,6 +247,13 @@ end
 
 function ClusterRoute.on_gui_click(event)
 	local element = event.element
+	if element and element.valid and element.name == CHOOSE then
+		local chooser = game.get_player(event.player_index)
+		local opened, why = false, "open a platform hub first"
+		if chooser then opened, why = ClusterRoute.choose(chooser) end
+		if chooser and not opened then chooser.print({"", "Cluster route: ", why, "."}) end
+		return
+	end
 	if not (element and element.valid and element.name:sub(1, #ADD) == ADD) then return end
 	local player = game.get_player(event.player_index)
 	if not player then return end
