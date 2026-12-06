@@ -1,5 +1,6 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Deserializer = require("modules/surface_export/core/deserializer")
+local HandLimit = require("modules/surface_export/utils/hand-limit")
 
 local ActiveStateRestoration = {}
 
@@ -24,9 +25,16 @@ local function restore_inserter_held(entity, entity_data)
     return got, math.max(0, want - got)
 end
 
+local function limit_hand(entity, entity_data)
+    local sd = entity_data.specific_data
+    if not (sd and sd.held_over_drop) then return false end
+    return HandLimit.apply(entity)
+end
+
 function ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)
     local restored = 0
     local failed = 0
+    local limited = 0
     for _, entity_data in ipairs(entities_to_create) do
         local entity = entity_map[entity_data.entity_id]
         if entity and entity.valid and entity.type == "inserter"
@@ -40,11 +48,12 @@ function ActiveStateRestoration.restore_held_items_only(entities_to_create, enti
                 restored = restored + math.max(0, got - have)
                 failed = failed + short
             end
+            if limit_hand(entity, entity_data) then limited = limited + 1 end
         end
     end
-    if restored > 0 or failed > 0 then
-        log(string.format("[Import] Pre-validation held-item restore: %d restored, %d failed (machines stay inactive)",
-            restored, failed))
+    if restored > 0 or failed > 0 or limited > 0 then
+        log(string.format("[Import] Pre-validation held-item restore: %d restored, %d failed, %d hand(s) limited to what they hold until they deliver (machines stay inactive)",
+            restored, failed, limited))
     end
     return restored, failed
 end
@@ -170,6 +179,7 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
             local restored, failed = restore_inserter_held(entity, entity_data)
             held_items_restored = held_items_restored + restored
             held_items_failed = held_items_failed + failed
+            limit_hand(entity, entity_data)
         else
             if entity.type == "inserter"
                and entity_data.specific_data
@@ -180,6 +190,7 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
                 held_items_restored = held_items_restored + restored
                 held_items_failed = held_items_failed + failed
             end
+            limit_hand(entity, entity_data)
 
             if is_active then
                 local off_ok, off_err = pcall(function() entity.disabled_by_script = true end)

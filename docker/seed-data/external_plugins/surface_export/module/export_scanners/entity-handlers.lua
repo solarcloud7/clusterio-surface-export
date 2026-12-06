@@ -1,6 +1,7 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local HandLimit = require("modules/surface_export/utils/hand-limit")
 
 local EntityHandlers = {}
 
@@ -266,6 +267,9 @@ EntityHandlers["inserter"] = function(entity)
   local data = {}
 
   data.held_item = InventoryScanner.extract_inserter_held_item(entity)
+  if data.held_item and HandLimit.held_over_drop(entity) then
+    data.held_over_drop = true
+  end
 
   data.pickup_position = Util.round_position(entity.pickup_position, 2)
   data.drop_position = Util.round_position(entity.drop_position, 2)
@@ -286,8 +290,9 @@ EntityHandlers["inserter"] = function(entity)
   
   data.use_filters = GameUtils.safe_get(entity, "use_filters")
 
-  if entity.inserter_stack_size_override and entity.inserter_stack_size_override > 0 then
-    data.stack_size_override = entity.inserter_stack_size_override
+  local stack_size_override = HandLimit.exported_override(entity)
+  if stack_size_override and stack_size_override > 0 then
+    data.stack_size_override = stack_size_override
   end
 
   if entity.inserter_spoil_priority then

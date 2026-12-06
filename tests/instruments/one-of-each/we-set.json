@@ -471,6 +471,7 @@
 				"drop_position",
 				"filter_mode",
 				"held_item",
+				"held_over_drop",
 				"pickup_from_left_lane",
 				"pickup_from_right_lane",
 				"pickup_position",
@@ -1056,7 +1057,7 @@
 			{
 				"file": "import_phases/active_state_restoration.lua",
 				"function": "ActiveStateRestoration.restore",
-				"line": 126
+				"line": 135
 			}
 		],
 		"return_dominated": [],
@@ -1441,6 +1442,7 @@
 					"core/import-completion.lua:restore_inventories",
 					"import_phases/active_state_restoration.lua:ActiveStateRestoration.restore",
 					"import_phases/active_state_restoration.lua:ActiveStateRestoration.restore_held_items_only",
+					"import_phases/active_state_restoration.lua:limit_hand",
 					"import_phases/active_state_restoration.lua:restore_inserter_held",
 					"import_phases/belt_restoration.lua:BeltRestoration.attribute_lines",
 					"import_phases/entity_creation.lua:EntityCreation.process_batch",
@@ -1660,6 +1662,13 @@
 					"import_phases/active_state_restoration.lua:ActiveStateRestoration.restore_held_items_only",
 					"import_phases/active_state_restoration.lua:restore_inserter_held",
 					"import_phases/entity_creation.lua:EntityCreation.process_batch"
+				]
+			},
+			{
+				"plane": "specific_data",
+				"field": "held_over_drop",
+				"sites": [
+					"import_phases/active_state_restoration.lua:limit_hand"
 				]
 			},
 			{
@@ -1920,9 +1929,9 @@
 			"scoped_roots": 1,
 			"alias_params": 2,
 			"entity_captures": 25,
-			"specific_data_captures": 92,
+			"specific_data_captures": 93,
 			"entity_reads": 27,
-			"specific_data_reads": 59,
+			"specific_data_reads": 60,
 			"captured_without_consumer": 0,
 			"consumed_without_producer": 3
 		}
@@ -2507,7 +2516,7 @@
 		"restore_rules": 37,
 		"types_gated_rules": 22,
 		"handler_categories": 40,
-		"handler_fields": 92,
+		"handler_fields": 93,
 		"direct_writes": 40,
 		"receiver_writes": 7,
 		"we_set": 75,
@@ -2516,7 +2525,7 @@
 		"return_dominated_writes": 0,
 		"entity_captures": 25,
 		"entity_reads": 27,
-		"specific_data_reads": 59,
+		"specific_data_reads": 60,
 		"captured_without_consumer": 0,
 		"consumed_without_producer": 3
 	}

@@ -1,0 +1,191 @@
+[
+	{
+		"name": "an inserter over its pickup side is flagged as over its drop side",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "return distance_squared(hand, entity.drop_position) < distance_squared(hand, entity.pickup_position)",
+		"replace": "return true",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an inserter that has not delivered since it arrived exports no flag",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tif pending_for(entity) then return true end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an export while the limit is pending carries the temporary limit",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tif record then return record.original end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an unflagged inserter is limited",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua",
+		"find": "    if not (sd and sd.held_over_drop) then return false end",
+		"replace": "    if not sd then return false end",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an empty hand is limited",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tif not (held and held.valid_for_read) then return false end\n\tif pending_for(entity) then return false end",
+		"replace": "\tif pending_for(entity) then return false end",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a second apply overwrites the recorded original",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tif pending_for(entity) then return false end\n\tlocal count = held.count",
+		"replace": "\tlocal count = held.count",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a full hand is limited",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tif count >= entity.inserter_target_pickup_count then return false end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a limit the inserter did not take is recorded",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tif entity.inserter_stack_size_override ~= count then\n",
+		"replace": "\tif false then\n",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the limit is not the held count",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\tentity.inserter_stack_size_override = count\n\tif",
+		"replace": "\tentity.inserter_stack_size_override = count + 1\n\tif",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "a value someone else set is overwritten at release",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "if not (entity and entity.valid) or entity.inserter_stack_size_override ~= record.limit then",
+		"replace": "if not (entity and entity.valid) then",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the limit is released while the arm is still moving",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "local waiting = over_drop(entity) and record.x == hand.x and record.y == hand.y",
+		"replace": "local waiting = over_drop(entity)",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the limit is released while the arm waits over the pickup side",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "local waiting = over_drop(entity) and record.x == hand.x and record.y == hand.y",
+		"replace": "local waiting = record.x == hand.x and record.y == hand.y",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an empty hand does not release the limit",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "if not entity.held_stack.valid_for_read or waiting then",
+		"replace": "if waiting then",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the release leaves the temporary limit in place",
+		"file": "docker/seed-data/external_plugins/surface_export/module/utils/hand-limit.lua",
+		"find": "\t\t\t\tentity.inserter_stack_size_override = record.original\n\t\t\t\tpending[unit_number] = nil",
+		"replace": "\t\t\t\tpending[unit_number] = nil",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the held-item phase does not limit a flagged hand",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua",
+		"find": "            if limit_hand(entity, entity_data) then limited = limited + 1 end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "activation does not limit a flagged hand it filled",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua",
+		"find": "            held_items_failed = held_items_failed + failed\n            limit_hand(entity, entity_data)\n        else",
+		"replace": "            held_items_failed = held_items_failed + failed\n        else",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an inserter kept inactive is not limited",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua",
+		"find": "            end\n            limit_hand(entity, entity_data)\n\n            if is_active then",
+		"replace": "            end\n\n            if is_active then",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the inserter export drops the flag",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua",
+		"find": "  if data.held_item and HandLimit.held_over_drop(entity) then\n    data.held_over_drop = true\n  end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "an empty hand exports the flag",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua",
+		"find": "  if data.held_item and HandLimit.held_over_drop(entity) then",
+		"replace": "  if HandLimit.held_over_drop(entity) then",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the inserter export reads the override straight off the entity",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua",
+		"find": "  local stack_size_override = HandLimit.exported_override(entity)",
+		"replace": "  local stack_size_override = entity.inserter_stack_size_override",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	},
+	{
+		"name": "the tick handler never services hand limits",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/async-processor.lua",
+		"find": "\t\tHandLimit.service()\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/hand-limit.lua"
+		]
+	}
+]

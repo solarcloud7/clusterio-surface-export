@@ -85,6 +85,12 @@ sees; internal refactors are omitted. Pull request numbers refer to
   kept moving, and a full belt loop arrived with stacks shifted or sharing a position. A large
   network now takes one longer tick at each end; both settings remain targets for packing
   separate networks together.
+- An inserter that waited over its drop side with a part-full hand is rebuilt with its arm over
+  the pickup side. It now delivers exactly what it holds: on arrival its hand is limited to the
+  held count, and its own stack size override returns once the arm rests over the drop side or
+  the hand is empty. Before, such inserters filled their hands when they woke, which restarted
+  machines that had been blocked and pushed more items onto full belts. Until it has delivered,
+  the inserter shows the held count as its stack size override.
 
 ## 0.13.0-beta.2
 

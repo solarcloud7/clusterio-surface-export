@@ -8,6 +8,7 @@ local ImportPipeline = require("modules/surface_export/core/import-pipeline")
 local ImportCompletion = require("modules/surface_export/core/import-completion")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
 local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
+local HandLimit = require("modules/surface_export/utils/hand-limit")
 local GatewayConfigStaging = require("modules/surface_export/core/gateway-config-staging")
 
 local AsyncProcessor = {}
@@ -106,6 +107,7 @@ end
 function AsyncProcessor.process_tick(recovery_only)
 	if not recovery_only then
 		ActiveStateRestoration.service_pending_mining_progress()
+		HandLimit.service()
 		LatchRearm.process_tick()
 		GatewayConfigStaging.prune()
 	end

@@ -40,6 +40,7 @@ local function load(short)
 	return modules[short]
 end
 load("utils/game-utils")
+load("utils/hand-limit")
 local SurfaceLock = load("utils/surface-lock")
 load("utils/transfer-receipts")
 load("utils/platform-lineage")

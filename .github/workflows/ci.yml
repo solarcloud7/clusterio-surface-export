@@ -75,6 +75,7 @@ jobs:
           lua5.2 tests/lua/belt-entity-types.lua
           lua5.2 tests/lua/belt-line-groups.lua
           lua5.2 tests/lua/source-belt-cargo.lua
+          lua5.2 tests/lua/hand-limit.lua
           lua5.2 tests/lua/belt-side-partition.lua
           lua5.2 tests/lua/belt-position.lua
           lua5.2 tests/lua/import-phase-yields.lua
