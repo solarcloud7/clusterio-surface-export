@@ -21,6 +21,14 @@ sees; internal refactors are omitted. Pull request numbers refer to
   platform there with its schedule. That window now shows each server's planets. A stop at a planet
   that more than one linked server has still waits, and its reason now says to stop at the Gateway
   and choose one.
+- The Cluster route panel lists the stops it can add by server. Each linked server has one row: its
+  name, then an icon button for each of its planets. A planet the platform would wait for has an
+  amber button, and its tooltip gives the reason. An offline server has "offline" under its name. A
+  planet that more than one server has appears under each of them and adds the same stop. Before,
+  each planet had a full-width button and a line of text.
+- In the Cluster route panel, the temporary Gateway stop a platform takes on its way to another
+  server names where it leads, for example "via the Gateway to Vulcanus on Dev Two". It still reads
+  "via the Gateway" when the stop after it cannot be sent to one server.
 - The teleport button takes its icon from gateway mod 0.8.3 (the sprite `surfexp-teleport`).
   With an older gateway mod it shows a generic icon.
 - Gateway links are back: a server's Gateway offers only the servers an administrator has

@@ -14,6 +14,9 @@ local CHOOSE = "surfexp_cluster_route_choose"
 local WIDTH = 300
 local STOPS_HEIGHT = 230
 local CHOICES_HEIGHT = 230
+local NAME_WIDTH = 84
+local PLANET_SIZE = 32
+local PLANET_COLUMNS = 4
 local GOOD = {0.55, 0.9, 0.55}
 local WAIT = {1, 0.75, 0.3}
 local PLAIN = {0.8, 0.8, 0.8}
@@ -34,10 +37,16 @@ local function verdict(target, reason)
 	return {kind = "here", text = "here", color = PLAIN}
 end
 
-function ClusterRoute.describe(force, record)
+function ClusterRoute.describe(force, record, following)
 	local station = type(record) == "table" and record.station
 	if not station then return {kind = "none", text = "", color = PLAIN} end
-	if record.temporary and station == Gateway.HUB then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
+	if record.temporary and station == Gateway.HUB then
+		local planet, server = PlanetRoute.resolve(force, following)
+		if not server then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
+		local name = tostring(server.instanceName)
+		return {kind = "detour", text = "via the Gateway to " .. planet .. " on " .. name, color = PLAIN,
+			caption = {"", "via the Gateway to ", label(planet), " on ", name}}
+	end
 	if not game.planets[station] then return {kind = "location", text = "", color = PLAIN} end
 	if record.temporary and PlanetPolicy.is_disabled(station) then return {kind = "waiting", text = "", color = WAIT} end
 	local _, target, reason = PlanetRoute.detour(force, {station = station})
@@ -49,9 +58,10 @@ function ClusterRoute.rows(platform)
 	local rows = {}
 	if not schedule then return rows end
 	local current = schedule.current
-	for index, record in pairs(schedule.get_records() or {}) do
+	local records = schedule.get_records() or {}
+	for index, record in pairs(records) do
 		if type(record.station) == "string" then
-			local row = ClusterRoute.describe(platform.force, record)
+			local row = ClusterRoute.describe(platform.force, record, records[index + 1])
 			row.index, row.station, row.current = index, record.station, index == current
 			rows[#rows + 1] = row
 		end
@@ -63,13 +73,32 @@ function ClusterRoute.choices(force)
 	local choices = {}
 	for _, entry in ipairs(PlanetDirectory.list(force).planets or {}) do
 		if not entry.here and not entry.hidden and #entry.other_servers > 0 then
-			local servers = {}
-			for _, server in ipairs(entry.other_servers) do servers[#servers + 1] = server.name end
 			local status = verdict(entry.target, entry.reason)
-			choices[#choices + 1] = {planet = entry.planet, servers = servers, kind = status.kind, text = status.text, color = status.color}
+			choices[#choices + 1] = {planet = entry.planet, servers = entry.other_servers, kind = status.kind, text = status.text}
 		end
 	end
 	return choices
+end
+
+function ClusterRoute.servers(choices)
+	local servers, known = {}, {}
+	for _, choice in ipairs(choices) do
+		for _, owner in ipairs(choice.servers) do
+			local id = tostring(owner.id)
+			local server = known[id]
+			if not server then
+				server = {id = id, name = owner.name, online = owner.online, planets = {}}
+				known[id], servers[#servers + 1] = server, server
+			end
+			if server.planets[#server.planets] ~= choice then server.planets[#server.planets + 1] = choice end
+		end
+	end
+	table.sort(servers, function(a, b)
+		local left, right = a.name:lower(), b.name:lower()
+		if left ~= right then return left < right end
+		return a.id < b.id
+	end)
+	return servers
 end
 
 function ClusterRoute.platform_for(player)
@@ -119,19 +148,21 @@ function ClusterRoute.choose(player)
 	return true
 end
 
-local function signature(rows, choices, owned, denied, parked)
+local function signature(rows, servers, owned, denied, parked)
 	local parts = {owned and "owned" or "free", denied and "denied" or "allowed"}
 	parts[#parts + 1] = parked and "parked" or "away"
 	for _, row in ipairs(rows) do
 		parts[#parts + 1] = table.concat({row.index, tostring(row.station), row.current and "c" or "", row.kind, row.text}, "|")
 	end
-	for _, choice in ipairs(choices) do
-		parts[#parts + 1] = table.concat({choice.planet, table.concat(choice.servers, ","), choice.kind, choice.text}, "|")
+	for _, server in ipairs(servers) do
+		local planets = {}
+		for _, choice in ipairs(server.planets) do planets[#planets + 1] = table.concat({choice.planet, choice.kind, choice.text}, ":") end
+		parts[#parts + 1] = table.concat({server.id, server.name, server.online and "online" or "offline", table.concat(planets, ",")}, "|")
 	end
 	return table.concat(parts, ";")
 end
 
-local function fill(frame, rows, choices, owned, denied, parked)
+local function fill(frame, rows, servers, owned, denied, parked)
 	frame.clear()
 	local stops_frame = frame.add{type = "frame", style = "inside_shallow_frame", direction = "vertical"}
 	stops_frame.style.horizontally_stretchable = true
@@ -149,7 +180,7 @@ local function fill(frame, rows, choices, owned, denied, parked)
 		text.style.vertical_spacing = 0
 		text.add{type = "label", caption = label(row.station)}.style.font = "default-bold"
 		if row.text ~= "" then
-			local status = text.add{type = "label", caption = row.text}
+			local status = text.add{type = "label", caption = row.caption or row.text}
 			status.style.font_color = row.color
 			status.style.single_line = false
 			status.style.maximal_width = WIDTH - 126
@@ -166,7 +197,7 @@ local function fill(frame, rows, choices, owned, denied, parked)
 			choose.style.horizontally_stretchable = true
 		end
 	end
-	if #choices == 0 then return end
+	if #servers == 0 then return end
 	local heading = frame.add{type = "label", caption = "Add a stop on another server", style = "caption_label"}
 	heading.style.top_margin = 6
 	if denied then
@@ -183,19 +214,29 @@ local function fill(frame, rows, choices, owned, denied, parked)
 	list.style.maximal_height = CHOICES_HEIGHT
 	list.style.padding = 8
 	list.style.horizontally_stretchable = true
-	for _, choice in ipairs(choices) do
-		local tooltip = choice.kind == "routed" and {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform goes there through the Gateway."}
-			or {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform waits: ", choice.text, "."}
-		local button = list.add{type = "button", name = ADD .. "_" .. choice.planet, tags = {planet = choice.planet}, tooltip = tooltip,
-			caption = {"", "[img=", sprite(choice.planet), "] ", label(choice.planet)}}
-		button.style.horizontally_stretchable = true
-		button.style.horizontal_align = "left"
-		local status = list.add{type = "label", caption = (choice.kind == "routed" or #choice.servers == 1 and choice.text == choice.servers[1] .. " is offline")
-			and choice.text or table.concat(choice.servers, ", ") .. ": " .. choice.text}
-		status.style.font_color = choice.color
-		status.style.single_line = false
-		status.style.maximal_width = WIDTH - 76
-		status.style.bottom_margin = 4
+	for _, server in ipairs(servers) do
+		local line = list.add{type = "flow", direction = "horizontal"}
+		line.style.vertical_align = "center"
+		line.style.horizontal_spacing = 8
+		local who = line.add{type = "flow", direction = "vertical"}
+		who.style.vertical_spacing = 0
+		who.style.width = NAME_WIDTH
+		local name = who.add{type = "label", caption = server.name, tooltip = server.name}
+		name.style.font = "default-bold"
+		name.style.maximal_width = NAME_WIDTH
+		if not server.online then
+			who.add{type = "label", caption = "offline", tooltip = {"", server.name, " is offline. A stop at one of its planets waits until it is back."}}.style.font_color = WAIT
+		end
+		local planets = line.add{type = "table", column_count = PLANET_COLUMNS}
+		planets.style.horizontal_spacing = 2
+		planets.style.vertical_spacing = 2
+		for _, choice in ipairs(server.planets) do
+			local tooltip = choice.kind == "routed" and {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform goes there through the Gateway."}
+				or {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform waits: ", choice.text, "."}
+			local button = planets.add{type = "sprite-button", name = ADD .. "_" .. server.id .. "_" .. choice.planet, tags = {planet = choice.planet},
+				sprite = sprite(choice.planet), style = choice.kind == "routed" and "slot_button" or "yellow_slot_button", tooltip = tooltip}
+			button.style.size = PLANET_SIZE
+		end
 	end
 end
 
@@ -208,9 +249,9 @@ local function render(player)
 	if not (player and player.valid) then return end
 	local platform = ClusterRoute.platform_for(player)
 	if not platform then return ClusterRoute.close(player) end
-	local rows, choices = ClusterRoute.rows(platform), ClusterRoute.choices(platform.force)
+	local rows, servers = ClusterRoute.rows(platform), ClusterRoute.servers(ClusterRoute.choices(platform.force))
 	local parked = ClusterRoute.parked(platform)
-	local routed = #choices > 0 or parked ~= nil
+	local routed = #servers > 0 or parked ~= nil
 	for _, row in ipairs(rows) do
 		if row.kind == "routed" or row.kind == "waiting" or row.kind == "detour" then routed = true end
 	end
@@ -223,10 +264,10 @@ local function render(player)
 		frame.style.width = WIDTH
 	end
 	local denied = not ClusterRoute.may_edit(player)
-	local wanted = signature(rows, choices, owned, denied, parked)
+	local wanted = signature(rows, servers, owned, denied, parked)
 	if frame.tags.signature == wanted then return end
 	frame.tags = {}
-	fill(frame, rows, choices, owned, denied, parked)
+	fill(frame, rows, servers, owned, denied, parked)
 	frame.tags = {signature = wanted}
 end
 
