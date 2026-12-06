@@ -192,12 +192,14 @@ do
     if connection.to == "surfexp_gateway_hub" or connection.from == "surfexp_gateway_hub" then
       routes = routes + 1
       assert(name == "surfexp_gateway_link_hub" and connection.from == "nauvis" and connection.shape == "line", name .. ": the Gateway is reached from Nauvis only")
+      assert(connection.length == 1000, "the moon is 1,000 km from Nauvis")
     end
   end
   assert(routes == 1, "the moon has one route")
   local wheel = final_stage(true)
   local centre = wheel["space-location"].surfexp_gateway_hub
+  assert(wheel["space-connection"].surfexp_gateway_link_hub.length == 15001, "with the ring on the Nauvis route keeps its 15,001 km")
   assert(centre.origin == nil and centre.distance == 0 and centre.magnitude == nil, "with the ring on the Gateway stays at the centre, unchanged")
   assert(wheel["utility-sprites"].default.starmap_star.filename:find("starmap-clear.png", 1, true), "with the ring on the sun is blacked out")
-  print("moon: PASS (ring off: the Gateway orbits Nauvis with one route from it, planets keep their positions, the sun stays)")
+  print("moon: PASS (ring off: the Gateway orbits Nauvis with one 1,000 km route from it, planets keep their positions, the sun stays)")
 end

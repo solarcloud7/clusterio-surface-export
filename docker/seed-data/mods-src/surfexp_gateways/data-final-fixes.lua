@@ -6,6 +6,7 @@ local LABEL_ROOM = 3
 local MOON_DISTANCE = 2
 local MOON_ORIENTATION = 0.625
 local MOON_MAGNITUDE = 0.6
+local MOON_ROUTE_LENGTH = 1000
 
 local function parent_of(location)
 	local parent = location.orbit and location.orbit.parent
@@ -100,6 +101,7 @@ end
 
 local nauvis_route = data.raw["space-connection"] and data.raw["space-connection"][NAUVIS_ROUTE]
 if nauvis_route then nauvis_route.shape = "line" end
+if nauvis_route and moon then nauvis_route.length = MOON_ROUTE_LENGTH end
 
 local spokes = {}
 for name, planet in pairs(data.raw.planet or {}) do

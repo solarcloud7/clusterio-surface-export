@@ -32,7 +32,7 @@ ring around the Gateway, with a radius that grows with the planet count; moons k
 their offset from their planet.
 
 With the setting off, the Gateway is a moon of Nauvis: it orbits Nauvis, its only
-route is `surfexp_gateway_link_hub` from Nauvis, every planet keeps its original
+route is `surfexp_gateway_link_hub` from Nauvis, 1,000 km long, every planet keeps its original
 position and the sun is shown. A server on which Nauvis is locked has no path to
 the Gateway in that layout.
 
