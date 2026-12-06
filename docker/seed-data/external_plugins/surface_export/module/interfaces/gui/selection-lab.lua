@@ -8,6 +8,7 @@ local InventoryScanner = require("modules/surface_export/export_scanners/invento
 local FluidRegistry = require("modules/surface_export/export_scanners/fluid-registry")
 local CargoCounter = require("modules/surface_export/validators/cargo-counter")
 local Util = require("modules/surface_export/utils/util")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 
 local SelectionLab = {}
 
@@ -193,7 +194,7 @@ function SelectionLab.copy(event)
 		elseif entity.valid and EntityScanner.is_exportable_entity(entity) then
 			local entity_data = EntityScanner.serialize_entity(entity)
 			if entity_data then
-				entity_data.lab_active = entity.active
+				entity_data.lab_active = GameUtils.script_enabled(entity)
 				records[#records + 1] = entity_data
 				if BELT_LINE_TYPES[entity.type] then
 					belt_pairs[#belt_pairs + 1] = { entity = entity, id = entity_data.entity_id }
@@ -346,7 +347,7 @@ local function execute_create_and_restore(surface, recs, player, side_groups, fl
 			if entity.type ~= "beacon" and entity.type ~= "radar"
 				and entity.type ~= "item-request-proxy" then
 				local frozen_ok, frozen_err = pcall(function()
-					if entity.active then entity.disabled_by_script = true end
+					if GameUtils.script_enabled(entity) then entity.disabled_by_script = true end
 				end)
 				if not frozen_ok then
 					log(string.format("[SelectionLab] failed to freeze %s at (%.1f,%.1f): %s",
@@ -612,7 +613,7 @@ local function snapshot_blockers(surface, recs, player)
 		for _, v in ipairs(victims) do
 			local snapshot = EntityScanner.serialize_entity(v.entity)
 			if snapshot then
-				snapshot.lab_active = v.entity.active
+				snapshot.lab_active = GameUtils.script_enabled(v.entity)
 				v.record = snapshot
 				if BELT_LINE_TYPES[v.entity.type] then
 					belt_pairs[#belt_pairs + 1] = { entity = v.entity, id = snapshot.entity_id }
