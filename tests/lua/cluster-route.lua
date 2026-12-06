@@ -560,11 +560,52 @@ clears = icon.clears
 Route.refresh(who)
 ship.schedule.current = 2
 Route.refresh(who)
-configure({server(2, "Sigma", false, {"vulcanus"})})
+local renamed = default_targets()
+renamed[1].instanceName = "Sigma Prime"
+configure(renamed)
 Route.refresh(who)
+assert(who.gui.relative[FRAME] == icon and icon.clears == clears, "a collapsed panel is not rebuilt when the schedule or a server's name changes")
+local SHOW = "Show the Cluster route panel."
+local function hint() return flat(toggle_button(icon).tooltip) end
+renamed[1].online = false
+Route.refresh(who)
+show = toggle_button(icon)
+assert(icon.clears == clears + 1 and who.gui.relative[FRAME] == icon and #icon.children == 1 and show.style.name == "yellow_slot_button" and show.style.size == 32,
+	"a waiting stop turns the hidden icon amber without replacing the frame")
+assert(hint() == SHOW .. "\nVulcanus is waiting: Sigma Prime is offline.", "the amber icon says which stop waits and why: " .. hint())
+renamed[1].instanceName = "Sigma"
+Route.refresh(who)
+assert(icon.clears == clears + 2 and hint() == SHOW .. "\nVulcanus is waiting: Sigma is offline.", "the reason on the hidden icon follows the stop: " .. hint())
+ship.records[3] = {station = "fulgora"}
+Route.refresh(who)
+assert(icon.clears == clears + 2 and hint() == SHOW .. "\nVulcanus is waiting: Sigma is offline.", "the hidden icon names the first stop that waits")
+ship.records[3] = nil
+ship.state, ship.space_location = 7, {name = HUB}
+Route.refresh(who)
+assert(icon.clears == clears + 3 and hint() == SHOW .. "\nThis platform is parked at the Gateway.\nVulcanus is waiting: Sigma is offline.", "parking at the Gateway is added to the reason: " .. hint())
 configure(default_targets())
 Route.refresh(who)
-assert(who.gui.relative[FRAME] == icon and icon.clears == clears, "a collapsed panel is not rebuilt when the schedule or the servers change")
+assert(toggle_button(icon).style.name == "yellow_slot_button" and hint() == SHOW .. "\nThis platform is parked at the Gateway.", "a platform parked at the Gateway keeps the hidden icon amber: " .. hint())
+ship.state, ship.space_location = nil, nil
+Route.refresh(who)
+show = toggle_button(icon)
+assert(icon.clears == clears + 5 and show.style.name == "slot_button" and show.tooltip == SHOW, "the amber mark goes when nothing waits and the platform has left the Gateway")
+local with_deep = default_targets()
+with_deep[#with_deep + 1] = server(8, "Deep", true, {"trench"})
+configure(with_deep)
+ship.records[2] = {station = "aquilo"}
+Route.refresh(who)
+assert(hint() == SHOW .. "\nAquilo is waiting: it is not researched.", hint())
+ship.records[2] = {station = "trench"}
+Route.refresh(who)
+assert(hint() == SHOW .. "\ntrench is waiting: it is not researched.", "the hidden icon follows the stop that waits when the reason is the same: " .. hint())
+ship.records[2] = {station = "fulgora", temporary = true}
+Route.refresh(who)
+assert(toggle_button(icon).style.name == "yellow_slot_button" and hint() == SHOW .. "\nFulgora is waiting.", "a stop that waits without a reason is still named: " .. hint())
+ship.records[2] = {station = "vulcanus"}
+configure(default_targets())
+Route.refresh(who)
+assert(toggle_button(icon).style.name == "slot_button" and toggle_button(icon).tooltip == SHOW)
 
 who.opened, who.opened_gui_type = nil, 0
 Route.on_gui_closed{player_index = 1}
@@ -573,8 +614,8 @@ local second_ship = platform({"nauvis", "fulgora"}, 1)
 who.opened, who.opened_gui_type = second_ship.hub, 1
 Route.on_gui_opened{player_index = 1}
 icon = who.gui.relative[FRAME]
-assert(icon and toggle_button(icon).style.name == "slot_button" and #icon.children == 1 and not captioned(icon, "Theta is offline"),
-	"the choice holds for every platform the player opens")
+assert(icon and #icon.children == 1 and icon.tags.layout == "collapsed" and not labelled(icon, "Theta is offline"), "the choice holds for every platform the player opens")
+assert(toggle_button(icon).style.name == "yellow_slot_button" and hint() == SHOW .. "\nFulgora is waiting: Theta is offline.", "and the icon is marked for that platform's own stops: " .. hint())
 configure({})
 who.opened = platform({"nauvis"}, 1).hub
 Route.refresh(who)
@@ -604,6 +645,12 @@ assert(not Route.hidden(first) and again ~= icon and icon.valid == false and aga
 assert(captioned(again, "on Sigma") and captioned(again, "Add a stop on another server") and add_button(again, "vulcanus") and toggle_button(again).style.name == "frame_action_button",
 	"showing the panel brings back its stops and its list")
 assert(#ship.records == stops_before)
+configure({server(2, "Sigma", false, {"vulcanus"})})
+Route.refresh(first)
+assert(first.gui.relative[FRAME] == again and captioned(again, "Sigma is offline") and toggle_button(again).style.name == "frame_action_button" and
+	toggle_button(again).tooltip == "Hide the Cluster route panel.", "the hide button of a shown panel is not marked")
+configure(default_targets())
+Route.refresh(first)
 
 again.tags = {signature = again.tags.signature}
 again.caption = "Cluster route"

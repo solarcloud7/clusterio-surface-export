@@ -184,9 +184,25 @@ local function signature(rows, servers, owned, denied, parked)
 	return table.concat(parts, ";")
 end
 
-local function fill_collapsed(frame)
+local function attention(rows, parked)
+	local waiting
+	for _, row in ipairs(rows) do
+		if row.kind == "waiting" then waiting = row break end
+	end
+	if not (parked or waiting) then return nil end
+	local tooltip = {"", "Show the Cluster route panel."}
+	if parked then tooltip[#tooltip + 1] = "\nThis platform is parked at the Gateway." end
+	if waiting then
+		tooltip[#tooltip + 1] = "\n"
+		tooltip[#tooltip + 1] = label(waiting.station)
+		tooltip[#tooltip + 1] = waiting.text ~= "" and " is waiting: " .. waiting.text .. "." or " is waiting."
+	end
+	return {tooltip = tooltip, key = table.concat({parked and "parked" or "away", waiting and waiting.station or "", waiting and waiting.text or ""}, "|")}
+end
+
+local function fill_collapsed(frame, mark)
 	frame.clear()
-	toggle_button(frame, "slot_button", "Show the Cluster route panel.").style.size = PLANET_SIZE
+	toggle_button(frame, mark and "yellow_slot_button" or "slot_button", mark and mark.tooltip or "Show the Cluster route panel.").style.size = PLANET_SIZE
 end
 
 local function fill(frame, rows, servers, owned, denied, parked)
@@ -304,10 +320,11 @@ local function render(player)
 		if not collapsed then frame.style.width = WIDTH end
 	end
 	local denied = not ClusterRoute.may_edit(player)
-	local wanted = collapsed and "collapsed" or signature(rows, servers, owned, denied, parked)
+	local mark = collapsed and attention(rows, parked) or nil
+	local wanted = collapsed and "collapsed;" .. (mark and mark.key or "") or signature(rows, servers, owned, denied, parked)
 	if frame.tags.signature == wanted then return end
 	frame.tags = {layout = layout}
-	if collapsed then fill_collapsed(frame) else fill(frame, rows, servers, owned, denied, parked) end
+	if collapsed then fill_collapsed(frame, mark) else fill(frame, rows, servers, owned, denied, parked) end
 	frame.tags = {layout = layout, signature = wanted}
 end
 

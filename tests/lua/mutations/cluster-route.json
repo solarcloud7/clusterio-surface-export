@@ -182,8 +182,8 @@
 	{
 		"name": "a half-built panel is not mistaken for a finished one",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tframe.tags = {layout = layout}\n\tif collapsed then fill_collapsed(frame)",
-		"replace": "\tif collapsed then fill_collapsed(frame)",
+		"find": "\tframe.tags = {layout = layout}\n\tif collapsed then fill_collapsed(frame, mark)",
+		"replace": "\tif collapsed then fill_collapsed(frame, mark)",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -587,7 +587,7 @@
 	{
 		"name": "a collapsed panel draws only its icon",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if collapsed then fill_collapsed(frame) else fill(frame, rows, servers, owned, denied, parked) end",
+		"find": "if collapsed then fill_collapsed(frame, mark) else fill(frame, rows, servers, owned, denied, parked) end",
 		"replace": "fill(frame, rows, servers, owned, denied, parked)",
 		"tests": [
 			"tests/lua/cluster-route.lua"
@@ -623,7 +623,7 @@
 	{
 		"name": "a collapsed panel is not redrawn when the schedule changes",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local wanted = collapsed and \"collapsed\" or signature(rows, servers, owned, denied, parked)",
+		"find": "local wanted = collapsed and \"collapsed;\" .. (mark and mark.key or \"\") or signature(rows, servers, owned, denied, parked)",
 		"replace": "local wanted = signature(rows, servers, owned, denied, parked)",
 		"tests": [
 			"tests/lua/cluster-route.lua"
@@ -681,6 +681,105 @@
 		"replace": "",
 		"tests": [
 			"tests/lua/control-display-guards.lua"
+		]
+	},
+	{
+		"name": "a waiting stop marks the hidden icon",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif row.kind == \"waiting\" then waiting = row break end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the hidden icon names the first stop that waits",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if row.kind == \"waiting\" then waiting = row break end",
+		"replace": "if row.kind == \"waiting\" then waiting = row end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a platform parked at the Gateway marks the hidden icon",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not (parked or waiting) then return nil end",
+		"replace": "if not waiting then return nil end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the marked icon is amber",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "mark and \"yellow_slot_button\" or \"slot_button\"",
+		"replace": "\"slot_button\"",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the marked icon says why",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "mark and mark.tooltip or \"Show the Cluster route panel.\"",
+		"replace": "\"Show the Cluster route panel.\"",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the hidden icon is redrawn when its mark changes",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\"collapsed;\" .. (mark and mark.key or \"\")",
+		"replace": "\"collapsed\"",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the hidden icon is redrawn when the reason changes",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "waiting and waiting.text or \"\"}, \"|\")",
+		"replace": "\"\"}, \"|\")",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the hidden icon is redrawn when another stop waits",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "waiting and waiting.station or \"\", ",
+		"replace": "\"\", ",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the hidden icon is redrawn when the platform parks",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "parked and \"parked\" or \"away\", waiting and waiting.station",
+		"replace": "\"away\", waiting and waiting.station",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a stop that waits without a reason is still named",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "waiting.text ~= \"\" and \" is waiting: \" .. waiting.text .. \".\" or \" is waiting.\"",
+		"replace": "\" is waiting: \" .. waiting.text .. \".\"",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "only a waiting stop marks the hidden icon",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if row.kind == \"waiting\" then waiting = row break end",
+		"replace": "if row.kind ~= \"here\" then waiting = row break end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
 		]
 	}
 ]
