@@ -121,9 +121,12 @@ Ordinary prose and unrelated UI/tooling changes do not require its full live lad
 - Mutating probes own cleanup of temporary surfaces and persistent state. Missing
   fixtures, failed injection, invalid API calls and cleanup failures are not passes.
   Do not clear protections to force cleanup.
-- Do not build test fixtures in the game when a test runs: no entities, tiles or
-  scratch areas created at run time. Fixtures belong in the banked save files. Use
-  what a save already holds, or propose re-banking the saves with the new fixture.
+- Test fixtures are pads in the banked save files, already running when the save
+  loads, and they are checked together in one run. Do not build fixtures in the game
+  when a test runs: no entities, tiles or scratch areas created at run time. Use what
+  a save already holds, or propose re-banking the saves with the new pad. The one
+  exception is an end-to-end transfer test, which uses a platform of its own on its
+  own surface and runs alongside the pads.
 - Work done in one tick during a transfer stays bounded by a budget. Handling a whole
   belt network or a whole platform in one tick disconnects players and is not
   acceptable. Before changing how a transfer step is split across ticks, read the
@@ -176,6 +179,10 @@ Ordinary prose and unrelated UI/tooling changes do not require its full live lad
 
 ## Review and delivery
 
+- Run the full test suite and the mutation cases once, after the code is final. Use
+  the one focused test file while editing. A pass started while the code is still
+  changing has to be repeated and is wasted. Mutation cases cover the guards that
+  start, block or release a transfer, not panel wording, layout or sort order.
 - Report checks actually run, skips and unavailable evidence. Later changes
   invalidate affected results; old reports do not certify new source bytes.
 - Use independent review where required by the data-integrity skill. Self-review

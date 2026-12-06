@@ -33,7 +33,10 @@ and Factorio API shapes in fixtures; a convenient mock is not runtime evidence.
 
 1. Preserve a reproduction on the original code, then run the same assertion after the fix.
    For protective branches, remove each relevant guard independently and confirm its
-   regression fails. Do not mutate live mounted code to run a mutation test.
+   regression fails. Do this once, after the code is final: a mutation pass started
+   while the code is still changing has to be repeated. Cover the guards that start,
+   block or release a transfer, not wording, layout or sort order. Do not mutate live
+   mounted code to run a mutation test.
 2. Use independent physical observations for cargo and restored state. Count source and
    destination items, qualities, belt sides, and fluids; inspect fixture entity state.
    The validator's own totals are not an independent oracle. Before designing a change
@@ -66,7 +69,8 @@ Use the checked-in entrypoints from the repository root:
 The test target includes the lifecycle tests selected by smoke. Use
 `./tools/clusterio/build-plugin.ps1 smoke -OutputDirectory ci-artifacts/di-smoke`
 for focused feedback while editing, not as an additional requirement after an
-unchanged full test. Both targets compile Node code; keep their output isolated.
+unchanged full test. Run the full test target once, at the head you report, not after
+each edit. Both targets compile Node code; keep their output isolated.
 Use this wrapper for build/lint/test containers instead of hand-written Docker commands.
 `node tools/tests/run-integration-tests.mjs --list` lists integration suites; `--only`
 selects a suite on the configured cluster, not a disposable one. Use the checked-in
