@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // requires: an idle local cluster; the production configure and reapply remotes
-// produces: physical lock checks for missing/empty/hub/portal active lists and repeat calls; before any list only the Gateway is open
+// produces: physical lock checks for missing/empty/hub active lists and repeat calls; before any list only the Gateway is open
 // does not: retain configuration or unlock changes; each force's exact original state is restored
 import assert from "node:assert/strict";
 import { lua, preflightState, assertLeaseClean } from "../../lab-gallery/batch-lifecycle.mjs";
@@ -14,9 +14,7 @@ for name in pairs(prototypes.space_location) do
   if string.sub(name, 1, 16) == 'surfexp_gateway_' then gates[#gates + 1] = name end
 end
 table.sort(gates)
-for _, name in ipairs({'surfexp_gateway_hub','surfexp_gateway_1','surfexp_gateway_2','surfexp_gateway_3','surfexp_gateway_4'}) do
-  if not prototypes.space_location[name] then return {success=false, error='missing gateway prototype ' .. name} end
-end
+if not prototypes.space_location['surfexp_gateway_hub'] then return {success=false, error='missing gateway prototype surfexp_gateway_hub'} end
 for name, force in pairs(game.forces) do
   before[name] = {}
   for _, gate in ipairs(gates) do before[name][gate] = force.is_space_location_unlocked(gate) end
@@ -30,7 +28,6 @@ local ok, err = pcall(function()
     {name='missing', unset=true, names={'surfexp_gateway_hub'}},
     {name='empty', names={}},
     {name='hub', names={'surfexp_gateway_hub'}},
-    {name='portals', names={'surfexp_gateway_hub','surfexp_gateway_1','surfexp_gateway_3'}},
   }
   for _, case in ipairs(cases) do
     if case.unset then storage.surface_export_config.active_gateways = nil

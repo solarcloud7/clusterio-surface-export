@@ -16,6 +16,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   it no longer draws platforms scheduled to another server. The export field
   `platform.route_portal` is now `platform.route_stop`. Update the controller and every
   host together.
+- The teleport button takes its icon from gateway mod 0.8.3 (the sprite `surfexp-teleport`).
+  With an older gateway mod it shows a generic icon.
 - Gateway links are back: a server's Gateway offers only the servers an administrator has
   linked to it, on the Gateways page, with `clusterioctl surface-export set-gateway-links`
   or with `gatewayLinks` in a reconcile desired-state file, and the controller refuses a

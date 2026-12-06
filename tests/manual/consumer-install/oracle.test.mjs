@@ -34,6 +34,9 @@ test("exported gateway prototypes match the loaded companion version", () => {
   assert.deepEqual(expectedGatewayPrototypes("0.7.10", ["vulcanus", "nauvis"]).gatewayRoutes, ["nauvis"]);
   assert.throws(() => expectedGatewayPrototypes("0.7.11"), /planet list is required/);
   assert.throws(() => expectedGatewayPrototypes("0.8.0", ["vulcanus"]), /planet list is required/);
+  assert.deepEqual(expectedGatewayPrototypes("0.8.0", ["vulcanus", "nauvis"]), {
+    visibleGateways: ["surfexp_gateway_hub"], gatewayRoutes: ["nauvis", "vulcanus"],
+  });
   assert.deepEqual(expectedGatewayPrototypes("0.6.5"), {
     visibleGateways: ["surfexp_gateway_hub"], gatewayRoutes: ["aquilo", "fulgora", "gleba", "nauvis", "vulcanus"],
   });

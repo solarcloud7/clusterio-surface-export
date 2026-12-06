@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.8.3
+  Changes:
+    - With the setting "Planets in a ring around the Gateway" off, the Gateway is a moon of Nauvis: it orbits
+      Nauvis and is reached from Nauvis only, every planet keeps its original star map position and the sun is
+      shown. Its route from Nauvis is 1,000 km. Before, off left the Gateway at the centre with a 15,001 km route
+      from every planet.
+    - Remove the four coloured portals (Blue, Green, Orange and Purple) and their routes. Every trip to another
+      server goes through the Gateway.
+    - The teleport button's icon is now the sprite surfexp-teleport.
+---------------------------------------------------------------------------------------------------
 Version: 0.7.11
   Changes:
     - Every planet has a straight route to the Gateway, so servers that start on a planet other than Nauvis can fly

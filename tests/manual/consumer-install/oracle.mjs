@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { analyze } from "../transfer-reliability/oracle.mjs";
-import { verifyGatewayMap } from "../../../tools/surface-export/check-gateway-map.mjs";
+import { portalsRemoved, verifyGatewayMap } from "../../../tools/surface-export/check-gateway-map.mjs";
 
 const HUB_PLANETS_BEFORE_0_7 = ["nauvis", "vulcanus", "gleba", "fulgora", "aquilo"];
 const PORTALS = [1, 2, 3, 4].map(i => `surfexp_gateway_${i}`);
@@ -14,7 +14,7 @@ export function routesFromEveryPlanet(version) {
 
 export function expectedGatewayPrototypes(version, planets) {
   if (beforePortals(version)) return { visibleGateways: ["surfexp_gateway_hub"], gatewayRoutes: [...HUB_PLANETS_BEFORE_0_7].sort() };
-  const visibleGateways = [...PORTALS, "surfexp_gateway_hub"].sort();
+  const visibleGateways = [...(portalsRemoved(version) ? [] : PORTALS), "surfexp_gateway_hub"].sort();
   if (!routesFromEveryPlanet(version)) return { visibleGateways, gatewayRoutes: ["nauvis"] };
   assert.ok(Array.isArray(planets) && planets.includes("nauvis"), "the exported planet list is required from gateway 0.7.11 on");
   return { visibleGateways, gatewayRoutes: [...planets].sort() };
