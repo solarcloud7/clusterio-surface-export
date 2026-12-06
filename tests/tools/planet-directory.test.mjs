@@ -42,7 +42,7 @@ function directory(policy, { servers = { vulcanus: [OTHER] }, present = true, pl
 		const routed = !here && others.length === 1 && others[0].online;
 		return { planet: planet.name, hidden: planet.hidden === true, here, unlocked: here, default: policy?.default_planet === planet.name, other_servers: others,
 			status: here ? "here" : routed ? "routed" : others.length ? "waiting" : "nowhere",
-			...(routed ? { target: others[0].name } : here ? {} : { reason: others.length ? `${others[0].name} is offline` : "no server has this planet" }) };
+			...(routed ? { target: others[0].name } : here ? {} : { reason: others.length ? `${others[0].name} is offline` : "no linked server has this planet" }) };
 	}) });
 }
 
@@ -212,7 +212,7 @@ test("a consistent cluster exits 0, addresses games by id and carries no other s
 	const text = await runMain([], GOOD);
 	assert.match(text.out, /\n {4}vulcanus: locked, unavailable here, routed to Other; other servers: Other \(202\); researched \(planet-discovery-vulcanus researched\)\n/);
 	assert.match(text.out, /\n {4}nauvis: unlocked, here; no technology unlocks this planet\n/);
-	assert.match(text.out, /\n {4}aquilo: locked, unavailable here, nowhere \(no server has this planet\); researched \(planet-discovery-aquilo researched\)\n/);
+	assert.match(text.out, /\n {4}aquilo: locked, unavailable here, nowhere \(no linked server has this planet\); researched \(planet-discovery-aquilo researched\)\n/);
 	assert.match(text.out, /\n {2}Gateway directory: 1 target\n {2}Gateway -> Other \(202\) online: vulcanus, aquilo, fulgora\n/);
 	assert.match(text.out, /\n {2}applied policy: default nauvis, unavailable aquilo, fulgora, vulcanus; applied list nauvis, gleba from nauvis,gleba\n/);
 	assert.match(text.out, /\n {2}configured: planets "nauvis, gleba" -> nauvis, gleba\n/);

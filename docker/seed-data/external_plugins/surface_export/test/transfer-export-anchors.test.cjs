@@ -14,6 +14,7 @@ function makeHarness() {
 	const activeTransfers = new Map();
 	const events = [];
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		logger: { error: noop, warn: noop, info: noop },
 		persistPendingTransfer: noop,
 		removePendingTransfer: noop,

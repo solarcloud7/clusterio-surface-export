@@ -154,5 +154,13 @@
 		"clusterio-host-2": {
 			"host.public_address": "fact3.cloudstack.software"
 		}
-	}
+	},
+	"gatewayLinks": [
+		["Delta", "Sigma"],
+		["Delta", "Theta"],
+		["Delta", "Omega"],
+		["Sigma", "Theta"],
+		["Sigma", "Omega"],
+		["Theta", "Omega"]
+	]
 }

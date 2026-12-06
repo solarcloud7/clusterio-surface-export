@@ -37,6 +37,7 @@ cp.execFileSync = (file, args) => {
  }
  if (command.includes('game.delete_surface')) { deleted.add(host); return 'deleted'; }
  if (command.includes('rcon.print(p.index)')) return deleted.has(host) ? '' : String(host === 1 ? 22 : 33);
+ if (args.includes('gateways')) return JSON.stringify({links:[[1,2]]});
  if (args.includes('list-transfers')) return JSON.stringify([{transferId:'1:transfer_1',operationType:'transfer',sourceInstanceId:1,targetInstanceId:2,status:'failed',error:'our transfer failed'}]);
  return '';
 };
@@ -81,6 +82,7 @@ function rig(settings = {}) {
 		sleep: async ms => { time += ms; },
 		ctl: (...args) => {
 			calls.push(["ctl", args]);
+			if (args[1] === "gateways") return JSON.stringify({ links: settings.links ?? [[1, 2]] });
 			return JSON.stringify(settings.records?.(poll++) ?? [complete, { ...complete, transferId: "unrelated", status: "failed" }]);
 		},
 		lua: (host, body) => {
@@ -113,6 +115,12 @@ function rig(settings = {}) {
 	};
 	return { io, calls, messages, deleted: () => calls.filter(c => c[0] === "lua" && c[2].includes("game.delete_surface")) };
 }
+
+test("an unlinked pair is refused by name before the fixture is cloned", async () => {
+	const r = rig({ links: [] });
+	await assert.rejects(runTransferProbe(options, r.io), /instance 1 and instance 2 are not linked/);
+	assert.deepEqual(r.calls.filter(call => call[0] === "lua"), []);
+});
 
 test("completed operation requires source absence and a matching destination receipt before cleanup", async () => {
 	const r = rig();
@@ -177,7 +185,7 @@ test("queued work advances to completion without treating another success as our
 	const r = rig({ records: poll => [poll < 2 ? { ...complete, status: "queued", completedAt: null } : complete,
 		{ ...complete, transferId: "other-operation" }] });
 	await runTransferProbe(options, r.io);
-	assert.equal(r.calls.filter(c => c[0] === "ctl").length, 3);
+	assert.equal(r.calls.filter(c => c[0] === "ctl" && c[1][1] === "list-transfers").length, 3);
 });
 
 test("unavailable and malformed transfer observations fail closed", async () => {

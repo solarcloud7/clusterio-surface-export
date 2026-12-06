@@ -51,7 +51,9 @@ async function dragBetween(page, from, to) {
 	return midPath;
 }
 
-console.log("=== canvas-drag: a platform row can be dragged onto another instance's gateway ===");
+const STAGED = /Save \d+ link change|Revert/;
+
+console.log("=== canvas-drag: a Gateway drag stages a link and a platform row opens the Transfer dialog ===");
 
 const browser = await launchChromiumOrSkip("canvas-drag");
 let exitCode = 0;
@@ -115,16 +117,38 @@ try {
 	await page.keyboard.press("Escape");
 
 	check(
-		!dragPath,
-		"dragging a server's gateway starts no link: every server already reaches every other",
-		`a connection line appeared mid-drag: d="${dragPath}"`,
+		Boolean(dragPath),
+		"a gateway drag renders a connection line (control arm)",
+		"no .react-flow__connectionline path existed mid-drag — the shape check below would pass vacuously",
+	);
+	check(
+		Boolean(dragPath) && / L /.test(dragPath) && !/[CQAS]/.test(dragPath),
+		"the gateway drag line is straight, not a curve",
+		`connection line d="${dragPath ?? "(absent)"}"`,
 	);
 	const afterAbort = (await page.locator(".react-flow__panel.top.right").innerText()).trim();
 	check(
-		!/unsaved change/.test(afterAbort),
+		!STAGED.test(afterAbort),
 		"the aborted gateway drag staged nothing — it landed on empty canvas as intended",
 		`save panel reads "${afterAbort}" — the drop point hit a gateway; move it or this run mutated state`,
 	);
+
+	await dragBetween(page, await centreOf(sourceNode.locator(".surface-export-gw-cover").first()),
+		await centreOf(targetNode.locator(".surface-export-gw-cover").first()));
+	await page.waitForTimeout(300);
+	const afterLink = (await page.locator(".react-flow__panel.top.right").innerText()).trim();
+	check(
+		/Revert/.test(afterLink),
+		"dragging one server's Gateway onto another's stages a link without saving it",
+		`save panel reads "${afterLink}"`,
+	);
+	const revert = page.locator(".react-flow__panel.top.right").getByRole("button", { name: "Revert" });
+	if (await revert.count()) {
+		await revert.click();
+		await page.waitForTimeout(200);
+	}
+	const afterRevert = (await page.locator(".react-flow__panel.top.right").innerText()).trim();
+	check(!STAGED.test(afterRevert), "Revert drops the staged link and nothing was saved", `save panel reads "${afterRevert}"`);
 
 	const handle = sourceNode.locator(".surface-export-platform-handle").first();
 	await sourceNode.locator(".surface-export-instance-node").click();
@@ -180,8 +204,8 @@ try {
 
 	const savePanel = (await page.locator(".react-flow__panel.top.right").innerText()).trim();
 	check(
-		!/unsaved change/.test(savePanel),
-		"a platform drag stages NO gateway config change",
+		!STAGED.test(savePanel),
+		"a platform drag stages NO link change",
 		`save panel reads "${savePanel}"`,
 	);
 } catch (err) {

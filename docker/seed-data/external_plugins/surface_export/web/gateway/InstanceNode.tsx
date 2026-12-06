@@ -245,8 +245,9 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 					type="source"
 					position={Position.Right}
 					id={sourceHandleId(gateway)}
-					isConnectable={false}
+					isConnectable={Boolean(isConnectable)}
 					className="surface-export-gw-cover surface-export-gw-anchor"
+					title={`Drag to another server's Gateway to link ${node.instanceName} to it`}
 				/>
 				<div
 					className="surface-export-instance-face"

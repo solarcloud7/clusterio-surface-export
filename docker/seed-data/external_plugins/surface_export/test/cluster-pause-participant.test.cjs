@@ -139,6 +139,7 @@ function orchestratorHarness(refusal) {
 	const noop = () => {};
 	const sent = [];
 	const plugin = {
+		gatewayConfig: { transferRefusal: () => null },
 		logger: quiet, persistPendingTransfer: noop, removePendingTransfer: noop,
 		isInstanceOnline: () => true, autoPauseRefusal: async () => null, clusterPauseRefusal: () => refusal,
 		persistStorage: async () => {}, lineageRegistry: new LineageRegistry(), lineagePresence: presenceOf(),

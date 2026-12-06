@@ -43,11 +43,12 @@ clusterioctl surface-export conflicts [instanceId]
 clusterioctl surface-export resolve-platform <instanceId> <platformIndex> <platformUid> <action> <requestId>
 clusterioctl surface-export abandon-resolution <requestId>
 clusterioctl surface-export gateways
+clusterioctl surface-export set-gateway-links link|unlink <instanceA> <instanceB>
 clusterioctl surface-export portal assign <instance> <portal>
 clusterioctl surface-export portal release <portal>
 ```
 
-`gateways` prints which server each coloured portal leads to, the colours held by
+`gateways` prints the gateway links as pairs of instance ids, which server each coloured portal leads to, the colours held by
 servers whose `surface_export.load_plugin` is off (`pluginOff`), the retired colours
 and the servers without a colour. `portal assign` makes a colour lead to a server;
 `<instance>` is an instance name or id and `<portal>` is `1`-`4` or `blue`, `green`,
@@ -56,6 +57,15 @@ is off, is refused until it is released. A server that already holds a colour mo
 retired. `portal release` frees a colour without deleting its server; the colour
 is retired. Both need `surface_export.exports.transfer`, save the assignment at
 once and push it to every running server. See [portals](configuration.md#portals).
+
+`set-gateway-links link <instanceA> <instanceB>` lets the Gateways of two servers,
+given by instance id, reach each other; `unlink` removes that link in both directions.
+A server's Gateway offers only the servers it is linked to, and the controller refuses
+a transfer between servers that are not linked, except one a platform makes through the
+coloured portal that leads to its destination. A cluster without links offers no Gateway
+destination. A server whose `surface_export.load_plugin` is off cannot be linked, and
+deleting a server removes its links. The command needs `surface_export.exports.transfer`, saves the links at
+once and pushes them to both servers, without a restart.
 
 `conflicts` lists quarantined and protected platform copies with their live result
 and offered actions. `resolve-platform` applies one offered action; retry a lost reply
@@ -77,7 +87,7 @@ using a file path; an in-game command cannot read arbitrary files on your comput
 |---|---|
 | `surface_export.ui.view` | Plugin page and platform tree. |
 | `surface_export.exports.list` | Stored export listing/retrieval. |
-| `surface_export.exports.transfer` | Transfer and import actions, including snapshot recovery, and portal colour assignment. |
+| `surface_export.exports.transfer` | Transfer and import actions, including snapshot recovery, gateway links and portal colour assignment. |
 | `surface_export.logs.view` | Transaction summaries and details. |
 | `surface_export.recovery.resolve` | Resolve quarantined platform copies (keep, adopt, release or delete a copy). |
 | `core.controller.get_config` | Read controller settings. |

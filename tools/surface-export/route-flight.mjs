@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // requires: Node 24 or newer (through planet-directory.mjs it imports the plugin's shared TypeScript); a reachable cluster (dev, or a remote named in tools/clusterio/remote-clusters.local.json); two running instances on the same surface_export module version with the get_planet_directory_json remote; --dry-run, or --yes (plus --allow-remote on a cluster other than dev, and --allow-players while any player is connected to either instance); the same "instance send-rcon" that tools/clusterio/ctl.mjs gates behind --write
-// produces: a JSON record of the preconditions, read per instance by id from the module's planet directory (get_planet_directory_json) plus its module version, connected players and route-flight- platforms (planet installed on both, unavailable on --from under its applied policy with a known default planet, the directory on --from listing exactly one online server with the planet and it is --to, the route's own verdict on --from is routed (otherwise its reason, such as not researched or the Gateway locked), the planet unlocked for the player force on --to, no route-flight- platform on either, the connected player counts; a build without the directory remote fails "state readable" with "this build has no planet directory"); with --yes, one throwaway route-flight-<hex> platform on --from (starter pack, foundation, one fuelled thruster, a known hub cargo) given a single stop at the planet and followed with wall-clock times and instance ticks through the temporary Gateway stop, departure, arrival at the Gateway (observed by poll or reported by the module's log line, named in arrivalEvidence), the controller's transfer record, absence on --from, presence on --to with the planet as current stop and an independent item and hub/thruster census on both sides (thruster fluids burn in flight and are excluded); the platform is removed through the guarded probe cleanup after a PASS or after a failure before any transfer started, and otherwise kept and named for inspection (--keep keeps it always, --remove-on-failure removes a completed transfer's destination copy after a failure); exit 0 PASS, 1 FAIL, failed cleanup, an unknown or unreachable cluster or a held workflow lock, 2 usage or refused cluster, 3 unmet precondition
+// produces: a JSON record of the preconditions, read per instance by id from the module's planet directory (get_planet_directory_json) plus its module version, connected players and route-flight- platforms (the two instances linked in the controller's gateways listing, planet installed on both, unavailable on --from under its applied policy with a known default planet, the directory on --from listing exactly one online server with the planet and it is --to, the route's own verdict on --from is routed (otherwise its reason, such as not researched or the Gateway locked), the planet unlocked for the player force on --to, no route-flight- platform on either, the connected player counts; a build without the directory remote fails "state readable" with "this build has no planet directory"); with --yes, one throwaway route-flight-<hex> platform on --from (starter pack, foundation, one fuelled thruster, a known hub cargo) given a single stop at the planet and followed with wall-clock times and instance ticks through the temporary Gateway stop, departure, arrival at the Gateway (observed by poll or reported by the module's log line, named in arrivalEvidence), the controller's transfer record, absence on --from, presence on --to with the planet as current stop and an independent item and hub/thruster census on both sides (thruster fluids burn in flight and are excluded); the platform is removed through the guarded probe cleanup after a PASS or after a failure before any transfer started, and otherwise kept and named for inspection (--keep keeps it always, --remove-on-failure removes a completed transfer's destination copy after a failure); exit 0 PASS, 1 FAIL, failed cleanup, an unknown or unreachable cluster or a held workflow lock, 2 usage or refused cluster, 3 unmet precondition
 // does not: send a game command to anything but an instance id (never read as a seeded host number), evaluate planet policy, research or routing itself (only the route's first reason is reported), unlock, research or reconfigure anything to meet a precondition, retry or re-send a transfer, unlock a platform, clear a protection, remove a platform that is locked, mid-transfer, on both instances or not named route-flight-<hex>, remove the source copy once a lock, Gateway arrival, the module's transfer log line or a controller transfer row naming it was seen, or the log or transfer list could not be read, remove a destination copy whose receipt lineage differs from the one predicted at creation, count items on the ground, on belts or in inserter hands, compare fluids or tiles, keep players from joining mid-run, prove a natural-speed flight when --shorten-flight is given, or authorize running on a shared or production cluster
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import url from "node:url";
 import { instanceByNameOrId, parseCtlJson } from "../shared/cluster-instances.mjs";
+import { assertLinked } from "../shared/gateway-links.mjs";
 import { lastLine } from "../shared/cluster-transport.mjs";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 import { withWorkflowLock } from "../shared/workflow-lock.mjs";
@@ -285,6 +286,16 @@ async function readState(io, side, planet) {
 	}
 }
 
+async function linkCheck(io, from, to) {
+	const check = `${from.name} and ${to.name} are linked`;
+	try {
+		await assertLinked(io.ctl, from.id, to.id);
+		return { check, ok: true, detail: "linked" };
+	} catch (error) {
+		return { check, ok: false, detail: error.message };
+	}
+}
+
 async function moduleLog(io, instance, name, planet) {
 	const rows = parseCtlJson(await io.ctl("log", "query", "--instance", String(instance.id), "--limit", "5000", "--output", "json"), "log query");
 	const marks = {
@@ -315,6 +326,7 @@ export async function runFlight(io, options, { now, err, name }) {
 		from = await readState(io, from, planet);
 		to = await readState(io, to, planet);
 		record.checks = evaluatePreconditions({ planet, from, to, allowPlayers: options.allowPlayers });
+		if (!from.error && !to.error) record.checks.unshift(await linkCheck(io, from, to));
 		record.players = { [from.name]: from.state?.players ?? null, [to.name]: to.state?.players ?? null };
 		record.from.precheck = from.state ?? null;
 		record.to.precheck = to.state ?? null;

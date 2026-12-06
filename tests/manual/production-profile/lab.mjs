@@ -78,6 +78,7 @@ export class ProductionLab extends DockerLab {
     this.ids = Object.fromEntries([1, 2].map(n => [n, created.instances.find(i => i.hostName === this.hosts[n].host).id]));
     this.assets = parseExportAssets(created.exportDetails);
     await this.ready();
+    this.links = this.linkServers();
     this.observedSettings = {};
     this.hostSettings = Object.fromEntries([1, 2].map(n => [n, this.localSettings("host", this.hosts[n].container)]));
     this.controllerSettings = {};

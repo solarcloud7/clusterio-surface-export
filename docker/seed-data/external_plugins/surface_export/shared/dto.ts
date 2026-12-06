@@ -19,6 +19,8 @@ export interface PortalListingResponse {
 	unassigned: Array<{ instanceId: number; instanceName: string }>;
 	retired: Array<{ slot: number; colour: import("./portals.js").PortalColour; gatewayName: string; formerInstanceId: number; formerInstanceName: string }>;
 	error?: string;
+	links: import("./gateway-links.js").GatewayLinkPair[];
+	linkError?: string;
 }
 
 export interface ResolvedGatewayTarget {
@@ -33,6 +35,7 @@ export interface ResolvedGatewayTarget {
 export interface ResolvedGateway {
 	gatewayName: string;
 	targets: ResolvedGatewayTarget[];
+	unlinkedPlanets?: string[];
 }
 
 export interface PassengerCarry {

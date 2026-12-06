@@ -132,6 +132,7 @@ export class ConsumerLab extends DockerLab {
     assert.ok(this.assets.prototypes, "export-data did not publish a prototype manifest");
     for (const n of [1, 2]) this.command(["instance", "start", this.hosts[n].instance], 120_000);
     await this.ready();
+    this.links = this.linkServers();
     this.gatewayMaps = [];
     for (const n of [1, 2]) {
       const state = this.lua(n, `local result=(function() ${gatewayMapObserver} end)();result.success=true;return result`).result;

@@ -223,13 +223,20 @@ print("PASS a missing or invalid force is refused without throwing")
 env.storage.surface_export_config = {gateways = {[HUB] = {targets = {}}}}
 result = directory.list(player)
 assert(result.directory_present == true and #by_planet(result).vulcanus.other_servers == 0 and by_planet(result).vulcanus.status == "nowhere")
+assert(by_planet(result).vulcanus.reason == "no server has this planet")
+env.storage.surface_export_config = {gateways = {[HUB] = {targets = {}, unlinkedPlanets = {"vulcanus"}}}}
+result = directory.list(player)
+assert(by_planet(result).vulcanus.status == "nowhere" and by_planet(result).vulcanus.reason == "no linked server has this planet"
+	and #by_planet(result).vulcanus.other_servers == 0, "a planet only an unlinked server has is nowhere and says no linked server has it")
+assert(#result.gateway_targets == 0, "an unlinked server is not a Gateway target")
+print("PASS a planet only an unlinked server has says no linked server has it")
 env.storage.surface_export_config = nil
 result = directory.list(player)
 plain(result, "result")
 assert(result.policy_applied == true and result.directory_present == false and #result.planets == #names and #result.gateway_targets == 0)
 for _, entry in ipairs(result.planets) do assert(#entry.other_servers == 0, entry.planet .. " lists servers without a directory") end
 planets = by_planet(result)
-assert(planets.vulcanus.status == "unknown" and planets.vulcanus.reason == "no server has this planet" and planets.vulcanus.target == nil)
+assert(planets.vulcanus.status == "unknown" and planets.vulcanus.reason == "the Gateway has not received its server list yet" and planets.vulcanus.target == nil)
 assert(planets.pelagos.status == "unknown" and planets.nauvis.status == "here" and planets.gleba.status == "here_not_researched")
 print("PASS without a Gateway directory a planet this server lacks is unknown and the result says so")
 

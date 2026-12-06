@@ -16,6 +16,7 @@ function loadPlugin() {
 		...require(path.join(DIST, "instance.js")), ...require(path.join(DIST, "controller.js")),
 		...require(path.join(DIST, "lib", "lua-interface.js")), ...require(path.join(DIST, "lib", "source-retirement-journal.js")),
 		...require(path.join(DIST, "lib", "lineage-registry.js")), ...require(path.join(DIST, "lib", "transfer-orchestrator.js")),
+		...require(path.join(DIST, "lib", "gateway-config.js")), ...require(path.join(DIST, "lib", "gateway-links.js")),
 		messages: require(path.join(DIST, "messages.js")), timing: require(path.join(PLUGIN, "test", "timing-harness.cjs")),
 	};
 }
@@ -72,6 +73,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 	const { messages } = P;
 	const dir = mkdtempSync(path.join(os.tmpdir(), "lineage-seams-"));
 	const online = new Set(ids);
+	const links = ids.flatMap((a, index) => ids.slice(index + 1).map(b => [a, b]));
 	const worlds = new Map(), instances = new Map();
 	const controller = Object.create(P.ControllerPlugin.prototype);
 	const registry = new P.LineageRegistry();
@@ -96,6 +98,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 			case "UnlockSourcePlatformRequest": return instance.handleUnlockSourcePlatform(message);
 			case "GetSourceTransferLockStateRequest": return instance.handleGetSourceTransferLockState(message);
 			case "TransferStatusUpdate": return { success: true };
+			case "PushGatewayConfigRequest": return { success: true };
 			case "ImportPlatformRequest": {
 				const reply = await worlds.get(id).eval(`harness.import(${luaValue(message.exportData)}, ${JSON.stringify(message.exportData.platform_name || "arrival")})`);
 				return reply.success ? { success: true, jobId: reply.jobId, epoch: instance.timingEpoch } : { success: false, error: reply.error };
@@ -125,6 +128,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 		controller: {
 			config: { get: key => key === "surface_export.platform_source_of_truth" ? state.mode : undefined },
 			instances: new Map(ids.map(id => [id, { id, isDeleted: false, config: { get: () => undefined } }])),
+			hosts: new Map(),
 			sendTo: (target, message) => toInstance(target.instanceId, message),
 		},
 		lineageRegistry: registry, pendingTransfers: new Map(), activeTransfers: new Map(), platformStorage: new Map(),
@@ -142,6 +146,10 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 		recordTransferStarted: async () => {},
 		isInstanceOnline: id => online.has(id) && !controller.recoveryReservations.has(id),
 	});
+	const gatewayLinks = new P.GatewayLinks(quiet);
+	await gatewayLinks.change({ link: links, unlink: [] });
+	controller.gatewayConfig = new P.GatewayConfig(controller.controller, quiet,
+		{ isInstanceOnline: id => controller.isInstanceOnline(id), resolveInstanceName: id => `instance-${id}` }, undefined, gatewayLinks);
 	controller.orchestrator = new P.TransferOrchestrator(controller, messages);
 	controller.resolver = controller.createResolver({ snapshotWaitMs: 2000, pollMs: 10 });
 

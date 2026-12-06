@@ -3,6 +3,7 @@
 // does not: clone, delete, unlock, or replay a transfer on missing status
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
+import { assertLinked } from "../shared/gateway-links.mjs";
 
 export function quote(value) {
 	assert.ok(typeof value === "string" && value.length > 0 && !/[\u0000-\u001f\u007f]/.test(value), "Invalid Lua string");
@@ -123,6 +124,7 @@ export async function runPlatformTransfer({ platformIndex, direction, timeoutMs 
 	assert.ok(["1to2", "2to1"].includes(direction), "Invalid direction");
 	const [source, target] = direction === "1to2" ? [1, 2] : [2, 1];
 	const ids = await io.instanceIds();
+	await assertLinked(io.ctl, ids[source], ids[target]);
 	const platform = identity(unique(await listPlatforms(io, source), p => p.platform_index === platformIndex, "source platform"));
 	return transferPlatform({ platform, source, target, ids, timeoutMs }, io);
 }

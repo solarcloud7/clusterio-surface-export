@@ -8,6 +8,7 @@ import type { Controller, ControllerPluginContext, InstanceRecord } from "@clust
 import * as lib from "@clusterio/lib";
 import { GatewayConfig } from "./lib/gateway-config.js";
 import { PortalSlots, PORTAL_SLOTS_FILENAME } from "./lib/portal-slots.js";
+import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateway-links.js";
 import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage-registry.js";
 import { LineageResolver } from "./lib/lineage-resolution.js";
 import { RELEASING_RESOLUTIONS } from "./shared/lineage-resolution.js";
@@ -212,11 +213,13 @@ export class ControllerPlugin {
 		await this.loadAuditIndex();
 		const portalSlots = new PortalSlots(this.logger);
 		await portalSlots.load(path.resolve(String(this.c.config.get("controller.database_directory")), PORTAL_SLOTS_FILENAME));
+		const gatewayLinks = new GatewayLinks(this.logger);
+		await gatewayLinks.load(path.resolve(String(this.c.config.get("controller.database_directory")), GATEWAY_LINKS_FILENAME));
 		const gateways = new GatewayConfig(this.c, this.logger, {
 			isInstanceOnline: id => this.isInstanceOnline(id),
 			resolveInstanceName: id => this.platformTree.resolveInstanceName(id),
 			appliedPlanetsChanged: () => this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player"),
-		}, portalSlots);
+		}, portalSlots, gatewayLinks);
 		this.gatewayConfig = gateways;
 		await gateways.settle();
 		portalSlots.onCommitted = () => {
@@ -250,8 +253,8 @@ export class ControllerPlugin {
 		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
 		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
 		this.c.handle(messages.ExportPlatformForDownloadRequest, this.handleExportPlatformForDownloadRequest.bind(this));
-		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest) =>
-			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request)));
+		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest, src?: lib.Address) =>
+			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request, src?.type === lib.Address.instance)));
 		this.c.handle(messages.StartPlatformTransferRequest, (request: messages.StartPlatformTransferRequest) =>
 			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request)));
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
@@ -266,6 +269,11 @@ export class ControllerPlugin {
 			const listing = await gateways.handleSetPortalRequest(request);
 			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 			return listing;
+		});
+		this.c.handle(messages.SetGatewayLinkRequest, async (request: messages.SetGatewayLinkRequest) => {
+			const result = await gateways.handleSetGatewayLinkRequest(request);
+			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
+			return result;
 		});
 		this.c.handle(messages.GetGatewayConfigRequest, gateways.handleGetGatewayConfigRequest.bind(gateways));
 		this.c.handle(messages.RecoveryPolicyRequest, this.handleRecoveryPolicyRequest.bind(this));
@@ -578,6 +586,7 @@ export class ControllerPlugin {
 		if (instance && instance.status === "running" && this.routeAlerts) await this.routeAlerts.replayTo(instance.id);
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
+		if (instance?.status === "deleted") await gateways.forgetDeletedInstance(instance.id);
 		const results = await gateways.pushGatewayConfigToAllSources();
 		for (const [sourceInstanceId, error] of results) {
 			if (error) this.logger.warn(`Gateway status refresh for instance ${sourceInstanceId} failed: ${error}`);
