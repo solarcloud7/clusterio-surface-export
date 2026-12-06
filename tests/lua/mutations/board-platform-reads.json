@@ -1,0 +1,38 @@
+[
+	{
+		"name": "a platform fixture's declared reads are not evaluated",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/commands/run-tests.lua",
+		"find": "    local drift = lifecycle_reading(surface, fixture, 0)",
+		"replace": "    local drift = nil",
+		"tests": [
+			"tests/lua/board-platform-reads.lua"
+		]
+	},
+	{
+		"name": "a platform fixture with declared reads and no meter calls a missing meter",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/commands/run-tests.lua",
+		"find": "    elseif dispatch.args ~= \"lifecycle\" then",
+		"replace": "    else",
+		"tests": [
+			"tests/lua/board-platform-reads.lua"
+		]
+	},
+	{
+		"name": "a platform fixture's counted fingerprint is not compared",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/commands/run-tests.lua",
+		"find": "    local drift = compare_fingerprint(reads, fixture.fingerprint)",
+		"replace": "    local drift = nil",
+		"tests": [
+			"tests/lua/board-platform-reads.lua"
+		]
+	},
+	{
+		"name": "declared reads run only for fixtures without a meter",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/commands/run-tests.lua",
+		"find": "  if has_declared_reads(fixture) then",
+		"replace": "  if dispatch.args == \"lifecycle\" then",
+		"tests": [
+			"tests/lua/board-platform-reads.lua"
+		]
+	}
+]
