@@ -180,19 +180,10 @@
 		]
 	},
 	{
-		"name": "only an offline reason drops the server prefix",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "choice.text == choice.servers[1] .. \" is offline\")",
-		"replace": "choice.text:find(choice.servers[1], 1, true))",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a half-built panel is not mistaken for a finished one",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned, denied, parked)\n",
-		"replace": "\tfill(frame, rows, choices, owned, denied, parked)\n",
+		"find": "\tframe.tags = {}\n\tfill(frame, rows, servers, owned, denied, parked)\n",
+		"replace": "\tfill(frame, rows, servers, owned, denied, parked)\n",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -344,8 +335,8 @@
 	{
 		"name": "a parked platform shows the panel with no planet to add",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local routed = #choices > 0 or parked ~= nil",
-		"replace": "local routed = #choices > 0",
+		"find": "local routed = #servers > 0 or parked ~= nil",
+		"replace": "local routed = #servers > 0",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -364,6 +355,141 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\t\tif denied then\n\t\t\tframe.add{type = \"label\", caption = \"Your permission group cannot choose a server.\"}.style.font_color = WAIT\n\t\telse\n",
 		"replace": "\t\tif false then\n\t\telse\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a planet that would wait is drawn differently",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "style = choice.kind == \"routed\" and \"slot_button\" or \"yellow_slot_button\"",
+		"replace": "style = \"slot_button\"",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a planet two servers have has a button name under each",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "name = ADD .. \"_\" .. server.id .. \"_\" .. choice.planet",
+		"replace": "name = ADD .. \"_\" .. choice.planet",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a click adds the planet the button carries",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "tags = {planet = choice.planet},",
+		"replace": "tags = {},",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a planet's tooltip says whether the platform goes or waits",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local tooltip = choice.kind == \"routed\" and {",
+		"replace": "local tooltip = choice.kind ~= \"routed\" and {",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "an offline server is marked",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif not server.online then\n",
+		"replace": "\t\tif false then\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a server going offline redraws the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "{server.id, server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
+		"replace": "{server.id, server.name, table.concat(planets, \",\")}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a renamed server redraws the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "{server.id, server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
+		"replace": "{server.id, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a server whose id changed redraws the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "{server.id, server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
+		"replace": "{server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a planet whose verdict changed redraws the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "planets[#planets + 1] = table.concat({choice.planet, choice.kind, choice.text}, \":\")",
+		"replace": "planets[#planets + 1] = choice.planet",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a server listed twice shows a planet once",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if server.planets[#server.planets] ~= choice then server.planets[#server.planets + 1] = choice end",
+		"replace": "server.planets[#server.planets + 1] = choice",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a server without an id is still listed",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local id = tostring(owner.id)",
+		"replace": "local id = owner.id",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "servers are listed by name",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif left ~= right then return left < right end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the server order ignores the case of a name",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local left, right = a.name:lower(), b.name:lower()",
+		"replace": "local left, right = a.name, b.name",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "servers with one name are ordered by id",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\treturn a.id < b.id\n",
+		"replace": "\t\treturn false\n",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "with no server to offer there is no add section",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif #servers == 0 then return end\n",
+		"replace": "",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
