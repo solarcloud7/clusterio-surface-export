@@ -85,11 +85,11 @@ export const plugin = {
 			optional: true,
 		},
 		[`${PLUGIN_NAME}.belt_batch_size`]: {
-			description: "Target stacks or belt lines restored per batch. Each captured lane group is restored and checked together, so a large group may exceed this target.",
+			description: "Target stacks or belt lines restored per batch. Belts that feed one another are restored in the same batch, so a large belt network exceeds this target.",
 			type: "number", initialValue: 500,
 		},
 		[`${PLUGIN_NAME}.belt_capture_budget`]: {
-			description: "Belts whose cargo a transfer reads and clears per callback on the source. The remaining drifted items are swept in one callback afterwards. Clones and file exports capture every belt in one callback regardless.",
+			description: "Target number of belts whose cargo a transfer reads and clears per callback on the source. Belts that feed one another are read in the same callback, so a large belt network exceeds this target. One more callback sweeps the cleared belts afterwards. Clones and file exports capture every belt in one callback regardless.",
 			type: "number", initialValue: 100,
 		},
 		[`${PLUGIN_NAME}.belt_trace`]: {

@@ -1,4 +1,5 @@
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
+local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local SourceCargoIntegrity = require("modules/surface_export/export_scanners/source-cargo-integrity")
 local GameUtils = require("modules/surface_export/utils/game-utils")
@@ -59,6 +60,20 @@ local function join_groups(state, a, b)
 	if a ~= b then state.group_parent[math.max(a, b)] = math.min(a, b) end
 end
 
+local function capture_order(units)
+	local entities, order = {}, {}
+	for i, unit in ipairs(units) do
+		entities[i] = unit.entity
+		order[i] = i
+	end
+	local network_of, networks, whole_reason = BeltBatches.networks(entities)
+	table.sort(order, function(a, b)
+		if network_of[a] ~= network_of[b] then return network_of[a] < network_of[b] end
+		return a < b
+	end)
+	return order, network_of, networks, whole_reason
+end
+
 function SourceBeltCargo.begin(job)
 	local lock = SourceBeltCargo.owning_lock(job)
 	if not lock then
@@ -79,16 +94,18 @@ function SourceBeltCargo.begin(job)
 	end
 	table.sort(units, function(a, b) return a.serialized_index < b.serialized_index end)
 	local groups, line_group = BeltRestoration.partition_side_groups(units)
+	local order, network_of, networks, whole_reason = capture_order(units)
 	local state = { units = units, cursor = 1, sweeping = false, done = false, cleared = {}, groups = groups,
 		line_group = line_group, group_parent = {}, unit_numbers = {}, stacks = 0, sweep_stacks = 0, merged = 0,
-		callbacks = 0, started_tick = game.tick }
+		callbacks = 0, started_tick = game.tick, order = order, network_of = network_of, networks = networks,
+		largest_callback = 0 }
 	for gi in ipairs(groups) do state.group_parent[gi] = gi end
 	for _, unit in ipairs(units) do state.unit_numbers[unit.id] = unit.unit_number end
 	job.belt_capture = state
 	lock.cleared_belts = { job_id = job.job_id, platform_uid = job.platform_uid, groups = groups,
 		group_parent = state.group_parent, unit_numbers = state.unit_numbers }
-	log(string.format("[Belt Scan] Staggered capture of %d belt(s) in %d side group(s) begins (budget %d belt(s) per callback)",
-		#units, #groups, SourceBeltCargo.budget()))
+	log(string.format("[Belt Scan] Staggered capture of %d belt(s) in %d side group(s) and %d connected network(s) begins (target %d belt(s) per callback; a network is captured whole%s)",
+		#units, #groups, networks, SourceBeltCargo.budget(), whole_reason and ("; one network because of " .. whole_reason) or ""))
 	return state
 end
 
@@ -189,12 +206,17 @@ function SourceBeltCargo.step(job, budget)
 	local seen = {}
 	local ok, err = pcall(function()
 		if not state.sweeping then
+			local order, network_of = state.order, state.network_of
 			local processed = 0
-			while state.cursor <= #state.units and processed < budget do
-				capture_unit(job, state, record, state.units[state.cursor], cache, seen, false)
+			while state.cursor <= #state.units do
+				local index = order and order[state.cursor] or state.cursor
+				local same_network = order and processed > 0 and network_of[index] == network_of[order[state.cursor - 1]]
+				if processed >= budget and not same_network then break end
+				capture_unit(job, state, record, state.units[index], cache, seen, false)
 				state.cursor = state.cursor + 1
 				processed = processed + 1
 			end
+			state.largest_callback = math.max(state.largest_callback or 0, processed)
 			if state.cursor > #state.units then state.sweeping = true end
 			return
 		end
@@ -238,9 +260,10 @@ function SourceBeltCargo.finish(job)
 	record.groups = groups
 	record.group_parent = nil
 	record.complete = true
-	log(string.format("[Belt Scan] Staggered capture done for '%s': %d belt(s), %d stack(s) (%d picked up by the final sweep), %d side group(s) (%d merged at a straddling item), %d slot(s) carry non-default item state, %d callback(s) over %d tick(s)",
-		tostring(job.platform_name), #state.units, state.stacks, state.sweep_stacks, #groups, state.merged, stateful, state.callbacks, game.tick - state.started_tick))
-	return { belts = #state.units, stacks = state.stacks, sweep_stacks = state.sweep_stacks, groups = #groups, callbacks = state.callbacks }
+	log(string.format("[Belt Scan] Staggered capture done for '%s': %d belt(s), %d stack(s) (%d picked up by the final sweep), %d side group(s) (%d merged at a straddling item), %d slot(s) carry non-default item state, %d callback(s) over %d tick(s), at most %d belt(s) in one callback",
+		tostring(job.platform_name), #state.units, state.stacks, state.sweep_stacks, #groups, state.merged, stateful, state.callbacks, game.tick - state.started_tick, state.largest_callback or 0))
+	return { belts = #state.units, stacks = state.stacks, sweep_stacks = state.sweep_stacks, groups = #groups, callbacks = state.callbacks,
+		networks = state.networks, largest_callback = state.largest_callback }
 end
 
 local function record_summary(record)

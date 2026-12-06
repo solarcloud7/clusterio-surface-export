@@ -42,8 +42,8 @@ requires restarting the instance before its Lua behavior changes.
 | `planets` | Empty | Comma-separated installed planet names this instance has. The first is the default planet: new players, displaced passengers and imports with no requested destination arrive there, so it must have a safe arrival position near 0,0. Every other planet is unavailable. Empty makes every planet available with Nauvis the default; normal research still controls discovery. |
 | `batch_size` | 50 | Entities processed per batch; not a time limit on a callback. |
 | `max_concurrent_jobs` | 1 | Combined import/export job steps advanced per tick. |
-| `belt_batch_size` | 500 | Target stacks or belt lines per restoration batch. A lane group remains indivisible and can exceed the target. |
-| `belt_capture_budget` | 100 | Belts whose cargo a transfer reads and clears per callback on the source; the items that drifted onto cleared belts meanwhile are swept in one more callback. Clones and file exports still capture every belt in one callback. |
+| `belt_batch_size` | 500 | Target stacks or belt lines per restoration batch. Belts that feed one another are restored in the same batch, so a large belt network exceeds the target. |
+| `belt_capture_budget` | 100 | Target number of belts whose cargo a transfer reads and clears per callback on the source. Belts that feed one another are read in the same callback, so a large belt network exceeds the target; one more callback sweeps the cleared belts afterwards. Clones and file exports still capture every belt in one callback. |
 | `max_export_cache_size` | 10 | Positive integer count of completed exports retained in the instance save, raised to at least `max_concurrent_jobs + 1`. Transfer-owned exports are protected from eviction. Invalid persisted limits fall back to 10. |
 | `show_progress` | `true` | In-game batch progress notifications. |
 | `belt_trace` | `false` | Additional belt positions after successful restoration; failures retain evidence independently. |

@@ -79,6 +79,12 @@ sees; internal refactors are omitted. Pull request numbers refer to
   paste replaced and an undo re-created. These are now disabled by script only if the
   original was. A selection or an undo entry that a save holds from an earlier version
   still pastes the state that version recorded.
+- A transfer reads and clears belts that feed one another in the same game tick, and puts
+  their cargo back in one tick on the destination. Before, a belt network larger than
+  `belt_capture_budget` or `belt_batch_size` was handled over several ticks while its belts
+  kept moving, and a full belt loop arrived with stacks shifted or sharing a position. A large
+  network now takes one longer tick at each end; both settings remain targets for packing
+  separate networks together.
 
 ## 0.13.0-beta.2
 

@@ -1,5 +1,6 @@
--- Staggered source belt capture: every item is read and cleared in the same callback, drifted
--- items are swept once, a cleared item that reappears stops the export, the capture only runs
+-- Staggered source belt capture: every item is read and cleared in the same callback, a connected
+-- network is never split across callbacks, items that reach a cleared belt later are swept once,
+-- a cleared item that reappears stops the export, the capture only runs
 -- under its own transfer lock, and the captured cargo goes back onto the same belts and lanes
 -- when the transfer does not complete.
 local root = "docker/seed-data/external_plugins/surface_export/module/"
@@ -158,38 +159,44 @@ end
 do
     census_records = {}
     local a, b, c = belt(1, {"loop-1", "loop-2"}), belt(2, {"loop-1", "loop-2"}), belt(3, {"loop-1", "loop-2"})
+    local d = belt(4, {"solo-1", "solo-2"})
     feed(a, b) feed(b, c) feed(c, a)
     for _, x in ipairs({a, b, c}) do
         x.lines[1].seed("iron-plate", 1, "normal", 0.2) x.lines[1].seed("copper-plate", 1, "rare", 0.7)
         x.lines[2].seed("pistol", 1, "normal", 0.5)
     end
-    local seeded = totals({a, b, c})
-    local job, lock = job_for({a, b, c})
+    d.lines[1].seed("iron-plate", 2, "normal", 0.4) d.lines[1].seed("copper-plate", 1, "normal", 0.8)
+    local expected = totals({a, b, c, d})
+    local job, lock = job_for({a, d, b, c})
     local state = cargo.begin(job)
-    assert(#state.units == 3 and #state.groups == 2 and lock.cleared_belts and lock.cleared_belts.groups == state.groups
+    assert(#state.units == 4 and #state.groups == 4 and state.networks == 2 and lock.cleared_belts and lock.cleared_belts.groups == state.groups
         and lock.cleared_belts.job_id == job.job_id, "begin must fix the partition and register the live groups on the owning lock before any clearing")
     assert(cargo.capture_active(lock.cleared_belts), "a running capture is active")
-    assert(not cargo.step(job, 1), "one belt per callback: not done after the first")
-    assert(#a.lines[1].items == 0 and #a.lines[2].items == 0 and #b.lines[1].items == 2, "the captured belt is cleared, the others untouched")
-    assert(#census_records == 1 and census_records[1].physical == 3 and census_records[1].serialized == 3, "the census reads the belt before it is cleared")
-    assert(drift(c, a, 1), "an item drifts from the uncaptured belt onto the cleared one between callbacks")
-    assert(not cargo.step(job, 1) and not cargo.step(job, 1), "two more single-belt callbacks")
-    assert(state.sweeping and not state.done, "after the last belt the sweep is pending")
-    drift(c, a, 2)
+    assert(not cargo.step(job, 1), "a target of one belt per callback: not done after the first")
+    for _, x in ipairs({a, b, c}) do
+        assert(#x.lines[1].items == 0 and #x.lines[2].items == 0, "a connected loop is read and cleared in one callback, even past the target")
+    end
+    assert(#d.lines[1].items == 2, "the belt outside the loop waits for the next callback although it sits between the loop's belts in export order")
+    assert(#census_records == 3 and census_records[1].physical == 3 and census_records[1].serialized == 3, "the census reads each belt before it is cleared")
+    assert(drift(d, a, 1), "an item reaches a cleared belt from the belt that is still to be captured")
+    expected["solo-1/copper-plate/normal"], expected["loop-1/copper-plate/normal"] = nil, 1
+    assert(not cargo.step(job, 1), "the second network takes the next callback")
+    assert(state.sweeping and not state.done and #d.lines[1].items == 0 and #a.lines[1].items == 1, "after the last belt the sweep is pending")
     assert(cargo.step(job, 1), "the sweep finishes the capture")
     local stats = cargo.finish(job)
-    assert(stats.sweep_stacks == 1 and stats.stacks == 9 and stats.callbacks == 4, "9 stacks captured, 1 by the sweep, over 4 callbacks: " .. stats.stacks .. "/" .. stats.sweep_stacks .. "/" .. stats.callbacks)
-    for _, x in ipairs({a, b, c}) do for li = 1, 2 do assert(#x.lines[li].items == 0, "every line is empty after the sweep") end end
+    assert(stats.sweep_stacks == 1 and stats.stacks == 11 and stats.callbacks == 3 and stats.networks == 2 and stats.largest_callback == 3,
+        "11 stacks captured, 1 by the sweep, over 3 callbacks, 3 belts in the largest: " .. stats.stacks .. "/" .. stats.sweep_stacks .. "/" .. stats.callbacks .. "/" .. tostring(stats.largest_callback))
+    for _, x in ipairs({a, b, c, d}) do for li = 1, 2 do assert(#x.lines[li].items == 0, "every line is empty after the sweep") end end
     local by_key, slots = payload_totals(job)
-    assert(slots == 9 and #job.export_data.belt_side_groups == 2, "every stack is one slot in its lane group")
+    assert(slots == 11 and #job.export_data.belt_side_groups == 4, "every stack is one slot in its lane group")
     local captured_total, seeded_total = 0, 0
     for _, v in pairs(by_key) do captured_total = captured_total + v end
-    for _, v in pairs(seeded) do seeded_total = seeded_total + v end
-    assert(captured_total == seeded_total, "captured quantity equals seeded quantity")
-    assert(job.census.physical == 9 and job.census.serialized == 9, "census totals match on both sides")
+    for _, v in pairs(expected) do seeded_total = seeded_total + v end
+    assert(captured_total == seeded_total and seeded_total == 12, "captured quantity equals seeded quantity")
+    assert(job.census.physical == 12 and job.census.serialized == 12, "census totals match on both sides")
     local repeats = 0
     for _, r in ipairs(census_records) do if r.repeat_read then repeats = repeats + 1 end end
-    assert(#census_records == 4 and repeats == 1 and not census_records[1].repeat_read,
+    assert(#census_records == 5 and repeats == 1 and not census_records[1].repeat_read,
         "the sweep's census read of a belt is a repeat read, so the census counts that belt once")
     assert(lock.cleared_belts.groups == job.export_data.belt_side_groups and lock.cleared_belts.group_parent == nil
         and lock.cleared_belts.complete, "the lock keeps the finished groups for a rollback")
@@ -197,19 +204,51 @@ do
     logs = {}
     local ok, placed = cargo.restore(lock, "Ship", ship_surface)
     assert(ok, "restore refused: " .. tostring(placed))
-    assert(placed == 9 and lock.cleared_belts == nil, "restore puts every captured item back and clears the record")
+    assert(placed == 12 and lock.cleared_belts == nil, "restore puts every captured item back and clears the record")
     assert(logs[#logs]:find("matches the capture exactly", 1, true), "a finished capture's restore reports its whole-belt census")
-    local restored = totals({a, b, c})
-    local equal, key = same(seeded, restored)
-    assert(equal, "restored cargo differs from the seeded cargo per lane, item and quality at " .. tostring(key))
-    assert(#a.lines[1].items == 3 and #c.lines[1].items == 1, "the drifted item goes back where it was captured, on the same lane")
-    print("PASS a loop is captured one belt per callback, the drifted item is swept once, and the cargo goes back onto the same lanes")
+    local restored = totals({a, b, c, d})
+    local equal, key = same(expected, restored)
+    assert(equal, "restored cargo differs from the captured cargo per lane, item and quality at " .. tostring(key))
+    assert(#a.lines[1].items == 3 and #d.lines[1].items == 1, "the item that arrived late goes back where it was captured, on the same lane")
+    print("PASS a connected loop is captured in one callback, an item that reaches a cleared belt later is swept once, and the cargo goes back onto the same lanes")
+end
+
+do
+    census_records = {}
+    local p, q, r = belt(71, {"n1-1", "n1-2"}), belt(72, {"n2-1", "n2-2"}), belt(73, {"n1-1", "n1-2"})
+    feed(p, r)
+    for _, x in ipairs({p, q, r}) do x.lines[1].seed("iron-plate") end
+    local job = job_for({p, q, r})
+    local state = cargo.begin(job)
+    assert(state.networks == 2, "two belts joined across a third are one network, the third another")
+    assert(not cargo.step(job, 1) and #p.lines[1].items == 0 and #r.lines[1].items == 0 and #q.lines[1].items == 1,
+        "the belts of one network are captured together although another belt sits between them in export order")
+    assert(not cargo.step(job, 1) and state.sweeping and #q.lines[1].items == 0, "the other network follows")
+    run_to_end(job)
+    for _, x in ipairs({p, q, r}) do x.lines[1].seed("iron-plate") end
+    local job2 = job_for({p, q, r})
+    local old = cargo.begin(job2)
+    old.order, old.network_of = nil, nil
+    assert(not cargo.step(job2, 1) and #p.lines[1].items == 0 and #q.lines[1].items == 1 and #r.lines[1].items == 1,
+        "a capture that began before networks were recorded keeps reading one belt per callback in export order")
+    local stats = run_to_end(job2, 1)
+    assert(stats.stacks == 3 and stats.callbacks == 4, "and still captures every stack: " .. stats.stacks .. "/" .. stats.callbacks)
+    local m, n = belt(81, {"m-1", "m-2"}, "test-modded-belt"), belt(82, {"k-1", "k-2"})
+    m.lines[1].seed("iron-plate") n.lines[1].seed("iron-plate")
+    local job3 = job_for({m, n})
+    logs = {}
+    local whole = cargo.begin(job3)
+    assert(whole.networks == 1 and logs[#logs]:find("one network because of unsupported isolation boundary: test-modded-belt", 1, true),
+        "a belt type whose connections cannot be read is reported: " .. tostring(logs[#logs]))
+    assert(not cargo.step(job3, 1) and whole.sweeping and #m.lines[1].items == 0 and #n.lines[1].items == 0,
+        "and makes the platform one network, captured in one callback")
+    run_to_end(job3)
+    print("PASS a network is never split across callbacks, a capture from before the update keeps its order, and unreadable connections mean one callback")
 end
 
 do
     census_records = {}
     local a, b = belt(11, {"pair-1", "pair-2"}), belt(12, {"pair-1", "pair-2"})
-    feed(a, b)
     local uid = a.lines[1].seed("iron-plate")
     b.lines[1].seed("iron-plate")
     local job, lock = job_for({a, b})
@@ -374,11 +413,10 @@ end
 do
     census_records = {}
     local a, b = belt(41, {"r-1", "r-2"}), belt(42, {"r-1", "r-2"})
-    feed(a, b)
     a.lines[1].seed("iron-plate", 2) b.lines[2].seed("pistol")
     local job, lock = job_for({a, b})
     cargo.begin(job)
-    assert(not cargo.step(job, 1), "one belt captured, the lock now covers cleared cargo")
+    assert(not cargo.step(job, 1), "one network captured, the lock now covers cleared cargo")
     job.completion_interrupted = {error = "test"}
     logs = {}
     local ok, placed = cargo.restore(lock, "Ship", ship_surface)
