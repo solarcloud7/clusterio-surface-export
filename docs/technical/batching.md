@@ -24,11 +24,11 @@ Neither setting is a millisecond budget or a limit on every callback.
 |---|---|---|
 | Export preparation | None before admission to the Lua scheduler | Locking, schedule capture, entity collection/sorting, tile scanning and job setup run synchronously. |
 | Entity capture | Entity entries | One entity's inventories or state can be large. |
-| Belt capture | Separated from other export phases | The required moving-belt capture and paired cargo read share a callback. |
+| Belt capture | Separated from other export phases; a transfer's source packs connected belt networks into callbacks | The required moving-belt capture and paired cargo read share a callback. A network's read and clear share a callback and can exceed the soft target; the final sweep reads every belt in one callback. |
 | Export encoding | Incremental entity/tile JSON assembly; separate compression/output phases | Native compression and a large individual record. |
 | Import setup | Optional section decoding; platform preparation follows on a later callback for that format | The default document decode and platform preparation run synchronously. Section decoding still performs an indivisible decode per section; platform creation, starter-pack application and schedule setup are not batched. |
 | Tiles and beacons | Tile passes and beacon creation batches | Individual engine operations. |
-| Belt restoration | Captured lane groups packed into batches | Each group's insertion and physical delta check run together. A group can exceed the soft target. |
+| Belt restoration | Connected belt networks packed into batches | Each group's insertion and physical delta check run together, and all groups of one network share a batch. A network can exceed the soft target; when connections cannot be resolved, every group shares one batch. |
 | State and inventories | Phase yields and inventory work batches | Hub inventories, the whole-platform state pass and held items each run in one callback; one entity's inventory writes are not split; deferred circuit readiness has its own state. |
 | Completion | Earlier phases yield before completion | Fluid restoration, cargo validation, activation and hold preparation share a callback. |
 | Diagnostics and recovery | Separate from ordinary entity batching | Optional full snapshots and whole-platform cleanup can still be expensive. |
