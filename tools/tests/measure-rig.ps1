@@ -16,8 +16,10 @@
 #           MOUNTED plugin source, never deploy-truth; does not: persist anything after down except
 #           sx-rig-factorio-headless, which holds no save, instance data or mod; does not: retry a
 #           refused download, start the rig when one is refused, verify a download against a published
-#           checksum, remove cached versions or that volume, or stop the controller and the game from
-#           making their own requests to factorio.com (version list, multiplayer authentication);
+#           checksum, remove cached versions or that volume, stop the controller and the game from
+#           making their own requests to factorio.com (version list, multiplayer authentication), or
+#           keep a host from requesting a published version whose number merely starts with the pin
+#           (2.1.25 also matches a later 2.1.250), which it then cannot write to the read-only mount;
 #           does not: publish game ports unless -PublishGamePorts; does not: install a game client or
 #           run export-data, so the rig web UI has no icons
 
