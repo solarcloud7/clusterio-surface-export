@@ -72,11 +72,21 @@ plan = planner.plan(groups, map, 1)
 at = batch_of(plan)
 assert(plan.networks == 5 and at[shared] == at[after], "belts sharing one captured line are one network without a neighbour link")
 
+groups[#groups + 1] = {members = {}, slots = {{ct = 1}}}
+groups[#groups + 1] = {members = {}, slots = {{ct = 1}}}
+plan = planner.plan(groups, map, 1)
+at = batch_of(plan)
+assert(plan.networks == 7 and at[#groups] ~= at[#groups - 1], "a group without members is scheduled once, as a network of its own")
+
 local ids, count, reason = planner.networks({map[11], map[21], map[12], map[31], map[32]})
 assert(count == 3 and ids[1] == 1 and ids[2] == 2 and ids[3] == 1 and ids[4] == 3 and ids[5] == 3 and not reason,
     "networks are numbered by first appearance: " .. table.concat(ids, ","))
 ids, count, reason = planner.networks({map[1], map[2], map[3], map[4], map[5], map[6], map[21]})
 assert(count == 2 and ids[1] == ids[6] and ids[7] == 2 and not reason, "a chain through a splitter and an underground pair is one network")
+belt(51) belt(52)
+map[51].belt_neighbours, map[52].belt_neighbours = {outputs = {map[52]}}, {outputs = {}}
+ids, count = planner.networks({map[51], map[52]})
+assert(count == 1, "a neighbour list without inputs still joins through its outputs")
 ids, count = planner.networks({map[21], map[41], map[42]}, {{2, 3}})
 assert(count == 2 and ids[2] == ids[3], "a caller can join entities that share a line")
 

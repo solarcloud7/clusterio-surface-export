@@ -36,7 +36,7 @@ local function connect_entities(entities)
     end
     for i, entity in ipairs(entities) do
         local neighbours = entity.belt_neighbours
-        for _, list in ipairs({neighbours.inputs or {}, neighbours.outputs or {}}) do
+        for _, list in ipairs({neighbours.inputs or {}, neighbours.outputs}) do
             for _, neighbour in pairs(list) do
                 if not connect(i, neighbour) then return nil, nil, "external belt connection" end
             end

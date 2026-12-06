@@ -97,5 +97,23 @@
 		"tests": [
 			"tests/lua/belt-batches.lua"
 		]
+	},
+	{
+		"name": "a neighbour list without inputs hides its outputs",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "neighbours.inputs or {}",
+		"replace": "neighbours.inputs",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
+	},
+	{
+		"name": "groups without members are merged into one network",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua",
+		"find": "or (\"group:\" .. i)",
+		"replace": "or false",
+		"tests": [
+			"tests/lua/belt-batches.lua"
+		]
 	}
 ]

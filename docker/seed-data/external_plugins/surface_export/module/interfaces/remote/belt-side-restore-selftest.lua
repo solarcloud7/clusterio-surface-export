@@ -495,12 +495,12 @@ local function belt_side_restore_selftest(opts)
     local plan = BeltBatches.plan(groups, map, 1)
     local which = {}
     for i, batch in ipairs(plan.batches) do for _, gi in ipairs(batch.indices) do which[gi] = i end end
-    check("batch_can_yield_between_connected_lanes", #plan.batches == 7 and which[1] ~= which[7])
-    check("batch_can_yield_between_underground_groups", which[4] ~= which[5])
-    check("network_count_is_independent_of_batch_count", plan.networks == 3)
+    check("connected_lanes_share_one_batch", #plan.batches == 3 and which[1] == which[2] and which[1] == which[3] and which[1] == which[7])
+    check("underground_groups_share_one_batch", which[4] == which[5] and which[4] ~= which[1] and which[6] ~= which[4])
+    check("network_count_matches_connected_networks", plan.networks == 3)
     groups[1].members = {{id = 1, li = 1}, {id = 2, li = 1}}
-    local large_group = BeltBatches.plan(groups, map, 1).batches[1]
-    check("one_group_may_exceed_soft_budget", large_group.cost == 2 and #large_group.indices == 1)
+    local large_network = BeltBatches.plan(groups, map, 1).batches[1]
+    check("one_network_may_exceed_soft_budget", large_network.cost == 5 and #large_network.indices == 4)
     map[6].type = "loader"
     check("loaders_use_atomic_fallback", #BeltBatches.plan(groups, map, 1).batches == 1)
     map[6].type = "transport-belt"
