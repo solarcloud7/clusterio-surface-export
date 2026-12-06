@@ -104,7 +104,7 @@ planet, target, reason = Route.resolve(force, {station = "vulcanus"})
 assert(planet == "vulcanus" and target == nil and reason == "Beta is offline")
 configure(true, server(4, "Delta", true, {"vulcanus"}))
 planet, target, reason = Route.resolve(force, {station = "vulcanus"})
-assert(target == nil and reason == "more than one server has this planet")
+assert(target == nil and reason == "more than one server has this planet; stop at the Gateway and choose one")
 disabled.nauvis = true
 planet, target, reason = Route.resolve(force, {station = "nauvis"})
 assert(planet == "nauvis" and target == nil and reason == "no server has this planet")

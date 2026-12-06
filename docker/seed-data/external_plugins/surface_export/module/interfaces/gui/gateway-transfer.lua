@@ -155,6 +155,15 @@ local function build_frame(player, state)
 				local arrival = row.add{type = "label", caption = {"", "→ ", location_name(target.targetGateway)}}
 				arrival.style.font_color = COLOR_MUTED
 			end
+			local icons, names = {}, {""}
+			for _, planet in ipairs(type(target.planets) == "table" and target.planets or {}) do
+				local proto = prototypes.space_location[planet]
+				if proto and #icons < 18 then
+					icons[#icons + 1] = "[img=space-location/" .. planet .. "]"
+					names[#names + 1] = {"", #icons > 1 and ", " or "", proto.localised_name}
+				end
+			end
+			if #icons > 0 then row.add{type = "label", name = PREFIX .. "planets_" .. idx, caption = table.concat(icons, " "), tooltip = names} end
 			row.add{type = "empty-widget"}.style.horizontally_stretchable = true
 			local status = row.add{type = "sprite", sprite = online and "utility/status_working" or "utility/status_not_working"}
 			status.style.size = 16

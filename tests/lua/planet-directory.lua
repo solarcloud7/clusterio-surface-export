@@ -171,7 +171,7 @@ assert(env.storage.surface_export_config.gateways[HUB].targets[1].instanceName =
 print("PASS a researched planet on exactly one online server is routed to it")
 
 local fulgora = planets.fulgora
-assert(fulgora.here == false and fulgora.status == "waiting" and fulgora.reason == "more than one server has this planet" and fulgora.target == nil)
+assert(fulgora.here == false and fulgora.status == "waiting" and fulgora.reason == "more than one server has this planet; stop at the Gateway and choose one" and fulgora.target == nil)
 assert(#fulgora.other_servers == 2 and fulgora.other_servers[1].name == "Gamma" and fulgora.other_servers[1].online == true
 	and fulgora.other_servers[2].name == "Delta" and fulgora.other_servers[2].online == false)
 print("PASS a planet on two servers is listed with both and waits")

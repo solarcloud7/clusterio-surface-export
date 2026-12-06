@@ -16,6 +16,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
   it no longer draws platforms scheduled to another server. The export field
   `platform.route_portal` is now `platform.route_stop`. Update the controller and every
   host together.
+- A platform parked at the Gateway shows "Choose a server" in the Cluster route panel beside its hub
+  screen. It opens the Gateway transfer window, where a player picks a linked server and sends the
+  platform there with its schedule. That window now shows each server's planets. A stop at a planet
+  that more than one linked server has still waits, and its reason now says to stop at the Gateway
+  and choose one.
 - The teleport button takes its icon from gateway mod 0.8.3 (the sprite `surfexp-teleport`).
   With an older gateway mod it shows a generic icon.
 - Gateway links are back: a server's Gateway offers only the servers an administrator has

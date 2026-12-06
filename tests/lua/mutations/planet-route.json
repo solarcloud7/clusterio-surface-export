@@ -20,7 +20,7 @@
 	{
 		"name": "a planet on several servers is not sent to the first",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "if #owners > 1 then return planet, nil, \"more than one server has this planet\" end",
+		"find": "if #owners > 1 then return planet, nil, \"more than one server has this planet; stop at the Gateway and choose one\" end",
 		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"

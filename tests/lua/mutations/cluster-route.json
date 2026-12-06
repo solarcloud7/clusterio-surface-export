@@ -191,8 +191,8 @@
 	{
 		"name": "a half-built panel is not mistaken for a finished one",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned, denied)\n",
-		"replace": "\tfill(frame, rows, choices, owned, denied)\n",
+		"find": "\tframe.tags = {}\n\tfill(frame, rows, choices, owned, denied, parked)\n",
+		"replace": "\tfill(frame, rows, choices, owned, denied, parked)\n",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -301,6 +301,69 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "PlanetRoute.detour(force, {station = station})",
 		"replace": "PlanetRoute.detour(force, record)",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "the chooser button needs the platform parked at the Gateway",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not gateway_name then return false, \"this platform is not parked at the Gateway\" end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a group that cannot edit schedules cannot open the chooser",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tif not ClusterRoute.may_edit(player) then return false, \"your permission group cannot choose a server\" end\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a platform a transfer owns is not offered the chooser",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": " or SurfaceLock.owned_by_transfer(platform) then return nil end",
+		"replace": " then return nil end",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "with no linked server there is nothing to choose",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "if not (cfg and cfg.targets and #cfg.targets > 0) or",
+		"replace": "if not cfg or",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a parked platform shows the panel with no planet to add",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "local routed = #choices > 0 or parked ~= nil",
+		"replace": "local routed = #choices > 0",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "arriving at the Gateway rebuilds the panel",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\tparts[#parts + 1] = parked and \"parked\" or \"away\"\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/cluster-route.lua"
+		]
+	},
+	{
+		"name": "a denied group sees no chooser button",
+		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
+		"find": "\t\tif denied then\n\t\t\tframe.add{type = \"label\", caption = \"Your permission group cannot choose a server.\"}.style.font_color = WAIT\n\t\telse\n",
+		"replace": "\t\tif false then\n\t\telse\n",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
