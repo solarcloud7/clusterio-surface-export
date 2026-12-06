@@ -124,6 +124,12 @@ Ordinary prose and unrelated UI/tooling changes do not require its full live lad
 - Do not build test fixtures in the game when a test runs: no entities, tiles or
   scratch areas created at run time. Fixtures belong in the banked save files. Use
   what a save already holds, or propose re-banking the saves with the new fixture.
+- Work done in one tick during a transfer stays bounded by a budget. Handling a whole
+  belt network or a whole platform in one tick disconnects players and is not
+  acceptable. Before changing how a transfer step is split across ticks, read the
+  pull request that introduced the split (#392 for belt capture). A fix whose
+  per-tick cost grows with platform or network size goes to the owner as a decision
+  before any code.
 - Never mutate production guards in a live mounted runtime. Commit the actual fix
   before mutation checks and use isolated execution or in-memory test doubles.
 - Read and apply hub schedules and interrupts through `module/utils/platform-schedule.lua`.
@@ -163,6 +169,10 @@ Ordinary prose and unrelated UI/tooling changes do not require its full live lad
 - Give tools `requires:`, `produces:` and `does not:` metadata. Explain findings to
   the owner in chat, not commit-message essays. New or expanded documentation is
   by request only; otherwise suggest it and wait for the owner's decision.
+- Build the smallest thing that satisfies what the owner described, restated in one
+  or two plain sentences. Ask at most one plain-text question, and only when
+  blocked. Report edge cases as limits; do not turn them into multiple-choice
+  dialogs or build for them unasked.
 
 ## Review and delivery
 
