@@ -18,6 +18,11 @@ test("every strip entity declares disabled_by_script and disabled_by_control_beh
 	const stopped = entities.filter(name => expected[name].active === false);
 	assert.ok(stopped.some(name => expected[name].disabled_by_script) && stopped.some(name => expected[name].disabled_by_control_behavior),
 		"the strip must hold entities that read active false for different reasons");
+	for (const name of entities.filter(candidate => ROLES[candidate].circuit && !expected[candidate].disabled_by_control_behavior)) {
+		assert.equal(typeof expected[name].status, "number", `${name} reads like an unwired entity unless its status is declared`);
+	}
+	const members = new Set(entities.flatMap(name => Object.keys(expected[name])));
+	for (const member of members) assert.ok(readLua(fixture()).includes(`${member}=e.${member}`), `the builder does not read ${member}`);
 });
 
 test("the build chunk places each anchor once and applies its role", () => {

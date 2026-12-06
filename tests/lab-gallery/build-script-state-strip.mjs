@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // requires: docker access to a controller container (the development controller unless --controller names another), a running instance holding lab-omnibus-state-v1, and --yes to build
-// produces: with --dry-run, what the strip area holds; with --yes, the script-state-parity strip built from the manifest anchors when the area holds no entity (foundation, gun turrets, assembling machines, furnace, mining drill, inserter, their constant combinator and a card panel); with --yes or --check, each anchor's active, disabled_by_script and disabled_by_control_behavior read in a later command and compared with the manifest; exit 1 when the build fails or a read differs
+// produces: with --dry-run, what the strip area holds; with --yes, the script-state-parity strip built from the manifest anchors when the area holds no entity (foundation, gun turrets, assembling machines, furnace, mining drill, inserter, their constant combinator and a card panel); with --yes or --check, each anchor's active, disabled_by_script, disabled_by_control_behavior and status read in a later command and compared with the manifest's declared reads; exit 1 when the build fails or a read differs
 // does not: rebuild, repair or remove entities already in the strip area, save the game, replace a baked save, or authorize a run on a shared or production cluster
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -101,7 +101,7 @@ export function readLua(fixture) {
 	const reads = fixture.anchors.map(anchor => `do local e=s.find_entities_filtered({name='${anchor.entity}',`
 		+ `area={{${anchor.x - 0.6},${anchor.y - 0.6}},{${anchor.x + 0.6},${anchor.y + 0.6}}}})[1] `
 		+ `out['${anchor.name}']=e and {active=e.active,disabled_by_script=e.disabled_by_script,`
-		+ `disabled_by_control_behavior=e.disabled_by_control_behavior} or false end`);
+		+ `disabled_by_control_behavior=e.disabled_by_control_behavior,status=e.status} or false end`);
 	return `${platformLua(fixture.platformName)}local out={} ${reads.join(" ")} return {success=true,tick=game.tick,anchors=out}`;
 }
 
