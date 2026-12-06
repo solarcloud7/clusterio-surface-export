@@ -470,7 +470,7 @@ assert(Route.reached_gateway(gateway_stop).station == "vulcanus")
 assert(trace() == "get_schedule current=2 get_record({schedule_index=2}) get_record({schedule_index=3})", trace())
 local plain_stop = platform(HUB, {{station = HUB}, "vulcanus"}, 1, states.waiting_at_station)
 trace = traced(plain_stop)
-assert(Route.reached_gateway(plain_stop) == nil and trace() == "get_schedule current=1 get_record({schedule_index=1})", trace())
+assert(Route.reached_gateway(plain_stop) == nil and trace() == "get_schedule current=1 get_record({schedule_index=1}) get_record({schedule_index=2})", trace())
 local held_arrival = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
 held_arrival.held = true
 trace = traced(held_arrival)

@@ -38,11 +38,17 @@ local function verdict(target, reason)
 	return {kind = "here", text = "here", color = PLAIN}
 end
 
-function ClusterRoute.describe(force, record, following)
+local function picked_after(platform, gateway_record, record)
+	local planet = type(record) == "table" and not record.temporary and record.station
+	return platform and planet and type(gateway_record) == "table" and gateway_record.station == Gateway.HUB
+		and PlanetRoute.picked(platform, planet) ~= nil
+end
+
+function ClusterRoute.describe(force, record, following, previous, platform)
 	local station = type(record) == "table" and record.station
 	if not station then return {kind = "none", text = "", color = PLAIN} end
-	if record.temporary and station == Gateway.HUB then
-		local planet, server = PlanetRoute.resolve(force, following)
+	if station == Gateway.HUB and (record.temporary or picked_after(platform, record, following)) then
+		local planet, server = PlanetRoute.resolve(force, following, platform)
 		if not server then return {kind = "detour", text = "via the Gateway", color = PLAIN} end
 		local name = tostring(server.instanceName)
 		return {kind = "detour", text = "via the Gateway to " .. planet .. " on " .. name, color = PLAIN,
@@ -50,7 +56,12 @@ function ClusterRoute.describe(force, record, following)
 	end
 	if not game.planets[station] then return {kind = "location", text = "", color = PLAIN} end
 	if record.temporary and PlanetPolicy.is_disabled(station) then return {kind = "waiting", text = "", color = WAIT} end
-	local _, target, reason = PlanetRoute.detour(force, {station = station})
+	local _, target, reason
+	if picked_after(platform, previous, record) then
+		_, target, reason = PlanetRoute.resolve(force, record, platform)
+	else
+		_, target, reason = PlanetRoute.detour(force, {station = station})
+	end
 	return verdict(target and tostring(target.instanceName), reason)
 end
 
@@ -62,7 +73,7 @@ function ClusterRoute.rows(platform)
 	local records = schedule.get_records() or {}
 	for index, record in pairs(records) do
 		if type(record.station) == "string" then
-			local row = ClusterRoute.describe(platform.force, record, records[index + 1])
+			local row = ClusterRoute.describe(platform.force, record, records[index + 1], records[index - 1], platform)
 			row.index, row.station, row.current = index, record.station, index == current
 			rows[#rows + 1] = row
 		end
@@ -73,9 +84,10 @@ end
 function ClusterRoute.choices(force)
 	local choices = {}
 	for _, entry in ipairs(PlanetDirectory.list(force).planets or {}) do
-		if not entry.here and not entry.hidden and #entry.other_servers > 0 then
+		if not entry.hidden and #entry.other_servers > 0 then
 			local status = verdict(entry.target, entry.reason)
-			choices[#choices + 1] = {planet = entry.planet, servers = entry.other_servers, kind = status.kind, text = status.text}
+			choices[#choices + 1] = {planet = entry.planet, servers = entry.other_servers, here = entry.here == true,
+				kind = status.kind, text = status.text}
 		end
 	end
 	return choices
@@ -116,20 +128,29 @@ function ClusterRoute.may_edit(player)
 	return not group or group.allows_action(defines.input_action.add_train_station)
 end
 
-function ClusterRoute.add(player, planet)
+function ClusterRoute.add(player, planet, server_id)
 	local platform = ClusterRoute.platform_for(player)
 	if not platform then return false, "open a platform hub first" end
 	if not ClusterRoute.may_edit(player) then return false, "your permission group cannot edit schedules" end
 	if SurfaceLock.owned_by_transfer(platform) then return false, "this platform is being transferred" end
-	local offered = false
+	local offered = nil
 	for _, choice in ipairs(ClusterRoute.choices(platform.force)) do
-		if choice.planet == planet then offered = true end
+		if choice.planet == planet then
+			if server_id == nil and not choice.here and #choice.servers == 1 then server_id = choice.servers[1].id end
+			for _, owner in ipairs(choice.servers) do
+				if tostring(owner.id) == tostring(server_id) then offered = choice end
+			end
+		end
 	end
 	if not offered then return false, "no server offers that planet" end
 	local schedule = platform.get_schedule()
 	if not schedule then return false, "this platform has no schedule" end
+	local kept = PlanetRoute.pick(platform, planet, server_id)
+	if not kept and (offered.here or #offered.servers > 1) then return false, "this platform cannot keep a server choice yet" end
+	if offered.here then PlatformSchedule.append_stop(schedule, Gateway.HUB) end
 	PlatformSchedule.append_stop(schedule, planet)
-	log(string.format("[Gateway] Cluster route: '%s' added a stop at '%s' to platform '%s'", player.name, planet, platform.name))
+	log(string.format("[Gateway] Cluster route: '%s' added a stop at '%s' on instance %s to platform '%s'",
+		player.name, planet, tostring(server_id), platform.name))
 	return true
 end
 
@@ -281,10 +302,18 @@ local function fill(frame, rows, servers, owned, denied, parked)
 		planets.style.horizontal_spacing = 2
 		planets.style.vertical_spacing = 2
 		for _, choice in ipairs(server.planets) do
-			local tooltip = choice.kind == "routed" and {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform goes there through the Gateway."}
-				or {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform waits: ", choice.text, "."}
-			local button = planets.add{type = "sprite-button", name = ADD .. "_" .. server.id .. "_" .. choice.planet, tags = {planet = choice.planet},
-				sprite = sprite(choice.planet), style = choice.kind == "routed" and "slot_button" or "yellow_slot_button", tooltip = tooltip}
+			local shared = choice.here or #choice.servers > 1
+			local routed = choice.kind == "routed" or (shared and server.online)
+			local tooltip = {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform waits: ",
+				shared and (server.name .. " is offline") or choice.text, "."}
+			if routed and shared then
+				tooltip = {"", "Adds ", label(choice.planet), " on ", server.name, " to the end of the schedule. The platform goes there through the Gateway."}
+			elseif routed then
+				tooltip = {"", "Adds ", label(choice.planet), " to the end of the schedule. The platform goes there through the Gateway."}
+			end
+			local button = planets.add{type = "sprite-button", name = ADD .. "_" .. server.id .. "_" .. choice.planet,
+				tags = {planet = choice.planet, server = server.id},
+				sprite = sprite(choice.planet), style = routed and "slot_button" or "yellow_slot_button", tooltip = tooltip}
 			button.style.size = PLANET_SIZE
 		end
 	end
@@ -363,7 +392,7 @@ function ClusterRoute.on_gui_click(event)
 	if not (element and element.valid and element.name:sub(1, #ADD) == ADD) then return end
 	local player = game.get_player(event.player_index)
 	if not player then return end
-	local ok, reason = ClusterRoute.add(player, element.tags.planet)
+	local ok, reason = ClusterRoute.add(player, element.tags.planet, element.tags.server)
 	if not ok then player.print({"", "Cluster route: ", reason, "."}) end
 	ClusterRoute.refresh(player)
 end
