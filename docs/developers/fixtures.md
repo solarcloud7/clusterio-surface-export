@@ -10,8 +10,8 @@ correctness certificate merely because its file exists or matches a hash.
 `tests/lab-gallery/manifest.json` names the source and destination archives, their
 hashes, fixture anchors and expected observations. Use `saves.<role>.artifact`
 for the archive path; `name` is a save name. The manifest's engine/mod versions
-describe the banked save, which predates the current runtime pin. Keep those
-historical values when testing that save on a newer engine.
+are the versions the banked saves were last saved with. After a game or mod
+version change, re-save both banked saves and update these values.
 
 Gallery batches consume a fixture once and restore the paired checkpoints for a
 new batch. Repairing or cloning a consumed fixture does not reestablish the baked
@@ -52,13 +52,31 @@ first matching entity inside its search box; place anchors so this is unambiguou
 
 ## Replace a baked checkpoint
 
-Do this only in a fixture-maintenance environment. Preserve the previous archive
-and its failure evidence. Save the prepared world, wait for saving to finish, copy
-out the completed archive, and verify it opens. A return from `game.server_save`
-alone is insufficient when non-blocking saving is enabled.
+Do this only in a fixture-maintenance environment, such as the disposable rig
+(`tools/tests/measure-rig.ps1`). Preserve the previous archive and its failure
+evidence.
 
-Update both the gallery artifact and its matching seed copy, then update the
-manifest hash and remeasure any recorded observations. The seed destinations are:
+1. Set `surface_export.load_plugin` to `false` on the instance before it loads
+   the previous archive. A save from an instance that loads the plugin carries
+   that instance's recovery journal, and every other instance refuses it.
+2. Prepare the world, then save it with `game.server_save` under the manifest's
+   `name`. Wait for the file to stop growing, copy out the completed archive, and
+   verify it opens. A return from `game.server_save` alone is insufficient when
+   non-blocking saving is enabled.
+3. Add the archive to the seed archives under a new dated name, keep the previous
+   one, and replace the matching seed copy with the same bytes. Update the
+   manifest's artifact path, hash, census and engine/mod versions, and remeasure
+   any recorded observations.
+4. Start a fresh cluster with the plugin loaded from the new archive. Confirm
+   that recovery becomes ready, push the roster and run `/test-run`. Compare every
+   fixture's verdict and detail with the board of the previous archive; report
+   any difference other than the intended change instead of adjusting
+   expectations.
+
+After any game or mod version change, re-save both banked saves this way without
+building anything, and compare the boards fixture by fixture before and after.
+
+The seed destinations are:
 
 ```text
 docker/seed-data/hosts/clusterio-host-1/Dev One/lab-gallery-source.zip
