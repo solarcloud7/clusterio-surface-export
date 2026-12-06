@@ -24,13 +24,14 @@ export const ROLES = {
 };
 
 function luaString(text) {
-	if (/[^\x20-\x7e\n]/.test(text) || text.includes("]==]")) throw new Error("Card text must be printable ASCII");
-	return `[==[${text}]==]`;
+	if (/[^\x20-\x7e\n]/.test(text)) throw new Error("Card text must be printable ASCII");
+	return `"${text.replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/\n/g, "\\n")}"`;
 }
 
 export function stripFixture(manifest) {
 	const fixture = manifest.fixtures.find(candidate => candidate.id === FIXTURE_ID);
 	if (!fixture) throw new Error(`Fixture ${FIXTURE_ID} is not in the manifest`);
+	if (!/^[A-Za-z0-9_-]+$/.test(fixture.platformName || "")) throw new Error(`Fixture ${FIXTURE_ID} has no usable platform name`);
 	const anchors = fixture.anchors || [];
 	const names = anchors.map(anchor => anchor.name).sort();
 	if (JSON.stringify(names) !== JSON.stringify(Object.keys(ROLES).sort())) {
@@ -138,7 +139,7 @@ async function main() {
 	const fixture = stripFixture(loadGalleryManifest(new URL("../../", import.meta.url)));
 	const io = createClusterTransport(values.controller ? { controller: values.controller } : {});
 	const run = body => {
-		const result = /^d+$/.test(values.instance) ? io.luaById(values.instance, body) : io.lua(values.instance, body);
+		const result = /^\d+$/.test(values.instance) ? io.luaById(values.instance, body) : io.lua(values.instance, body);
 		if (result?.success !== true) throw new Error(result?.error || "Lua observation unavailable");
 		return result;
 	};
@@ -149,6 +150,8 @@ async function main() {
 		const built = run(buildLua(fixture));
 		console.log(`built ${built.entities} entities on ${built.tiles} new foundation tiles at tick ${built.tick}`);
 		await sleep(2000);
+	} else if (values.yes) {
+		console.log("the strip area already holds entities; nothing built");
 	}
 	const read = run(readLua(fixture));
 	console.log(JSON.stringify(read.anchors, null, 1));

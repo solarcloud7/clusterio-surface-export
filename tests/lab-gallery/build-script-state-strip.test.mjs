@@ -32,6 +32,8 @@ test("the build chunk places each anchor once and applies its role", () => {
 	assert.equal(count(") wire(e) end"), Object.values(ROLES).filter(role => role.circuit).length);
 	assert.equal(count("e.insert("), 1);
 	assert.ok(lua.includes("REFUSED: the strip area already holds entities"));
+	assert.ok(lua.includes("display_panel_text=\"LAW: \\n" + strip.testCard.law.replace(/"/g, "\\\"") + "\\n\\nACTION: \\n"),
+		"the card keeps its line breaks as escapes");
 	for (const anchor of strip.anchors) assert.ok(readLua(strip).includes(`out['${anchor.name}']`), anchor.name);
 });
 
