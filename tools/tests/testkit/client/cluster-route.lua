@@ -40,6 +40,7 @@ script.on_init(function()
 	local force = game.forces.player
 	force.research_all_technologies()
 	force.technologies["planet-discovery-aquilo"].researched = false
+	force.unlock_space_location(HUB)
 	assert(Policy.apply{version = 2, epoch = run.id,
 		planets = {"nauvis"}, instanceName = "Delta"}.success)
 	storage.surface_export_config = {gateways = {[HUB] = {targets = {
