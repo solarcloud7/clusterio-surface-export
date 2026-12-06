@@ -81,15 +81,16 @@ if [ -e "$final" ]; then
 fi
 rm -rf /cache/.incoming-*
 mkdir -p "$work/tree"
-code=$(curl -sS -L --connect-timeout 30 -o "$work/headless.tar.xz" -w '%{http_code}' "$FACTORIO_URL") || {
+code=$(curl -sS -L --connect-timeout 30 -D "$work/headers" -o "$work/headless.tar.xz" -w '%{http_code}' "$FACTORIO_URL") || {
 	rc=$?
 	rm -rf "$work"
 	echo "curl exit $rc"
 	exit 5
 }
 if [ "$code" != "200" ]; then
+	wait_hint=$(sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*//p' "$work/headers" | tail -n 1 | tr -d '\r')
 	rm -rf "$work"
-	echo "HTTP $code"
+	echo "HTTP $code, Retry-After: ${wait_hint:-not sent}"
 	exit 3
 fi
 tar -xf "$work/headless.tar.xz" -C "$work/tree" --strip-components 1 --no-same-owner || {
