@@ -1,4 +1,4 @@
-// requires: the config-attrs fixture context (a clone of lab-transfer-fixture-v1 on the source host)
+// requires: the config-attrs fixture context (a clone of test-v3 on the source host)
 // produces: on the clone, a pump with a fluid filter holding 100 of that fluid, the hub with "read empty slots" and a
 //           quality item signal, and a steel chest with "read empty slots" and its signal cleared; a verdict per
 //           setting from plain Lua reads on the source before the export and on the destination after the transfer

@@ -158,7 +158,7 @@ function plainSurfaceSweepLua({ dryRun }) {
 	return literals.join("")
 		.replace("<<DELETE>>", deleteStatement)
 		.replace("$prefixLua", "'lab-scratch-','other-'")
-		.replace("$protectedLua", "['lab-transfer-fixture-v1']=true");
+		.replace("$protectedLua", "['test-v3']=true");
 }
 
 test("the selftest's scratch-surface prefix is one the sweeper actually sweeps", () => {

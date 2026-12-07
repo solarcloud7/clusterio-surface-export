@@ -7,7 +7,7 @@ import { checked, currentLua, identity, listPlatforms, quote, transferPlatform, 
 import { cleanupProbe } from "../../../tools/surface-export/transfer-probe.mjs";
 import { cloneStatusLua, waitForFixtureClone } from "../../lab-gallery/clone-fixture.mjs";
 
-export async function runFixtureTransfer({ cloneName, cases, fixture = "lab-transfer-fixture-v1", source = 1, target = 2 }, io) {
+export async function runFixtureTransfer({ cloneName, cases, fixture = "test-v3", source = 1, target = 2 }, io) {
 	assert.ok(cases.length > 0, "No fixture cases selected");
 	quote(cloneName);
 	const problems = [];

@@ -1,4 +1,4 @@
-// requires: configured test cluster with lab-transfer-fixture-v1
+// requires: configured test cluster with test-v3
 // produces: independent entity configuration assertions across one transfer
 // does not: replace cargo or failure-path fixtures
 import { runFixture } from "../lib/run-fixture.mjs";

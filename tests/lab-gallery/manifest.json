@@ -19,11 +19,11 @@
 		"source": {
 			"role": "source",
 			"name": "lab-gallery-source-of-truth",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-06-turrets-on.zip",
-			"sha256": "935ACE30F8F5959D91CBA818E1C4B307799E91635ADF11023ED2B4C5D40BD04F",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip",
+			"sha256": "816BF76B2F8F7BD0B5A15E62277FCCBD23DF98EA431A863E08C163C45A23C074",
 			"expectedCensus": {
-				"totalEntities": 2307,
-				"totalGeneratedChunks": 7241,
+				"totalEntities": 16701,
+				"totalGeneratedChunks": 7470,
 				"surfaces": [
 					{
 						"name": "nauvis"
@@ -36,6 +36,9 @@
 					},
 					{
 						"name": "platform-3"
+					},
+					{
+						"name": "platform-5"
 					}
 				]
 			},
@@ -52,7 +55,7 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Re-banked 2026-12-06 at Factorio 2.1.25 from lab-gallery-snapshot-2026-12-06-script-state-strip.zip (kept unpinned), with the 192 script-disabled turrets on lab-transfer-fixture-v1 enabled and nothing else changed, on an instance with surface_export.load_plugin false. That save in turn came from lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip with the script-state-parity strip added. Census measured on the re-banked save: 2307 entities, 7241 chunks."
+			"note": "Re-banked 2026-12-07 at Factorio 2.1.25 from the development Dev One save (sha256 340FE26942FB8364AC2B46F84D21994BEF6A5E62A62FAA04A5F0650CA989F256), loaded on an instance with surface_export.load_plugin false. That save carries the owner's test-v3 (platform-2) and The COMMON man 2.5 (platform-5) and no longer holds lab-transfer-fixture-v1. Before saving, the script-state-parity strip was placed with the builder removed in #483, the panel-hand-test platform and the surfexp_passenger_hold, gleba and fulgora surfaces were deleted, and the plugin storage keys absent from lab-gallery-snapshot-2026-12-06-turrets-on.zip (kept unpinned) were removed, including the recovery journal identity. Census measured on the re-banked save: 16701 entities, 7470 chunks. The owner's offline player (god controller) is on platform-1 (lab-omnibus-state-v1) at (104.078125, 55.1640625), as in lab-gallery-snapshot-2026-12-06-turrets-on.zip, not on test-v3."
 		},
 		"destination": {
 			"role": "destination",
@@ -934,14 +937,14 @@
 		{
 			"id": "transfer-workhorse",
 			"padKind": "platform",
-			"revision": 2,
+			"revision": 3,
 			"labId": "gate-drift-lab",
-			"name": "1359-entity transfer workhorse",
-			"purpose": "Provide the large live-drift transfer workhorse whose structure is fixed but whose machine item counts drift by design.",
+			"name": "504-entity transfer ship",
+			"purpose": "Provide the fast transfer ship whose structure is fixed but whose machine item counts drift by design.",
 			"category": "drift-benchmark",
 			"owningRunner": "tests/integration/gallery-suite/run-tests.mjs",
 			"saveRole": "source",
-			"platformName": "lab-transfer-fixture-v1",
+			"platformName": "test-v3",
 			"engineVersion": "2.1.25",
 			"mods": {
 				"base": "2.1.25",
@@ -956,11 +959,11 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Structure-only fingerprint. Machines are live: measured iron-plate drifted 1688 -> 1680 over hours. Even the raw entity count is NOT stable (measured 2026-07-27: a spilled item-on-ground and asteroid-explosion effects flipped the raw count 1359 to 1360 between runs; platform pause stops travel, not machines) - so the pin is the STRUCTURE count, excluding transient debris classes.",
-			"invariant": "The platform carries exactly 1358 structural entities (transient debris - spills, explosion effects - excluded); its machines are deliberately LIVE so item counts AND raw entity count drift over time and must never be fingerprinted.",
+			"note": "Structure-only fingerprint, measured 2026-12-07 on lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip at ticks 63290417 and 63293310: 504 entities on the platform surface (one of them a programmable-speaker entity-ghost) and none of the transient classes the stable meter excludes. The platform is paused, but its collectors, crushers, furnaces and assemblers keep working, so item counts drift between loads of the same save (firearm-magazine 1336 -> 1436 and iron-plate 12 -> 220 between the Dev One copy and the banked save).",
+			"invariant": "The platform carries exactly 504 stable entities (transient debris - spills, explosion effects - excluded); its machines are deliberately LIVE so item counts drift over time and must never be fingerprinted.",
 			"independentOracleRequired": true,
 			"fingerprint": {
-				"entities": 1358
+				"entities": 504
 			},
 			"lifecycle": {
 				"version": 1,
@@ -973,7 +976,7 @@
 						},
 						"read": "surface_entity_count_stable",
 						"op": "eq",
-						"expected": 1358
+						"expected": 504
 					},
 					{
 						"check": "report_field",
@@ -982,8 +985,63 @@
 						"expected": true
 					},
 					{
-						"check": "census_pass",
-						"minEntities": 1000
+						"check": "census_pass"
+					}
+				]
+			}
+		},
+		{
+			"id": "transfer-large-ship",
+			"padKind": "platform",
+			"revision": 1,
+			"labId": "gate-drift-lab",
+			"name": "15250-entity large transfer ship",
+			"purpose": "Provide the large transfer ship whose structure is fixed but whose machine item counts drift by design.",
+			"category": "drift-benchmark",
+			"owningRunner": "tests/integration/gallery-suite/run-tests.mjs",
+			"saveRole": "source",
+			"platformName": "The COMMON man 2.5",
+			"engineVersion": "2.1.25",
+			"mods": {
+				"base": "2.1.25",
+				"elevated-rails": "2.1.25",
+				"FluidMustFlow": "1.5.1",
+				"PlanetsLib": "2.5.4",
+				"quality": "2.1.25",
+				"recycler": "2.1.25",
+				"SpidertronEnhancements": "1.11.0",
+				"space-age": "2.1.25",
+				"SpidertronPatrols": "2.7.1",
+				"surfexp_gateways": "0.8.3",
+				"maraxsis": "1.42.1"
+			},
+			"note": "Structure-only fingerprint, measured 2026-12-07 on lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip at ticks 63290417 and 63293310: 15250 entities on the platform surface and none of the transient classes the stable meter excludes. The platform is paused, but its collectors, crushers and assemblers keep working, so item counts drift between loads of the same save (repair-pack 2013 -> 2085 and iron-ore 3256 -> 3036 between those two reads). Only the board reads this fixture; the gallery suite transfers lab-omnibus-state-v1, not this platform.",
+			"invariant": "The platform carries exactly 15250 stable entities (transient debris - spills, explosion effects - excluded); its machines are deliberately LIVE so item counts drift over time and must never be fingerprinted.",
+			"independentOracleRequired": true,
+			"fingerprint": {
+				"entities": 15250
+			},
+			"lifecycle": {
+				"version": 1,
+				"act": "transfer",
+				"verify": [
+					{
+						"check": "physical_read",
+						"locator": {
+							"self": true
+						},
+						"read": "surface_entity_count_stable",
+						"op": "eq",
+						"expected": 15250
+					},
+					{
+						"check": "report_field",
+						"path": "validation_success",
+						"op": "eq",
+						"expected": true
+					},
+					{
+						"check": "census_pass"
 					}
 				]
 			}

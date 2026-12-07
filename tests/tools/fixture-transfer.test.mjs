@@ -9,7 +9,7 @@ const platform = (index, uid, name = "fixture-test") => ({ platform_index: index
 	surface_index: index + 100, platform_name: name, force_name: "player" });
 
 function rig(fault) {
-	const original = platform(21, "original", "lab-transfer-fixture-v1"), clone = platform(22, "clone");
+	const original = platform(21, "original", "test-v3"), clone = platform(22, "clone");
 	const destination = platform(33, "arrived");
 	let cloned = false, started = false, removed = false;
 	const calls = [], stages = [];

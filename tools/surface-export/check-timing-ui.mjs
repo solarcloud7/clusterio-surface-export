@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// requires: this checkout's workflow lock, the running development cluster whose controller at http://localhost:8080 serves this checkout's built web bundle, Docker for the controller token, Playwright with Chromium (when Chromium is not installed the script exits 77 as a skip), and the lab-transfer-fixture-v1 platform on host 1
+// requires: this checkout's workflow lock, the running development cluster whose controller at http://localhost:8080 serves this checkout's built web bundle, Docker for the controller token, Playwright with Chromium (when Chromium is not installed the script exits 77 as a skip), and the test-v3 platform on host 1
 // produces: PASS once the logs tab's timing preview scenarios and the gateway view render as asserted with no browser errors, and ci-artifacts/timing/profile-waterfalls.png relative to the current directory
 // does not: start transfers or change game state, or check the timing of real transfers (it reads the built-in preview scenarios)
 // Browser assertions against the deployed bundle, using the same detail renderer as live logs.
@@ -48,7 +48,7 @@ try {
 	assert.ok(text.includes("legacy recording"));
 	assert.ok(!text.includes("<1 tick") && !text.includes("Not tick-attributed"));
 	await page.goto("http://localhost:8080/surface-export?tab=gateways", { waitUntil: "domcontentloaded" });
-	await showGatewayPlatform(page, developmentCluster.instanceName(1), "lab-transfer-fixture-v1");
+	await showGatewayPlatform(page, developmentCluster.instanceName(1), "test-v3");
 	assert.deepEqual(errors, []);
 	console.log("PASS: separate local clocks, recorded profiler values, tick-only geometry exclusion, honest historical display; no browser errors");
 } finally { await browser.close(); }
