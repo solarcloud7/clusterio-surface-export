@@ -112,6 +112,7 @@ local function scenario(options)
     cache["import_phases/entity_state_restoration"] = {restore_all = function() mark("state") end}
     cache["import_phases/active_state_restoration"] = {
         service_pending_mining_progress = noop,
+        service_pending_furnace_progress = noop,
         restore_held_items_only = function() mark("held_items") end,
         restore = function(_, map) mark("activate"); map[1].disabled_by_script = false end,
     }

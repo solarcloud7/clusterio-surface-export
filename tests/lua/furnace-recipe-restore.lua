@@ -180,4 +180,81 @@ test("a machine without a recipe and without circuit control is not given a reci
   assert(logged("28 of 28 ice from its dump slots fit no slot of the machine; left behind as surplus and not counted"))
 end)
 
-print(string.format("%d recipe and dump slot restore tests passed", passed))
+package.preload["modules/surface_export/utils/game-utils"] = function() return { ACTIVATABLE_ENTITY_TYPES = {} } end
+package.preload["modules/surface_export/core/deserializer"] = function() return Deserializer end
+local Active = dofile(root .. "import_phases/active_state_restoration.lua")
+prototypes.recipe = { ["iron-plate"] = { ingredients = { { type = "item", name = "iron-ore", amount = 1 } } } }
+
+local function smelter(input_item, input_count)
+  local f = { valid = true, type = "furnace", name = "electric-furnace", position = { x = 3.5, y = 7.5 },
+    surface = { name = "platform-1" }, active = false, crafting_progress = 0, input = { [input_item] = input_count } }
+  f.get_inventory = function()
+    return {
+      insert = function(stack)
+        for name in pairs(f.input) do if name ~= stack.name then return 0 end end
+        f.input[stack.name] = (f.input[stack.name] or 0) + stack.count
+        return stack.count
+      end,
+      remove = function(stack) f.input[stack.name] = f.input[stack.name] - stack.count return stack.count end,
+    }
+  end
+  f.is_crafting = function() return f.started ~= nil end
+  f.get_recipe = function() if f.started then return { name = f.started }, { name = "normal" } end end
+  return f
+end
+local function smelting(progress)
+  return { entity_id = 1, name = "electric-furnace", type = "furnace",
+    specific_data = { recipe = "iron-plate", crafting_progress = progress } }
+end
+
+test("a furnace that was mid-craft gets that craft's ingredients back, and its progress once it has started", function()
+  storage, game = {}, { tick = 100 }
+  local f = smelter("iron-ore", 5)
+  Active.restore({ smelting(0.75) }, { [1] = f }, {})
+  assert(f.input["iron-ore"] == 6, "the ore of the craft in progress was not given back")
+  assert(logged("Furnaces in the middle of a craft: 1 given back that craft's ingredients (1 items)"))
+  game.tick = 500
+  Active.service_pending_furnace_progress()
+  assert(#storage.pending_furnace_progress == 1 and f.crafting_progress == 0, "a held furnace must keep waiting")
+  f.active, f.started, f.crafting_progress = true, "iron-plate", 0.01
+  game.tick = 501
+  Active.service_pending_furnace_progress()
+  assert(f.crafting_progress == 0.75 and storage.pending_furnace_progress == nil)
+  assert(logged("Saved crafting progress written to 1 furnace(s)"))
+end)
+
+test("a furnace whose input does not take the ingredients back gets no progress, and the loss is logged", function()
+  storage, game = {}, { tick = 100 }
+  local f = smelter("copper-ore", 3)
+  Active.restore({ smelting(0.75) }, { [1] = f }, {})
+  assert(f.input["copper-ore"] == 3 and f.input["iron-ore"] == nil and storage.pending_furnace_progress == nil)
+  assert(logged("electric-furnace at (3.5, 7.5): the 1 iron-ore of its craft in progress did not go back into its input"))
+  assert(not logged("Furnaces in the middle of a craft"))
+end)
+
+test("a furnace that never starts its craft keeps the ingredients and drops the progress; progress is never lowered", function()
+  storage, game = {}, { tick = 100 }
+  local idle = smelter("iron-ore", 5)
+  idle.active = true
+  Active.restore({ smelting(0.75) }, { [1] = idle }, {})
+  game.tick = 401
+  Active.service_pending_furnace_progress()
+  assert(idle.crafting_progress == 0 and idle.input["iron-ore"] == 6 and storage.pending_furnace_progress == nil)
+  assert(logged("did not start iron-plate within 300 ticks"))
+
+  storage, game = {}, { tick = 100 }
+  local ahead = smelter("iron-ore", 5)
+  Active.restore({ smelting(0.1) }, { [1] = ahead }, {})
+  ahead.active, ahead.started, ahead.crafting_progress = true, "iron-plate", 0.3
+  Active.service_pending_furnace_progress()
+  assert(ahead.crafting_progress == 0.3 and storage.pending_furnace_progress == nil)
+end)
+
+test("a furnace that arrives switched off gets the ingredients back and waits for no progress", function()
+  storage, game = {}, { tick = 100 }
+  local f = smelter("iron-ore", 5)
+  Active.restore({ smelting(0.75) }, { [1] = f }, { [1] = false })
+  assert(f.input["iron-ore"] == 6 and storage.pending_furnace_progress == nil)
+end)
+
+print(string.format("%d recipe, dump slot and furnace progress restore tests passed", passed))

@@ -6,6 +6,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- A furnace in the middle of a craft no longer loses that craft in a transfer. Before, the ore it was
+  working on was gone on arrival and the furnace started from nothing. Now the ingredients of that craft
+  are put back into the furnace when the platform is switched on, and the furnace gets the progress it
+  had as soon as it has started. If its input holds something else or is full, the ingredients cannot go
+  back; the import log then names the furnace and what was lost.
 - Items in a machine's dump slots no longer fail a transfer. A machine whose recipe is set by a circuit
   moves what it holds into its dump slots when the circuit takes the recipe away, and the game lets no
   script put items back there. On arrival they now go into the machine's recipe slots, with a recipe set

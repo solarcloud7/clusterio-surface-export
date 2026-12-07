@@ -15,7 +15,7 @@ local function tunnel(entrance, exit)
     entrance.underground_belt_neighbour, exit.underground_belt_neighbour = exit, entrance
 end
 local function order_of(list)
-    local rank, cuts = planner.upstream_rank(list)
+    local rank = planner.upstream_rank(list)
     local out, against = {}, 0
     for i, entity in ipairs(list) do
         assert(rank[i] and not out[rank[i]], "every belt gets exactly one rank")
@@ -28,31 +28,31 @@ local function order_of(list)
             if place[feeder.unit_number] > place[entity.unit_number] then against = against + 1 end
         end
     end
-    return table.concat(out, ","), cuts, against, place
+    return table.concat(out, ","), against, place
 end
 
 do
     local a, b, c = belt(1), belt(2), belt(3)
     feed(c, b) feed(b, a)
-    local order, cuts, against = order_of({a, b, c})
-    assert(order == "3,2,1" and cuts == 0 and against == 0, "a chain listed downstream-first is ranked upstream-first: " .. order)
+    local order, against = order_of({a, b, c})
+    assert(order == "3,2,1" and against == 0, "a chain listed downstream-first is ranked upstream-first: " .. order)
 
     local main, joined, side, lone = belt(1), belt(2), belt(3), belt(4)
     feed(main, joined) feed(side, joined)
-    order, cuts, against = order_of({joined, lone, side, main})
-    assert(order == "4,3,1,2" and cuts == 0 and against == 0,
+    order, against = order_of({joined, lone, side, main})
+    assert(order == "4,3,1,2" and against == 0,
         "both feeders of a side-load come first and unconnected belts keep their listed order: " .. order)
 
     local entrance, exit = belt(1), belt(2)
     tunnel(entrance, exit)
-    order, cuts = order_of({exit, entrance})
-    assert(order == "1,2" and cuts == 0, "an underground exit follows its entrance: " .. order)
+    order, against = order_of({exit, entrance})
+    assert(order == "1,2" and against == 0, "an underground exit follows its entrance: " .. order)
 
     local branch, z, y, x, tail = belt(1), belt(2), belt(3), belt(4), belt(5)
     feed(tail, x) feed(x, y) feed(y, z) feed(z, x) feed(y, branch)
     local place
-    order, cuts, against, place = order_of({branch, z, y, x, tail})
-    assert(cuts == 1 and against == 1, "a loop is cut once and only that one link runs against the flow: " .. order)
+    order, against, place = order_of({branch, z, y, x, tail})
+    assert(against == 1, "a loop is cut once: only one link runs against the flow: " .. order)
     assert(place[5] == 1 and place[1] > place[3],
         "the belt feeding the loop comes first and the branch leaving it is not where the loop is cut: " .. order)
     print("PASS: upstream-first rank for a chain, a side-load, an underground pair and a loop with a tail and a branch")

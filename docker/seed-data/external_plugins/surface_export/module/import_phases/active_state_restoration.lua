@@ -4,6 +4,7 @@ local Deserializer = require("modules/surface_export/core/deserializer")
 local ActiveStateRestoration = {}
 
 ActiveStateRestoration.MINING_PROGRESS_BUDGET_TICKS = 300
+ActiveStateRestoration.FURNACE_PROGRESS_BUDGET_TICKS = 300
 
 local ACTIVATABLE_ENTITY_TYPES = GameUtils.ACTIVATABLE_ENTITY_TYPES
 
@@ -123,6 +124,89 @@ function ActiveStateRestoration.service_pending_mining_progress()
     storage.pending_mining_progress = (#keep > 0) and keep or nil
 end
 
+-- A furnace in the middle of a craft has already used up that craft's ingredients, so they are in no
+-- inventory and do not travel. The game takes a crafting progress only from a furnace that has started
+-- the craft itself (2.1.25: set_recipe fails on a furnace, and a progress written before the craft
+-- starts is ignored). So the ingredients of that one craft go back into the furnace's input here, after
+-- validation, and the saved progress is written once the furnace has started that recipe.
+-- Returns the number of items given back, or nil when the input did not take them.
+function ActiveStateRestoration.refund_furnace_craft(entity, sd, was_active)
+    local recipe = prototypes.recipe[sd.recipe]
+    local input = entity.get_inventory(defines.inventory.crafter_input)
+    if not (recipe and input) then return nil end
+    local given = {}
+    for _, ingredient in pairs(recipe.ingredients) do
+        if ingredient.type == "item" then
+            local stack = { name = ingredient.name, count = ingredient.amount, quality = sd.recipe_quality }
+            local ok, inserted = pcall(input.insert, stack)
+            if ok and inserted > 0 then
+                stack.count = inserted
+                given[#given + 1] = stack
+            end
+            if not ok or inserted < ingredient.amount then
+                for _, back in ipairs(given) do input.remove(back) end
+                log(string.format("[Import] %s at (%s, %s): the %d %s of its craft in progress did not go back "
+                    .. "into its input (%s); they are lost and its crafting progress %s is dropped",
+                    entity.name, tostring(entity.position.x), tostring(entity.position.y),
+                    ingredient.amount, ingredient.name,
+                    ok and "it holds something else or is full" or tostring(inserted), tostring(sd.crafting_progress)))
+                return nil
+            end
+        end
+    end
+    local count = 0
+    for _, stack in ipairs(given) do count = count + stack.count end
+    if was_active then
+        storage.pending_furnace_progress = storage.pending_furnace_progress or {}
+        storage.pending_furnace_progress[#storage.pending_furnace_progress + 1] = {
+            entity = entity,
+            recipe = sd.recipe,
+            crafting_progress = sd.crafting_progress,
+            expires_tick = game.tick + ActiveStateRestoration.FURNACE_PROGRESS_BUDGET_TICKS,
+        }
+    end
+    return count
+end
+
+function ActiveStateRestoration.service_pending_furnace_progress()
+    local pending = storage.pending_furnace_progress
+    if not pending or #pending == 0 then return end
+    local budget = ActiveStateRestoration.FURNACE_PROGRESS_BUDGET_TICKS
+    local keep, written = {}, 0
+    for _, rec in ipairs(pending) do
+        local entity = rec.entity
+        if entity and entity.valid then
+            local recipe = entity.is_crafting() and entity.get_recipe() or nil
+            if recipe and recipe.name == rec.recipe then
+                if rec.crafting_progress > entity.crafting_progress then
+                    local ok, err = pcall(function() entity.crafting_progress = rec.crafting_progress end)
+                    if ok then
+                        written = written + 1
+                    else
+                        log(string.format("[Import] crafting progress write failed for '%s': %s",
+                            tostring(entity.name), tostring(err)))
+                    end
+                end
+            elseif entity.active == false then
+                -- Held until the transfer completes: the budget starts when the furnace runs.
+                rec.expires_tick = game.tick + budget
+                keep[#keep + 1] = rec
+            elseif game.tick < rec.expires_tick then
+                keep[#keep + 1] = rec
+            else
+                log(string.format("[Import] '%s' on '%s' did not start %s within %d ticks; its saved crafting "
+                    .. "progress %s is dropped (its ingredients were given back)",
+                    tostring(entity.name), tostring(entity.surface.name), tostring(rec.recipe), budget,
+                    tostring(rec.crafting_progress)))
+            end
+        end
+    end
+    if written > 0 then
+        log(string.format("[Import] Saved crafting progress written to %d furnace(s) that started their craft", written))
+    end
+    storage.pending_furnace_progress = (#keep > 0) and keep or nil
+end
+
 function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states)
     log("[Import] Restoring original active states (final step)...")
     frozen_states = frozen_states or {}
@@ -133,6 +217,7 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
     local held_items_restored = 0
     local held_items_failed = 0
     local deferred_settings = 0
+    local furnaces_refunded, furnace_items = 0, 0
     
     for _, entity_data in ipairs(entities_to_create) do
         local entity = entity_map[entity_data.entity_id]
@@ -198,6 +283,13 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         if sd and sd.mining_progress and entity.type == "mining-drill" then
             ActiveStateRestoration.queue_mining_progress(entity, sd)
         end
+        if sd and sd.recipe and (sd.crafting_progress or 0) > 0 and entity.type == "furnace" then
+            local given = ActiveStateRestoration.refund_furnace_craft(entity, sd, was_active)
+            if given then
+                furnaces_refunded = furnaces_refunded + 1
+                furnace_items = furnace_items + given
+            end
+        end
         
         ::continue::
     end
@@ -210,6 +302,10 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
     end
     if deferred_settings > 0 then
         log(string.format("[Import] Circuit settings written at activation: %d", deferred_settings))
+    end
+    if furnaces_refunded > 0 then
+        log(string.format("[Import] Furnaces in the middle of a craft: %d given back that craft's ingredients "
+            .. "(%d items); each gets its saved progress once it has started", furnaces_refunded, furnace_items))
     end
 
     local segmented_units = 0

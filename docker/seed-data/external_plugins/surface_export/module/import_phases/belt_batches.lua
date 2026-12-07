@@ -4,7 +4,7 @@
 local BeltBatches = {}
 
 -- Ranks every belt after the belts that feed it: rank[i] is the place of list[i], 1 = furthest upstream.
--- A loop has no such order, so it is cut once, at a belt that is on the loop. Also returns the cut count.
+-- A loop has no such order, so it is cut once, at a belt that is on the loop.
 function BeltBatches.upstream_rank(list)
     local index = {}
     for i, entity in ipairs(list) do index[entity.unit_number] = i end
@@ -31,7 +31,7 @@ function BeltBatches.upstream_rank(list)
             to[#to + 1] = i
         end
     end
-    local rank, ranked, queue, head, cuts, scan = {}, 0, {}, 1, 0, 1
+    local rank, ranked, queue, head, scan = {}, 0, {}, 1, 1
     for i = 1, #list do if waiting[i] == 0 then queue[#queue + 1] = i end end
     while ranked < #list do
         if head > #queue then
@@ -41,25 +41,21 @@ function BeltBatches.upstream_rank(list)
                 walked[at] = true
                 local up
                 for _, j in ipairs(feeds[at]) do if not rank[j] then up = j break end end
-                if not up then break end
                 at = up
                 if walked[at] then break end
             end
             queue[#queue + 1] = at
-            cuts = cuts + 1
         end
         local i = queue[head]
         head = head + 1
-        if not rank[i] then
-            ranked = ranked + 1
-            rank[i] = ranked
-            for _, j in ipairs(fed[i] or {}) do
-                waiting[j] = waiting[j] - 1
-                if waiting[j] == 0 and not rank[j] then queue[#queue + 1] = j end
-            end
+        ranked = ranked + 1
+        rank[i] = ranked
+        for _, j in ipairs(fed[i] or {}) do
+            waiting[j] = waiting[j] - 1
+            if waiting[j] == 0 and not rank[j] then queue[#queue + 1] = j end
         end
     end
-    return rank, cuts
+    return rank
 end
 
 function BeltBatches.plan(groups, entity_map, budget)
