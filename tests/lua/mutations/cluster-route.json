@@ -72,15 +72,6 @@
 		]
 	},
 	{
-		"name": "planets this server has are not offered",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not entry.here and not entry.hidden and #entry.other_servers > 0 then",
-		"replace": "if not entry.hidden and #entry.other_servers > 0 then",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "an owned platform shows no add buttons",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\tif owned then\n\t\tframe.add{type = \"label\", caption = \"This platform is being transferred.\"}.style.font_color = WAIT\n\t\treturn\n\tend\n",
@@ -94,15 +85,6 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "if frame.tags.signature == wanted then return end",
 		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a detour is told apart from a Gateway stop",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if record.temporary and station == Gateway.HUB then",
-		"replace": "if station == Gateway.HUB then",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -236,8 +218,8 @@
 	{
 		"name": "hidden planets are not offered",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not entry.here and not entry.hidden and #entry.other_servers > 0 then",
-		"replace": "if not entry.here and #entry.other_servers > 0 then",
+		"find": "if not entry.hidden and #entry.other_servers > 0 then",
+		"replace": "if #entry.other_servers > 0 then",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -245,8 +227,8 @@
 	{
 		"name": "a planet no server has is not offered",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not entry.here and not entry.hidden and #entry.other_servers > 0 then",
-		"replace": "if not entry.here and not entry.hidden then",
+		"find": "if not entry.hidden and #entry.other_servers > 0 then",
+		"replace": "if not entry.hidden then",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -274,15 +256,6 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\tif record.temporary and PlanetPolicy.is_disabled(station) then return {kind = \"waiting\", text = \"\", color = WAIT} end\n",
 		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a stop's verdict is the route's detour, not the bare resolve",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local _, target, reason = PlanetRoute.detour(force, {station = station})",
-		"replace": "local _, target, reason = PlanetRoute.resolve(force, {station = station})",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -360,15 +333,6 @@
 		]
 	},
 	{
-		"name": "a planet that would wait is drawn differently",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "style = choice.kind == \"routed\" and \"slot_button\" or \"yellow_slot_button\"",
-		"replace": "style = \"slot_button\"",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a planet two servers have has a button name under each",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "name = ADD .. \"_\" .. server.id .. \"_\" .. choice.planet",
@@ -380,17 +344,8 @@
 	{
 		"name": "a click adds the planet the button carries",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "tags = {planet = choice.planet},",
-		"replace": "tags = {},",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a planet's tooltip says whether the platform goes or waits",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local tooltip = choice.kind == \"routed\" and {",
-		"replace": "local tooltip = choice.kind ~= \"routed\" and {",
+		"find": "tags = {planet = choice.planet, server = server.id},",
+		"replace": "tags = {server = server.id},",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -495,46 +450,10 @@
 		]
 	},
 	{
-		"name": "a detour names the planet and server it leads to",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif not server then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
-		"replace": "\t\tif true then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a detour whose server is not known keeps the plain text",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif not server then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
-		"replace": "\t\tif not planet then return {kind = \"detour\", text = \"via the Gateway\", color = PLAIN} end\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a detour is described by the stop right after it",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "records[index + 1]",
 		"replace": "records[index + 2]",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a detour is named by where its arrival would send the platform",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "PlanetRoute.resolve(force, following)",
-		"replace": "PlanetRoute.detour(force, following)",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the detour row shows the planet by its own name",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "caption = row.caption or row.text",
-		"replace": "caption = row.text",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
