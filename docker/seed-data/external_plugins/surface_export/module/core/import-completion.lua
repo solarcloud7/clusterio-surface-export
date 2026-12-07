@@ -7,6 +7,7 @@ local BeltRestoration = require("modules/surface_export/import_phases/belt_resto
 local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
 local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
+local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
 local GameUtils = require("modules/surface_export/utils/game-utils")
@@ -490,6 +491,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				.. string.format("%d entities failed to restore", job.failed_entity_losses.entity_count)
 			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
+		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
 		if (job.metrics and job.metrics.belt_anomalies or 0) > 0 then
 			success = false
 			result = result or {}

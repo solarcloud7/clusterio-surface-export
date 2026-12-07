@@ -6,6 +6,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- A transfer fails validation when a belt, underground belt or splitter arrives facing another way than
+  it was exported, and the result names how many and where.
 - An import no longer tries to set a recipe or a crafting progress on a furnace, which the game refuses
   or ignores, so it no longer logs two errors for every furnace. A furnace picks its recipe again from
   its input once it runs.

@@ -20,6 +20,59 @@ local function carries_fluids(entity_data)
   return false
 end
 
+local ORIENTED_BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true }
+local MAX_ORIENTATION_SAMPLES = 5
+
+function EntityCreation.check_belt_orientation(job, entity, entity_data)
+  if not ORIENTED_BELT_TYPES[entity.type] then return end
+  local check = job.belt_orientation
+  if not check then
+    check = { checked = 0, mismatched = 0, samples = {} }
+    job.belt_orientation = check
+  end
+  check.checked = check.checked + 1
+  local recorded_direction = entity_data.direction or defines.direction.north
+  local recorded_type = entity.type == "underground-belt" and entity_data.specific_data
+    and entity_data.specific_data.belt_to_ground_type or nil
+  local arrived_type = recorded_type and entity.belt_to_ground_type or nil
+  if entity.direction == recorded_direction and arrived_type == recorded_type then return end
+  check.mismatched = check.mismatched + 1
+  if #check.samples < MAX_ORIENTATION_SAMPLES then
+    check.samples[#check.samples + 1] = {
+      name = entity.name,
+      position = { x = entity.position.x, y = entity.position.y },
+      recorded_direction = recorded_direction,
+      arrived_direction = entity.direction,
+      recorded_type = recorded_type,
+      arrived_type = arrived_type,
+    }
+  end
+  log(string.format("[Entity Creation] BELT ORIENTATION: %s at (%.1f,%.1f) recorded direction %s %s, arrived direction %s %s",
+    entity.name, entity.position.x, entity.position.y, tostring(recorded_direction), tostring(recorded_type or ""),
+    tostring(entity.direction), tostring(arrived_type or "")))
+end
+
+function EntityCreation.apply_belt_orientation_verdict(job, success, result)
+  local check = job.belt_orientation
+  result.beltOrientationChecked = check and check.checked or 0
+  result.beltOrientationMismatched = check and check.mismatched or 0
+  if not check or check.mismatched == 0 then return success end
+  local parts = {}
+  for _, s in ipairs(check.samples) do
+    parts[#parts + 1] = string.format("%s at (%.1f, %.1f): recorded direction %d%s, arrived direction %d%s",
+      s.name, s.position.x, s.position.y, s.recorded_direction, s.recorded_type and (" " .. s.recorded_type) or "",
+      s.arrived_direction, s.arrived_type and (" " .. s.arrived_type) or "")
+  end
+  if check.mismatched > #parts then parts[#parts + 1] = string.format("%d more", check.mismatched - #parts) end
+  result.success = false
+  result.failedStage = result.failedStage or "belts"
+  result.mismatchDetails = (result.mismatchDetails and (result.mismatchDetails .. "; ") or "")
+    .. string.format("Belt orientation mismatches: %d belt(s) arrived facing another way than recorded: %s",
+      check.mismatched, table.concat(parts, "; "))
+  log("[Import] Verdict REFUSED on belt orientation: " .. tostring(check.mismatched))
+  return false
+end
+
 function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
     local batch_size = get_batch_size()
     local start_index = job.current_index + 1
@@ -87,6 +140,7 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
           end
           if entity and entity.valid then
             batch_created = batch_created + 1
+            EntityCreation.check_belt_orientation(job, entity, entity_data)
             if entity_data.entity_id then
               job.entity_map[entity_data.entity_id] = entity
             end
