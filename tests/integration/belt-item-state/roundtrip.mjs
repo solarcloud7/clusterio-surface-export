@@ -55,7 +55,7 @@ await withWorkflowLock(async()=>{
       assert.ok(!previousConfig[host].test_force_validation_failure,"refuse an already armed rejection hook");
       if(profiled)lua(host,`remote.call('surface_export','configure',{profile_batches=true}) return {ok=true}`);
     }
-    const cloned=lua(1,`local source for _,p in pairs(game.forces.player.platforms) do if p.name=='lab-transfer-fixture-v1' then assert(not source,'ambiguous source');source=p end end assert(source,'source missing');return remote.call('surface_export','clone_platform',source.index,'${name}')`);
+    const cloned=lua(1,`local source for _,p in pairs(game.forces.player.platforms) do if p.name=='test-v3' then assert(not source,'ambiguous source');source=p end end assert(source,'source missing');return remote.call('surface_export','clone_platform',source.index,'${name}')`);
     result.clone=cloned;assert.ok(cloned.job_id,JSON.stringify(cloned));
     await until(()=>getIndex(1),"clone creation");
     await until(()=>preflightState(1).jobs===0,"clone completion");

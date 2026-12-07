@@ -47,7 +47,7 @@ Write-Status "Clone ready: $cloneName" -Type success
 Write-Host ""
 
 $meterLua = @"
-local items={'railgun-ammo','iron-plate','copper-plate','steel-plate','piercing-rounds-magazine','sulfur','iron-gear-wheel','copper-cable','electronic-circuit'}
+local items={'railgun-ammo','iron-plate','copper-plate','steel-plate','piercing-rounds-magazine','sulfur','iron-gear-wheel','copper-cable','electronic-circuit','firearm-magazine','iron-ore'}
 local iset={} for _,n in ipairs(items) do iset[n]=true end
 local p for _,x in pairs(game.forces.player.platforms) do if x.name=='$cloneName' then p=x end end
 if not p then rcon.print('RESULT err=noplatform') return end

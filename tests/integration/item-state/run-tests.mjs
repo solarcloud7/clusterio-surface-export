@@ -1,4 +1,4 @@
-// requires: configured test cluster with lab-transfer-fixture-v1
+// requires: configured test cluster with test-v3
 // produces: independent belt and inventory state assertions across one transfer
 // does not: replace failure-path or rollback fixtures
 import { runFixture } from "../lib/run-fixture.mjs";

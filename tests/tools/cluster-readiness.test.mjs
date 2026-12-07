@@ -32,8 +32,8 @@ function probeReply({ surfaces, platforms, players, tick = 1, iface = true, read
 }
 
 const healthyHost1 = () => probeReply({
-	surfaces: ["nauvis", "platform-1", "platform-2", "platform-3"],
-	platforms: ["lab-transfer-fixture-v1", "lab-omnibus-state-v1", "oneofeach-fixture-v1"],
+	surfaces: ["nauvis", "platform-1", "platform-2", "platform-3", "platform-5"],
+	platforms: ["test-v3", "lab-omnibus-state-v1", "oneofeach-fixture-v1", "The COMMON man 2.5"],
 	players: ["solarcloud7"],
 	tick: 32220740,
 });
@@ -65,7 +65,7 @@ test("the expectation set is grounded in the gallery manifest and is not empty",
 	assert.equal(source.role, "source");
 	assert.equal(destination.role, "destination");
 	assert.deepEqual(source.requiredPlatforms,
-		["lab-omnibus-state-v1", "lab-transfer-fixture-v1", "oneofeach-fixture-v1"]);
+		["The COMMON man 2.5", "lab-omnibus-state-v1", "oneofeach-fixture-v1", "test-v3"]);
 	assert.ok(source.requiredSurfaces.includes("platform-1"));
 	assert.ok(destination.requiredSurfaces.includes("lab-gallery-index-v2"),
 		"the destination golden's discriminating surface must stay in the manifest, or the incident is undetectable");
@@ -135,7 +135,7 @@ test("host-2 with only an empty roster fails only the roster check", () => {
 test("host-1 missing a fixture platform fails only the fixture-platform check", () => {
 	const decision = evaluateReadiness(expectations, {
 		[HOST1]: probeReply({
-			surfaces: ["nauvis", "platform-1", "platform-2", "platform-3"],
+			surfaces: ["nauvis", "platform-1", "platform-2", "platform-3", "platform-5"],
 			platforms: ["lab-omnibus-state-v1"],
 			players: ["solarcloud7"],
 		}),
@@ -143,14 +143,14 @@ test("host-1 missing a fixture platform fails only the fixture-platform check", 
 	});
 	assert.deepEqual(failuresOf(decision), [`${HOST1}/${CHECK_PLATFORMS}`]);
 	const platforms = decision.results.find(r => r.checkId === CHECK_PLATFORMS);
-	assert.match(platforms.detail, /lab-transfer-fixture-v1/);
+	assert.match(platforms.detail, /test-v3/);
 });
 
 test("the banked one-of-each fixture is required by NAME, not by the surface string the engine gave it", () => {
 	const decision = evaluateReadiness(expectations, {
 		[HOST1]: probeReply({
-			surfaces: ["nauvis", "platform-1", "platform-2", "platform-3"],
-			platforms: ["lab-transfer-fixture-v1", "lab-omnibus-state-v1"],
+			surfaces: ["nauvis", "platform-1", "platform-2", "platform-3", "platform-5"],
+			platforms: ["test-v3", "lab-omnibus-state-v1", "The COMMON man 2.5"],
 			players: ["solarcloud7"],
 		}),
 		[HOST2]: healthyHost2(),
@@ -241,8 +241,8 @@ const REFUSAL = "2026-09-28T02:18:42.324Z Source recovery startup refused; platf
 
 test("the measured Dev One state (refused recovery, leaked probe platform) fails only recovery and leftovers", () => {
 	const blocked = probeReply({
-		surfaces: ["nauvis", "platform-1", "platform-2", "platform-3", "platform-4"],
-		platforms: ["lab-transfer-fixture-v1", "lab-omnibus-state-v1", "oneofeach-fixture-v1", "gwpark-probe-mukmetwc"],
+		surfaces: ["nauvis", "platform-1", "platform-2", "platform-3", "platform-4", "platform-5"],
+		platforms: ["test-v3", "lab-omnibus-state-v1", "oneofeach-fixture-v1", "The COMMON man 2.5", "gwpark-probe-mukmetwc"],
 		players: ["solarcloud7"], ready: false,
 	});
 	blocked.recoveryRefusal = REFUSAL;

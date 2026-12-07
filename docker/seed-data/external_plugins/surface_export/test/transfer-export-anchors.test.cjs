@@ -26,7 +26,7 @@ function makeHarness() {
 			get: () => ({
 				exportData: withLineage({ platform: { force: "player" } }),
 				exportMetrics: { instanceAsyncExportMs: 450, instanceAsyncExportTicks: 27 },
-				platformName: "lab-transfer-fixture-v1",
+				platformName: "test-v3",
 				platformIndex: 5,
 				instanceId: 1315067557,
 				size: 113432,
@@ -83,7 +83,7 @@ test("queue handoff preserves measured wait and events under the canonical trans
 test("export_requested / export_returned are logged before transfer_created, backdated to t0 and t0 + requestMs", async () => {
 	const { orch, events } = makeHarness();
 	try {
-		await orch.transferPlatform("1315067557:074_lab-transfer-fixture-v1", 382892492, {
+		await orch.transferPlatform("1315067557:074_test-v3", 382892492, {
 			requestExportAndLockMs: 28126, waitForControllerStoreMs: 1404, controllerExportPrepTotalMs: 29530,
 		}, T0);
 	} catch (error) {
@@ -103,7 +103,7 @@ test("export_requested / export_returned are logged before transfer_created, bac
 test("MUTATION KILL: without requestExportAndLockMs no anchor events are fabricated", async () => {
 	const { orch, events } = makeHarness();
 	try {
-		await orch.transferPlatform("1315067557:075_lab-transfer-fixture-v1", 382892492, null, null);
+		await orch.transferPlatform("1315067557:075_test-v3", 382892492, null, null);
 	} catch (error) {
 		assert.match(String(error && error.message), /stop before import/);
 	}

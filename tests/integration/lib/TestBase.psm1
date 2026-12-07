@@ -2,7 +2,7 @@ $script:DefaultController = "surface-export-controller"
 $script:ControlConfig = "/clusterio/tokens/config-control.json"
 . "$PSScriptRoot/../../../tools/shared/instance-identity.ps1"
 
-$script:TransferFixturePlatform = 'lab-transfer-fixture-v1'
+$script:TransferFixturePlatform = 'test-v3'
 $script:PadGridPlatform         = 'lab-omnibus-state-v1'
 $script:OneOfEachFixturePlatform = 'oneofeach-fixture-v1'
 
@@ -10,7 +10,7 @@ function Get-TransferFixturePlatform { return $script:TransferFixturePlatform }
 
 $script:ProtectedFixtures = @(
 	$script:TransferFixturePlatform, $script:PadGridPlatform, $script:OneOfEachFixturePlatform,
-	'test', 'spikedoom08', 'ptB'
+	'The COMMON man 2.5', 'test', 'spikedoom08', 'ptB'
 )
 
 function Get-ProtectedFixtures {
