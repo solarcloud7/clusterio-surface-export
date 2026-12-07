@@ -76,6 +76,7 @@ export type SurfaceExportPlugin = {
 	getStoredExport(exportId: string): Promise<JsonObject>;
 	exportPlatformForDownload(payload: JsonObject): Promise<JsonObject>;
 	importUploadedExport(payload: import("../messages.js").ImportUploadedExportOptions): Promise<JsonObject>;
+	importBlueprint(payload: import("../messages.js").ImportBlueprintOptions): Promise<JsonObject>;
 	startTransfer(payload: JsonObject): Promise<JsonObject>;
 	loadTransactionLog(transferId: string): Promise<void>;
 	refreshSnapshots?(): Promise<void>;

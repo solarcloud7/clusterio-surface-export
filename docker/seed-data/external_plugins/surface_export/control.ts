@@ -3,13 +3,14 @@ import type { CtlPluginContext } from "@clusterio/ctl";
 import { Command, CommandTree } from "@clusterio/lib";
 import * as messages from "./messages.js";
 import { getErrorMessage } from "./helpers.js";
+import { readPlatformBlueprint } from "./shared/blueprint-import.js";
 
 type ControlLike = {
 	sendTo: <T = unknown>(target: string, message: unknown) => Promise<T>;
 	output: { human: boolean; result: (data: unknown, human?: () => void) => void };
 };
 
-type YargsLike = { positional: (name: string, opts: unknown) => void };
+type YargsLike = { positional: (name: string, opts: unknown) => void; option: (name: string, opts: unknown) => void };
 
 const surfaceExportCommands = new CommandTree({
 	name: "surface-export",
@@ -181,6 +182,32 @@ surfaceExportCommands.add(new Command({
 			throw new Error(response.error || "Import failed");
 		}
 		control.output.result(response, () => console.log(`Import started: "${response.platformName || "Unknown"}" on instance ${response.targetInstanceId}`));
+	},
+}));
+
+surfaceExportCommands.add(new Command({
+	definition: [
+		"import-blueprint <targetInstanceId> <file>",
+		"Build a new, paused space platform on a target instance from a Factorio space-platform blueprint string file and print the build report as JSON",
+		(yargs: YargsLike) => {
+			yargs.positional("targetInstanceId", { describe: "Target instance ID", type: "string" });
+			yargs.positional("file", { describe: "Path to a file holding one blueprint string", type: "string" });
+			yargs.option("name", { describe: "Platform name (default: the blueprint label)", type: "string" });
+			yargs.option("planet", { describe: "Planet the platform is created at (default: nauvis)", type: "string" });
+		},
+	],
+	handler: async function(args: { targetInstanceId: unknown; file: string; name?: string; planet?: string }, control: ControlLike) {
+		const targetInstanceId = parseInstanceId(args.targetInstanceId, "targetInstanceId");
+		const blueprintString = fs.readFileSync(args.file, "utf8").trim();
+		await readPlatformBlueprint(blueprintString);
+		const response = await control.sendTo("controller", new messages.ImportBlueprintRequest({
+			targetInstanceId,
+			blueprintString,
+			platformName: args.name || null,
+			targetPlanet: args.planet || null,
+		})) as ReturnType<typeof messages.ImportBlueprintRequest.Response.fromJSON>;
+		control.output.result(response, () => console.log(JSON.stringify(response, null, 2)));
+		if (!response.success) throw new Error(`${response.failedStep ? `${response.failedStep}: ` : ""}${response.error || "Blueprint import failed"}`);
 	},
 }));
 
