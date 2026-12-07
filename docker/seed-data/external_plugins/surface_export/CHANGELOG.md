@@ -13,6 +13,10 @@ sees; internal refactors are omitted. Pull request numbers refer to
   its input once it runs.
 - Paired underground belts keep their direction through a transfer. Before, a pair could arrive
   reversed, entrance and exit swapped, when another underground belt of the same tier faced it within reach.
+- The dashboard's Import dialog also accepts a file holding a Factorio space-platform blueprint
+  string, and `clusterioctl surface-export import-blueprint` does the same from the command line.
+  The game builds a new, paused platform from the blueprint on the chosen instance and reports
+  what it built against what the blueprint holds; blueprint books and planners are refused.
 - A transferred or imported platform keeps every circuit setting of its entities. Before, only a
   fixed list was carried. "Set filters" on inserters and asteroid collectors, "set recipe", "read
   working" and "recipe finished" on machines, the belt read mode, the hub's speed and damage

@@ -37,19 +37,49 @@ local function label(planet)
 	return proto and proto.localised_name or planet
 end
 
-function PlanetRoute.resolve(force, record)
+function PlanetRoute.pick(platform, planet, server_id)
+	local uid = platform_identity(platform)
+	if not uid then return false end
+	storage.surface_export_route_picks = storage.surface_export_route_picks or {}
+	local key = platform.force.name .. ":" .. platform.index
+	local entry = storage.surface_export_route_picks[key]
+	if not entry or entry.platform_uid ~= uid then entry = {platform_uid = uid, servers = {}} end
+	entry.servers[planet] = tostring(server_id)
+	storage.surface_export_route_picks[key] = entry
+	return true
+end
+
+function PlanetRoute.picked(platform, planet)
+	local entry = (storage.surface_export_route_picks or {})[platform.force.name .. ":" .. platform.index]
+	if not entry or entry.platform_uid ~= platform_identity(platform) then return nil end
+	return entry.servers[planet]
+end
+
+function PlanetRoute.resolve(force, record, platform)
 	local planet = type(record) == "table" and not record.temporary and record.station
-	if not (planet and game.planets[planet] and PlanetPolicy.is_disabled(planet)) then return nil end
+	if not (planet and game.planets[planet]) then return nil end
+	local picked = platform and PlanetRoute.picked(platform, planet)
+	if not (picked or PlanetPolicy.is_disabled(planet)) then return nil end
 	local owners = PlanetRoute.owners(planet)
+	if picked then
+		local chosen = nil
+		for _, owner in ipairs(owners) do
+			if tostring(owner.instanceId) == picked then chosen = owner end
+		end
+		if not chosen then return planet, nil, "the server chosen for this stop is not linked" end
+		owners = {chosen}
+	end
 	if #owners == 0 then return planet, nil, missing_reason(planet) end
 	if #owners > 1 then return planet, nil, "more than one server has this planet; stop at the Gateway and choose one" end
-	if not PlanetPolicy.available_elsewhere(force, planet) then return planet, nil, "it is not researched" end
+	local researched = PlanetPolicy.available_elsewhere(force, planet)
+	if not PlanetPolicy.is_disabled(planet) then researched = force.is_space_location_unlocked(planet) end
+	if not researched then return planet, nil, "it is not researched" end
 	if not owners[1].online then return planet, nil, tostring(owners[1].instanceName) .. " is offline" end
 	return planet, owners[1]
 end
 
-function PlanetRoute.detour(force, record)
-	local planet, target, reason = PlanetRoute.resolve(force, record)
+function PlanetRoute.detour(force, record, platform)
+	local planet, target, reason = PlanetRoute.resolve(force, record, platform)
 	if not planet then
 		local here = type(record) == "table" and not record.temporary and record.station
 		if not (here and game.planets[here]) or force.is_space_location_unlocked(here) then return nil end
@@ -68,7 +98,7 @@ function PlanetRoute.on_no_path(platform)
 	local schedule = platform.get_schedule()
 	if not schedule then return false end
 	local record, index = PlatformSchedule.current_record(schedule)
-	local planet, target, reason = PlanetRoute.detour(platform.force, record)
+	local planet, target, reason = PlanetRoute.detour(platform.force, record, platform)
 	if not planet then return false end
 	if not target then
 		unreachable(platform, planet, reason)
@@ -88,8 +118,11 @@ function PlanetRoute.reached_gateway(platform)
 	local schedule = platform.get_schedule()
 	if not schedule then return nil end
 	local record, index = PlatformSchedule.current_record(schedule)
-	if not (record and record.temporary and record.station == Gateway.HUB) then return nil end
-	return schedule.get_record{schedule_index = index + 1}
+	if not (record and record.station == Gateway.HUB) then return nil end
+	local following = schedule.get_record{schedule_index = index + 1}
+	if record.temporary then return following end
+	local planet = following and not following.temporary and following.station
+	return planet and PlanetRoute.picked(platform, planet) and following or nil
 end
 
 function PlanetRoute.on_arrival(platform, start_transfer)
@@ -97,7 +130,7 @@ function PlanetRoute.on_arrival(platform, start_transfer)
 	if not next_record then return false end
 	if SurfaceLock.owned_by_transfer(platform) then return false end
 	PlanetRoute.forget_transfer(platform)
-	local planet, target, reason = PlanetRoute.resolve(platform.force, next_record)
+	local planet, target, reason = PlanetRoute.resolve(platform.force, next_record, platform)
 	if not planet then return false end
 	platform.paused = true
 	if not target then
@@ -126,7 +159,7 @@ function PlanetRoute.recheck()
 			elseif platform.state == defines.space_platform_state.no_path then
 				PlanetRoute.on_no_path(platform)
 			elseif held and game.planets[held] then
-				local _, target = PlanetRoute.resolve(force, {station = held})
+				local _, target = PlanetRoute.resolve(force, {station = held}, platform)
 				if target then platform.paused = false end
 			end
 		end
