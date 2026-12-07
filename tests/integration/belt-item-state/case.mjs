@@ -87,7 +87,7 @@ export function createCase(context) {
 		},
 		{
 			key: "ammo",
-			item: "firearm-magazine",
+			item: "piercing-rounds-magazine",
 			write: "st.ammo = 3",
 			read: 'string.format("%.4f", st.ammo)',
 			expect: "3.0000",
