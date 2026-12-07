@@ -460,6 +460,18 @@ function ImportCompletion.run_phase2(job, batch_size)
 			end
 		end
 
+		-- Dump slot leftovers that no slot of their machine took are surplus (owner decision): the restore
+		-- logged and recorded each one, and they are not expected to arrive.
+		local dump_items = job.inventory_overflow_losses and job.inventory_overflow_losses.dump_items
+		for key, count in pairs(dump_items or {}) do
+			local expected = cargo_expectations.item_counts[key]
+			if expected then
+				cargo_expectations.item_counts[key] = math.max(expected - count, 0)
+			end
+			log(string.format("[Import] %d %s left out of the expected totals: dump slot leftovers no slot would take",
+				count, key))
+		end
+
 		Timing.stop(job.job_id, "verification_preparation")
 		Timing.start(job.job_id, "exact_verification")
 		PhaseProfiler.start(job.job_id, "validation")

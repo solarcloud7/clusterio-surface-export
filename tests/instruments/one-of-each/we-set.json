@@ -1040,13 +1040,13 @@
 			},
 			{
 				"file": "core/deserializer.lua",
-				"line": 1361,
+				"line": 1495,
 				"property": "infinity_container_filters",
 				"gates": 1
 			},
 			{
 				"file": "core/deserializer.lua",
-				"line": 1377,
+				"line": 1511,
 				"property": "remove_unfiltered_items",
 				"gates": 1
 			}
@@ -1055,7 +1055,7 @@
 			{
 				"file": "core/deserializer.lua",
 				"function": "Deserializer.restore_inventories",
-				"line": 715
+				"line": 841
 			},
 			{
 				"file": "import_phases/active_state_restoration.lua",
@@ -1268,6 +1268,7 @@
 				"sites": [
 					"core/deserializer.lua:Deserializer.restore_control_behavior",
 					"core/deserializer.lua:Deserializer.restore_deferred_control_behavior",
+					"core/deserializer.lua:restore_dump_items",
 					"import_phases/latch_rearm.lua:LatchRearm.schedule"
 				]
 			},

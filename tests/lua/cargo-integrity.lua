@@ -131,6 +131,8 @@ end
 run('unadjusted item shortage rejects',{['iron-plate']=10},nil,nil,nil,nil,false)
 run('failed entity loss rejected',{['iron-plate']=10},nil,{entity_count=1,items={['iron-plate']=5},total_items=5},nil,nil,false)
 run('inventory overflow rejected',{['iron-plate']=10},nil,nil,{items={['iron-plate']=5},total=5},nil,false)
+run('dump slot surplus is left out of the expected totals',{['iron-plate']=10},nil,nil,{items={['iron-plate']=5},total=5,dump_items={['iron-plate']=5},entities={}},nil,true)
+run('dump slot surplus does not cover another shortage',{['iron-plate']=12},nil,nil,{items={['iron-plate']=5},total=5,dump_items={['iron-plate']=5},entities={}},nil,false)
 run('unadjusted fluid shortage rejects',nil,{['water@15.0C']=10},nil,nil,nil,false)
 run('rejected fluid write rejected',nil,{['water@15.0C']=10},nil,nil,{water=5},false)
 run('forced hook follows ordinary failure policy',{['iron-plate']=10},nil,{entity_count=1,items={['iron-plate']=5},total_items=5},nil,nil,false,true)

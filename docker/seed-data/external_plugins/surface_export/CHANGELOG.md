@@ -6,6 +6,14 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Items in a machine's dump slots no longer fail a transfer. A machine whose recipe is set by a circuit
+  moves what it holds into its dump slots when the circuit takes the recipe away, and the game lets no
+  script put items back there. On arrival they now go into the machine's recipe slots, with a recipe set
+  for them where the circuit had taken it away; the circuit decides again once the platform runs. What no
+  slot of the machine takes is left behind as surplus: it is not counted, the import log names the machine
+  and the items, and the transfer's validation evidence lists it under inventory overflow. Before, such a
+  platform failed validation and the transfer was rolled back, which happened on every transfer after a
+  rolled-back one.
 - A transfer fails validation when a belt, underground belt or splitter arrives facing another way than
   it was exported, and the result names how many and where.
 - An import no longer tries to set a recipe or a crafting progress on a furnace, which the game refuses
