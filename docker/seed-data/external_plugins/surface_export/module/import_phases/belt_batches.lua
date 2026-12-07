@@ -3,6 +3,65 @@
 -- before-snapshot. A group remains indivisible and may exceed the soft work budget.
 local BeltBatches = {}
 
+-- Ranks every belt after the belts that feed it: rank[i] is the place of list[i], 1 = furthest upstream.
+-- A loop has no such order, so it is cut once, at a belt that is on the loop. Also returns the cut count.
+function BeltBatches.upstream_rank(list)
+    local index = {}
+    for i, entity in ipairs(list) do index[entity.unit_number] = i end
+    local feeds, fed, waiting = {}, {}, {}
+    for i, entity in ipairs(list) do
+        local from = {}
+        for _, other in pairs(entity.belt_neighbours.inputs) do
+            local j = index[other.unit_number]
+            if j then from[#from + 1] = j end
+        end
+        local partner
+        if entity.type == "underground-belt" and entity.belt_to_ground_type == "output" then
+            partner = entity.underground_belt_neighbour
+        elseif entity.type == "linked-belt" and entity.linked_belt_type == "output" then
+            partner = entity.linked_belt_neighbour
+        end
+        local pj = partner and partner.valid and index[partner.unit_number]
+        if pj then from[#from + 1] = pj end
+        feeds[i] = from
+        waiting[i] = #from
+        for _, j in ipairs(from) do
+            local to = fed[j]
+            if not to then to = {}; fed[j] = to end
+            to[#to + 1] = i
+        end
+    end
+    local rank, ranked, queue, head, cuts, scan = {}, 0, {}, 1, 0, 1
+    for i = 1, #list do if waiting[i] == 0 then queue[#queue + 1] = i end end
+    while ranked < #list do
+        if head > #queue then
+            while rank[scan] do scan = scan + 1 end
+            local at, walked = scan, {}
+            while true do
+                walked[at] = true
+                local up
+                for _, j in ipairs(feeds[at]) do if not rank[j] then up = j break end end
+                if not up then break end
+                at = up
+                if walked[at] then break end
+            end
+            queue[#queue + 1] = at
+            cuts = cuts + 1
+        end
+        local i = queue[head]
+        head = head + 1
+        if not rank[i] then
+            ranked = ranked + 1
+            rank[i] = ranked
+            for _, j in ipairs(fed[i] or {}) do
+                waiting[j] = waiting[j] - 1
+                if waiting[j] == 0 and not rank[j] then queue[#queue + 1] = j end
+            end
+        end
+    end
+    return rank, cuts
+end
+
 function BeltBatches.plan(groups, entity_map, budget)
     local parent, owner, units, entities = {}, {}, {}, {}
     local function root(i)
@@ -62,8 +121,30 @@ function BeltBatches.plan(groups, entity_map, budget)
             networks = networks + 1
         end
     end
-    local batches, current = {}, nil
+    -- Downstream groups go first: cargo already placed keeps moving between callbacks, and this way it
+    -- can only move onto belts that already hold their cargo, never onto a belt still waiting for it.
+    local list, place = {}, {}
+    for n, entry in ipairs(entities) do
+        list[n] = entry.entity
+        place[entry.entity.unit_number] = n
+    end
+    local rank = BeltBatches.upstream_rank(list)
+    local order, last = {}, {}
     for i, group in ipairs(groups) do
+        local furthest = 0
+        for _, member in ipairs(group.members) do
+            local r = rank[place[entity_map[member.id].unit_number]]
+            if r > furthest then furthest = r end
+        end
+        order[i], last[i] = i, furthest
+    end
+    table.sort(order, function(a, b)
+        if last[a] ~= last[b] then return last[a] > last[b] end
+        return a < b
+    end)
+    local batches, current = {}, nil
+    for _, i in ipairs(order) do
+        local group = groups[i]
         local cost = math.max(#group.slots, #group.members, 1)
         if not current or current.cost + cost > budget then
             current = { indices = {}, cost = 0 }; batches[#batches + 1] = current

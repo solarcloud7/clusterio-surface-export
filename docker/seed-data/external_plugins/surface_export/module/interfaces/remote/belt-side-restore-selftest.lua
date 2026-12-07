@@ -499,8 +499,11 @@ local function belt_side_restore_selftest(opts)
     check("batch_can_yield_between_underground_groups", which[4] ~= which[5])
     check("network_count_is_independent_of_batch_count", plan.networks == 3)
     groups[1].members = {{id = 1, li = 1}, {id = 2, li = 1}}
-    local large_group = BeltBatches.plan(groups, map, 1).batches[1]
-    check("one_group_may_exceed_soft_budget", large_group.cost == 2 and #large_group.indices == 1)
+    local large_group
+    for _, batch in ipairs(BeltBatches.plan(groups, map, 1).batches) do
+      if batch.indices[1] == 1 then large_group = batch end
+    end
+    check("one_group_may_exceed_soft_budget", large_group ~= nil and large_group.cost == 2 and #large_group.indices == 1)
     map[6].type = "loader"
     check("loaders_use_atomic_fallback", #BeltBatches.plan(groups, map, 1).batches == 1)
     map[6].type = "transport-belt"
