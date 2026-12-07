@@ -466,5 +466,32 @@
 		"tests": [
 			"tests/lua/planet-route.lua"
 		]
+	},
+	{
+		"name": "a stop with a picked server goes to that server",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\t\towners = {chosen}\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a picked server that is not linked is refused",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "if not chosen then return planet, nil, \"the server chosen for this stop is not linked\" end",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
+	},
+	{
+		"name": "a pick is stored for that platform and planet",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
+		"find": "\tentry.servers[planet] = tostring(server_id)\n",
+		"replace": "",
+		"tests": [
+			"tests/lua/planet-route.lua"
+		]
 	}
 ]
