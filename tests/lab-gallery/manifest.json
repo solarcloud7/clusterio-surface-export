@@ -19,11 +19,11 @@
 		"source": {
 			"role": "source",
 			"name": "lab-gallery-source-of-truth",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-06-turrets-on.zip",
-			"sha256": "935ACE30F8F5959D91CBA818E1C4B307799E91635ADF11023ED2B4C5D40BD04F",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip",
+			"sha256": "A59286A629EF2AF32BE868DF383FC31A81261C890C838CC7C0362EB914B00E0D",
 			"expectedCensus": {
-				"totalEntities": 2307,
-				"totalGeneratedChunks": 7241,
+				"totalEntities": 16701,
+				"totalGeneratedChunks": 7470,
 				"surfaces": [
 					{
 						"name": "nauvis"
@@ -36,6 +36,9 @@
 					},
 					{
 						"name": "platform-3"
+					},
+					{
+						"name": "platform-5"
 					}
 				]
 			},
@@ -52,7 +55,7 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Re-banked 2026-12-06 at Factorio 2.1.25 from lab-gallery-snapshot-2026-12-06-script-state-strip.zip (kept unpinned), with the 192 script-disabled turrets on lab-transfer-fixture-v1 enabled and nothing else changed, on an instance with surface_export.load_plugin false. That save in turn came from lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip with the script-state-parity strip added. Census measured on the re-banked save: 2307 entities, 7241 chunks."
+			"note": "Re-banked 2026-12-07 at Factorio 2.1.25 from the development Dev One save (sha256 340FE26942FB8364AC2B46F84D21994BEF6A5E62A62FAA04A5F0650CA989F256), loaded on an instance with surface_export.load_plugin false. That save carries the owner's test-v3 (platform-2) and The COMMON man 2.5 (platform-5) and no longer holds lab-transfer-fixture-v1. Before saving, the script-state-parity strip was placed with the builder removed in #483, the panel-hand-test platform and the surfexp_passenger_hold, gleba and fulgora surfaces were deleted, and the plugin storage keys absent from lab-gallery-snapshot-2026-12-06-turrets-on.zip (kept unpinned) were removed, including the recovery journal identity. Census measured on the re-banked save: 16701 entities, 7470 chunks."
 		},
 		"destination": {
 			"role": "destination",
