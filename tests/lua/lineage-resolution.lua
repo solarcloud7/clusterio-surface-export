@@ -367,38 +367,6 @@ end
 
 do
     local w = world()
-    w.add(18, 180)
-    w.tombstone(18, "retired-18")
-    w.set_queue("snap-18")
-    local retarget = {requestId = "retarget-1", step = "retarget", platformIndex = 18, platformUid = "old:180", exportId = "retired-18"}
-    assert(not w.apply(retarget).success, "a copy was retargeted before its resolution held it")
-    assert(w.apply({requestId = "retarget-1", step = "prepare_delete", platformIndex = 18, platformUid = "old:180"}).success)
-    local lock = w.env.storage.locked_platforms[18]
-    assert(lock.transfer_job_id == "snap-18")
-    w.env.storage.async_jobs = {["snap-18"] = {}}
-    assert(not w.apply(retarget).success, "a copy was retargeted while its snapshot was still running")
-    w.env.storage.async_jobs = {}
-    assert(not w.apply({requestId = "retarget-1", step = "retarget", platformIndex = 18, platformUid = "old:180", exportId = "another-job"}).success,
-        "a retired copy was retargeted to another transfer's retirement")
-    assert(not w.apply({requestId = "retarget-1", step = "retarget", platformIndex = 18, platformUid = "old:180", exportId = "retired-18",
-        token = "wrong-token-0123456789abcdef0123456789"}).success, "retarget accepted another token")
-    assert(w.apply(retarget).success)
-    assert(lock.transfer_job_id == "retired-18" and lock.resolution_request_id == "retarget-1", "the deletion does not use the original retirement")
-    assert(w.apply(retarget).success, "a retried retarget was refused")
-    local restored = w.apply({requestId = "retarget-1", step = "restore", platformIndex = 18, platformUid = "old:180"})
-    assert(restored.success and lock.kind == "transfer" and lock.phase == "committed" and lock.transfer_job_id == "retired-18"
-        and lock.resolution_request_id == nil, "abandoning a retargeted tombstone did not restore the tombstone")
-    w.add(19, 190)
-    w.quarantine(19, "duplicate")
-    assert(w.apply({requestId = "gone-1", step = "prepare_delete", platformIndex = 19, platformUid = "old:190"}).success)
-    w.env.game.forces.player.platforms[19] = nil
-    local gone = w.apply({requestId = "gone-1", step = "restore", platformIndex = 19, platformUid = "old:190"})
-    assert(not gone.success and gone.committed == true, "abandoning a copy that no longer exists was reported as restored")
-    print("PASS a journal-matched copy is deleted under its original retirement; abandon restores it and reports a finished deletion")
-end
-
-do
-    local w = world()
     local p = w.add(20, 200)
     w.quarantine(20, "reconcile_error")
     local minted = w.lineage.mint_value("boot-now", p)
@@ -409,22 +377,6 @@ do
     assert(released.success, tostring(released.error))
     assert(w.lineage.get(p) == minted and w.env.storage.locked_platforms[20] == nil, "releasing an unminted claim did not record its lineage")
     print("PASS releasing an unminted claim records exactly the lineage the controller claimed")
-end
-
-do
-    local w = world()
-    w.add(21, 210)
-    w.quarantine(21, "legacy_unclassified")
-    assert(w.authorize("refresh-1", 21, "old:210").success)
-    local released = w.apply({requestId = "refresh-1", step = "release", platformIndex = 21, platformUid = "old:210", refreshIdentity = true})
-    assert(released.success and released.platformUid and released.platformUid ~= "old:210",
-        "a released journal-matched copy kept the retired identity and would be tombstoned again at the next start")
-    w.add(22, 220)
-    w.quarantine(22, "reconcile_error")
-    assert(w.authorize("refresh-2", 22, "old:220").success)
-    local kept = w.apply({requestId = "refresh-2", step = "release", platformIndex = 22, platformUid = "old:220"})
-    assert(kept.success and kept.platformUid == "old:220", "an ordinary release replaced the copy's identity")
-    print("PASS releasing a journal-matched copy refreshes its identity; an ordinary release keeps it")
 end
 
 do

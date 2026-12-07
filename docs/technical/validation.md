@@ -36,8 +36,6 @@ every setting or mod combination.
 The [gallery fixtures](../developers/fixtures.md) exercise varied platform content.
 The [transfer cleanup fixture](../../tests/integration/transfer-cleanup/README.md)
 combines physical cargo with ownership checks under an injected failure.
-The [belt notebook](../../tests/instruments/belt-boundary/README.md) preserves
-the original restoration failures and candidate comparisons.
 
 ## Diagnostics are optional extra work
 

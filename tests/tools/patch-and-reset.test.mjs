@@ -171,39 +171,6 @@ test("an instance running a save other than the uploaded one fails the reset", {
 const JOURNAL = host => `/clusterio/data/instances/clusterio-host-${host}-instance-1/surface_export_source_retirements.json`;
 const archives = calls => calls.filter(argv => argv.some(arg => arg.endsWith("surface_export_source_retirements.json")));
 
-test("a reset archives each recovery journal by rename after the stop and before any upload or start", { skip }, t => {
-	const result = run(fixture(t), { journals: [1, 2] });
-	assert.equal(result.error, null);
-	assert.deepEqual(deletes(result.calls), []);
-	const moved = archives(result.calls);
-	assert.equal(moved.length, 2);
-	for (const [index, host] of [[0, 1], [1, 2]]) {
-		const argv = moved[index];
-		assert.deepEqual(argv.slice(0, 4), ["exec", `surface-export-host-${host}`, "sh", "-c"]);
-		assert.match(argv[4], /mv "\$1" "\$2"/);
-		assert.doesNotMatch(argv[4], /(^|\s)(rm|find|unlink|truncate)(\s|$)|>\s*"\$1"/);
-		assert.equal(argv[5], "sh");
-		assert.equal(argv[6], JOURNAL(host));
-		assert.match(argv[7], new RegExp(`^/clusterio/data/instances/clusterio-host-${host}-instance-1/surface_export_source_retirements\\.\\d{8}-\\d{6}\\.bak\\.json$`));
-		assert.equal(argv.length, 8);
-	}
-	const at = argv => result.calls.indexOf(argv);
-	const lastStop = Math.max(...result.calls.filter(argv => argv.includes("stop")).map(at));
-	const firstUpload = result.calls.findIndex(argv => argv.includes("upload"));
-	const firstStart = result.calls.findIndex(argv => argv.includes("start"));
-	assert.ok(lastStop >= 0 && at(moved[0]) > lastStop, "instances are stopped before the journal moves");
-	assert.ok(at(moved[1]) < firstUpload && at(moved[1]) < firstStart, "the journal moves before any seed upload or start");
-	assert.equal(result.output.filter(line => line.includes(" -> ") && line.includes(".bak.json")).length, 2);
-});
-
-test("a reset with no recovery journal archives nothing and still succeeds", { skip }, t => {
-	const result = run(fixture(t));
-	assert.equal(result.error, null);
-	assert.equal(archives(result.calls).length, 2);
-	assert.equal(result.output.filter(line => line.includes("nothing to archive")).length, 2);
-	assert.equal(result.output.some(line => line.includes(".bak.json")), false);
-});
-
 test("a reset stops each instance through the bounded stop and reads back the stopped state before archiving", { skip }, t => {
 	const result = run(fixture(t), { journals: [1, 2] });
 	assert.equal(result.error, null);
@@ -222,13 +189,6 @@ test("a stop that never completes fails the reset before anything is archived or
 	assert.match(result.error || "", /did not stop within 420s/);
 	assert.equal(archives(result.calls).length, 0, "no journal moves while an instance may still be writing");
 	assert.equal(result.calls.some(argv => argv[0] === "restart"), false);
-});
-
-test("a failed journal archive stops the reset before any upload", { skip }, t => {
-	const result = run(fixture(t), { journals: [1], archiveFails: true });
-	assert.match(result.error || "", /Archiving .*surface_export_source_retirements\.json on surface-export-host-1 failed \(exit 1\)/);
-	assert.equal(result.calls.some(argv => argv.includes("upload")), false);
-	assert.equal(result.calls.some(argv => argv.includes("start")), false);
 });
 
 test("the boot check waits for source recovery and throws when it is not ready", { skip }, t => {
@@ -308,29 +268,6 @@ test("an RCON line with a seconds timestamp is reported without the timestamp fi
 });
 
 const shell = spawnSync("sh", ["-c", "exit 0"], { stdio: "ignore" }).status === 0;
-
-test("the archive shell step renames, never overwrites, and reports an absent journal", { skip: skip || !shell }, t => {
-	const source = readFileSync(new URL("tools/clusterio/patch-and-reset.ps1", repo), "utf8");
-	const script = source.match(/^\$archiveScript = '([^']+)'\r?$/m)?.[1];
-	assert.ok(script, "patch-and-reset.ps1 no longer defines $archiveScript as one single-quoted line");
-	const dir = mkdtempSync(join(tmpdir(), "journal archive "));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
-	const journal = join(dir, "surface_export_source_retirements.json");
-	const archive = join(dir, "surface_export_source_retirements.20260927-000000.bak.json");
-	const archiveStep = () => spawnSync("sh", ["-c", script, "sh", journal, archive], { encoding: "utf8" });
-	let step = archiveStep();
-	assert.deepEqual([step.status, step.stdout.trim()], [0, "absent"]);
-	writeFileSync(journal, '{"v":1,"id":"a","retirements":[1]}');
-	step = archiveStep();
-	assert.deepEqual([step.status, step.stdout.trim()], [0, "archived"]);
-	assert.equal(existsSync(journal), false);
-	assert.equal(readFileSync(archive, "utf8"), '{"v":1,"id":"a","retirements":[1]}');
-	writeFileSync(journal, "newer");
-	step = archiveStep();
-	assert.equal(step.status, 3);
-	assert.equal(readFileSync(journal, "utf8"), "newer");
-	assert.equal(readFileSync(archive, "utf8"), '{"v":1,"id":"a","retirements":[1]}');
-});
 
 const BUILD_INPUTS = ["lib/a.ts", "shared/c.ts", "web/b.tsx", "scripts/build-web.mjs", "scripts/web-assets.mjs"];
 

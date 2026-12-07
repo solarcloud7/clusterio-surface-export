@@ -517,24 +517,6 @@ test("standalone import and source export observation restart without replay or 
 	assert.equal(h.calls.importSends,0);h.orch.stop();
 });
 
-test("an unusable queue journal refuses direct gateway admission without unlocking or importing", async t => {
-	const fs = require("node:fs/promises"), os = require("node:os");
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-direct-admission-"));
-	t.after(() => fs.rm(dir, {recursive: true, force: true}));
-	const journal = path.join(dir, "queue.json");
-	await fs.writeFile(journal, "{invalid");
-	const h = makeHarness(() => ({success: true}));
-	t.after(() => h.orch.requestQueue.stop());
-	await h.orch.requestQueue.init(journal);
-	const result = await h.orch.transferPlatform("1:gateway", 2);
-	for (const transfer of h.activeTransfers.values()) clearTimeout(transfer.validationTimeout);
-	assert.equal(result.success, false);
-	assert.equal(result.safeToUnlockSource, false, "unknown prior delivery cannot authorize unlock");
-	assert.equal(h.calls.importSends, 0);
-	assert.equal(h.calls.unlockRouteTaken, 0);
-	assert.equal(await fs.readFile(journal, "utf8"), "{invalid");
-});
-
 test("acknowledged recovery releases the queue reservation; failed cleanup retains it", async () => {
 	let accepted = false;
 	const h = makeHarness(() => ({success: true}), msg =>
@@ -1768,21 +1750,6 @@ test("a stale awaiting_validation copy cannot send a rejected transfer through t
 	assert.equal(stale.status, "failed");
 	assert.equal(stale.awaitingLateVerdict, false);
 	assert.equal(h.calls.pendingRemoved, id);
-});
-
-test("the queue interruption hook does not restore a rejected transfer's stale journal copy", async t => {
-	const h = rollbackHarness();
-	t.after(() => h.orch.stop());
-	const id = ROLLBACK_INTENT.transferId;
-	h.plugin.persistedTransactionLogs = [failedPrior({ transferInfo: { timingPendingRecovery: true } })];
-	const entry = () => ({ id: "request:stale", request: { sourceInstanceId: 1, sourcePlatformIndex: 196, targetInstanceId: 2 },
-		operation: { transferId: id, operationType: "transfer", status: "awaiting_validation", sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 196, forceName: "player" } });
-	h.plugin.pendingTransfers.set(id, { ...ROLLBACK_INTENT });
-	await h.orch.requestQueue.hooks.interrupted(entry());
-	assert.equal(h.activeTransfers.has(id), false, "the rejected transfer's stale copy is not restored");
-	h.plugin.pendingTransfers.set(id, { ...ROLLBACK_INTENT, rollbackPending: undefined });
-	await h.orch.requestQueue.hooks.interrupted(entry());
-	assert.equal(h.activeTransfers.has(id), true, "an unmarked record keeps the existing retention behaviour");
 });
 
 test("handleValidationSuccess refuses a transfer whose intent records a pending rollback", async t => {

@@ -21,6 +21,8 @@ const SELFTESTS = [
 	"signal_stability",
 	"latch_rearm_params",
 	"gateway_config_staging",
+	"fluid_segment_law",
+	"pole_copper_prune",
 ];
 
 const instanceArg = process.argv.indexOf("--instance");

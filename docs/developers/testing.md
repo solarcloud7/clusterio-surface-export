@@ -100,8 +100,7 @@ honestly. Do not treat command delivery as completion.
 
 Performance experiments must record local measured milliseconds independently of
 tick counts. Distinguish maximum callback cost from end-to-end latency and client
-rendering. See [timing](../technical/timing.md),
-[callback profiling](../../tests/instruments/callback-profile/README.md) and
+rendering. See [timing](../technical/timing.md) and
 [client/server cadence](../../tests/instruments/tick-watch/README.md).
 
 ## Browser and diagnostic checks
