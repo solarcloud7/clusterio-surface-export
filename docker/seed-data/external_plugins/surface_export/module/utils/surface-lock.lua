@@ -32,14 +32,24 @@ SurfaceLock.SOURCE_TRANSFER_PHASE_COMMITTED = SOURCE_TRANSFER_PHASE_COMMITTED
 SurfaceLock.COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS = COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS
 local EXPIRABLE_LOCK_KINDS = { transfer = true, export = true }
 
-local function freeze_entities(surface)
+local function freeze_entities(surface, remove_asteroids)
     local original_states = {}
     local frozen_count = 0
-    
+
     local captured_count = 0
+    local removed_count = 0
     local entities = surface.find_entities_filtered({})
     for _, entity in pairs(entities) do
-        if entity.valid then
+        if entity.valid and remove_asteroids and entity.type == "asteroid" then
+            local name = entity.name
+            local ok, destroyed = pcall(function() return entity.destroy() end)
+            if ok and destroyed then
+                removed_count = removed_count + 1
+            else
+                log(string.format("[SurfaceLock] freeze: removing asteroid '%s' failed: %s",
+                    tostring(name), tostring(destroyed)))
+            end
+        elseif entity.valid then
             local activatable = ACTIVATABLE_ENTITY_TYPES[entity.type]
             local ok, was_enabled = pcall(GameUtils.script_enabled, entity)
             if not ok then
@@ -61,8 +71,8 @@ local function freeze_entities(surface)
         end
     end
 
-    log(string.format("[SurfaceLock] Froze %d entities, captured %d original states",
-        frozen_count, captured_count))
+    log(string.format("[SurfaceLock] Froze %d entities, captured %d original states, removed %d asteroids",
+        frozen_count, captured_count, removed_count))
     return original_states, frozen_count
 end
 
@@ -100,9 +110,9 @@ function SurfaceLock.activate_all(surface)
     
     local entities = surface.find_entities_filtered({})
     for _, entity in pairs(entities) do
-        if entity.valid and ACTIVATABLE_ENTITY_TYPES[entity.type] then
+        if entity.valid then
             GameUtils.pcall_warn("[SurfaceLock] activate_all: activating entity '" .. tostring(entity.name) .. "'", function()
-                if not entity.active then
+                if entity.is_updatable and entity.disabled_by_script then
                     entity.disabled_by_script = false
                     activated_count = activated_count + 1
                 end
@@ -453,7 +463,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
             descending, items, ascending))
     end
 
-    local frozen_states, frozen_count = freeze_entities(surface)
+    local frozen_states, frozen_count = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")
 
     storage.locked_platforms[platform.index] = {
         platform_name = platform.name,

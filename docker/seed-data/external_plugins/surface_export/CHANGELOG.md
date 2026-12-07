@@ -79,6 +79,16 @@ sees; internal refactors are omitted. Pull request numbers refer to
   paste replaced and an undo re-created. These are now disabled by script only if the
   original was. A selection or an undo entry that a save holds from an earlier version
   still pastes the state that version recorded.
+- Asteroids no longer travel with a platform. An export leaves out asteroids and explosion
+  effects, and the lock a transfer or an administrator's conflict resolution takes on the
+  leaving platform removes every asteroid on it. Before, they were copied to the other
+  server with the platform. Asteroid chunks on belts and in machines still travel. The
+  removed asteroids do not come back if the transfer is then refused or fails. An asteroid
+  that arrives after the lock stays on the leaving platform and is left out. An export
+  stored by an earlier version still holds its asteroids.
+- `/resume-platform` switches on every entity that is disabled by script, turrets included.
+  Before, it switched on machines and left turrets off. This includes an entity that was
+  disabled on purpose, and a later unlock does not switch a turret off again.
 
 ## 0.13.0-beta.2
 

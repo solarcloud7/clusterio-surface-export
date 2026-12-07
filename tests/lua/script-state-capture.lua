@@ -143,3 +143,11 @@ end
 Restoration.restore(entities_to_create, entity_map, payload)
 assert_as_built(arrival, "captured states applied to an arrival whose entities all start script-disabled")
 print("PASS transfer: the states the source lock records restore each arriving entity as built")
+
+local stranded = world(true)
+assert(SurfaceLock.activate_all(stranded.platform.surface) == 6, "resume must switch on all six entities that can run")
+for name in pairs(stranded.specs) do
+	assert(stranded.entities[name].disabled_by_script == false, "resume must leave " .. name .. " enabled by script")
+end
+assert(SurfaceLock.activate_all(stranded.platform.surface) == 0, "a second resume has nothing left to switch on")
+print("PASS resume: every script-disabled entity that can run is switched on, turrets included")
