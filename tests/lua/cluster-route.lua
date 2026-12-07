@@ -72,6 +72,7 @@ env.require = function(name)
 			applied_planets = function() return nil end}
 	end
 	if name:find("planet-route", 1, true) then return env.PlanetRoute end
+	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
 	if name:find("gui/gateway-transfer", 1, true) then return env.TransferGui end
 	if name:find("planet-directory", 1, true) then return env.PlanetDirectory end
 	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
@@ -106,7 +107,7 @@ local unlocked = {nauvis = true, [HUB] = true}
 local force = {name = "player", index = 1, valid = true, is_space_location_unlocked = function(name) return unlocked[name] == true end}
 local other_force = {name = "enemy", index = 2}
 local function platform(stations, current)
-	local p = {valid = true, name = "Hauler", index = 4, paused = true, force = force, surface = {}}
+	local p = {valid = true, name = "Hauler", index = 4, uid = "hauler-uid", paused = true, force = force, surface = {}}
 	p.records, p.calls = {}, {}
 	for i, station in ipairs(stations) do p.records[i] = type(station) == "table" and station or {station = station} end
 	p.schedule = {current = current or 1,
@@ -128,11 +129,15 @@ end
 
 local function kind(record) local d = Route.describe(force, record) return d.kind, d.text end
 local k, text = kind({station = "nauvis"})
-assert(k == "here" and text == "here")
+assert(k == "here" and text == "")
+env.storage.surface_export_planet_policy = {instance_name = "Home"}
+k, text = kind({station = "nauvis"})
+assert(k == "here" and text == "(Home)", "a planet here names this server once its name is known")
+env.storage.surface_export_planet_policy = nil
 k, text = kind({station = "maraxsis"})
 assert(k == "waiting" and text == "it is not researched on this server", "a planet this server has but has not unlocked says so")
 k, text = kind({station = "vulcanus"})
-assert(k == "routed" and text == "on Sigma", "a planet one online server has names that server")
+assert(k == "routed" and text == "(Sigma)", "a planet one online server has names that server")
 k, text = kind({station = "fulgora"})
 assert(k == "waiting" and text == "Theta is offline")
 k, text = kind({station = "gleba"})
@@ -150,17 +155,17 @@ local function shown(record)
 	local d = Route.describe(force, record)
 	return table.concat({d.kind, d.text, table.concat(d.color, ",")}, "|")
 end
-assert(shown({station = "nauvis"}) == "here|here|" .. PLAIN)
+assert(shown({station = "nauvis"}) == "here||" .. PLAIN)
 assert(shown({station = "maraxsis"}) == "waiting|it is not researched on this server|" .. WAIT)
-assert(shown({station = "vulcanus"}) == "routed|on Sigma|" .. GOOD)
+assert(shown({station = "vulcanus"}) == "routed|(Sigma)|" .. GOOD)
 assert(shown({station = "fulgora"}) == "waiting|Theta is offline|" .. WAIT)
 assert(shown({station = "gleba"}) == "waiting|more than one server has this planet; stop at the Gateway and choose one|" .. WAIT)
 assert(shown({station = "aquilo"}) == "waiting|it is not researched|" .. WAIT)
-assert(shown({station = HUB, temporary = true}) == "detour|via the Gateway|" .. PLAIN)
+assert(shown({station = HUB, temporary = true}) == "detour||" .. PLAIN)
 assert(shown({station = HUB}) == "location||" .. PLAIN)
 assert(shown({station = "nowhere"}) == "location||" .. PLAIN, "a station that is no planet is a location")
 assert(shown({}) == "none||" .. PLAIN and shown(nil) == "none||" .. PLAIN)
-assert(shown({station = "nauvis", temporary = true}) == "here|here|" .. PLAIN, "a temporary stop at a planet here is described like a plain one")
+assert(shown({station = "nauvis", temporary = true}) == "here||" .. PLAIN, "a temporary stop at a planet here is described like a plain one")
 assert(shown({station = "maraxsis", temporary = true}) == "waiting|it is not researched on this server|" .. WAIT)
 assert(shown({station = "vulcanus", temporary = true}) == "waiting||" .. WAIT, "a temporary stop at a planet this server lacks waits without a reason")
 unlocked[HUB] = false
@@ -169,30 +174,29 @@ unlocked[HUB] = true
 
 local function detour(following)
 	local d = Route.describe(force, {station = HUB, temporary = true}, following)
-	return table.concat({d.kind, d.text, flat(d.caption), table.concat(d.color, ",")}, "|")
+	return table.concat({d.kind, d.text, table.concat(d.color, ",")}, "|")
 end
-local plain_detour = "detour|via the Gateway||" .. PLAIN
-assert(detour({station = "vulcanus"}) == "detour|via the Gateway to vulcanus on Sigma|via the Gateway to Vulcanus on Sigma|" .. PLAIN,
-	"a detour names the planet and the server it leads to: " .. detour({station = "vulcanus"}))
-assert(type(Route.describe(force, {station = HUB, temporary = true}, {station = "vulcanus"}).caption[3]) == "table", "the planet is shown by its localised name")
-assert(detour(nil) == plain_detour, "a detour with no stop after it keeps the plain text")
-assert(detour({station = "fulgora"}) == plain_detour, "a detour for a planet whose server is offline keeps the plain text")
-assert(detour({station = "gleba"}) == plain_detour, "a detour for a planet more than one server has keeps the plain text")
+local plain_detour = "detour||" .. PLAIN
+assert(detour({station = "vulcanus"}) == "detour|-> Sigma|" .. GOOD,
+	"a detour names the server it leads to: " .. detour({station = "vulcanus"}))
+assert(detour(nil) == plain_detour, "a detour with no stop after it names no server")
+assert(detour({station = "fulgora"}) == plain_detour, "a detour for a planet whose server is offline names no server")
+assert(detour({station = "gleba"}) == plain_detour, "a detour for a planet more than one server has names no server")
 assert(detour({station = "aquilo"}) == plain_detour and detour({station = "nauvis"}) == plain_detour and detour({station = "nowhere"}) == plain_detour)
 assert(detour({station = "vulcanus", temporary = true}) == plain_detour and detour({station = HUB, temporary = true}) == plain_detour and detour({rail = {}}) == plain_detour)
 unlocked[HUB] = false
-assert(detour({station = "vulcanus"}) == "detour|via the Gateway to vulcanus on Sigma|via the Gateway to Vulcanus on Sigma|" .. PLAIN,
+assert(detour({station = "vulcanus"}) == "detour|-> Sigma|" .. GOOD,
 	"a detour is named by where its arrival would send the platform")
 unlocked[HUB] = true
 assert(shown({station = HUB}) == "location||" .. PLAIN and Route.describe(force, {station = HUB}, {station = "vulcanus"}).kind == "location")
-assert(Route.describe(force, {station = "nauvis"}, {station = "vulcanus"}).text == "here" and Route.describe(force, {station = "nauvis"}, {station = "vulcanus"}).caption == nil)
+assert(Route.describe(force, {station = "nauvis"}, {station = "vulcanus"}).kind == "here" and Route.describe(force, {station = "nauvis"}, {station = "vulcanus"}).text == "")
 
 local ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 3)
 local rows = Route.rows(ship)
 assert(#rows == 3 and rows[1].station == "nauvis" and rows[2].kind == "detour" and rows[3].kind == "routed")
-assert(rows[2].text == "via the Gateway to vulcanus on Sigma" and flat(rows[2].caption) == "via the Gateway to Vulcanus on Sigma", "a detour is described by the stop after it")
-assert(Route.rows(platform({"vulcanus", {station = HUB, temporary = true}}, 1))[2].text == "via the Gateway", "a detour at the end of the schedule does not wrap to the first stop")
-assert(Route.rows(platform({{station = HUB, temporary = true}, "nauvis", "vulcanus"}, 1))[1].text == "via the Gateway", "a detour is not described by a later stop")
+assert(rows[2].text == "-> Sigma", "a detour is described by the stop after it")
+assert(Route.rows(platform({"vulcanus", {station = HUB, temporary = true}}, 1))[2].text == "", "a detour at the end of the schedule does not wrap to the first stop")
+assert(Route.rows(platform({{station = HUB, temporary = true}, "nauvis", "vulcanus"}, 1))[1].text == "", "a detour is not described by a later stop")
 assert(rows[3].current and not rows[1].current and rows[3].index == 3)
 ship.records[4] = {rail = {}}
 ship.records[5] = {station = "fulgora"}
@@ -201,9 +205,9 @@ assert(#rows == 4 and rows[4].station == "fulgora" and rows[4].index == 5, "a re
 ship.records[4], ship.records[5] = nil, nil
 
 local choices = Route.choices(force)
-assert(#choices == 4, "only planets this server lacks are offered, a target without planets is tolerated")
-assert(choices[1].planet == "aquilo" and choices[2].planet == "fulgora" and choices[3].planet == "gleba" and choices[4].planet == "vulcanus", "choices are sorted")
-assert(choices[3].kind == "waiting" and choices[4].kind == "routed" and choices[4].text == "on Sigma")
+assert(#choices == 5, "every planet another server has is offered, a target without planets is tolerated")
+assert(choices[1].planet == "aquilo" and choices[2].planet == "fulgora" and choices[3].planet == "gleba" and choices[4].planet == "nauvis" and choices[5].planet == "vulcanus", "choices are sorted")
+assert(choices[3].kind == "waiting" and choices[4].kind == "here" and choices[4].here and choices[5].kind == "routed" and choices[5].text == "(Sigma)")
 local function offered(list)
 	local parts = {}
 	for _, choice in ipairs(list) do
@@ -214,7 +218,7 @@ local function offered(list)
 	return table.concat(parts, ";")
 end
 assert(offered(choices) == table.concat({"aquilo|Omega|waiting|it is not researched", "fulgora|Theta|waiting|Theta is offline",
-	"gleba|Omega,Kappa|waiting|more than one server has this planet; stop at the Gateway and choose one", "vulcanus|Sigma|routed|on Sigma"}, ";"), offered(choices))
+	"gleba|Omega,Kappa|waiting|more than one server has this planet; stop at the Gateway and choose one", "nauvis|Kappa|here|", "vulcanus|Sigma|routed|(Sigma)"}, ";"), offered(choices))
 local function grouped(list)
 	local parts = {}
 	for _, group in ipairs(Route.servers(list)) do
@@ -224,16 +228,16 @@ local function grouped(list)
 	end
 	return table.concat(parts, ";")
 end
-assert(grouped(choices) == "5|Kappa|online|gleba:waiting;4|Omega|online|aquilo:waiting,gleba:waiting;2|Sigma|online|vulcanus:routed;3|Theta|offline|fulgora:waiting",
+assert(grouped(choices) == "5|Kappa|online|gleba:waiting,nauvis:here;4|Omega|online|aquilo:waiting,gleba:waiting;2|Sigma|online|vulcanus:routed;3|Theta|offline|fulgora:waiting",
 	"each server that has an offered planet is listed once, by name, with its planets: " .. grouped(choices))
 assert(Route.servers(choices)[1].planets[1] == choices[3] and Route.servers(choices)[2].planets[2] == choices[3], "a planet two servers have is the same choice under each")
 assert(#Route.servers({}) == 0)
 configure({server(8, "Deep", true, {"trench", "nauvis"}), server(2, "Sigma", true, {"vulcanus"})})
-assert(offered(Route.choices(force)) == "vulcanus|Sigma|routed|on Sigma", "a hidden planet another server lists is not offered")
-assert(grouped(Route.choices(force)) == "2|Sigma|online|vulcanus:routed", "a server with no planet to offer is not listed")
+assert(offered(Route.choices(force)) == "nauvis|Deep|here|;vulcanus|Sigma|routed|(Sigma)", "a hidden planet another server lists is not offered")
+assert(grouped(Route.choices(force)) == "8|Deep|online|nauvis:here;2|Sigma|online|vulcanus:routed", "a server is listed with only the planets it can be offered for")
 assert(shown({station = "trench"}) == "waiting|it is not researched|" .. WAIT, "a stop at a hidden planet is still described")
 unlocked[HUB] = false
-assert(offered(Route.choices(force)) == "vulcanus|Sigma|waiting|the Gateway is not available on this server", "a choice waits while the Gateway is locked")
+assert(offered(Route.choices(force)) == "nauvis|Deep|here|;vulcanus|Sigma|waiting|the Gateway is not available on this server", "a choice waits while the Gateway is locked")
 unlocked[HUB] = true
 configure({server(12, "twin", true, {"fulgora"}), server(7, "search", true, {"aquilo"}), server(2, "Sigma", true, {"gleba"}), server(11, "Twin", true, {"vulcanus"})})
 assert(grouped(Route.choices(force)) == "7|search|online|aquilo:waiting;2|Sigma|online|gleba:routed;11|Twin|online|vulcanus:routed;12|twin|online|fulgora:routed",
@@ -291,18 +295,35 @@ assert(ok and #ship.records == 4 and ship.records[4].station == "vulcanus" and s
 	"the stop is appended as a plain record")
 assert(table.concat(ship.calls, ",") == "add" and ship.paused == true, "adding a stop neither unpauses nor redirects the platform")
 assert(logged[#logged]:find("tester", 1, true) and logged[#logged]:find("vulcanus", 1, true))
-ok = Route.add(who, "gleba")
-assert(ok and ship.records[5].station == "gleba", "a planet that would wait can still be added")
+ok = Route.add(who, "aquilo")
+assert(ok and ship.records[5].station == "aquilo", "a planet that would wait can still be added")
+ok, reason = Route.add(who, "gleba")
+assert(not ok and reason == "no server offers that planet" and #ship.records == 5, "a planet two servers have needs the server that was clicked")
+ok, reason = Route.add(who, "gleba", "2")
+assert(not ok and reason == "no server offers that planet" and #ship.records == 5, "a server that lacks the planet is refused")
+ok = Route.add(who, "gleba", "4")
+assert(ok and ship.records[6].station == "gleba" and env.PlanetRoute.picked(ship, "gleba") == "4", "the clicked server is kept for the platform and planet")
+ok = Route.add(who, "nauvis", "5")
+assert(ok and ship.records[7].station == HUB and ship.records[7].temporary == nil and ship.records[8].station == "nauvis" and
+	env.PlanetRoute.picked(ship, "nauvis") == "5", "a planet this server also has is added behind a Gateway stop")
+local picked_rows = Route.rows(ship)
+assert(picked_rows[7].kind == "detour" and picked_rows[7].text == "-> Kappa" and picked_rows[8].kind == "routed" and picked_rows[8].text == "(Kappa)",
+	"the Gateway stop and the planet behind it name the clicked server: " .. picked_rows[7].text .. " " .. picked_rows[8].text)
+ship.uid = nil
+ok, reason = Route.add(who, "nauvis", "5")
+assert(not ok and reason == "this platform cannot keep a server choice yet" and #ship.records == 8, "a platform without an identity keeps no choice and gets no stop")
+ship.uid = "hauler-uid"
+env.storage.surface_export_route_picks = nil
 
 ship = platform({"nauvis", "vulcanus"}, 1)
 who = player(ship.hub)
 Route.refresh(who)
 local frame = who.gui.relative[FRAME]
 assert(frame and frame.anchor.gui == "hub-gui" and frame.anchor.position == "right", "the panel is attached to the right of the hub screen")
-assert(captioned(frame, "on Sigma") and captioned(frame, "Add a stop on another server") and add_button(frame, "vulcanus") and add_button(frame, "aquilo"))
+assert(captioned(frame, "(Sigma)") and captioned(frame, "Add a stop on another server") and add_button(frame, "vulcanus") and add_button(frame, "aquilo"))
 assert(add_button(frame, "aquilo").tags.planet == "aquilo" and add_button(frame, "aquilo").type == "sprite-button")
 assert(add_button(frame, "vulcanus").sprite == "space-location/vulcanus" and add_button(frame, "aquilo").sprite == "utility/questionmark", "an invalid sprite falls back")
-assert(not add_button(frame, "nauvis"))
+assert(add_button(frame, "nauvis", "5") and labelled(row_of(add_button(frame, "nauvis")), "Kappa"), "a planet this server also has is offered under the other server")
 local omega, kappa = add_button(frame, "gleba", "4"), add_button(frame, "gleba", "5")
 assert(omega and kappa and omega.name ~= kappa.name and omega.tags.planet == "gleba" and kappa.tags.planet == "gleba",
 	"a planet two servers have has a button under each, and each has its own name")
@@ -310,14 +331,15 @@ assert(labelled(row_of(omega), "Omega") and labelled(row_of(kappa), "Kappa") and
 assert(row_of(add_button(frame, "aquilo")) == row_of(omega) and labelled(row_of(add_button(frame, "vulcanus")), "Sigma"), "a server's planets share its row")
 assert(omega.parent.type == "table" and omega.parent.column_count > 0 and row_of(omega).direction == "horizontal", "a server's planets wrap beside its name")
 assert(add_button(frame, "vulcanus").style.name == "slot_button", "a planet the platform can reach has a plain slot")
-for _, planet in ipairs({"aquilo", "fulgora", "gleba"}) do
+for _, planet in ipairs({"aquilo", "fulgora"}) do
 	assert(add_button(frame, planet).style.name == "yellow_slot_button", planet .. " would wait and is marked")
 end
-assert(kappa.style.name == "yellow_slot_button")
+assert(omega.style.name == "slot_button" and kappa.style.name == "slot_button", "a planet two servers have is reachable under each online server")
+assert(omega.tags.server == "4" and kappa.tags.server == "5", "each button carries its server")
 assert(flat(add_button(frame, "vulcanus").tooltip) == "Adds Vulcanus to the end of the schedule. The platform goes there through the Gateway.")
 assert(flat(add_button(frame, "aquilo").tooltip) == "Adds Aquilo to the end of the schedule. The platform waits: it is not researched.")
 assert(flat(add_button(frame, "fulgora").tooltip) == "Adds Fulgora to the end of the schedule. The platform waits: Theta is offline.")
-assert(flat(kappa.tooltip) == "Adds Gleba to the end of the schedule. The platform waits: more than one server has this planet; stop at the Gateway and choose one.")
+assert(flat(kappa.tooltip) == "Adds Gleba on Kappa to the end of the schedule. The platform goes there through the Gateway.")
 assert(not captioned(frame, "it is not researched") and not captioned(frame, "more than one server") and not captioned(frame, "Theta is offline"),
 	"a waiting planet has no text line of its own")
 assert(labelled(row_of(add_button(frame, "fulgora")), "Theta") and labelled(row_of(add_button(frame, "fulgora")), "offline"), "an offline server is marked beside its name")
@@ -362,7 +384,7 @@ assert(add_button(frame, "vulcanus") and Route.may_edit(who), "a group that allo
 denied_actions["add-station"] = true
 Route.refresh(who)
 assert(captioned(frame, "Your permission group cannot edit schedules.") and not add_button(frame, "vulcanus"), "a group that denies adding a station sees no add buttons")
-assert(captioned(frame, "on Sigma"), "the stops are still listed")
+assert(captioned(frame, "(Sigma)"), "the stops are still listed")
 local before = #ship.records
 ok, reason = Route.add(who, "vulcanus")
 assert(not ok and reason == "your permission group cannot edit schedules" and #ship.records == before, "a group that denies adding a station cannot add a stop")
@@ -406,7 +428,7 @@ Route.on_gui_closed{player_index = 9}
 local function choose_button(element) return find(element, function(child) return child.name == "surfexp_cluster_route_choose" end) end
 local opens = {}
 env.TransferGui.open = function(opener, parked_platform, gateway_name) opens[#opens + 1] = {opener, parked_platform, gateway_name} return true end
-configure({server(5, "Kappa", true, {"nauvis"})})
+configure({server(5, "Kappa", true, {})})
 ship = platform({"nauvis"}, 1)
 who = player(ship.hub)
 Route.refresh(who)
@@ -455,15 +477,20 @@ assert(frame.clears == clears + 1 and choose_button(frame) and add_button(frame,
 print("PASS a platform parked at the Gateway opens the server chooser from the hub screen")
 
 configure(default_targets())
+env.storage.surface_export_route_picks = nil
 ship = platform({"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 2)
 who = player(ship.hub)
 Route.refresh(who)
 frame = who.gui.relative[FRAME]
-assert(captioned(frame, "via the Gateway to Vulcanus on Sigma") and not captioned(frame, "via the Gateway to vulcanus"), "the detour row shows the planet's name and its server")
+assert(captioned(frame, "Gateway -> Sigma") and captioned(frame, "Vulcanus (Sigma)") and not captioned(frame, "via the Gateway"), "the detour row and the planet row each name the server on one line")
+assert(table.concat(captioned(frame, "Gateway -> Sigma").style.font_color, ",") == GOOD and table.concat(captioned(frame, "Vulcanus (Sigma)").style.font_color, ",") == GOOD and
+	captioned(frame, "Nauvis").style.font_color == nil, "a stop's colour is its status")
 clears = frame.clears
 ship.records[3] = {station = "gleba"}
 Route.refresh(who)
-assert(frame.clears == clears + 1 and labelled(frame, "via the Gateway") and not captioned(frame, "via the Gateway to"), "a detour that no longer resolves goes back to the plain text")
+assert(frame.clears == clears + 1 and not captioned(frame, "->"), "a detour that no longer resolves names no server")
+assert(captioned(frame, "Gleba") and table.concat(captioned(frame, "Gleba").style.font_color or {}, ",") == WAIT, "a waiting stop's name is amber")
+assert(captioned(frame, "more than one server has this planet"), "a waiting stop keeps its reason on a second line")
 local broken = player(platform({"nauvis", "vulcanus"}, 1).hub)
 broken.gui.relative.add = function() error("style member missing") end
 Route.refresh(broken)
@@ -482,7 +509,7 @@ assert(logged[#logged]:find("torn render", 1, true))
 torn_frame.add = real_add
 torn_ship.schedule.current = 1
 Route.refresh(torn)
-assert(captioned(torn_frame, "on Sigma") and add_button(torn_frame, "vulcanus"), "a panel left half-built by an error is rebuilt when its earlier content returns")
+assert(captioned(torn_frame, "(Sigma)") and add_button(torn_frame, "vulcanus"), "a panel left half-built by an error is rebuilt when its earlier content returns")
 
 configure({})
 local plain = platform({"nauvis"}, 1)
@@ -554,7 +581,7 @@ local show = toggle_button(icon)
 assert(#icon.children == 1 and icon.children[1] == show, "a collapsed panel holds only its icon")
 assert(show.type == "sprite-button" and show.sprite == GATEWAY_ICON and show.style.name == "slot_button" and show.style.size == 32 and
 	show.tooltip == "Show the Cluster route panel.", "the collapsed panel is the Gateway's icon in a slot")
-assert(not labelled(icon, "Cluster route") and not captioned(icon, "on Sigma") and not captioned(icon, "Add a stop on another server") and not add_button(icon, "vulcanus"))
+assert(not labelled(icon, "Cluster route") and not captioned(icon, "(Sigma)") and not captioned(icon, "Add a stop on another server") and not add_button(icon, "vulcanus"))
 assert(#ship.records == stops_before and #who.printed == 0, "hiding the panel neither edits the schedule nor prints")
 clears = icon.clears
 Route.refresh(who)
@@ -630,7 +657,7 @@ local first, second = who, player(ship.hub)
 second.index, second.name = 2, "second"
 players[1], players[2] = first, second
 Route.refresh(second)
-assert(not Route.hidden(second) and captioned(second.gui.relative[FRAME], "on Sigma") and toggle_button(second.gui.relative[FRAME]).style.name == "frame_action_button",
+assert(not Route.hidden(second) and captioned(second.gui.relative[FRAME], "(Sigma)") and toggle_button(second.gui.relative[FRAME]).style.name == "frame_action_button",
 	"one player's choice does not hide another player's panel")
 Route.on_gui_click{player_index = 2, element = toggle_button(second.gui.relative[FRAME])}
 assert(Route.hidden(second) and Route.hidden(first) and second.gui.relative[FRAME].tags.layout == "collapsed" and first.gui.relative[FRAME] == icon)
@@ -642,7 +669,7 @@ assert(second.gui.relative[FRAME].tags.layout == "expanded" and first.gui.relati
 Route.on_gui_click{player_index = 1, element = toggle_button(icon)}
 local again = first.gui.relative[FRAME]
 assert(not Route.hidden(first) and again ~= icon and icon.valid == false and again.style.width == 300 and again.tags.layout == "expanded", "showing the panel replaces the icon")
-assert(captioned(again, "on Sigma") and captioned(again, "Add a stop on another server") and add_button(again, "vulcanus") and toggle_button(again).style.name == "frame_action_button",
+assert(captioned(again, "(Sigma)") and captioned(again, "Add a stop on another server") and add_button(again, "vulcanus") and toggle_button(again).style.name == "frame_action_button",
 	"showing the panel brings back its stops and its list")
 assert(#ship.records == stops_before)
 configure({server(2, "Sigma", false, {"vulcanus"})})

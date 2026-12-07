@@ -10,13 +10,14 @@ import {
 	message as antMessage,
 } from "antd";
 import type { UploadChangeParam, UploadFile } from "antd/es/upload/interface";
-import type { ImportUploadedExportOptions } from "../messages.js";
+import type { ImportBlueprintOptions, ImportUploadedExportOptions } from "../messages.js";
 import { UploadOutlined } from "@ant-design/icons";
 
 import { usePlanetOptions } from "./icons.js";
 import { destinationOptions, canSelectDestination } from "../shared/destination-options.js";
 import { importableSnapshot, newRestoreRequestId } from "../shared/snapshot.js";
-import { parseJsonFile, getErrorMessage, getProp } from "./utils.js";
+import { classifyImportText, type BlueprintDescription } from "../shared/blueprint-import.js";
+import { readTextFile, getErrorMessage, getProp } from "./utils.js";
 import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 
 export type RestoreSnapshot = { exportId: string; timestamp: number | null; platformName: string };
@@ -36,6 +37,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 	const [restoreOperationId, setRestoreOperationId] = useState<string | null>(null);
 	const [fileList, setFileList] = useState<UploadFile[]>([]);
 	const [payload, setPayload] = useState<JsonObject | null>(null);
+	const [blueprint, setBlueprint] = useState<{ text: string; description: BlueprintDescription } | null>(null);
 	const [parseError, setParseError] = useState<string | null>(null);
 	const [forceName, setForceName] = useState("player");
 	const [platformName, setPlatformName] = useState("");
@@ -52,6 +54,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 	function resetState() {
 		setFileList([]);
 		setPayload(null);
+		setBlueprint(null);
 		setParseError(null);
 		setForceName("player");
 		setPlatformName("");
@@ -68,6 +71,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 		const latest = next.slice(-1);
 		setFileList(latest);
 		setPayload(null);
+		setBlueprint(null);
 		setParseError(null);
 		if (!latest.length) return;
 
@@ -77,7 +81,12 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 			return;
 		}
 		try {
-			const parsed = await parseJsonFile(file);
+			const found = await classifyImportText(await readTextFile(file));
+			if (found.kind === "blueprint") {
+				setBlueprint({ text: found.text, description: found.blueprint });
+				return;
+			}
+			const parsed = found.data as JsonObject;
 			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
 				throw new Error("JSON root must be an object");
 			}
@@ -89,11 +98,37 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 		}
 	}
 
+	async function submitBlueprint(instanceId: number, found: { text: string; description: BlueprintDescription }) {
+		const request: ImportBlueprintOptions = {
+			targetInstanceId: instanceId,
+			blueprintString: found.text,
+			platformName: platformName.trim() || null,
+			targetPlanet: targetPlanet || null,
+		};
+		const response = await plugin.importBlueprint(request) as JsonObject;
+		if (!getProp(response, "success", false)) {
+			const step = getProp<string | null>(response, "failedStep", null);
+			const error = `${step ? `Blueprint import failed at ${step}: ` : ""}${String(getProp(response, "error", "Blueprint import failed"))}`;
+			setParseError(error);
+			antMessage.error(error, 10);
+			return;
+		}
+		const report = getProp<JsonObject>(response, "report", {});
+		const summary = `Platform "${String(getProp(response, "platformName", ""))}": ${String(getProp(report, "entitiesBuilt", "?"))} of ${String(getProp(report, "entitiesExpected", "?"))} entities built, ${String(getProp(report, "ghostsLeft", "?"))} ghosts left`;
+		if (getProp(report, "complete", false)) antMessage.success(summary, 10);
+		else antMessage.warning(`${summary}; the platform is missing parts of the blueprint`, 10);
+		handleClose();
+	}
+
 	async function handleSubmit() {
-		if (targetInstanceId === null || !targetAvailable || (!payload && !snapshot) || submitting.current || restoreError) return;
+		if (targetInstanceId === null || !targetAvailable || (!payload && !blueprint && !snapshot) || submitting.current || restoreError) return;
 		submitting.current = true;
 		setImporting(true);
 		try {
+			if (blueprint && !snapshot) {
+				await submitBlueprint(targetInstanceId, blueprint);
+				return;
+			}
 			const request: ImportUploadedExportOptions = {
 				targetInstanceId,
 				exportData: snapshot ? {} : payload!,
@@ -130,25 +165,25 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 	return (
 		<Modal
 			open={open}
-			title={snapshot ? "Restore from snapshot" : "Import JSON"}
+			title={snapshot ? "Restore from snapshot" : "Import JSON or blueprint"}
 			onCancel={handleClose}
 			onOk={handleSubmit}
-			okText={snapshot ? "Restore platform" : "Import"}
+			okText={snapshot ? "Restore platform" : blueprint ? "Build platform" : "Import"}
 			closable={!importing}
 			maskClosable={!importing}
 			cancelButtonProps={{ disabled: importing }}
-			okButtonProps={{ loading: importing, disabled: importing || !!restoreError || (!payload && !snapshot) || !targetAvailable }}
+			okButtonProps={{ loading: importing, disabled: importing || !!restoreError || (!payload && !blueprint && !snapshot) || !targetAvailable }}
 		>
 			<Space direction="vertical" size="middle" style={{ width: "100%" }}>
 				{snapshot ? <Alert type="warning" showIcon message={snapshot.platformName}
 					description={`${snapshot.timestamp == null ? "Snapshot date unavailable" : `Snapshot saved ${new Date(snapshot.timestamp).toLocaleString()}`}. This creates a new platform on the selected destination. Another copy may already exist, including on offline instances. The original transfer history stays unchanged.`} /> : <Upload
-					accept=".json,application/json"
+					accept=".json,.txt,application/json,text/plain"
 					beforeUpload={() => false}
 					fileList={fileList}
 					maxCount={1}
 					onChange={handleFileChange}
 				>
-					<Button icon={<UploadOutlined />}>Choose JSON export file</Button>
+					<Button icon={<UploadOutlined />}>Choose JSON export or blueprint string file</Button>
 				</Upload>}
 
 				{parseError ? <Alert type="error" showIcon message={parseError} /> : null}
@@ -163,6 +198,14 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 						showIcon
 						message="JSON parsed successfully"
 						description={`Platform: ${payload.platform_name || "(not specified in file)"}`}
+					/>
+				) : null}
+				{blueprint && !snapshot ? (
+					<Alert
+						type="success"
+						showIcon
+						message="Space-platform blueprint found"
+						description={`Label: ${blueprint.description.label || "(none)"} · ${blueprint.description.entityCount} entities · ${blueprint.description.tileCount} tiles · Factorio ${blueprint.description.version}. The game builds a new, paused platform from it, without cargo, fuel or fluids.`}
 					/>
 				) : null}
 
@@ -185,16 +228,16 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 					style={{ width: "100%" }}
 				/>
 
-				<Input
+				{blueprint ? null : <Input
 					value={forceName}
 					onChange={event => setForceName(event.target.value)}
 					placeholder="Force name (default: player)"
-				/>
+				/>}
 
 				<Input
 					value={platformName}
 					onChange={event => setPlatformName(event.target.value)}
-					placeholder="Optional platform name override"
+					placeholder={blueprint ? `Platform name (default: ${blueprint.description.label || "Imported blueprint"})` : "Optional platform name override"}
 				/>
 			</Space>
 		</Modal>

@@ -31,6 +31,7 @@ const {
 	SetGatewayLinkRequest,
 	GetStoredExportRequest,
 	ImportUploadedExportRequest,
+	ImportBlueprintRequest,
 	ExportPlatformForDownloadRequest,
 	ListTransactionLogsRequest,
 	GetTransactionLogRequest,
@@ -500,6 +501,10 @@ export class WebPlugin {
 
 	async importUploadedExport(payload: messageDefs.ImportUploadedExportOptions) {
 		return this.link.send(new ImportUploadedExportRequest(payload));
+	}
+
+	async importBlueprint(payload: messageDefs.ImportBlueprintOptions) {
+		return this.link.send(new ImportBlueprintRequest(payload));
 	}
 
 	async startTransfer(payload: { platformName?: string; sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; targetInstanceId: number; forceName?: string; targetPlanet?: string | null }) {
