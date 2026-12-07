@@ -6,6 +6,10 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Items on belts no longer arrive stacked on top of each other. Before, a large platform with long
+  full belts could arrive with several stacks at one spot of a belt and more on a belt piece than
+  fits, and a platform put back after a refused transfer showed the same. No items were lost; only
+  their places on the belts were wrong.
 - A transfer fails validation when a belt, underground belt or splitter arrives facing another way than
   it was exported, and the result names how many and where.
 - An import no longer tries to set a recipe or a crafting progress on a furnace, which the game refuses
