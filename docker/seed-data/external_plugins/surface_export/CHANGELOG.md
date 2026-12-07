@@ -6,6 +6,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Paired underground belts keep their direction through a transfer. Before, a pair could arrive
+  reversed, entrance and exit swapped, when another underground belt of the same tier faced it within reach.
 - A transferred or imported platform keeps every circuit setting of its entities. Before, only a
   fixed list was carried. "Set filters" on inserters and asteroid collectors, "set recipe", "read
   working" and "recipe finished" on machines, the belt read mode, the hub's speed and damage
