@@ -105,6 +105,16 @@ assert(planet == "vulcanus" and target == nil and reason == "Beta is offline")
 configure(true, server(4, "Delta", true, {"vulcanus"}))
 planet, target, reason = Route.resolve(force, {station = "vulcanus"})
 assert(target == nil and reason == "more than one server has this planet; stop at the Gateway and choose one")
+local picker = platform("nauvis", {"vulcanus"}, 1)
+picker.uid = "pick-uid"
+assert(Route.pick(picker, "vulcanus", 4) == true)
+assert(Route.picked(picker, "vulcanus") == "4", "the pick is stored for that platform and planet")
+planet, target, reason = Route.resolve(force, {station = "vulcanus"}, picker)
+assert(planet == "vulcanus" and target and target.instanceId == 4 and reason == nil, "a stop with a pick resolves to the picked server")
+assert(Route.pick(picker, "vulcanus", 9) == true)
+planet, target, reason = Route.resolve(force, {station = "vulcanus"}, picker)
+assert(target == nil and reason == "the server chosen for this stop is not linked", "a pick that is not linked is refused")
+env.storage.surface_export_route_picks = nil
 disabled.nauvis = true
 planet, target, reason = Route.resolve(force, {station = "nauvis"})
 assert(planet == "nauvis" and target == nil and reason == "no server has this planet")
