@@ -264,7 +264,6 @@ return {
 		"input_networks",
 		"output_networks",
 		"read_items_mode",
-		"read_logistics",
 		"read_robot_stats",
 		"roboport_count_output_signal",
 		"total_construction_output_signal",

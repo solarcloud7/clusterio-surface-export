@@ -20,6 +20,7 @@
 				"module/core/export-pipeline.lua",
 				"module/export_scanners/blueprint-diff.lua",
 				"module/export_scanners/connection-scanner.lua",
+				"module/export_scanners/control-behavior-attributes.lua",
 				"module/export_scanners/entity-handlers.lua",
 				"module/export_scanners/entity-scanner.lua",
 				"module/export_scanners/fluid-registry.lua",
@@ -1036,13 +1037,13 @@
 			},
 			{
 				"file": "core/deserializer.lua",
-				"line": 1340,
+				"line": 1361,
 				"property": "infinity_container_filters",
 				"gates": 1
 			},
 			{
 				"file": "core/deserializer.lua",
-				"line": 1356,
+				"line": 1377,
 				"property": "remove_unfiltered_items",
 				"gates": 1
 			}
@@ -1051,7 +1052,7 @@
 			{
 				"file": "core/deserializer.lua",
 				"function": "Deserializer.restore_inventories",
-				"line": 708
+				"line": 715
 			},
 			{
 				"file": "import_phases/active_state_restoration.lua",
@@ -1263,6 +1264,7 @@
 				"field": "control_behavior",
 				"sites": [
 					"core/deserializer.lua:Deserializer.restore_control_behavior",
+					"core/deserializer.lua:Deserializer.restore_deferred_control_behavior",
 					"import_phases/latch_rearm.lua:LatchRearm.schedule"
 				]
 			},

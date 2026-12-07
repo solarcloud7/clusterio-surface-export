@@ -311,6 +311,7 @@ local function apply_paste_activation(records, entity_map)
 				log(string.format("[SelectionLab] activation write failed for %s at (%.1f,%.1f): %s",
 					rec.name, rec.position.x, rec.position.y, tostring(err)))
 			end
+			Deserializer.restore_deferred_control_behavior(entity, rec)
 			if entity.type == "mining-drill" and rec.specific_data
 				and rec.specific_data.mining_progress then
 				ActiveStateRestoration.queue_mining_progress(entity, rec.specific_data)

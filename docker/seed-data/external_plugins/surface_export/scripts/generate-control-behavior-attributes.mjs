@@ -15,6 +15,7 @@ export const OUTPUT_PATH = path.join(HERE, "..", "module", "export_scanners", "c
 
 export const EXCLUDED = {
 	LuaDisplayPanelControlBehavior: { records: "carried as display_panel_messages by the display-panel handler" },
+	LuaRoboportControlBehavior: { read_logistics: "legacy alias of read_items_mode, which is carried" },
 };
 
 export function attributeTable(index) {
