@@ -712,6 +712,126 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 end
 
+-- The game refuses every script write to a machine's dump slots (insert and set_stack, with or without a
+-- recipe). Their contents go back into the slots the machine does take them in: the product slots of its
+-- recipe, then its ingredient slots. A machine whose circuit took its recipe away has neither, so it gets
+-- a recipe that holds the items. Its circuit control is written back after validation and decides again,
+-- and the game then moves the items wherever that decision puts them, as it did on the source.
+-- What no slot of the machine takes is surplus (owner decision): it is logged, recorded with the machine
+-- under dump_items, and the import takes it out of the expected totals.
+local function dump_recipes_for(entity, items)
+  local machine_categories = entity.prototype.crafting_categories or {}
+  local found, order, counted = {}, {}, {}
+  for _, item in ipairs(items) do
+    if not counted[item.name] then
+      counted[item.name] = {}
+      for _, filter in ipairs({ "has-product-item", "has-ingredient-item" }) do
+        local recipes = prototypes.get_recipe_filtered({
+          { filter = filter, elem_filters = { { filter = "name", name = item.name } } },
+        })
+        for name, recipe in pairs(recipes) do
+          local craftable = false
+          for _, category in pairs(recipe.categories) do
+            if machine_categories[category] then craftable = true end
+          end
+          local force_recipe = entity.force.recipes[name]
+          if craftable and force_recipe and force_recipe.enabled and not counted[item.name][name] then
+            counted[item.name][name] = true
+            if not found[name] then
+              found[name] = { name = name, holds = 0, slots = #recipe.products + #recipe.ingredients }
+              order[#order + 1] = found[name]
+            end
+            found[name].holds = found[name].holds + 1
+          end
+        end
+      end
+    end
+  end
+  table.sort(order, function(a, b)
+    if a.holds ~= b.holds then return a.holds > b.holds end
+    if a.slots ~= b.slots then return a.slots < b.slots end
+    return a.name < b.name
+  end)
+  return order
+end
+
+local function restore_dump_items(entity, entity_data, inv_data, overflow_losses, item_state)
+  local where = string.format("%s at (%s, %s)", entity.name, tostring(entity.position.x), tostring(entity.position.y))
+  local recipe_set
+  local control = entity_data.control_behavior
+  if not entity.get_recipe() and control and control.circuit_set_recipe then
+    local first = inv_data.items[1]
+    local quality = first and first.quality ~= Util.QUALITY_NORMAL and first.quality or nil
+    for _, candidate in ipairs(dump_recipes_for(entity, inv_data.items)) do
+      local set_ok, set_err = pcall(entity.set_recipe, candidate.name, quality)
+      if not set_ok then
+        log(string.format("[Import] %s: recipe %s could not be set for its dump leftovers: %s",
+          where, candidate.name, tostring(set_err)))
+      end
+      local now = entity.get_recipe()
+      if now and now.name == candidate.name then
+        recipe_set = candidate.name
+        break
+      end
+    end
+  end
+
+  for _, item in ipairs(inv_data.items) do
+    local placed = 0
+    if not item.export_string then
+      for _, inv_name in ipairs({ "crafter_output", "crafter_input" }) do
+        local inventory = entity.get_inventory(defines.inventory[inv_name])
+        if inventory and placed < item.count then
+          local stack_params = { name = item.name, count = item.count - placed }
+          if item.quality and item.quality ~= Util.QUALITY_NORMAL then
+            stack_params.quality = item.quality
+          end
+          local ok, inserted = pcall(inventory.insert, stack_params)
+          if not ok then
+            log(string.format("[Import] %s: %s refused %s from its dump slots: %s",
+              where, inv_name, item.name, tostring(inserted)))
+          elseif type(inserted) == "number" and inserted > 0 then
+            placed = placed + inserted
+            local stack = inventory.find_item_stack(item.name)
+            if stack and stack.valid_for_read and stack.count == inserted then
+              restore_item_properties(stack, item, item_state)
+            end
+          end
+        end
+      end
+    end
+    if placed > 0 then
+      log(string.format("[Import] %s: %d %s from its dump slots put in its recipe slots%s",
+        where, placed, item.name,
+        recipe_set and string.format(" (recipe %s set for them; its circuit decides again once it runs)", recipe_set) or ""))
+    end
+    if placed < item.count then
+      local lost = item.count - placed
+      log(string.format("[Import] %s: %d of %d %s from its dump slots fit no slot of the machine; "
+        .. "left behind as surplus and not counted", where, lost, item.count, item.name))
+      if overflow_losses then
+        local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
+        overflow_losses.dump_items = overflow_losses.dump_items or {}
+        overflow_losses.dump_items[item_key] = (overflow_losses.dump_items[item_key] or 0) + lost
+        overflow_losses.items[item_key] = (overflow_losses.items[item_key] or 0) + lost
+        overflow_losses.total = overflow_losses.total + lost
+        if #overflow_losses.entities < 50 then
+          table.insert(overflow_losses.entities, {
+            name = entity.name,
+            position = entity.position,
+            item = item.name,
+            quality = item.quality or Util.QUALITY_NORMAL,
+            lost = lost,
+            actual = placed,
+            expected = item.count,
+            slot = "assembling_machine_dump",
+          })
+        end
+      end
+    end
+  end
+end
+
 function Deserializer.restore_inventories(entity, entity_data, overflow_losses, item_state)
   if not entity.valid or not entity_data.specific_data then
     return
@@ -732,7 +852,12 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
       table.insert(sorted_inventories, inv_data)
     end
   end
+  local dump_data
   for _, inv_data in ipairs(sorted_inventories) do
+    if inv_data.type == "assembling_machine_dump" and entity.type == "assembling-machine" then
+      dump_data = inv_data
+      goto continue
+    end
     local inv_index = defines.inventory[inv_data.type]
     if not inv_index then
       log(string.format("[FactorioSurfaceExport] Warning: Unknown inventory type '%s' for entity %s", inv_data.type, entity.name))
@@ -844,6 +969,9 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
       end
     end
     ::continue::
+  end
+  if dump_data then
+    restore_dump_items(entity, entity_data, dump_data, overflow_losses, item_state)
   end
   end
 

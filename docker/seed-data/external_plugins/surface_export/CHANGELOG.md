@@ -6,6 +6,14 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Items in a machine's dump slots no longer fail a transfer. A machine whose recipe is set by a circuit
+  moves what it holds into its dump slots when the circuit takes the recipe away, and the game lets no
+  script put items back there. On arrival they now go into the machine's recipe slots, with a recipe set
+  for them where the circuit had taken it away; the circuit decides again once the platform runs. What no
+  slot of the machine takes is left behind as surplus: it is not counted, the import log names the machine
+  and the items, and the transfer's validation evidence lists it under inventory overflow. Before, such a
+  platform failed validation and the transfer was rolled back, which happened on every transfer after a
+  rolled-back one.
 - Items on belts no longer arrive stacked on top of each other. Before, a large platform with long
   full belts could arrive with several stacks at one spot of a belt and more on a belt piece than
   fits, and a platform put back after a refused transfer showed the same. No items were lost; only
