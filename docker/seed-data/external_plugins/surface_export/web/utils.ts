@@ -183,16 +183,10 @@ export function sanitizeTimestamp(timestamp: number | string | null) {
 	return new Date(timestamp || Date.now()).toISOString().replace(/[:.]/g, "-");
 }
 
-export function parseJsonFile(file: File) {
-	return new Promise<JsonObject>((resolve, reject) => {
+export function readTextFile(file: File) {
+	return new Promise<string>((resolve, reject) => {
 		const reader = new FileReader();
-		reader.onload = () => {
-			try {
-				resolve(JSON.parse(String(reader.result || "")) as JsonObject);
-			} catch (err) {
-				reject(err);
-			}
-		};
+		reader.onload = () => resolve(String(reader.result || ""));
 		reader.onerror = () => reject(reader.error || new Error("Failed to read file"));
 		reader.readAsText(file);
 	});

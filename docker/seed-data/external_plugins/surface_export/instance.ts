@@ -16,6 +16,7 @@ import type { LineageVerdict, PlatformFacts } from "./lib/lineage-classifier.js"
 import { isGeneration, isLineage } from "./lib/lineage-registry.js";
 import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
 import { configuredPlanets } from "./shared/planets.js";
+import { importBlueprint } from "./shared/blueprint-import.js";
 
 export const PLANET_REPORT_RETRY_MS = 10_000;
 export const PLANET_REPORT_MAX_RETRY_MS = 300_000;
@@ -63,6 +64,7 @@ export class InstancePlugin {
 	private planetReportTimer: ReturnType<typeof setTimeout> | null = null;
 	private planetReportFailures = 0;
 	private planetReportGeneration = 0;
+	private blueprintImportRunning = false;
 	private async withTiming<T>(jobId: string, exportId: string | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
 		const clock = new TimingClock(jobId, "instance", record => {
 			record.instanceId = this.i.id;
@@ -133,6 +135,7 @@ export class InstancePlugin {
 		this.i.handle(messages.ExportPlatformRequest, this.handleExportPlatformRequest.bind(this));
 		this.i.handle(messages.ReadEntityEvidenceRequest, request => readEntityEvidence(this.instance.path("script-output"), request));
 		this.i.handle(messages.ImportPlatformRequest, this.handleImportPlatformRequest.bind(this));
+		this.i.handle(messages.ImportBlueprintPlatformRequest, this.handleImportBlueprintPlatformRequest.bind(this));
 		this.i.handle(messages.JobsStatusRequest, request => this.lua.jobStatus(request.jobs));
 		this.i.handle(messages.AnnouncePlayerTravelRequest, request => this.lua.announcePlayerTravel(request));
 		this.i.handle(messages.RelayRouteAlertRequest, request => this.lua.relayRouteAlert(request));
@@ -900,6 +903,26 @@ export class InstancePlugin {
 			this.controllerManagedTransferExports.add(result.exportId as string);
 		}
 		return result;
+	}
+
+	async handleImportBlueprintPlatformRequest(request: { blueprintString: string; platformName: string; targetPlanet: string }): Promise<ReturnType<typeof messages.ImportBlueprintPlatformRequest.Response.fromJSON>> {
+		if (this.blueprintImportRunning) return { success: false, error: "Another blueprint import is running on this instance; retry when it has finished", failedStep: null, report: null };
+		this.blueprintImportRunning = true;
+		this.logger.info(`Blueprint import of "${request.platformName}" at ${request.targetPlanet} started`);
+		try {
+			const result = await importBlueprint({
+				text: request.blueprintString,
+				name: request.platformName,
+				planet: request.targetPlanet,
+				send: command => this.i.sendRcon(command, false, PLUGIN_NAME),
+				log: line => this.logger.verbose(`Blueprint import: ${line}`),
+			});
+			if (result.success) this.logger.info(`Blueprint import of "${request.platformName}" finished: ${result.report.entitiesBuilt}/${result.report.entitiesExpected} entities, ${result.report.ghostsLeft} ghosts left`);
+			else this.logger.error(`Blueprint import of "${request.platformName}" failed${result.failedStep ? ` at ${result.failedStep}` : ""}: ${result.error}`);
+			return result;
+		} finally {
+			this.blueprintImportRunning = false;
+		}
 	}
 
 	async handleImportPlatformRequest(request: { exportData: ExportData; forceName?: string; targetPlanet?: string | null }) {

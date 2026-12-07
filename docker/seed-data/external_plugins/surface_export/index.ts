@@ -180,6 +180,8 @@ export const plugin = {
 		messages.ListExportsRequest,
 		messages.GetStoredExportRequest,
 		messages.ImportUploadedExportRequest,
+		messages.ImportBlueprintRequest,
+		messages.ImportBlueprintPlatformRequest,
 		messages.ExportPlatformForDownloadRequest,
 		messages.TransferPlatformRequest,
 		messages.StartPlatformTransferRequest,

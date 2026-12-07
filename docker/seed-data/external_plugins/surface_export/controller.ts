@@ -30,6 +30,7 @@ import { isInstanceRouteRejection } from "./lib/request-errors.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
 import { importableSnapshot } from "./shared/snapshot.js";
+import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBlueprint } from "./shared/blueprint-import.js";
 import type {
 	IControllerPlugin,
 	ActiveTransfer,
@@ -240,6 +241,7 @@ export class ControllerPlugin {
 		this.c.handle(messages.ListExportsRequest, this.handleListExportsRequest.bind(this));
 		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
 		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
+		this.c.handle(messages.ImportBlueprintRequest, this.handleImportBlueprintRequest.bind(this));
 		this.c.handle(messages.ExportPlatformForDownloadRequest, this.handleExportPlatformForDownloadRequest.bind(this));
 		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest) =>
 			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request)));
@@ -739,6 +741,48 @@ export class ControllerPlugin {
 		const result = this.observeUploadedImport(request);
 		this.snapshotRequests.set(id, {signature, result});
 		try { return await result; } finally { this.snapshotRequests.delete(id); }
+	}
+
+	async handleImportBlueprintRequest(request: messages.ImportBlueprintOptions) {
+		return this.trackAdmission(() => this.handleImportBlueprintRequestAdmitted(request));
+	}
+
+	async handleImportBlueprintRequestAdmitted(request: messages.ImportBlueprintOptions) {
+		const { targetInstanceId } = request;
+		try { this.requireRecoveryReady(targetInstanceId); }
+		catch (error) { return { success: false, error: getErrorMessage(error) }; }
+		let label: string;
+		try { label = (await readPlatformBlueprint(request.blueprintString)).label; }
+		catch (error) { return { success: false, error: `The blueprint string was refused: ${getErrorMessage(error)}` }; }
+		const platformName = request.platformName?.trim() || label || "Imported blueprint";
+		const targetPlanet = request.targetPlanet || DEFAULT_PLANET;
+		const refusal = platformNameError(platformName) ?? planetNameError(targetPlanet);
+		if (refusal) return { success: false, error: refusal };
+
+		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
+		const resolvedInstance = resolved?.instance as { isDeleted?: boolean } | null;
+		if (!resolved || !resolvedInstance || resolvedInstance.isDeleted) {
+			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
+		}
+		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
+		if (clusterPaused) return { success: false, error: `${clusterPaused} No platform was built.` };
+		const pausedTarget = await this.autoPauseRefusal(resolved.id, "destination");
+		if (pausedTarget) return { success: false, error: `${pausedTarget} No platform was built.` };
+		if (!this.isInstanceOnline(resolved.id)) {
+			return { success: false, error: `Destination instance ${resolved.id} is offline, unassigned, or unavailable` };
+		}
+
+		this.logger.info(`Blueprint import of "${platformName}" requested on instance ${resolved.id}`);
+		try {
+			const response = await this.c.sendTo({ instanceId: resolved.id },
+				new messages.ImportBlueprintPlatformRequest({ blueprintString: request.blueprintString, platformName, targetPlanet }),
+			) as ReturnType<typeof messages.ImportBlueprintPlatformRequest.Response.fromJSON>;
+			if (!response.success) this.logger.warn(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${response.error}`);
+			return { ...response, platformName, targetInstanceId: resolved.id };
+		} catch (error) {
+			this.logger.error(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${getErrorMessage(error)}`);
+			return { success: false, error: getErrorMessage(error), platformName, targetInstanceId: resolved.id };
+		}
 	}
 
 	private async observeUploadedImport(request: messages.ImportUploadedExportOptions) {

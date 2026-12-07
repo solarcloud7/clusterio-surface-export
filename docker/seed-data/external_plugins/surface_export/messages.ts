@@ -41,6 +41,7 @@ export {
 } from "./shared/dto.js";
 import type { TimingRecord, OperationTiming } from "./shared/timing.js";
 import { APPLIED_PLANETS_SCHEMA as SHARED_APPLIED_PLANETS_SCHEMA } from "./shared/planets.js";
+import { MAX_BLUEPRINT_CHARS, MAX_PLATFORM_NAME_CHARS, type BlueprintImportReport, type BlueprintImportStep } from "./shared/blueprint-import.js";
 const PLUGIN_NAME = "surface_export";
 
 export class OperationTimingEvent {
@@ -513,6 +514,111 @@ export class ImportUploadedExportRequest {
 		} as JsonSchema,
 		fromJSON(json: unknown) { return json as SimpleResponse & { platformName?: string; targetInstanceId?: number }; },
 	};
+}
+
+export type ImportBlueprintOptions = {
+	targetInstanceId: number;
+	blueprintString: string;
+	platformName?: string | null;
+	targetPlanet?: string | null;
+};
+
+const BLUEPRINT_IMPORT_RESPONSE = {
+	jsonSchema: {
+		type: "object",
+		properties: {
+			success: { type: "boolean" },
+			error: { type: "string" },
+			failedStep: { type: ["string", "null"] },
+			platformName: { type: "string" },
+			targetInstanceId: { type: "integer" },
+			report: { type: ["object", "null"] },
+		},
+		required: ["success"],
+	} as JsonSchema,
+	fromJSON(json: unknown) {
+		return json as SimpleResponse & { failedStep?: BlueprintImportStep | null; platformName?: string; targetInstanceId?: number; report?: BlueprintImportReport | null };
+	},
+};
+
+export class ImportBlueprintRequest {
+	declare ["constructor"]: typeof ImportBlueprintRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static permission = PERMISSIONS.TRANSFER_EXPORTS;
+	static jsonSchema: JsonSchema = {
+		type: "object",
+		properties: {
+			targetInstanceId: { type: "integer" },
+			blueprintString: { type: "string", minLength: 1, maxLength: MAX_BLUEPRINT_CHARS },
+			platformName: { type: ["string", "null"], maxLength: MAX_PLATFORM_NAME_CHARS, default: null },
+			targetPlanet: { type: ["string", "null"], default: null },
+		},
+		required: ["targetInstanceId", "blueprintString"],
+		additionalProperties: false,
+	};
+
+	targetInstanceId: number;
+	blueprintString: string;
+	platformName: string | null;
+	targetPlanet: string | null;
+
+	constructor(json: ImportBlueprintOptions) {
+		this.targetInstanceId = json.targetInstanceId;
+		this.blueprintString = json.blueprintString;
+		this.platformName = json.platformName ?? null;
+		this.targetPlanet = json.targetPlanet ?? null;
+	}
+
+	static fromJSON(json: ImportBlueprintOptions) {
+		return new ImportBlueprintRequest(json);
+	}
+
+	toJSON() {
+		return { targetInstanceId: this.targetInstanceId, blueprintString: this.blueprintString, platformName: this.platformName, targetPlanet: this.targetPlanet };
+	}
+
+	static Response = BLUEPRINT_IMPORT_RESPONSE;
+}
+
+export class ImportBlueprintPlatformRequest {
+	declare ["constructor"]: typeof ImportBlueprintPlatformRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "controller" as const;
+	static dst = "instance" as const;
+	static jsonSchema: JsonSchema = {
+		type: "object",
+		properties: {
+			blueprintString: { type: "string", minLength: 1, maxLength: MAX_BLUEPRINT_CHARS },
+			platformName: { type: "string", minLength: 1, maxLength: MAX_PLATFORM_NAME_CHARS },
+			targetPlanet: { type: "string", minLength: 1 },
+		},
+		required: ["blueprintString", "platformName", "targetPlanet"],
+		additionalProperties: false,
+	};
+
+	blueprintString: string;
+	platformName: string;
+	targetPlanet: string;
+
+	constructor(json: { blueprintString: string; platformName: string; targetPlanet: string }) {
+		this.blueprintString = json.blueprintString;
+		this.platformName = json.platformName;
+		this.targetPlanet = json.targetPlanet;
+	}
+
+	static fromJSON(json: { blueprintString: string; platformName: string; targetPlanet: string }) {
+		return new ImportBlueprintPlatformRequest(json);
+	}
+
+	toJSON() {
+		return { blueprintString: this.blueprintString, platformName: this.platformName, targetPlanet: this.targetPlanet };
+	}
+
+	static Response = BLUEPRINT_IMPORT_RESPONSE;
 }
 
 export class ExportPlatformForDownloadRequest {
