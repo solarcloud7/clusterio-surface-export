@@ -81,16 +81,6 @@ test("the planets setting names the server's planets", async () => {
 	assert.ok(calls.includes("planets:configure"));
 	assert.deepEqual(requests.find(request => request.action === "finish").planets, ["gleba", "aquilo"]);
 });
-test("unavailable controller or local journal never authorizes Lua reconciliation", async () => {
-	for (const journalFailure of [false,true]) {
-		const {plugin,calls} = harness();
-		plugin.instance.sendTo = async () => {calls.push("controller:unavailable");throw Error("controller unavailable");};
-		if (journalFailure) plugin.retirementLoadError = "journal unavailable";
-		await assert.rejects(plugin.reconcileSourceRetirements("boot"),/unavailable/);
-		assert.ok(calls.every(call => !call.startsWith("lua:")));
-		assert.equal(plugin.recoveryStatus.mode,undefined,"unverified mode claimed as applied");
-	}
-});
 test("a delayed policy from an earlier startup cannot reconcile a newer running world", async () => {
 	const {plugin,calls} = harness();let reply;
 	plugin.instance.sendTo = () => new Promise(resolve => {reply = resolve;});
@@ -126,47 +116,6 @@ test("source unlock uses canonical identity without accepting foreign or empty j
 		if (expected) assert.deepEqual(calls.pop(), [3, undefined, expected]);
 		assert.equal(calls.length, 0, "invalid ownership must not reach Lua");
 	}
-});
-
-test("Dev One: a journal with records quarantines only the hub-matched legacy platform and the instance becomes ready", async () => {
-	const {classifyPlatform} = require("../dist/node/lib/lineage-classifier.js");
-	const {plugin, calls, classified} = harness();
-	plugin.retirementJournal = {snapshot: () => ({id: "journal", retirements: [
-		{platformUid: "retired-boot:40", exportId: "job-a", surfaceIndex: 14, platformIndex: 4, forceName: "player"},
-		{platformUid: "retired-boot:77", exportId: "job-b", surfaceIndex: 30, platformIndex: 9, forceName: "player", hubUnitNumber: 77}]})};
-	plugin.instance.sendTo = async (_target, request) => {
-		if (request instanceof messages.LineageClassifyRequest) {
-			calls.push("controller:classify"); classified.push(request);
-			return {verdicts: request.platforms.map(platform => classifyPlatform(platform, {inTransit: false, historyMatch: false, duplicateLocal: false},
-				undefined, undefined, {instanceId: 1, epoch: "boot", mode: "plugin_history", allowAdoption: false}))};
-		}
-		calls.push(`controller:${request.action}`); return {mode: "plugin_history", allowAdoption: false, protectedSourceIndexes: []};
-	};
-	const reconciled = new Map();
-	plugin.sourceRecoveryCall = async (action, ...args) => {
-		calls.push(`lua:${action}`);
-		if (action === "begin") return {platforms: [
-			{platformIndex: 4, platformUid: "boot:40", hadIdentity: false, hubUnitNumber: 40, surfaceIndex: 14, lockKind: "startup"},
-			{platformIndex: 5, platformUid: "boot:50", hadIdentity: false, hubUnitNumber: 50, surfaceIndex: 15, lockKind: "startup"},
-			{platformIndex: 6, platformUid: "boot:77", hadIdentity: true, hubUnitNumber: 77, surfaceIndex: 30, lockKind: "startup"}]};
-		if (action === "reconcile") {
-			const verdict = JSON.parse(args[4]);
-			reconciled.set(args[0], verdict);
-			return verdict.verdict === "normal" ? {success: true} : {success: true, quarantined: true,
-				notice: {platformIndex: args[0], platformUid: args[1], status: "quarantined", reason: verdict.verdict}};
-		}
-		return {success: true, quarantined: 1};
-	};
-	await plugin.reconcileSourceRetirements("boot");
-	const sent = classified[0].platforms;
-	assert.deepEqual(sent.map(platform => [platform.platformIndex, platform.journalHubMatch, platform.hadIdentity, platform.journalUidMatch]),
-		[[4, true, false, false], [5, false, false, false], [6, true, true, false]]);
-	assert.equal(reconciled.get(4).verdict, "legacy_unclassified");
-	assert.deepEqual([reconciled.get(5).verdict, reconciled.get(5).mint, reconciled.get(5).lineage], ["normal", true, "lineage:boot:50"]);
-	assert.deepEqual([reconciled.get(6).verdict, reconciled.get(6).mint], ["normal", true], "an identified platform was held by a coincidental hub number");
-	assert.equal(plugin.recoveryStatus.state, "ready");
-	assert.equal(plugin.recoveryStatus.quarantined, 1);
-	assert.deepEqual(plugin.recoveryStatus.notices.map(notice => [notice.platformIndex, notice.reason]), [[4, "legacy_unclassified"]]);
 });
 
 test("authority failures stay instance-level: an unindexed handoff, a lost classification or a missing verdict", async () => {

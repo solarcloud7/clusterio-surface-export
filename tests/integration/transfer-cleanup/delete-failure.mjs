@@ -28,7 +28,7 @@ if (args[0] === "--analyze") {
   const artifact = `ci-artifacts/${prefix}.json`;
   const report = { schemaVersion: 1, name: prefix, versions: {}, sourceHashes: {}, cleanup: {} };
   const profiling = args.includes("--profile-callbacks");
-  const profileCode = profiling ? readFileSync(new URL("../../instruments/callback-profile/probe.lua", import.meta.url), "utf8") : "";
+  const profileCode = profiling ? readFileSync(new URL("./callback-probe.lua", import.meta.url), "utf8") : "";
   if (profiling) {
     report.callbackProfile = { readings: [], cleanup: {}, limitations: [
       args.includes("--large") ? "Bounded synthetic platform: 400 full chests, 402 isolated belts, 16384 tiles." : "Temporary six-entity fixture; not a production workload benchmark.",
@@ -36,7 +36,7 @@ if (args[0] === "--analyze") {
       "Import/export setup in RCON handlers is outside the scheduler callback.",
       `At most ${args.includes("--large") ? 512 : 64} callbacks per instance; truncation prevents a complete-run maximum claim.`,
     ] };
-    report.sourceHashes["callback-profile/probe.lua"] = createHash("sha256").update(profileCode).digest("hex");
+    report.sourceHashes["callback-probe.lua"] = createHash("sha256").update(profileCode).digest("hex");
   }
   report.fixture = args.includes("--large") ? "large" : args.includes("--empty-hub-control") ? "empty-hub" : "starter-hub";
   for (const path of ["probe.lua", "oracle.mjs", "delete-failure.mjs"]) {

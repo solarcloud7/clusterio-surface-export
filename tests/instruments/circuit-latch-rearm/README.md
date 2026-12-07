@@ -155,17 +155,6 @@ the inherited 1800-tick power retry. Baseline and final raw artifacts are
 the final whole command took 25.70 seconds. This fixture does not establish readiness for
 every possible power system or certify recovery when power returns later.
 
-The replacement `tests/integration/latch-rearm-liveness/run-tests.mjs` uses two owned platforms
-with one self-feedback decider each and no helper signal. Both start with empty registers;
-the powered one must end at exactly S=7, the dark one must fail without a seed write, and
-both must preserve original parameters. It checks measured completion at six ticks with
-bounded polling instead of fixed observation windows. Construction-failure cleanup and final
-cleanup passed. Whole-command duration was 9.80 seconds versus the earlier local 67.33 seconds;
-this includes control calls, not just Lua work. An initial harness error tried to delete a
-surface before the starter pack created one; cleanup now uses `LuaSpacePlatform.destroy(0)`
-and verifies absence. The failed artifact is retained as `latch-readiness-harness-error.json`
-under `ci-artifacts`; it is not restoration evidence.
-
 All 30 installed state-machine checks passed, including mixed ready/unpowered items, ignoring
 an old saved deadline, and rejecting stale matching signals after power loss. Both instances
 finished with zero owned fixtures or pending restoration jobs and ticks unpaused. Deployment

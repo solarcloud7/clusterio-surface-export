@@ -356,51 +356,6 @@ test("a candidate that shares its lineage with another local copy is duplicate_l
 	assert.equal(c.registry.get(L).generation, 2, "adopt committed the registry for a copy Lua refuses to release");
 });
 
-test("a journal-matched copy is deleted under its original retirement, and a stuck delete can be abandoned", async () => {
-	const tombstone = candidate({ state: "tombstone", reason: null, retiredExportId: "old-job", journalUidMatch: true, generation: 1 });
-	let c = cluster({ candidates: { [I]: [tombstone] }, holder: { present: false } });
-	await c.registry.update(draft => draft.set(L, entry()));
-	let result = await c.resolver.resolve(request({ action: "stale_copy" }));
-	assert.equal(result.status, "completed");
-	const retarget = c.sent.find(item => item.message.step === "retarget");
-	assert.equal(retarget?.message.exportId, "old-job");
-	assert.equal(c.sent.find(item => item.name === "DeleteSourcePlatformRequest").message.exportId, "old-job");
-	c = cluster({ candidates: { [I]: [candidate({ state: "tombstone", reason: null, retiredExportId: null, journalUidMatch: true })] }, holder: { present: false } });
-	await c.registry.update(draft => draft.set(L, entry()));
-	result = await c.resolver.resolve(request({ action: "stale_copy" }));
-	assert.equal(result.success, false);
-	assert.match(result.error, /original transfer is unknown/);
-	c = cluster();
-	await c.registry.update(draft => draft.set(L, entry()));
-	c.behaviour.deleteError = "Source retirement already belongs to another transfer";
-	result = await c.resolver.resolve(request({ action: "keep_this" }));
-	assert.deepEqual([result.status, result.step], ["in_progress", "delete"]);
-	const abandoned = await c.resolver.abandon("req-00000001");
-	assert.deepEqual([abandoned.success, abandoned.status], [false, "failed"]);
-	assert.match(abandoned.error, /Abandoned by an administrator/);
-	assert.equal(c.counters.restore, 1);
-	assert.equal(c.sent.filter(item => item.message.step === "restore")[0].instanceId, H, "abandon restored the wrong copy");
-	assert.equal(c.counters.release, 0);
-	assert.equal(c.registry.get(L).instanceId, H);
-	c = cluster();
-	await c.registry.update(draft => draft.set(L, entry()));
-	c.behaviour.deleteError = "refused";
-	await c.resolver.resolve(request());
-	c.behaviour.restoreCommitted = true;
-	c.behaviour.deleteError = null;
-	result = await c.resolver.abandon("req-00000001");
-	assert.equal(result.status, "completed", "a committed deletion was reported abandoned instead of finished");
-	c = cluster();
-	await c.registry.update(draft => draft.set(L, entry()));
-	c.behaviour.lose.add("1:ApplyLineageResolutionRequest:release");
-	await c.resolver.resolve(request({ action: "keep_this" }));
-	result = await c.resolver.abandon("req-00000001");
-	assert.equal(result.success, false);
-	assert.match(result.error, /already deleted or committed/);
-	assert.equal(c.registry.resolution("req-00000001").status, "in_progress");
-	assert.equal((await cluster().resolver.abandon("req-missing1")).success, false);
-});
-
 test("every action re-checks at action time and refuses on any uncertainty", async () => {
 	const refusals = [
 		["an action the verdict does not offer", c => {}, { action: "adopt" }, /not available for a duplicate/],

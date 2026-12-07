@@ -72,8 +72,7 @@ Abrupt crashes, lost acknowledgements and restoration of older saves are covered
 [manual Docker lab](../../manual/transfer-reliability/README.md), with bounded passing and original
 failing evidence recorded there. Its aged-intent test exercises retention/reload, not real-time TTL
 expiry. The controller unit suite also covers lost replies and concurrent duplicate verdicts.
-Callback profiling raises only the fixture response cap to 256 KiB; see the
-[probe contract](../../instruments/callback-profile/README.md) for its measurement limits.
+Callback profiling raises only the fixture response cap to 256 KiB.
 
 ## Original failure observed on 2026-09-08
 

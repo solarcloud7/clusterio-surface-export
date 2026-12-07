@@ -1,4 +1,4 @@
-// Pad boards, real transfer and rollback. Invalid uploads are covered by upload-import-verdict.
+// Pad boards, real transfer and rollback.
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

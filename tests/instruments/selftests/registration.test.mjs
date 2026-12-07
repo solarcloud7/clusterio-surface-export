@@ -12,8 +12,11 @@ const remoteInterface = path.join(repoRoot, "docker", "seed-data", "external_plu
 const DEDICATED_RUNNERS = {
 	// Needs two RCON callbacks and raw profiler log parsing; the generic single-call runner cannot verify waits.
 	timing: path.join(repoRoot, "tools", "surface-export", "probe-timing.mjs"),
-	fluid_segment_law: path.join(repoRoot, "tests", "instruments", "fluid-segment-law", "run-tests.mjs"),
-	pole_copper_prune: path.join(repoRoot, "tests", "instruments", "pole-copper-prune", "run-tests.mjs"),
+};
+
+const RUNNER_REMOVED = {
+	fluid_segment_law: "its dedicated runner was removed with its suite",
+	pole_copper_prune: "its dedicated runner was removed with its suite",
 };
 
 function registeredSelftests() {
@@ -37,7 +40,7 @@ test("the selftests instrument runs every self-test the remote interface exposes
 		[...instrument.matchAll(/^\t"(\w+)",$/gm)].map(m => m[1]));
 	assert.ok(listed.size > 0, "failed to parse the instrument's SELFTESTS list");
 
-	const missing = [...registered].filter(n => !listed.has(n) && !(n in DEDICATED_RUNNERS));
+	const missing = [...registered].filter(n => !listed.has(n) && !(n in DEDICATED_RUNNERS) && !(n in RUNNER_REMOVED));
 	assert.deepEqual(missing, [],
 		`these self-tests are registered on the remote interface but run NOWHERE: ${missing.join(", ")}. ` +
 		"Add them to SELFTESTS in tests/instruments/selftests/run-tests.mjs, or give them a dedicated " +

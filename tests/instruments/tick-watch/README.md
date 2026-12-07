@@ -13,7 +13,6 @@ evidence can be checked offline with
 node --test tests/instruments/tick-watch/analyze.test.mjs
 node tests/instruments/tick-watch/run.mjs --cleanup-proof
 node tests/instruments/tick-watch/run.mjs --idle
-node tests/instruments/tick-watch/run.mjs --rcon
 node tests/instruments/tick-watch/full-transfer.mjs --cleanup-proof
 node tests/instruments/tick-watch/full-transfer.mjs --supervised-client
 node tests/instruments/tick-watch/full-transfer.mjs --analyze ci-artifacts/<transfer-report>.json
@@ -22,8 +21,7 @@ node tests/instruments/tick-watch/analyze.mjs ci-artifacts/<id>-client.tsv
 ```
 
 All live modes require the consenting `solarcloud7` client on host-1, an idle
-cluster and the canonical checkout. `--idle` waits five seconds. `--rcon` wraps
-the existing 100 kB versus 10 kB stateless comparison. `--cleanup-proof` throws
+cluster and the canonical checkout. `--idle` waits five seconds. `--cleanup-proof` throws
 an intentional runner exception after 1.5 seconds, then requires recorder
 removal; it does not inject a game failure. The `capture(work)` helper can wrap
 other bounded local tests using the same measurement and cleanup path.
@@ -97,7 +95,7 @@ disappears; absence of its report is not proof of a clean run.
 The explicit finish path restores the original callback and clears the owned
 package entry **before** formatting or writing any output. It verifies that no
 other tool replaced the callback; it will not overwrite a foreign wrapper.
-The recorder cannot coexist with the older callback-profile fixture. File output
+File output
 occurs after capture so its cost does not contaminate the captured interval.
 Raw evidence files are retained. No surface, inventory or save is deleted.
 

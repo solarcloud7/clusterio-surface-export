@@ -36,8 +36,7 @@ Neither setting is a millisecond budget or a limit on every callback.
 Belts continue to move between callbacks. Splitting reads or writes arbitrarily
 can count the same item twice or miss it as it crosses a boundary. Lane-group
 restoration therefore retains its physical delta check in the same callback.
-The [belt experiments](../../tests/instruments/belt-boundary/README.md) record
-failed candidates and the limits of the selected approach. Matching item and
+Matching item and
 quality counts on each side matters; exact position within a segment is not the
 fixture's acceptance criterion.
 
@@ -55,9 +54,8 @@ rate or eliminate long engine calls.
 
 Compare whole-callback maxima, client/server tick-entry gaps and total operation
 duration separately. Keep fixture size, engine/mod versions, settings and host
-conditions with each result. The [callback probes](../../tests/instruments/callback-profile/README.md)
-and [tick recorder](../../tests/instruments/tick-watch/README.md) measure different
-boundaries. Their historical numbers are not limits for every platform.
+conditions with each result. The [tick recorder](../../tests/instruments/tick-watch/README.md) measures a different
+boundary. Their historical numbers are not limits for every platform.
 
 Implementation entry points:
 [scheduler](../../docker/seed-data/external_plugins/surface_export/module/core/async-processor.lua),

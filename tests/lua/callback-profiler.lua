@@ -6,7 +6,7 @@ local env = setmetatable({package = {loaded = {["__level__/modules/surface_expor
     storage = {async_jobs = {}}, game = {tick = 10},
     helpers = {create_profiler = function() profiles = profiles + 1; return {stop = function() end} end,
         table_to_json = function(meta) return meta end}, rcon = {print = function(value) readings[#readings + 1] = value end}}, {__index = _G})
-local probe = assert(loadfile("tests/instruments/callback-profile/probe.lua", "t", env))()
+local probe = assert(loadfile("tests/integration/transfer-cleanup/callback-probe.lua", "t", env))()
 assert(probe("arm", "transfer-cleanup-test").success)
 assert(processor.process_tick() == 42 and profiles == 0, "unrelated work was profiled")
 env.storage.async_jobs.test = {platform_name = "transfer-cleanup-test-baseline"}

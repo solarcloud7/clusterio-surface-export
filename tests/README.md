@@ -14,13 +14,9 @@ maintenance, and [CI](../docs/developers/ci.md) for the automated workflow.
 | [Package install](manual/package-install/README.md) | Exact tarball installation and native acceptance. |
 | [Consumer install](manual/consumer-install/README.md) | Clusterio initializer, fresh worlds and real exported assets. |
 | [Production profile](manual/production-profile/README.md) | Packaged startup, complete checkpoint restore and another transfer. |
-| [Belt experiments](instruments/belt-boundary/README.md) | Failed candidates, side-group restoration and physical parity. |
 | [Circuit restoration](instruments/circuit-latch-rearm/README.md) | Stable memory reproduction and bounded restoration checks. |
-| [Callback profiling](instruments/callback-profile/README.md) | Whole scheduler callbacks and separate preparation studies. |
 | [Tick recording](instruments/tick-watch/README.md) | Local server/client simulation cadence, not rendered FPS. |
 | [Codec study](instruments/tick-watch/import-setup.md) | Captured data, full/sectional codec comparisons and archived raw readings. |
-| [RCON comparison](instruments/rcon-throughput/README.md) | Transport-only chunk-size study. |
-| [Post-activation study](instruments/post-activation/README.md) | Declared comparison boundaries after activation. |
 
 Plugin Node regressions live under
 `docker/seed-data/external_plugins/surface_export/test/`.
