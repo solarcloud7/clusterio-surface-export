@@ -69,6 +69,7 @@ jobs:
           sudo apt-get install -y lua5.2
           lua5.2 tests/mods/gateway-layout.lua
           lua5.2 tests/lua/restore-behavior.lua
+          lua5.2 tests/lua/control-behavior-settings.lua
           lua5.2 tests/lua/cargo-integrity.lua
           lua5.2 tests/lua/inventory-scanner-kinds.lua
           lua5.2 tests/lua/belt-batches.lua

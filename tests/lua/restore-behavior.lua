@@ -149,6 +149,9 @@ end
 
 test("constant combinator logistic filter metadata survives capture and restoration", function()
   package.preload["modules/surface_export/utils/game-utils"] = function()return {} end
+  package.preload["modules/surface_export/export_scanners/control-behavior-attributes"] = function()
+    return dofile(root .. "export_scanners/control-behavior-attributes.lua")
+  end
   local Scanner = dofile(root .. "export_scanners/connection-scanner.lua")
   for _, location in ipairs({"vulcanus", {name="vulcanus"}}) do
     local input = {value={name="turbo-transport-belt",quality="normal",comparator="="},

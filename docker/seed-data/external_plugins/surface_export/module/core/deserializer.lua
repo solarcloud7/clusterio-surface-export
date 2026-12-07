@@ -551,9 +551,16 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if data.priority_targets and #data.priority_targets > 0 then
+    local slots_written = true
     for _, target in ipairs(data.priority_targets) do
-      safe_call(string.format("set_priority_target %d=%s for %s", target.index, target.name, entity.name),
-        function() entity.set_priority_target(target.index, target.name) end)
+      slots_written = safe_call(string.format("set_priority_target %d=%s for %s", target.index, target.name, entity.name),
+        function() entity.set_priority_target(target.index, target.name) end) and slots_written
+    end
+    if not slots_written then
+      for position, target in ipairs(data.priority_targets) do
+        safe_call(string.format("set_priority_target %d=%s for %s (in order)", position, target.name, entity.name),
+          function() entity.set_priority_target(position, target.name) end)
+      end
     end
   end
   
@@ -1036,6 +1043,37 @@ function Deserializer.place_tiles(surface, tiles)
   return placed_count, failed_count
 end
 
+local CONTROL_BEHAVIOR_OWN_RESTORE = {
+  constant_sections = true,
+  empty_slots_signal_cleared = true,
+  cleared_signals = true,
+  speaker_parameters = true,
+}
+
+local CONTROL_BEHAVIOR_DEFERRED = {
+  circuit_set_recipe = true,
+}
+
+function Deserializer.restore_deferred_control_behavior(entity, entity_data)
+  local cb_data = entity_data.control_behavior
+  if not entity.valid or not cb_data then
+    return 0
+  end
+  local written = 0
+  for name in pairs(CONTROL_BEHAVIOR_DEFERRED) do
+    local value = cb_data[name]
+    if value ~= nil then
+      local ok, err = pcall(function() entity.get_or_create_control_behavior()[name] = value end)
+      if ok then
+        written = written + 1
+      else
+        log(string.format("[Deserializer Error] cb.%s for %s: %s", name, entity.name, tostring(err)))
+      end
+    end
+  end
+  return written
+end
+
 function Deserializer.restore_control_behavior(entity, entity_data)
   if not entity.valid or not entity_data.control_behavior then
     return
@@ -1057,41 +1095,29 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
   end
 
-  safe_set("circuit_condition", cb_data.circuit_condition)
-  safe_set("logistic_condition", cb_data.logistic_condition)
-  safe_set("enabled_condition", cb_data.enabled_condition)
+  local names = {}
+  for name in pairs(cb_data) do
+    if type(name) == "string" and not CONTROL_BEHAVIOR_OWN_RESTORE[name] and not CONTROL_BEHAVIOR_DEFERRED[name] then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    safe_set(name, cb_data[name])
+  end
 
-  safe_set("connect_to_logistic_network", cb_data.connect_to_logistic_network)
-
-  safe_set("read_contents", cb_data.read_contents)
-  safe_set("read_empty_slots", cb_data.read_empty_slots)
-  safe_set("empty_slots_signal", cb_data.empty_slots_signal)
   if cb_data.empty_slots_signal_cleared then
     local ok, err = pcall(function() cb.empty_slots_signal = nil end)
     if not ok then
       log(string.format("[Deserializer Error] clearing cb.empty_slots_signal for %s: %s", entity.name, tostring(err)))
     end
   end
-  safe_set("read_stopped_train", cb_data.read_stopped_train)
-  safe_set("read_from_train", cb_data.read_from_train)
-  safe_set("send_to_train", cb_data.send_to_train)
-  safe_set("circuit_read_hand_contents", cb_data.circuit_read_hand_contents)
-  safe_set("circuit_hand_read_mode", cb_data.circuit_hand_read_mode)
-  safe_set("circuit_mode_of_operation", cb_data.circuit_mode_of_operation)
-  safe_set("circuit_read_signal", cb_data.circuit_read_signal)
-  safe_set("circuit_set_signal", cb_data.circuit_set_signal)
-  safe_set("read_logistics", cb_data.read_logistics)
-  safe_set("read_robot_stats", cb_data.read_robot_stats)
-
-  safe_set("circuit_stack_size", cb_data.circuit_stack_size)
-  safe_set("use_colors", cb_data.use_colors)
-  safe_set("trains_limit", cb_data.trains_limit)
-  safe_set("set_trains_limit", cb_data.set_trains_limit)
-  safe_set("read_trains_count", cb_data.read_trains_count)
-  safe_set("circuit_enable_disable", cb_data.circuit_enable_disable)
-  safe_set("circuit_read_resources", cb_data.circuit_read_resources)
-
-  safe_set("parameters", cb_data.parameters)
+  for _, name in ipairs(cb_data.cleared_signals or {}) do
+    local ok, err = pcall(function() cb[name] = nil end)
+    if not ok then
+      log(string.format("[Deserializer Error] clearing cb.%s for %s: %s", tostring(name), entity.name, tostring(err)))
+    end
+  end
 
   if cb_data.constant_sections then
     local clear_ok, clear_err = pcall(function()
@@ -1138,12 +1164,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
   end
 
-  safe_set("operation", cb_data.operation)
-  safe_set("count", cb_data.count)
-  safe_set("quality", cb_data.quality)
-
   safe_set("parameters", cb_data.speaker_parameters)
-  safe_set("circuit_parameters", cb_data.circuit_parameters)
   
   if entity_data.specific_data then
     local turret_data = entity_data.specific_data

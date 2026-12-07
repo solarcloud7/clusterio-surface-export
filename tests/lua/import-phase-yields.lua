@@ -72,6 +72,7 @@ local function scenario(options)
         create_entity = function() mark("beacon"); return {valid = true, type = "beacon"} end,
         new_item_state_session = function() scratch = scratch + 1; return {applied = 0, failed = 0, declined = 0} end,
         release_item_state_session = function() scratch = scratch - 1 end,
+        restore_deferred_control_behavior = function() return 0 end,
         restore_inventories = function(entity)
             mark("inventory")
             if options.largeInventory and entity.type ~= "beacon" then

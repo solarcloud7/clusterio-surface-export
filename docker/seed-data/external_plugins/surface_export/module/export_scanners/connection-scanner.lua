@@ -1,6 +1,20 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local ControlBehaviorAttributes = require("modules/surface_export/export_scanners/control-behavior-attributes")
 
 local ConnectionScanner = {}
+
+local function is_plain(value)
+  local kind = type(value)
+  if kind == "table" then
+    for key, inner in pairs(value) do
+      if not is_plain(key) or not is_plain(inner) then
+        return false
+      end
+    end
+    return true
+  end
+  return kind == "boolean" or kind == "number" or kind == "string"
+end
 
 function ConnectionScanner.extract_circuit_connections(entity)
   if not entity or not entity.valid then
@@ -59,40 +73,65 @@ function ConnectionScanner.extract_control_behavior(entity)
     return success and value or nil
   end
 
-  data.circuit_condition = safe_get("circuit_condition")
-  data.logistic_condition = safe_get("logistic_condition")
-  data.enabled_condition = safe_get("enabled_condition")
+  local attributes = ControlBehaviorAttributes[cb.object_name]
+  if attributes then
+    local cleared_signals = {}
+    for _, name in ipairs(attributes) do
+      -- intentional probe; failure expected, no log
+      local readable, value = pcall(function() return cb[name] end)
+      if readable then
+        if value == nil then
+          if name:sub(-7) == "_signal" then
+            cleared_signals[#cleared_signals + 1] = name
+          end
+        elseif is_plain(value) then
+          data[name] = value
+        else
+          log(string.format("[connection-scanner] %s.%s on %s is not plain data; not exported",
+            cb.object_name, name, entity.name))
+        end
+      end
+    end
+    if #cleared_signals > 0 then
+      data.cleared_signals = cleared_signals
+    end
+  else
+    data.circuit_condition = safe_get("circuit_condition")
+    data.logistic_condition = safe_get("logistic_condition")
+    data.enabled_condition = safe_get("enabled_condition")
   
-  data.connect_to_logistic_network = safe_get("connect_to_logistic_network")
+    data.connect_to_logistic_network = safe_get("connect_to_logistic_network")
   
-  data.read_contents = safe_get("read_contents")
-  data.read_empty_slots = safe_get("read_empty_slots")
+    data.read_contents = safe_get("read_contents")
+    data.read_empty_slots = safe_get("read_empty_slots")
+    data.read_stopped_train = safe_get("read_stopped_train")
+    data.read_from_train = safe_get("read_from_train")
+    data.send_to_train = safe_get("send_to_train")
+    data.circuit_read_hand_contents = safe_get("circuit_read_hand_contents")
+    data.circuit_hand_read_mode = safe_get("circuit_hand_read_mode")
+    data.circuit_mode_of_operation = safe_get("circuit_mode_of_operation")
+    data.circuit_read_signal = safe_get("circuit_read_signal")
+    data.circuit_set_signal = safe_get("circuit_set_signal")
+    data.read_logistics = safe_get("read_logistics")
+    data.read_robot_stats = safe_get("read_robot_stats")
+  
+    data.circuit_stack_size = safe_get("circuit_stack_size")
+    data.use_colors = safe_get("use_colors")
+    data.trains_limit = safe_get("trains_limit")
+    data.set_trains_limit = safe_get("set_trains_limit")
+    data.read_trains_count = safe_get("read_trains_count")
+    data.circuit_enable_disable = safe_get("circuit_enable_disable")
+    data.circuit_read_resources = safe_get("circuit_read_resources")
+  
+    data.parameters = safe_get("parameters")
+  end
+
   -- intentional probe; failure expected, no log
   local has_empty_slots_signal, empty_slots_signal = pcall(function() return cb.empty_slots_signal end)
   if has_empty_slots_signal then
     data.empty_slots_signal = empty_slots_signal
     if empty_slots_signal == nil then data.empty_slots_signal_cleared = true end
   end
-  data.read_stopped_train = safe_get("read_stopped_train")
-  data.read_from_train = safe_get("read_from_train")
-  data.send_to_train = safe_get("send_to_train")
-  data.circuit_read_hand_contents = safe_get("circuit_read_hand_contents")
-  data.circuit_hand_read_mode = safe_get("circuit_hand_read_mode")
-  data.circuit_mode_of_operation = safe_get("circuit_mode_of_operation")
-  data.circuit_read_signal = safe_get("circuit_read_signal")
-  data.circuit_set_signal = safe_get("circuit_set_signal")
-  data.read_logistics = safe_get("read_logistics")
-  data.read_robot_stats = safe_get("read_robot_stats")
-  
-  data.circuit_stack_size = safe_get("circuit_stack_size")
-  data.use_colors = safe_get("use_colors")
-  data.trains_limit = safe_get("trains_limit")
-  data.set_trains_limit = safe_get("set_trains_limit")
-  data.read_trains_count = safe_get("read_trains_count")
-  data.circuit_enable_disable = safe_get("circuit_enable_disable")
-  data.circuit_read_resources = safe_get("circuit_read_resources")
-  
-  data.parameters = safe_get("parameters")
   
   if entity.name:find("constant%-combinator") then
     local sections_data = {}
