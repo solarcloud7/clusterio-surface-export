@@ -539,6 +539,8 @@ EntityHandlers["combinator"] = function(entity)
   return data
 end
 
+local PRIORITY_SLOT_SCAN_LIMIT = 64
+
 EntityHandlers["turret"] = function(entity)
   local data = {
     inventories = InventoryScanner.extract_all_inventories(entity)
@@ -547,12 +549,30 @@ EntityHandlers["turret"] = function(entity)
   -- intentional probe; failure expected, no log
   local priority_success, priority_targets = pcall(function() return entity.priority_targets end)
   if priority_success and priority_targets and #priority_targets > 0 then
-    data.priority_targets = {}
+    local by_slot = {}
+    for slot = 1, PRIORITY_SLOT_SCAN_LIMIT do
+      if #by_slot == #priority_targets then break end
+      -- intentional probe; failure expected, no log
+      local slot_ok, target_proto = pcall(function() return entity.get_priority_target(slot) end)
+      if not slot_ok then break end
+      if target_proto then
+        by_slot[#by_slot + 1] = { index = slot, name = target_proto.name }
+      end
+    end
+    local slots_agree = #by_slot == #priority_targets
     for i, target_proto in ipairs(priority_targets) do
-      table.insert(data.priority_targets, {
-        index = i,
-        name = target_proto.name
-      })
+      slots_agree = slots_agree and by_slot[i].name == target_proto.name
+    end
+    if slots_agree then
+      data.priority_targets = by_slot
+    else
+      data.priority_targets = {}
+      for i, target_proto in ipairs(priority_targets) do
+        table.insert(data.priority_targets, {
+          index = i,
+          name = target_proto.name
+        })
+      end
     end
   end
   

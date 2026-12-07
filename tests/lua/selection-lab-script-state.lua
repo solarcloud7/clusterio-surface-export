@@ -91,6 +91,7 @@ local modules = {
 				position = {x = record.position.x, y = record.position.y}})
 		end,
 		restore_entity_state = noop,
+		restore_deferred_control_behavior = function() return 0 end,
 		restore_inventories = noop,
 	},
 	["import_phases/belt_restoration"] = {capture_side_groups = noop},

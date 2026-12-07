@@ -1,0 +1,101 @@
+[
+	{
+		"name": "a setting that is off is left out of the export",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua",
+		"find": "        elseif is_plain(value) then",
+		"replace": "        elseif value and is_plain(value) then",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "a cleared signal is not recorded",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua",
+		"find": "            cleared_signals[#cleared_signals + 1] = name",
+		"replace": "            cleared_signals[#cleared_signals] = name",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "a value holding a game object is exported",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua",
+		"find": "  return kind == \"boolean\" or kind == \"number\" or kind == \"string\"",
+		"replace": "  return true",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "the export reads only the fixed list again",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua",
+		"find": "  local attributes = ControlBehaviorAttributes[cb.object_name]",
+		"replace": "  local attributes = nil",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "the circuit-set recipe is written with the other settings",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
+		"find": "not CONTROL_BEHAVIOR_OWN_RESTORE[name] and not CONTROL_BEHAVIOR_DEFERRED[name] then",
+		"replace": "not CONTROL_BEHAVIOR_OWN_RESTORE[name] then",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "the deferred step writes nothing",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
+		"find": "      local ok, err = pcall(function() entity.get_or_create_control_behavior()[name] = value end)",
+		"replace": "      local ok, err = true, nil",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "cleared signals are not cleared on the destination",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
+		"find": "  for _, name in ipairs(cb_data.cleared_signals or {}) do",
+		"replace": "  for _, name in ipairs({}) do",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "payload bookkeeping keys are written as settings",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
+		"find": "    if type(name) == \"string\" and not CONTROL_BEHAVIOR_OWN_RESTORE[name] and",
+		"replace": "    if type(name) == \"string\" and",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "activation skips the deferred circuit settings",
+		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua",
+		"find": "        deferred_settings = deferred_settings + Deserializer.restore_deferred_control_behavior(entity, entity_data)",
+		"replace": "        deferred_settings = deferred_settings + 0",
+		"tests": [
+			"tests/lua/script-state-capture.lua"
+		]
+	},
+	{
+		"name": "turret targets are always exported in list order",
+		"file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua",
+		"find": "    if slots_agree then",
+		"replace": "    if false then",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	},
+	{
+		"name": "a refused turret slot is not rewritten in order",
+		"file": "docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
+		"find": "    if not slots_written then",
+		"replace": "    if false then",
+		"tests": [
+			"tests/lua/control-behavior-settings.lua"
+		]
+	}
+]

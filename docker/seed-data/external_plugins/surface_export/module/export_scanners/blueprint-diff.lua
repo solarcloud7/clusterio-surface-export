@@ -19,6 +19,9 @@ BlueprintDiff.ALIASES = {
     infinity_settings = "infinity_pipe_filter",
     request_filters = "logistic_sections",
     items = "inventories",
+    ["priority-list"] = "priority_targets",
+    ["ignore-unprioritised"] = "ignore_unprioritised_targets",
+    override_stack_size = "stack_size_override",
 }
 
 BlueprintDiff.TYPE_ALIASES = {

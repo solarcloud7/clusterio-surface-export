@@ -6,6 +6,14 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- A transferred or imported platform keeps every circuit setting of its entities. Before, only a
+  fixed list was carried. "Set filters" on inserters and asteroid collectors, "set recipe", "read
+  working" and "recipe finished" on machines, the belt read mode, the hub's speed and damage
+  readings and a lamp's colour mode arrived switched off, and a setting that is on by default (a
+  chest's "read contents", a constant combinator's on/off switch) arrived on even when it had been
+  switched off. A machine's "set recipe" is switched on as the last step of the import. Turret
+  target lists keep their slots. An export stored by an earlier version still restores, without
+  the settings it never held.
 - The four coloured portals are no longer used: every trip to another server goes through
   the Gateway. The controller assigns no colours, a schedule stop at a coloured portal no
   longer sends a platform anywhere, and `clusterioctl surface-export portal assign` and
