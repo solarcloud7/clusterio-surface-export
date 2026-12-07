@@ -36,17 +36,6 @@ function pushRoster(instanceName) {
 	return out.trim().split(/\r?\n/).at(-1);
 }
 
-function buildStrip(instanceName) {
-	try {
-		const out = execFileSync(process.execPath,
-			[`${repoRoot}tests/lab-gallery/build-script-state-strip.mjs`, "--instance", instanceName, "--yes"],
-			{ encoding: "utf8", timeout: 300_000 });
-		return out.trim().split(/\r?\n/).at(-1);
-	} catch (error) {
-		throw new Error(`script-state strip on ${instanceName} failed:\n${error.stdout || ""}${error.stderr || ""}`, { cause: error });
-	}
-}
-
 function runBoard(host) {
 	const raw = L.rcon(host, "/test-run");
 	const line = raw.split(/\r?\n/).find(l => l.includes("[TESTRUN-JSON]"));
@@ -136,7 +125,6 @@ async function main() {
 		if (collision.fatal) throw new Error(collision.message);
 
 		for (const host of [1, 2]) console.log(`roster: ${pushRoster(String(ids[host]))}`);
-		console.log(`strip: ${buildStrip(String(ids[1]))}`);
 
 		const boardA = runBoard(1);
 		const verdictA = adjudicateBoard(boardA, manifest);
