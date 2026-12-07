@@ -94,6 +94,10 @@ local function scenario(options)
     cache["import_phases/entity_creation"] = {process_batch = function(job)
         mark("entity_batch"); job.current_index = job.current_index + 1
         return job.current_index == 2
+    end, apply_belt_orientation_verdict = function(_, success, result)
+        if not options.orientationFailure then return success end
+        result.success = false; result.failedStage = result.failedStage or "belts"
+        return false
     end}
     cache["import_phases/belt_batches"] = {plan = function()
         return {batches = {{indices = {1}, cost = 1}, {indices = {2}, cost = 1}}, cursor = 1, networks = 1}
@@ -299,7 +303,7 @@ local function scenario(options)
     end
     if options.smallBatches then assert(spans.beacons.callbacks == 2, "beacon scan did not yield") end
     assert(spans.held_items.endTick < spans.fluids.startTick)
-    if options.reject or options.beltFailure or options.holdFailure then
+    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure then
         assert(result.validation.success == false)
         assert(#eventTicks("black_box") == 1, "failure diagnostic must be attempted")
         if not options.holdFailure then assert(not spans.activation) end
@@ -374,6 +378,7 @@ end
 scenario({label = "failed quarantine", reject = true, evacuation = "refused", quarantineFailure = true})
 scenario({label = "partial quarantine", reject = true, evacuation = "refused", partialQuarantine = true})
 scenario({label = "belt failure", beltFailure = true})
+scenario({label = "belt orientation failure", orientationFailure = true})
 scenario({label = "hold failure", holdFailure = true})
 scenario({label = "hold identity collision", holdFailure = true, foreignHold = true})
 scenario({label = "existing deferred job", legacyWait = true})

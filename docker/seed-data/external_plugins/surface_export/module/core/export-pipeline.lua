@@ -58,12 +58,7 @@ local function sort_entities_for_placement(entities)
 		end
 
 		if type_name == "underground-belt" then
-			local belt_type = entity_or_data.belt_to_ground_type
-			if belt_type == "input" then
-				return 2
-			else
-				return 3
-			end
+			return 2
 		end
 
 		if type_name == "pipe-to-ground" then
@@ -100,6 +95,8 @@ local function sort_entities_for_placement(entities)
 
 	return sorted
 end
+
+ExportPipeline.sort_entities_for_placement = sort_entities_for_placement
 
 local function handle_pending_file_write(export_id)
 	if not storage.pending_file_writes or not storage.pending_file_writes[export_id] then

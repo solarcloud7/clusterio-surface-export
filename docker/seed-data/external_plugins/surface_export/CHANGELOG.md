@@ -6,6 +6,13 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- A transfer fails validation when a belt, underground belt or splitter arrives facing another way than
+  it was exported, and the result names how many and where.
+- An import no longer tries to set a recipe or a crafting progress on a furnace, which the game refuses
+  or ignores, so it no longer logs two errors for every furnace. A furnace picks its recipe again from
+  its input once it runs.
+- Paired underground belts keep their direction through a transfer. Before, a pair could arrive
+  reversed, entrance and exit swapped, when another underground belt of the same tier faced it within reach.
 - The dashboard's Import dialog also accepts a file holding a Factorio space-platform blueprint
   string, and `clusterioctl surface-export import-blueprint` does the same from the command line.
   The game builds a new, paused platform from the blueprint on the chosen instance and reports

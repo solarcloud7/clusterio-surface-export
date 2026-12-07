@@ -50,9 +50,12 @@
 		{
 			"field": "crafting_progress",
 			"property": "crafting_progress",
-			"types": null,
+			"types": [
+				"assembling-machine",
+				"rocket-silo"
+			],
 			"present": false,
-			"safecall": false
+			"safecall": true
 		},
 		{
 			"field": "result_quality",
@@ -1294,7 +1297,8 @@
 				"field": "direction",
 				"sites": [
 					"core/deserializer.lua:Deserializer.create_entity",
-					"core/deserializer.lua:Deserializer.restore_entity_state"
+					"core/deserializer.lua:Deserializer.restore_entity_state",
+					"import_phases/entity_creation.lua:EntityCreation.check_belt_orientation"
 				]
 			},
 			{
@@ -1445,6 +1449,7 @@
 					"import_phases/active_state_restoration.lua:ActiveStateRestoration.restore_held_items_only",
 					"import_phases/active_state_restoration.lua:restore_inserter_held",
 					"import_phases/belt_restoration.lua:BeltRestoration.attribute_lines",
+					"import_phases/entity_creation.lua:EntityCreation.check_belt_orientation",
 					"import_phases/entity_creation.lua:EntityCreation.process_batch",
 					"import_phases/entity_creation.lua:carries_fluids",
 					"import_phases/entity_creation.lua:carries_inventory_items",
@@ -1487,7 +1492,8 @@
 				"plane": "specific_data",
 				"field": "belt_to_ground_type",
 				"sites": [
-					"core/deserializer.lua:Deserializer.create_entity"
+					"core/deserializer.lua:Deserializer.create_entity",
+					"import_phases/entity_creation.lua:EntityCreation.check_belt_orientation"
 				]
 			},
 			{
@@ -2021,7 +2027,10 @@
 		},
 		{
 			"property": "crafting_progress",
-			"types": null,
+			"types": [
+				"assembling-machine",
+				"rocket-silo"
+			],
 			"origins": [
 				"restore_rule"
 			]
@@ -2507,7 +2516,7 @@
 	],
 	"counts": {
 		"restore_rules": 37,
-		"types_gated_rules": 22,
+		"types_gated_rules": 23,
 		"handler_categories": 40,
 		"handler_fields": 92,
 		"direct_writes": 40,
