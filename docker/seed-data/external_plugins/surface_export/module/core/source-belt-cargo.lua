@@ -1,4 +1,5 @@
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
+local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local SourceCargoIntegrity = require("modules/surface_export/export_scanners/source-cargo-integrity")
 local GameUtils = require("modules/surface_export/utils/game-utils")
@@ -59,6 +60,21 @@ local function join_groups(state, a, b)
 	if a ~= b then state.group_parent[math.max(a, b)] = math.min(a, b) end
 end
 
+-- Belts keep moving while the capture runs. Taking every belt after the belts that feed it means cargo
+-- cannot flow from a belt not yet captured onto one already cleared.
+local function upstream_first(units)
+	local list = {}
+	for i, unit in ipairs(units) do list[i] = unit.entity end
+	local ok, rank = pcall(BeltBatches.upstream_rank, list)
+	if not ok then
+		log(string.format("[Belt Scan] WARNING: upstream-first order unavailable (%s); capturing in placement order", tostring(rank)))
+		return units
+	end
+	local ordered = {}
+	for i, unit in ipairs(units) do ordered[rank[i]] = unit end
+	return ordered
+end
+
 function SourceBeltCargo.begin(job)
 	local lock = SourceBeltCargo.owning_lock(job)
 	if not lock then
@@ -79,6 +95,7 @@ function SourceBeltCargo.begin(job)
 	end
 	table.sort(units, function(a, b) return a.serialized_index < b.serialized_index end)
 	local groups, line_group = BeltRestoration.partition_side_groups(units)
+	units = upstream_first(units)
 	local state = { units = units, cursor = 1, sweeping = false, done = false, cleared = {}, groups = groups,
 		line_group = line_group, group_parent = {}, unit_numbers = {}, stacks = 0, sweep_stacks = 0, merged = 0,
 		callbacks = 0, started_tick = game.tick }

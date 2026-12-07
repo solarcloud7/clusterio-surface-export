@@ -208,6 +208,36 @@ end
 
 do
     census_records = {}
+    local down, mid, up = belt(41, {"flow-1", "flow-2"}), belt(42, {"flow-1", "flow-2"}), belt(43, {"flow-1", "flow-2"})
+    feed(up, mid) feed(mid, down)
+    for _, x in ipairs({down, mid, up}) do x.lines[1].seed("iron-plate", 1, "normal", 0.5) end
+    local job = job_for({down, mid, up})
+    local state = cargo.begin(job)
+    assert(state.units[1].entity == up and state.units[2].entity == mid and state.units[3].entity == down,
+        "belts listed downstream-first are captured upstream-first")
+    assert(not cargo.step(job, 1) and #up.lines[1].items == 0 and #mid.lines[1].items == 1 and #down.lines[1].items == 1,
+        "the belt furthest upstream is captured and cleared first")
+    assert(drift(mid, down, 1), "cargo that moves on lands on a belt that is not captured yet")
+    while not cargo.step(job, 1) do end
+    local stats = cargo.finish(job)
+    assert(stats.stacks == 3 and stats.sweep_stacks == 0,
+        "nothing moved onto a cleared belt, so the sweep picks up nothing: " .. stats.stacks .. "/" .. stats.sweep_stacks)
+
+    logs = {}
+    local plain, bare = belt(44, {"bare-1", "bare-2"}), belt(45, {"bare-1", "bare-2"})
+    bare.belt_neighbours = nil
+    local fallback = cargo.begin(job_for({plain, bare}))
+    local warned = false
+    for _, message in ipairs(logs) do
+        if tostring(message):find("upstream-first order unavailable", 1, true) then warned = true end
+    end
+    assert(warned and fallback.units[1].entity == plain and fallback.units[2].entity == bare,
+        "a belt whose neighbours cannot be read keeps the capture in placement order and says so")
+    print("PASS belts are captured upstream-first so moving cargo never lands on a cleared belt, with placement order as the fallback")
+end
+
+do
+    census_records = {}
     local a, b = belt(11, {"pair-1", "pair-2"}), belt(12, {"pair-1", "pair-2"})
     feed(a, b)
     local uid = a.lines[1].seed("iron-plate")

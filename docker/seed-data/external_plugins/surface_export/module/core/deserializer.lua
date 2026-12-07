@@ -719,12 +719,6 @@ end
 -- and the game then moves the items wherever that decision puts them, as it did on the source.
 -- What no slot of the machine takes is surplus (owner decision): it is logged, recorded with the machine
 -- under dump_items, and the import takes it out of the expected totals.
-local function recipe_categories(recipe)
-  local ok, list = pcall(function() return recipe.categories end)
-  if ok and list then return list end
-  return { recipe.category }
-end
-
 local function dump_recipes_for(entity, items)
   local machine_categories = entity.prototype.crafting_categories or {}
   local found, order, counted = {}, {}, {}
@@ -737,7 +731,7 @@ local function dump_recipes_for(entity, items)
         })
         for name, recipe in pairs(recipes) do
           local craftable = false
-          for _, category in pairs(recipe_categories(recipe)) do
+          for _, category in pairs(recipe.categories) do
             if machine_categories[category] then craftable = true end
           end
           local force_recipe = entity.force.recipes[name]
