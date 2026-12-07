@@ -50,9 +50,12 @@
 		{
 			"field": "crafting_progress",
 			"property": "crafting_progress",
-			"types": null,
+			"types": [
+				"assembling-machine",
+				"rocket-silo"
+			],
 			"present": false,
-			"safecall": false
+			"safecall": true
 		},
 		{
 			"field": "result_quality",
@@ -2021,7 +2024,10 @@
 		},
 		{
 			"property": "crafting_progress",
-			"types": null,
+			"types": [
+				"assembling-machine",
+				"rocket-silo"
+			],
 			"origins": [
 				"restore_rule"
 			]
@@ -2507,7 +2513,7 @@
 	],
 	"counts": {
 		"restore_rules": 37,
-		"types_gated_rules": 22,
+		"types_gated_rules": 23,
 		"handler_categories": 40,
 		"handler_fields": 92,
 		"direct_writes": 40,

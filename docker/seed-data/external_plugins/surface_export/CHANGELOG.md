@@ -6,6 +6,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- An import no longer tries to set a recipe or a crafting progress on a furnace, which the game refuses
+  or ignores, so it no longer logs two errors for every furnace. A furnace picks its recipe again from
+  its input once it runs.
 - Paired underground belts keep their direction through a transfer. Before, a pair could arrive
   reversed, entrance and exit swapped, when another underground belt of the same tier faced it within reach.
 - A transferred or imported platform keeps every circuit setting of its entities. Before, only a

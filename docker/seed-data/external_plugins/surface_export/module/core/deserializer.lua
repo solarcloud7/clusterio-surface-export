@@ -168,7 +168,7 @@ end
 Deserializer.restore_item_properties = restore_item_properties
 
 local SIMPLE_RESTORE_RULES = {
-  { field = "crafting_progress" },
+  { field = "crafting_progress", safecall = true, types = { ["assembling-machine"] = true, ["rocket-silo"] = true } },
   { field = "result_quality", safecall = true, types = { ["assembling-machine"] = true } },
   { field = "character_corpse_death_cause", safecall = true, types = { ["character-corpse"] = true } },
   { field = "bonus_progress", safecall = true },
@@ -356,7 +356,7 @@ function Deserializer.create_entity(surface, entity_data)
     return nil
   end
 
-  if entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace" or entity.type == "rocket-silo")
+  if entity.valid and (entity.type == "assembling-machine" or entity.type == "rocket-silo")
     and entity_data.specific_data and entity_data.specific_data.recipe then
     local recipe_success = safe_call(
       string.format("set_recipe %s for %s", entity_data.specific_data.recipe, entity.name),
@@ -498,7 +498,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
     return
   end
 
-  local IS_CRAFTER = { ["assembling-machine"] = true, ["furnace"] = true, ["rocket-silo"] = true }
+  local IS_CRAFTER = { ["assembling-machine"] = true, ["rocket-silo"] = true }
   if data.recipe and IS_CRAFTER[entity.type] then
     local current_recipe, current_quality = entity.get_recipe()
     local current_recipe_name = current_recipe and current_recipe.name
