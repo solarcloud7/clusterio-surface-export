@@ -106,6 +106,46 @@ enabling transfers. The checked-in default for `debug_mode` is `true`; set it to
 `false` on operational instances unless diagnostics are needed, then restart those
 instances. Normal transfer history and validation do not require debug mode.
 
+Set Factorio's `auto_pause` server setting to `false` on every instance. Surface Export
+refuses transfers to and from a server that pauses when nobody is on it.
+
+## Prepare a server that starts on another planet
+
+A new save always starts on Nauvis. A server whose default planet is another one
+starts its players there. At startup the plugin creates that planet's surface if it
+is missing and generates the area around 0,0 (see
+[planets on each instance](configuration.md#planets-on-each-instance)). It does not
+clear hazards there. Start the server, then clear the arrival area from a checkout
+of this repository, with the cluster named in
+`tools/clusterio/remote-clusters.local.json` as described under
+[the reconcile tool](#apply-a-desired-state-with-the-reconcile-tool):
+
+```text
+node tools/surface-export/prepare-world.mjs --cluster <name> --instance <instance> --dry-run
+node tools/surface-export/prepare-world.mjs --cluster <name> --instance <instance> --yes
+```
+
+The tool reads the server's applied default planet, generates the chunks within
+6 chunks (192 tiles) of 0,0 (`--radius-chunks` changes that), counts the hostile
+entities there, checks that a character fits within 64 tiles of 0,0, and prints a
+JSON report with found, destroyed and remaining counts per entity kind. The dry
+run also generates those chunks (its counts are real) but refuses to create a
+missing surface, destroys nothing and exits 3 while hazards exist; `--yes`
+destroys them, charts the area for the player force and exits 0 once nothing
+hostile remains inside the radius and the arrival position exists.
+
+Chunk generation is one blocking call, so the game stalls while it runs. The
+report's `prepareMs` is that call's round trip from the tool. Run it before opening
+the server, not while players are on it. The clearing is a snapshot: enemy expansion
+on Nauvis and spawning on Gleba repopulate the area over time, so run it again before
+opening a server that has been up for long. Save afterwards with
+`node tools/clusterio/ctl.mjs --cluster <name> --write instance save-game <instance>`
+if you stop the server before its next autosave. The tool does not prepare technology
+or starter inventories, and a demolisher whose body lies outside the radius keeps its
+territory. A misspelt planet name, or no free character position within 64 tiles
+of 0,0, blocks startup recovery and shows in the web interface; hazards near the
+arrival area do not, so run the tool before opening the server.
+
 ## Update an existing installation
 
 1. Check the target version's compatibility and release notes. Keep controller, host
@@ -155,7 +195,7 @@ or an instance is not running after `--restart` (pass `--restart` or restart it
 yourself; stopped instances are never started); 1 means
 something is blocked or still differs. The tool never deletes mods, mod packs or
 instances, never replaces a stored mod version and never creates instances or
-hosts: see [production rollout](production-rollout.md) for creating servers.
+hosts.
 An instance entry may carry `instanceId`, the id of an existing server. When no
 server has the entry's name, the tool plans a rename of that server as its first
 instance action, running or stopped; when the name belongs to a server with a
