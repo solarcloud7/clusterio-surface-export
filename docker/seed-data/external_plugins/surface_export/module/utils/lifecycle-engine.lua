@@ -1,4 +1,5 @@
 local FixtureMeters = require("modules/surface_export/utils/fixture-meters")
+local CargoCounter = require("modules/surface_export/validators/cargo-counter")
 
 local LifecycleEngine = {}
 
@@ -269,6 +270,36 @@ local function resolve_area_entity(loc, name, what)
 	return found[1]
 end
 
+local CARGO_SUBJECTS = { "inventories", "belts", "held", "ground" }
+
+local function engine_item_count_mismatches(surface)
+	local engine_total, differing, first = 0, 0, nil
+	for _, entity in ipairs(surface.find_entities_filtered({})) do
+		-- intentional probe; failure expected on entity classes without an item count, read as 0
+		local ok, engine_count = pcall(function() return entity.get_item_count() end)
+		if not ok or type(engine_count) ~= "number" then engine_count = 0 end
+		local counter_count = 0
+		for _, subject in ipairs(CARGO_SUBJECTS) do
+			for _, count in pairs(CargoCounter.count_entity_items(entity, subject)) do
+				counter_count = counter_count + count
+			end
+		end
+		engine_total = engine_total + engine_count
+		if engine_count ~= counter_count then
+			differing = differing + 1
+			first = first or string.format("%s @%s,%s engine=%s counter=%s", entity.name,
+				tostring(entity.position.x), tostring(entity.position.y), tostring(engine_count), tostring(counter_count))
+		end
+	end
+	if engine_total == 0 then
+		return nil, "the engine counted no items on " .. surface.name
+	end
+	if differing > 0 then
+		return nil, string.format("%d entities differ; first: %s", differing, first)
+	end
+	return 0
+end
+
 local function perform_read(loc, check)
 	local read = check.read
 	if read == "platform_present" then
@@ -281,6 +312,10 @@ local function perform_read(loc, check)
 	if read == "surface_entity_count_stable" then
 		if not loc.surface then return nil, "no surface for surface_entity_count_stable" end
 		return FixtureMeters.count_stable_entities(loc.surface)
+	end
+	if read == "engine_item_count_mismatches" then
+		if not loc.surface then return nil, "no surface for engine_item_count_mismatches" end
+		return engine_item_count_mismatches(loc.surface)
 	end
 	if read == "fluid_stats" then
 		if loc.kind ~= "area" then return nil, "fluid_stats needs an area locator" end

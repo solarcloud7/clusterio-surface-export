@@ -979,6 +979,15 @@
 						"expected": 504
 					},
 					{
+						"check": "physical_read",
+						"locator": {
+							"self": true
+						},
+						"read": "engine_item_count_mismatches",
+						"op": "eq",
+						"expected": 0
+					},
+					{
 						"check": "report_field",
 						"path": "validation_success",
 						"op": "eq",
@@ -1033,6 +1042,15 @@
 						"read": "surface_entity_count_stable",
 						"op": "eq",
 						"expected": 15250
+					},
+					{
+						"check": "physical_read",
+						"locator": {
+							"self": true
+						},
+						"read": "engine_item_count_mismatches",
+						"op": "eq",
+						"expected": 0
 					},
 					{
 						"check": "report_field",

@@ -76,7 +76,7 @@ export function validateGalleryManifest(manifest, { requireArtifacts = true } = 
 }
 
 const LIFECYCLE_ACTS = new Set(["copy-paste", "transfer", "clone"]);
-const PHYSICAL_READS = new Set(["item_count", "held", "crafting_progress", "spoil_percent", "fluid", "entity_present", "platform_present", "surface_entity_count", "surface_entity_count_stable", "fluid_stats", "infinity_pipe_filter", "property", "belt_stats"]);
+const PHYSICAL_READS = new Set(["item_count", "held", "crafting_progress", "spoil_percent", "fluid", "entity_present", "platform_present", "surface_entity_count", "surface_entity_count_stable", "engine_item_count_mismatches", "fluid_stats", "infinity_pipe_filter", "property", "belt_stats"]);
 const CHECK_OPS = new Set(["eq", "approx", "ge", "le", "between", "monotone"]);
 const REPORT_FIELD_OPS = new Set(["eq"]);
 const LIFECYCLE_ENDS = new Set(["source", "dest"]);
