@@ -3017,7 +3017,20 @@
 			"invariant": "The source golden carries a platform named oneofeach-fixture-v1. Without this entry the only readiness signal for the fixture is the engine-assigned surface string platform-3 in saves.source.expectedCensus.surfaces, which any third platform satisfies.",
 			"independentOracleRequired": true,
 			"fingerprint": {},
-			"runnerExcluded": "REGISTRATION-ONLY, not an engine-bump instrument: /test-run has no meter for this id (no DISPATCH entry in module/interfaces/commands/run-tests.lua, no dest-end lifecycle read), so the board records skipped at run-tests.lua:550-553 and tests/integration/gallery-suite/run-tests.mjs:59-61 expects skipped for a runnerExcluded fixture. Per-type fidelity is not measured by a pad meter.",
+			"lifecycle": {
+				"version": 1,
+				"verify": [
+					{
+						"check": "physical_read",
+						"locator": {
+							"self": true
+						},
+						"read": "surface_entity_count_stable",
+						"op": "eq",
+						"expected": 1
+					}
+				]
+			},
 			"note": "Banked into the source golden by #251 as docker/seed-data/lab-saves/lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip."
 		}
 	]

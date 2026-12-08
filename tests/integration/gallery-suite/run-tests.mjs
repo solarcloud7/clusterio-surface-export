@@ -47,7 +47,7 @@ function subjectPlatform(fixture) {
 	return String(fixture.platformName || "").split("+")[0].trim();
 }
 
-function adjudicateBoard(board, manifest, onlyPlatform) {
+function adjudicateBoard(board, manifest, onlyPlatforms) {
 	const problems = [];
 	const gaps = [];
 	const byId = new Map(manifest.fixtures.map(f => [f.id, f]));
@@ -56,8 +56,8 @@ function adjudicateBoard(board, manifest, onlyPlatform) {
 		seen.add(result.id);
 		const fixture = byId.get(result.id);
 		if (!fixture) { problems.push(`${result.id}: on the board but absent from the manifest`); continue; }
-		const inScope = !onlyPlatform || subjectPlatform(fixture) === onlyPlatform;
-		const knownGap = onlyPlatform && inScope && fixture.destinationGap;
+		const inScope = !onlyPlatforms || onlyPlatforms.has(subjectPlatform(fixture));
+		const knownGap = onlyPlatforms && inScope && fixture.destinationGap;
 		const expected = fixture.runnerExcluded ? "skipped"
 			: knownGap ? "fail" : (inScope ? "pass" : "missing");
 		if (result.verdict !== expected) {
@@ -100,6 +100,8 @@ async function main() {
 			+ "re-bank per docker/seed-data/lab-saves/README.md to re-measure at this pin");
 	}
 	const platformName = "lab-omnibus-state-v1";
+	const ships = ["test-v3", "The COMMON man 2.5"];
+	const shipWaitMs = 900_000;
 
 	for (const roleKey of ["source", "destination"]) {
 		const pin = manifest.saves[roleKey];
@@ -118,6 +120,7 @@ async function main() {
 			candidates: [
 				...L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName, epoch: L.recoveryEpoch(1) }),
 				...L.predictCanonicalIds({ instanceId: ids[2], counter: counters[2], platformName, epoch: L.recoveryEpoch(2) }),
+				...ships.flatMap(ship => L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName: ship, epoch: L.recoveryEpoch(1) })),
 			],
 			summaries: L.fetchTransferSummaries({ limit: 200 }),
 		});
@@ -143,9 +146,27 @@ async function main() {
 		step("transfer.sourceDeleted", !platformPresent(1, platformName),
 			"two-phase commit removes the source on success");
 
+		for (const [n, ship] of ships.entries()) {
+			const shipIndex = platformIndex(1, ship);
+			const shipMarker = L.dropMarker(2, `ship-transfer-${n + 1}`);
+			const started = Date.now();
+			L.rcon(1, `/transfer-platform ${shipIndex} ${ids[2]}`);
+			const { result: arrived } = await L.waitForImportResult(2, shipMarker, shipWaitMs);
+			const v = arrived.validation_result || {};
+			step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
+				`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
+				`items ${v.totalActualItems}/${v.totalExpectedItems} (loss ${v.totalItemLoss}), ` +
+				`fluids ${v.totalActualFluids}/${v.totalExpectedFluids}, entities ${v.entityCount}, ` +
+				`${Math.round((Date.now() - started) / 1000)} s` +
+				(v.mismatchDetails ? ` — ${v.mismatchDetails}` : ""));
+			step(`transfer.ship.${n + 1}.sourceDeleted`, !platformPresent(1, ship),
+				`${ship} is gone from the source after a passed transfer`);
+		}
+
+		const transferred = new Set([platformName, ...ships]);
 		const boardC = runBoard(2);
-		const outOfScope = manifest.fixtures.filter(f => subjectPlatform(f) !== platformName).map(f => f.id);
-		const verdictC = adjudicateBoard(boardC, manifest, platformName);
+		const outOfScope = manifest.fixtures.filter(f => !transferred.has(subjectPlatform(f))).map(f => f.id);
+		const verdictC = adjudicateBoard(boardC, manifest, transferred);
 		step("board.host2.transferred", verdictC.problems.length === 0,
 			verdictC.problems.length ? verdictC.problems.join(" | ")
 				: `every rostered fixture adjudicated: passed=${boardC.passed} skipped=${boardC.skipped}` +
