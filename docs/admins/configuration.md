@@ -3,8 +3,7 @@
 [index.ts](../../docker/seed-data/external_plugins/surface_export/index.ts) registers
 the plugin's controller and instance fields. The tables below use the
 `surface_export.` prefix. They describe registered defaults, not the values
-currently applied to an existing cluster. [Settings at a glance](settings-at-a-glance.md)
-lists the values the public cluster sets.
+currently applied to an existing cluster.
 
 ## Controller settings
 
@@ -102,7 +101,7 @@ Relocation that Factorio temporarily refuses is retried once per second of
 simulation time. Changing the default does not make its terrain or technology a
 playable starting scenario. `tools/surface-export/prepare-world.mjs` clears the
 hostile entities around 0,0 on the default planet and checks the arrival position
-(see [create the worlds](production-rollout.md#4-create-the-worlds)); technology
+(see [prepare a server that starts on another planet](deployment.md#prepare-a-server-that-starts-on-another-planet)); technology
 and starter inventories remain the administrator's to prepare.
 
 The in-game **Instance** panel shows the applied instance name and unavailable
