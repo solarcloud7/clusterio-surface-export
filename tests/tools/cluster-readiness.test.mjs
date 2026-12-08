@@ -253,7 +253,6 @@ test("the measured Dev One state (refused recovery, leaked probe platform) fails
 	assert.match(recovery.detail, /Unidentified platform in an older save/);
 	const leftovers = decision.results.find(r => r.checkId === CHECK_LEFTOVERS && r.instance === HOST1);
 	assert.match(leftovers.detail, /gwpark-probe-mukmetwc/);
-	assert.match(leftovers.detail, /cleanup-test-surfaces\.ps1 -DryRun/);
 });
 
 test("recovery that has not finished and logged no refusal is pending, not passed", () => {

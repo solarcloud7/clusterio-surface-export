@@ -41,7 +41,6 @@ export const CHECK_LEFTOVERS = "leftover-platforms";
 
 export const RECOVERY_REFUSED = "Source recovery startup refused";
 export const RECOVERY_STARTING = "Surface Export plugin initializing...";
-export const CLEANUP_AUDIT = "pwsh -NoProfile -File tools/tests/cleanup-test-surfaces.ps1 -DryRun";
 const HOST_LOG_SCAN = "for f in $(ls /clusterio/logs/host/host-*.log 2>/dev/null | tail -n 2); do "
 	+ `grep -aF -e '${RECOVERY_STARTING}' -e '${RECOVERY_REFUSED}' "$f"; done | tail -n 400`;
 
@@ -275,7 +274,7 @@ export function evaluateReadiness(expectations, probes, { expectedVersion = expe
 			leftovers.length === 0
 				? "no platform carries a throwaway test prefix"
 				: `${leftovers.length} throwaway test platform(s) left by an earlier run [${leftovers.join(", ")}]; `
-					+ `inspect with ${CLEANUP_AUDIT} before removing anything`);
+					+ "inspect them before removing anything");
 	}
 
 	return { ok: results.length > 0 && results.every(r => r.ok), results };
