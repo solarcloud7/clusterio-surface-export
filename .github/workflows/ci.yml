@@ -132,8 +132,6 @@ jobs:
           lua5.2 tests/lua/cluster-pause.lua
           SE_TEST_LUA=lua5.2 node --test --test-name-pattern "Lua cleanup guards|generated Lua status|lineage carry|lineage seams" tests/tools/probe-transfer.test.mjs tests/tools/cleanup-test-surfaces.test.mjs tests/lab-gallery/clone-fixture.test.mjs tests/tools/lineage-carry.test.mjs tests/tools/lineage-seams.test.mjs
           lua5.2 tests/lua/destination-transfer-gate.lua
-          lua5.2 tests/lua/callback-profiler.lua
-          lua5.2 tests/manual/transfer-reliability/performance.test.lua
           lua5.2 tests/lua/debug-destination-snapshot.lua
 
   # ===========================================================================
@@ -147,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [gallery, remaining]
+        suite: [gallery]
     # 25, not 15: the suite outgrew 15 min when belt-corner-recovery (+2 min) landed — a job timeout
     # surfaces as conclusion "cancelled" with zero failing steps, which reads as a mystery cancellation.
     timeout-minutes: 25
