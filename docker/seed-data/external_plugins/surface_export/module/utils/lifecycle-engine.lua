@@ -1,4 +1,5 @@
 local FixtureMeters = require("modules/surface_export/utils/fixture-meters")
+local CargoCounter = require("modules/surface_export/validators/cargo-counter")
 
 local LifecycleEngine = {}
 
@@ -269,6 +270,42 @@ local function resolve_area_entity(loc, name, what)
 	return found[1]
 end
 
+local CARGO_SUBJECTS = { "inventories", "belts", "held", "ground" }
+
+local function engine_item_count_gap(surface)
+	local engine_total, differing = 0, 0
+	local counted = { inventories = 0, belts = 0, held = 0, ground = 0 }
+	for _, entity in ipairs(surface.find_entities_filtered({})) do
+		-- intentional probe; failure expected on entity classes without an item count, read as 0
+		local ok, engine_count = pcall(function() return entity.get_item_count() end)
+		if not ok or type(engine_count) ~= "number" then engine_count = 0 end
+		local counter_count = 0
+		for _, subject in ipairs(CARGO_SUBJECTS) do
+			for _, count in pairs(CargoCounter.count_entity_items(entity, subject)) do
+				counted[subject] = counted[subject] + count
+				counter_count = counter_count + count
+			end
+		end
+		engine_total = engine_total + engine_count
+		if engine_count ~= counter_count then
+			differing = differing + 1
+			if differing <= 10 then
+				log(string.format("[engine-item-gap] %s (%s) @%s,%s engine=%s counter=%s",
+					entity.name, entity.type, tostring(entity.position.x), tostring(entity.position.y),
+					tostring(engine_count), tostring(counter_count)))
+			end
+		end
+	end
+	local counter_total = counted.inventories + counted.belts + counted.held + counted.ground
+	log(string.format("[engine-item-gap] surface=%s engine=%s counter=%s inventories=%s belts=%s held=%s ground=%s differing=%s",
+		surface.name, tostring(engine_total), tostring(counter_total), tostring(counted.inventories),
+		tostring(counted.belts), tostring(counted.held), tostring(counted.ground), tostring(differing)))
+	if engine_total == 0 then
+		return nil, "the engine counted no items on " .. surface.name
+	end
+	return engine_total - counter_total
+end
+
 local function perform_read(loc, check)
 	local read = check.read
 	if read == "platform_present" then
@@ -281,6 +318,10 @@ local function perform_read(loc, check)
 	if read == "surface_entity_count_stable" then
 		if not loc.surface then return nil, "no surface for surface_entity_count_stable" end
 		return FixtureMeters.count_stable_entities(loc.surface)
+	end
+	if read == "engine_item_count_gap" then
+		if not loc.surface then return nil, "no surface for engine_item_count_gap" end
+		return engine_item_count_gap(loc.surface)
 	end
 	if read == "fluid_stats" then
 		if loc.kind ~= "area" then return nil, "fluid_stats needs an area locator" end
