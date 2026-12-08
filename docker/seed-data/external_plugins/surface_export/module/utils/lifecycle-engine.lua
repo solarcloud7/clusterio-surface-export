@@ -300,10 +300,8 @@ local function engine_item_count_gap(surface)
 	log(string.format("[engine-item-gap] surface=%s engine=%s counter=%s inventories=%s belts=%s held=%s ground=%s differing=%s",
 		surface.name, tostring(engine_total), tostring(counter_total), tostring(counted.inventories),
 		tostring(counted.belts), tostring(counted.held), tostring(counted.ground), tostring(differing)))
-	if engine_total == 0 then
-		return nil, "the engine counted no items on " .. surface.name
-	end
-	return engine_total - counter_total
+	return nil, string.format("e=%s i=%s b=%s h=%s g=%s d=%s", tostring(engine_total), tostring(counted.inventories),
+		tostring(counted.belts), tostring(counted.held), tostring(counted.ground), tostring(differing))
 end
 
 local function perform_read(loc, check)
