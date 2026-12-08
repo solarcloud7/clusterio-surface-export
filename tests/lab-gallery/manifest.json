@@ -1015,7 +1015,7 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Structure-only fingerprint, measured 2026-12-07 on lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip at ticks 63290417 and 63293310: 15250 entities on the platform surface and none of the transient classes the stable meter excludes. The platform is paused, but its collectors, crushers and assemblers keep working, so item counts drift between loads of the same save (repair-pack 2013 -> 2085 and iron-ore 3256 -> 3036 between those two reads). Only the board reads this fixture; the gallery suite transfers lab-omnibus-state-v1, not this platform.",
+			"note": "Structure-only fingerprint, measured 2026-12-07 on lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip at ticks 63290417 and 63293310: 15250 entities on the platform surface and none of the transient classes the stable meter excludes. The platform is paused, but its collectors, crushers and assemblers keep working, so item counts drift between loads of the same save (repair-pack 2013 -> 2085 and iron-ore 3256 -> 3036 between those two reads). The gallery suite transfers this platform to the second server and reads it again on that board.",
 			"invariant": "The platform carries exactly 15250 stable entities (transient debris - spills, explosion effects - excluded); its machines are deliberately LIVE so item counts drift over time and must never be fingerprinted.",
 			"independentOracleRequired": true,
 			"fingerprint": {
@@ -2996,8 +2996,7 @@
 			"name": "One-of-each type coverage platform",
 			"purpose": "Name oneofeach-fixture-v1 in the manifest so the readiness gate's fixture-platform check demands that platform by name.",
 			"category": "type-coverage",
-			"owningRunner": null,
-			"owningRunnerWaiver": "No standing runner meters this platform. Its presence in the source golden is checked by the fixture-platform check in tools/tests/cluster-readiness.mjs, which tools/tests/run-integration-tests.mjs runs as the preflight for every integration suite.",
+			"owningRunner": "tests/integration/gallery-suite/run-tests.mjs",
 			"saveRole": "source",
 			"platformName": "oneofeach-fixture-v1",
 			"engineVersion": "2.1.25",
@@ -3014,11 +3013,26 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"invariant": "The source golden carries a platform named oneofeach-fixture-v1. Without this entry the only readiness signal for the fixture is the engine-assigned surface string platform-3 in saves.source.expectedCensus.surfaces, which any third platform satisfies.",
+			"invariant": "The platform carries exactly 125 stable entities (transient debris - spills, explosion effects - excluded). The source golden carries a platform named oneofeach-fixture-v1. Without this entry the only readiness signal for the fixture is the engine-assigned surface string platform-3 in saves.source.expectedCensus.surfaces, which any third platform satisfies.",
 			"independentOracleRequired": true,
-			"fingerprint": {},
-			"runnerExcluded": "REGISTRATION-ONLY, not an engine-bump instrument: /test-run has no meter for this id (no DISPATCH entry in module/interfaces/commands/run-tests.lua, no dest-end lifecycle read), so the board records skipped at run-tests.lua:550-553 and tests/integration/gallery-suite/run-tests.mjs:59-61 expects skipped for a runnerExcluded fixture. Per-type fidelity is not measured by a pad meter.",
-			"note": "Banked into the source golden by #251 as docker/seed-data/lab-saves/lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip."
+			"fingerprint": {
+				"entities": 125
+			},
+			"lifecycle": {
+				"version": 1,
+				"verify": [
+					{
+						"check": "physical_read",
+						"locator": {
+							"self": true
+						},
+						"read": "surface_entity_count_stable",
+						"op": "eq",
+						"expected": 125
+					}
+				]
+			},
+			"note": "The board counts the platform's entities on the source server; the gallery suite does not transfer this platform, and no pad meter measures per-type fidelity. Banked into the source golden by #251 as docker/seed-data/lab-saves/lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip."
 		}
 	]
 }
