@@ -203,8 +203,7 @@ surfaces or use a generic unlock to bypass that uncertainty.
 
 Transfer-owned locks and destination holds have no ordinary age-based release.
 Only eligible orphan standalone-export locks use the expiry scan. A delayed job
-status check does not cancel Lua work. See [records and repair](../technical/records.md)
-for the responsibilities of each store.
+status check does not cancel Lua work.
 
 ## Back up a deployment
 
@@ -224,12 +223,6 @@ Restore into fresh, separately named resources first. Keep the original resource
 stopped until the restored worlds, journals, settings, authentication and assets
 have been checked. Verify the saved generation, physical cargo and another transfer;
 seeing an instance already running is not proof that it loaded the checkpoint.
-
-The [Docker acceptance fixture](../../tests/manual/production-profile/README.md)
-automates this sequence for its isolated test installation. Its
-[backup/restore evidence](../../tests/manual/transfer-reliability/backup-restore.md)
-states the tested boundaries. These are disposable test commands, not a generic
-restore tool for an arbitrary production installation.
 
 An earlier save of one destination after release, loss of journals, and arbitrary
 mixed-generation backups require separate investigation. Passing a complete

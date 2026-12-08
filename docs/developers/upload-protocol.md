@@ -153,12 +153,4 @@ nor automatic import replay after session loss.
 
 ## Verify a protocol change
 
-The [upload-status fixture](../../tests/manual/transfer-reliability/README.md)
-uses disposable Docker resources. It exercises duplicate/conflicting chunks,
-uncertain admission, queue waits, missing notifications and process restarts.
-The runner's selected cases and raw results determine the scope of a pass.
-Capacity tests reserve declared sizes; they do not allocate a full 1 GiB payload.
-Transport fault injection is distinct from actual engine and save observations.
-
-Read [testing](testing.md) before invoking a live fixture and
-[timing](../technical/timing.md) before interpreting its elapsed values.
+Read [testing](testing.md) before invoking a live fixture.

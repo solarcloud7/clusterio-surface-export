@@ -25,8 +25,6 @@ Docker cluster is a development environment.
 - [Configure the plugin](docs/admins/configuration.md)
 - [Back up and recover worlds](docs/admins/recovery.md)
 - [Set up development](docs/developers/setup.md)
-- [Build, test and contribute](docs/developers/workflow.md)
-- [Understand Clusterio integration](docs/developers/clusterio-integration.md)
 
 The [documentation index](docs/README.md) also covers queues, batching, validation,
 timing and recovery records for technical readers.
@@ -45,27 +43,18 @@ settings and per-instance batching/diagnostic settings have separate owners.
 Lua runs synchronously inside each callback. Jobs share deterministic work limits
 and yield at selected boundaries; native codec calls and large individual work
 units can still stall simulation. Ticks and measured milliseconds are separate.
-See [batching](docs/technical/batching.md) and [timing](docs/technical/timing.md).
 
 ## Verification and limits
 
 Each page on the [releases list](https://github.com/solarcloud7/clusterio-surface-export/releases), newest first,
-names the versions that release was built and tested with. The release workflow built
-and tested the exact package before publishing it to npm and attaching it there. The retained manual
-evidence below is older: the recorded package and consumer acceptance used **0.10.281**, Clusterio
-**2.0.0-alpha.27** and Factorio Space Age **2.1.17**. Those results identify
-historically tested artifacts, not a certification of every later source revision
-or a statement about the currently published release. The current seed runtime and
+names the versions that release was built and tested with. The release workflow packed
+the package once, published that file to npm and attached it there. The current seed runtime and
 dependency pins are in their configuration; the Docker image revision is in
 [.env.example](.env.example).
 
-| Area | Retained evidence and limits |
+| Area | Limits |
 |---|---|
-| Transfer recovery | [Manual fixtures](tests/manual/transfer-reliability/README.md) cover their save-policy, lost-reply and crash boundaries with independent cargo checks. Original failures remain recorded. |
-| Destination save rollback | The [original rollback case](tests/manual/transfer-reliability/README.md#destination-save-rollback) left a missing platform. Explicit snapshot restoration is a separate import, not automatic repair of that old outcome. |
-| Backup/restore | [Docker acceptance fixture](tests/manual/production-profile/README.md) restored all twelve resolved stores into fresh resources on the same machine/image pair, then checked cargo, history, settings, authentication, assets and another transfer. Mixed generations and off-host disaster recovery remain separate cases. |
-| Installation | [Package acceptance](tests/manual/package-install/README.md) and [consumer installation](tests/manual/consumer-install/README.md) record exact bytes, fresh worlds and native checks. Fresh installation is not proof of historical upgrade or code-rollback compatibility. |
-| Performance | [Retained experiments](tests/README.md) identify fixture sizes and measured boundaries. There is no general no-lag, platform-size or transfer-duration guarantee. |
+| Performance | There is no general no-lag, platform-size or transfer-duration guarantee. |
 
 Do not treat an unavailable status as permission to replay an import or unlock a
 protected source. Follow [recovery](docs/admins/recovery.md) and preserve both worlds

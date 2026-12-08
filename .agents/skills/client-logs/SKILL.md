@@ -20,9 +20,7 @@ Do not divide it by 60 to report measured latency or lost time.
 
 RCON cannot return fresh progress while its execution is blocked. This does not
 make server-side measurement impossible: profiler boundaries and tick-entry
-recordings can measure gaps after execution resumes. The existing
-`tests/instruments/tick-watch/` harness captures local server/client cadence, not
-rendered FPS. Use its preconditions and a consenting client for live work.
+recordings can measure gaps after execution resumes.
 
 See [diagnostics](../../../docs/developers/diagnostics.md) and the `cluster-logs`
 skill. Preserve original evidence; do not infer a mechanism from an old incident

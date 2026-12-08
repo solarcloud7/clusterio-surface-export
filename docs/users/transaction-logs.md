@@ -45,8 +45,6 @@ or stored-export transfer can begin observation after export work already occurr
 Restarted observations do not form one continuous measured clock. Historical
 records may have only older timestamps; they cannot reconstruct precise Lua time.
 
-See [how timing is measured](../technical/timing.md) for the measurement boundaries.
-
 ## Downloads and retention
 
 **Download platform** retrieves an available stored payload. **Download diagnostic

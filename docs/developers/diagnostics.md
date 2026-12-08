@@ -63,12 +63,10 @@ Missing latency-change messages alone do not establish stable latency.
 Client and server log timestamps use separate process clocks. Tick observations
 can help identify an event in the same running world but are not elapsed seconds
 and must not be compared across unrelated saves/instances. A blocked RCON request
-cannot report progress while its callback is blocked. Profiler boundaries and the
-[tick recorder](../../tests/instruments/tick-watch/README.md) can measure elapsed
-gaps after execution resumes. Neither measures rendered client FPS.
+cannot report progress while its callback is blocked. Profiler boundaries can
+measure elapsed gaps after execution resumes. They do not measure rendered client FPS.
 
 For **Error loading module**, inspect browser console/network failures and the
 controller's advertised bundle before rebuilding. Confirm plugin registration,
-dependency identity and emitted assets. Use the [deployment workflow](workflow.md)
-for publication; do not install dependencies into the live mount as a diagnostic
-shortcut.
+dependency identity and emitted assets. Do not install dependencies into the live
+mount as a diagnostic shortcut.

@@ -27,7 +27,6 @@ There is no separate plugin settings store.
 
 The Settings tab shows configured and applied recovery modes and restart
 requirements. Both modes retain active-transfer protections and existing outcomes.
-See [save recovery](../technical/transfers.md).
 
 ## Instance settings
 
@@ -116,10 +115,3 @@ defaulting to `true`. It permits boarding another enabled platform at the same
 space location on the same instance. It does not connect players to another server.
 Changes apply without an instance restart. Both the updated plugin and companion
 mod are needed for this control.
-
-## Verification
-
-[The settings browser test](../../tests/integration/settings/run-tests.mjs) exercises
-reads, intercepted writes, permissions, save errors, tab return, and layout without
-changing live configuration. Native recovery-policy and restart checks are in
-[the manual Docker lab](../../tests/manual/transfer-reliability/README.md#configurable-save-recovery).

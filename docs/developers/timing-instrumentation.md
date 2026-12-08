@@ -9,8 +9,6 @@ The source entry points are `export-pipeline.lua`, the export scanner modules,
 `import-pipeline.lua`, `import-completion.lua`, `operation-timing.lua`, the Node
 instance plugin and transfer orchestrator under the
 [plugin root](../../docker/seed-data/external_plugins/surface_export/).
-Use the [measurement explanation](../technical/timing.md) for clock semantics and
-the [batching guide](../technical/batching.md) for scheduling boundaries.
 
 | Owner | Label(s) | Start → end | Applicability / source |
 |---|---|---|---|

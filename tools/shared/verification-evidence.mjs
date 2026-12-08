@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, lstatSync, readlinkSync } from "node:fs";
-import { join, resolve, relative, isAbsolute, dirname } from "node:path";
+import { resolve, relative, isAbsolute } from "node:path";
 import { runCommand } from "./command-evidence.mjs";
-import { buildFiles, buildFileSource, buildIdentity } from "../../tests/manual/production-profile/build-runtime.mjs";
 
-export const contract = { requires: ["canonical checkout", "candidate manifest when supplied"],
-  produces: ["source and candidate identities"], "does not": ["certify test results", "inspect the live deployment"] };
+export const contract = { requires: ["canonical checkout"],
+  produces: ["source identity"], "does not": ["certify test results", "inspect the live deployment"] };
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 export function sourceIdentity(root, command = runCommand) {
@@ -29,34 +28,4 @@ export function sourceIdentity(root, command = runCommand) {
   }
   return { head, sourceSha256: hash.digest("hex"), fileCount: files.length,
     dirty: Boolean(git(["status", "--porcelain", "--untracked-files=normal"]).trim()) };
-}
-
-export function candidateIdentity(file, root) {
-  const bytes = readFileSync(file), runtime = JSON.parse(bytes);
-  for (const role of ["controller", "host"]) {
-    assert.match(runtime.images?.[role] || "", /^sha256:[a-f0-9]{64}$/);
-    assert.equal(buildIdentity(dirname(file), role, runtime.bases?.[role]), runtime.buildIdentities?.[role],
-      `candidate staged inputs differ from the recorded ${role} build`);
-  }
-  const recipeDifferences = buildFiles.filter(name => {
-    try { return !readFileSync(join(root, buildFileSource(name))).equals(readFileSync(join(dirname(file), name))); }
-    catch (error) { if (error.code !== "ENOENT") throw error; return true; }
-  });
-  return { path: resolve(file), manifestSha256: digest(bytes), images: runtime.images,
-    packageCommit: runtime.accepted?.commit, packageSha256: runtime.accepted?.sha256,
-    buildIdentities: runtime.buildIdentities, recipeDifferences };
-}
-
-export function evidenceMatch(report, source, candidate) {
-  if (!report.provenance?.source) return "unavailable (historical report)";
-  if (!report.provenance?.finishedSource || !report.finishedAt) return "unavailable (verification incomplete)";
-  const initial = report.provenance.source, final = report.provenance.finishedSource;
-  if (initial.head !== final.head || initial.sourceSha256 !== final.sourceSha256) return "changed during verification";
-  if (final.head !== source.head || final.sourceSha256 !== source.sourceSha256) return "stale (checkout changed)";
-  if (candidate) {
-    if (!report.provenance.candidate) return "unavailable (candidate not recorded)";
-    if (report.provenance.candidate.manifestSha256 !== candidate.manifestSha256) return "stale (candidate changed)";
-    if (candidate.recipeDifferences.length) return "stale (image recipe changed)";
-  } else if (report.provenance.candidate) return "unavailable (candidate not checked)";
-  return "matches recorded inputs";
 }
