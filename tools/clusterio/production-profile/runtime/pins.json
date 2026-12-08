@@ -1,0 +1,9 @@
+{
+  "clusterio": "2.1.2",
+  "factorio": "2.1.25",
+  "gateway": { "name": "surfexp_gateways", "version": "0.8.3" },
+  "bases": {
+    "controller": "ghcr.io/clusterio/clusterio-docker-controller@sha256:4cd3572e45448861f96f4e85add3bb4ed9c7322b30cd9b7919d297b5516f2c06",
+    "host": "ghcr.io/clusterio/clusterio-docker-host@sha256:5a4470d6ba42c476d07b75920b574e393ffff9fc91a85c5861154492c8e4c087"
+  }
+}

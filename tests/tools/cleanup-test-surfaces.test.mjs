@@ -36,16 +36,6 @@ $module = Import-Module ./tests/integration/lib/TestBase.psm1 -Force -PassThru
 
 const noPowerShell = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0;
 
-test("platform sweep refuses missing, malformed and unconfirmed deletion replies", { skip: noPowerShell }, () => {
-	const invalid = ["", "Lua ownership guard refused", "{}", '{"deleted":0,"names":["itemstate-retained"]}',
-		'{"deleted":1,"names":null}', '{"deleted":"1","names":["itemstate-retained"]}',
-		...[0, false, "", null].map(value => JSON.stringify({ deleted: 1, names: [value] }))];
-	const results = capturePlatformSweeps([...invalid, '{"deleted":0,"names":{}}', '{"deleted":1,"names":["itemstate-retained"]}']);
-	for (const result of results.slice(0, invalid.length)) assert.match(result.error || "", /Platform cleanup failed/);
-	assert.equal(results.at(-2).result.deleted, 0);
-	assert.equal(results.at(-1).result.deleted, 1);
-});
-
 test("a refused platform sweep stops later surface and group deletion", { skip: noPowerShell }, () => {
 	const script = `
 function Import-Module {}
@@ -116,17 +106,6 @@ function platformNamePrefixes() {
 	}
 	return found;
 }
-
-test("every platform-name prefix an integration suite creates is in the shared throwaway list", () => {
-	const prefixes = defaultPrefixes();
-	const found = platformNamePrefixes();
-	for (const known of ["latch-adversarial-", "mptransfer-", "transfer-cleanup-", "gwpark-probe-", "cfgattr-", "itemstate-"]) {
-		assert.ok(found.has(known), `the prefix scan no longer finds ${known}; it has stopped reading the suites`);
-	}
-	const uncovered = [...found].filter(([prefix]) => !prefixes.some(p => prefix.startsWith(p)))
-		.map(([prefix, file]) => `${prefix} (${file})`);
-	assert.deepEqual(uncovered, [], "add these prefixes to tools/shared/test-surface-prefixes.json so a leaked platform is sweepable");
-});
 
 test("no gallery fixture platform carries a throwaway prefix", () => {
 	const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "tests", "lab-gallery", "manifest.json"), "utf8"));

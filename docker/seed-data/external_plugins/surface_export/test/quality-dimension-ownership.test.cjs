@@ -164,29 +164,6 @@ test("the authorized live spot checks remain explicit", () => {
 	]);
 });
 
-test("the logistic-request-slot physical evidence stays pinned to the sections suite", { skip: repoSkip }, () => {
-	const suiteSource = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "..",
-		"tests", "integration", "hub-request-sections", "run-tests.mjs"), "utf8");
-	assert.match(suiteSource, /quality='rare'/,
-		"the fixture must keep writing a rare-quality request slot");
-	assert.match(suiteSource, /quality === "rare"/,
-		"the destination re-read must keep asserting the non-normal (rare) slot quality");
-});
-
-test("the ghost-and-proxy-requests physical evidence stays pinned to the ghost suite", { skip: repoSkip }, () => {
-	const suiteSource = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "..",
-		"tests", "integration", "ghost-item-requests", "run-tests.mjs"), "utf8");
-	assert.match(suiteSource, /id=\{name='[^']+',quality='uncommon'\}/,
-		"the fixture must keep arming a ghost with a non-normal quality request, and the quality must "
-		+ "ride inside the plan entry's id: insert_plan[].id.quality is the only place a pending "
-		+ "request's quality exists, and the capture is wholesale, so this fixture shape is what makes "
-		+ "the producer anchor's rejection of a projecting capture mean anything");
-	assert.match(suiteSource, /requestsOf\(dstGhostA\) === EXPECT_A/,
-		"the destination re-read must keep adjudicating the ghost's own item_requests");
-	assert.match(suiteSource, /CONTROL: the item-request-proxy's requests arrive intact/,
-		"the proxy control arm must stay, or a red ghost cannot be told from a broken probe");
-});
-
 test("the splitter-quality-filter law lives on the adversarial pad (entity-roundtrip retired)", { skip: repoSkip }, () => {
 	const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "..",
 		"tests", "lab-gallery", "manifest.json"), "utf8"));

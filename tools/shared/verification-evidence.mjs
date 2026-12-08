@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, lstatSync, readlinkSync } from "node:fs";
 import { join, resolve, relative, isAbsolute, dirname } from "node:path";
 import { runCommand } from "./command-evidence.mjs";
-import { buildFiles, buildFileSource, buildIdentity } from "../../tests/manual/production-profile/build-runtime.mjs";
+import { buildFiles, buildFileSource, buildIdentity } from "../clusterio/production-profile/build-runtime.mjs";
 
 export const contract = { requires: ["canonical checkout", "candidate manifest when supplied"],
   produces: ["source and candidate identities"], "does not": ["certify test results", "inspect the live deployment"] };
