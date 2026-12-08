@@ -27,7 +27,6 @@ There is no separate plugin settings store.
 
 The Settings tab shows configured and applied recovery modes and restart
 requirements. Both modes retain active-transfer protections and existing outcomes.
-See [save recovery](../technical/transfers.md).
 
 ## Instance settings
 

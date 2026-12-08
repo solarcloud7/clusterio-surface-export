@@ -68,6 +68,5 @@ measure elapsed gaps after execution resumes. They do not measure rendered clien
 
 For **Error loading module**, inspect browser console/network failures and the
 controller's advertised bundle before rebuilding. Confirm plugin registration,
-dependency identity and emitted assets. Use the [deployment workflow](workflow.md)
-for publication; do not install dependencies into the live mount as a diagnostic
-shortcut.
+dependency identity and emitted assets. Do not install dependencies into the live
+mount as a diagnostic shortcut.

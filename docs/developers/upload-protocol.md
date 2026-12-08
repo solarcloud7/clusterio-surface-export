@@ -153,5 +153,4 @@ nor automatic import replay after session loss.
 
 ## Verify a protocol change
 
-Read [testing](testing.md) before invoking a live fixture and
-[timing](../technical/timing.md) before interpreting its elapsed values.
+Read [testing](testing.md) before invoking a live fixture.

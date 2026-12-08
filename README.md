@@ -25,7 +25,6 @@ Docker cluster is a development environment.
 - [Configure the plugin](docs/admins/configuration.md)
 - [Back up and recover worlds](docs/admins/recovery.md)
 - [Set up development](docs/developers/setup.md)
-- [Build, test and contribute](docs/developers/workflow.md)
 
 The [documentation index](docs/README.md) also covers queues, batching, validation,
 timing and recovery records for technical readers.
@@ -44,7 +43,6 @@ settings and per-instance batching/diagnostic settings have separate owners.
 Lua runs synchronously inside each callback. Jobs share deterministic work limits
 and yield at selected boundaries; native codec calls and large individual work
 units can still stall simulation. Ticks and measured milliseconds are separate.
-See [batching](docs/technical/batching.md) and [timing](docs/technical/timing.md).
 
 ## Verification and limits
 

@@ -6,7 +6,6 @@ This is development infrastructure. Install the published plugin into a Clusteri
 deployment managed through Clusterio or clusterio-docker.
 
 - [First startup and Steam mod synchronization](../docs/developers/setup.md)
-- [Build and update while preserving saves](../docs/developers/workflow.md)
 - [Install the plugin into Clusterio](../docs/admins/deployment.md)
 - [Backups and recovery](../docs/admins/recovery.md)
 

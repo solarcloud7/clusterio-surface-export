@@ -203,8 +203,7 @@ surfaces or use a generic unlock to bypass that uncertainty.
 
 Transfer-owned locks and destination holds have no ordinary age-based release.
 Only eligible orphan standalone-export locks use the expiry scan. A delayed job
-status check does not cancel Lua work. See [records and repair](../technical/records.md)
-for the responsibilities of each store.
+status check does not cancel Lua work.
 
 ## Back up a deployment
 
