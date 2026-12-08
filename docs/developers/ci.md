@@ -23,20 +23,20 @@ and tears down its own cluster.
 
 ## Package and publication
 
-Tags and manual dispatch also run the release job. It packs a staged copy of the
-plugin once with `npm pack`. `tools/release/verify-package.mjs` checks the
-tarball's name, version, bytes and npm distribution tag, and a dry-run publish
-rehearses publication. Nothing installs the tarball or runs a transfer with it.
+Tags and manual dispatch also run the release job. It builds the plugin, packs it
+once with `npm pack` and checks that the tarball holds the node entry, the web
+manifest and the module manifest. Nothing installs the tarball or runs a transfer
+with it.
 
 Tag publication additionally requires fast/integration checks and the
-`npm-publish` environment. It publishes the same verified tarball with provenance;
-it does not rebuild or repack. Prerelease versions use the derived prerelease
+`npm-publish` environment. It refuses a tag that differs from the package version
+and publishes the packed tarball with provenance; it does not rebuild or repack. Prerelease versions use the derived prerelease
 distribution tag rather than silently replacing the stable tag. A following job creates
 the tag's GitHub Release with the same tarball attached, marked as a prerelease for
 alpha, beta and rc versions. `tools/release/release-notes.mjs` writes its body: the
 version's CHANGELOG section and a compatibility table read from the tagged files
 (plugin and gateway versions, tested Clusterio version and peer range, the seed
-Factorio pin and `CLUSTERIO_IMAGE_TAG`). A manual dry run
+Factorio pin and `CLUSTERIO_IMAGE_TAG`). A manual run only packs; it
 does not prove credentials, provenance exchange or actual registry publication.
 
 Source version, packed tarball, deployed runtime and published release are

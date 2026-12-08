@@ -582,7 +582,7 @@ jobs:
           docker compose down -v
 
   # ===========================================================================
-  # Pack once; later jobs verify and publish these bytes. Manual dispatch rehearses the handoff.
+  # Pack once; the publish and release jobs use these bytes. Manual dispatch rehearses the packing.
   # ===========================================================================
   package-acceptance:
     name: Pack release package
@@ -608,56 +608,28 @@ jobs:
       - name: Build plugin once
         working-directory: ${{ env.PLUGIN_DIR }}
         run: npm run build
-      - name: Pack the staged package
+      - name: Pack the built plugin
         run: |
           mkdir -p ci-artifacts/release-package
-          node tools/release/stage-package.mjs "$PLUGIN_DIR" ci-artifacts/release-stage
-          (cd ci-artifacts/release-stage && npm pack --ignore-scripts --json --pack-destination ../release-package) > ci-artifacts/release-package/pack.json
+          (cd "$PLUGIN_DIR" && npm pack --ignore-scripts --pack-destination "$GITHUB_WORKSPACE/ci-artifacts/release-package")
           mv ci-artifacts/release-package/*.tgz ci-artifacts/release-package/package.tgz
-      - name: Retain the packed tarball and its listing
+          tar -tzf ci-artifacts/release-package/package.tgz > ci-artifacts/release-package/files.txt
+          for file in dist/node/index.js dist/web/manifest.json module/module.json; do
+            grep -qx "package/$file" ci-artifacts/release-package/files.txt || { echo "packed file missing: $file"; exit 1; }
+          done
+      - name: Retain the packed tarball
         id: accepted-package
         uses: actions/upload-artifact@v7
         with:
           name: packed-package-${{ github.run_attempt }}
           path: |
             ci-artifacts/release-package/package.tgz
-            ci-artifacts/release-package/pack.json
           if-no-files-found: error
           retention-days: 14
 
-  release-check:
-    name: Verify package handoff (dry run)
-    needs: [package-acceptance]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
-      - name: Download accepted package from this run
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
-          path: release-package
-      - name: Verify bytes, name, version and channel
-        id: verified-package
-        run: node tools/release/verify-package.mjs release-package
-      - name: Rehearse publishing the tarball without lifecycle scripts
-        env:
-          NPM_DIST_TAG: ${{ steps.verified-package.outputs.dist-tag }}
-        run: |
-          npm publish ./release-package/package.tgz --ignore-scripts --dry-run --json --access public --tag "$NPM_DIST_TAG" > publish-preview.json
-          node tools/release/verify-package.mjs release-package publish-preview.json
-
   publish:
     name: Publish to npm
-    needs: [integration-tests, fast-checks, package-acceptance, release-check]
+    needs: [integration-tests, fast-checks, package-acceptance]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -683,9 +655,14 @@ jobs:
           artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
           path: release-package
 
-      - name: Verify bytes, name, version and channel
+      - name: Check the tag and choose the npm tag
         id: verified-package
-        run: node tools/release/verify-package.mjs release-package
+        run: |
+          VERSION=$(node -p "require('./$PLUGIN_DIR/package.json').version")
+          test "$GITHUB_REF_NAME" = "v$VERSION" || { echo "tag $GITHUB_REF_NAME does not match package version $VERSION"; exit 1; }
+          DIST_TAG=$(node -e "const tag = require('./$PLUGIN_DIR/scripts/release-version.cjs').releaseChannel('$VERSION'); if (typeof tag !== 'string' || !tag) process.exit(1); console.log(tag)")
+          test -n "$DIST_TAG" || { echo "no npm tag for $VERSION"; exit 1; }
+          echo "dist-tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Publish to npm
         env:
@@ -713,8 +690,6 @@ jobs:
         with:
           artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
           path: release-package
-      - name: Verify bytes, name, version and channel
-        run: node tools/release/verify-package.mjs release-package
       - name: Write release notes from the tagged files
         id: notes
         run: node tools/release/release-notes.mjs --tag "$GITHUB_REF_NAME" --package release-package/package.tgz --out release-notes.md

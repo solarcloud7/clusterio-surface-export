@@ -51,7 +51,7 @@ See [batching](docs/technical/batching.md) and [timing](docs/technical/timing.md
 
 Each page on the [releases list](https://github.com/solarcloud7/clusterio-surface-export/releases), newest first,
 names the versions that release was built and tested with. The release workflow packed
-and checked the exact package before publishing it to npm and attaching it there. The current seed runtime and
+the package once, published that file to npm and attached it there. The current seed runtime and
 dependency pins are in their configuration; the Docker image revision is in
 [.env.example](.env.example).
 
