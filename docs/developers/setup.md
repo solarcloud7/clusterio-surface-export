@@ -89,5 +89,4 @@ The [development workflow](workflow.md) separates isolated checks from deploymen
 to the running cluster. The [testing guide](testing.md) explains which commands
 operate on existing worlds and which create disposable resources.
 
-For under-the-hood work, start with [Clusterio integration](clusterio-integration.md).
 Human guides do not require an agent skill or a personal shell profile.

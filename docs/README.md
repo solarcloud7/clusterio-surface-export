@@ -8,11 +8,11 @@ implementation; release and experiment records identify the exact artifacts test
 | Player or user | [Transfer platforms](users/transfers.md) | [Read transaction logs](users/transaction-logs.md), [when a server loads an older save](users/restored-saves.md) |
 | Administrator | [Install the Clusterio plugin](admins/deployment.md) | [Production rollout](admins/production-rollout.md), [settings at a glance](admins/settings-at-a-glance.md), [configuration](admins/configuration.md), [commands and permissions](admins/commands.md), [passenger transfer](admins/passenger-transfer.md), [cluster pause](admins/cluster-pause.md), [backups and recovery](admins/recovery.md) |
 | New developer | [Set up the environment](developers/setup.md) | [Build and deploy](developers/workflow.md), [testing](developers/testing.md), [fixtures and seeds](developers/fixtures.md) |
-| Clusterio engineer | [Plugin integration boundaries](developers/clusterio-integration.md) | [Upload protocol](developers/upload-protocol.md), [timing instrumentation](developers/timing-instrumentation.md) |
+| Clusterio engineer | [Upload protocol](developers/upload-protocol.md) | [Timing instrumentation](developers/timing-instrumentation.md) |
 | Product owner or technical reader | [Transfer lifecycle](technical/transfers.md) | [Batching and queues](technical/batching.md), [validation](technical/validation.md), [timing](technical/timing.md), [records and repair](technical/records.md) |
 
 For maintenance, see [diagnostics](developers/diagnostics.md),
-[lint checks](developers/lint.md), [gateway mod](developers/gateway-mod.md), [CI and releases](developers/ci.md) and
+[lint checks](developers/lint.md), [gateway mod](developers/gateway-mod.md) and
 [contributing](developers/contributing.md). Security reports use the
 [private reporting procedure](../SECURITY.md).
 
