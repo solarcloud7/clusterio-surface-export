@@ -11,9 +11,7 @@ implementation; release and experiment records identify the exact artifacts test
 | Clusterio engineer | [Upload protocol](developers/upload-protocol.md) | [Timing instrumentation](developers/timing-instrumentation.md) |
 
 For maintenance, see [diagnostics](developers/diagnostics.md),
-[lint checks](developers/lint.md), [gateway mod](developers/gateway-mod.md) and
-[contributing](developers/contributing.md). Security reports use the
-[private reporting procedure](../SECURITY.md).
+[lint checks](developers/lint.md) and [gateway mod](developers/gateway-mod.md).
 
 Detailed experiment results stay [beside the tests](../tests/README.md), including
 original failures, versions, fixture sizes and limitations. Agent instructions

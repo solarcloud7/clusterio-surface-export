@@ -70,9 +70,8 @@ and their matching journals before intervention.
 | [Documentation](docs/README.md) | Human guides by task and audience |
 
 Use [Issues](https://github.com/solarcloud7/clusterio-surface-export/issues/new/choose)
-for actionable bugs, [Discussions](https://github.com/solarcloud7/clusterio-surface-export/discussions)
-for questions, and [private reporting](SECURITY.md) for security concerns.
-See [contributing](docs/developers/contributing.md).
+for actionable bugs and [Discussions](https://github.com/solarcloud7/clusterio-surface-export/discussions)
+for questions.
 
 ## License
 
