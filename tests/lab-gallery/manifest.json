@@ -983,9 +983,9 @@
 						"locator": {
 							"self": true
 						},
-						"read": "engine_item_count_gap",
+						"read": "engine_item_count_mismatches",
 						"op": "eq",
-						"expected": 1
+						"expected": 0
 					},
 					{
 						"check": "report_field",
@@ -1048,9 +1048,9 @@
 						"locator": {
 							"self": true
 						},
-						"read": "engine_item_count_gap",
+						"read": "engine_item_count_mismatches",
 						"op": "eq",
-						"expected": 1
+						"expected": 0
 					},
 					{
 						"check": "report_field",
