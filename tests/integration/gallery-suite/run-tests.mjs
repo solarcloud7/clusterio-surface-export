@@ -101,7 +101,6 @@ async function main() {
 	}
 	const platformName = "lab-omnibus-state-v1";
 	const ships = ["test-v3", "The COMMON man 2.5"];
-	const shipWaitMs = 900_000;
 
 	for (const roleKey of ["source", "destination"]) {
 		const pin = manifest.saves[roleKey];
@@ -151,7 +150,7 @@ async function main() {
 			const shipMarker = L.dropMarker(2, `ship-transfer-${n + 1}`);
 			const started = Date.now();
 			L.rcon(1, `/transfer-platform ${shipIndex} ${ids[2]}`);
-			const { result: arrived } = await L.waitForImportResult(2, shipMarker, shipWaitMs);
+			const { result: arrived } = await L.waitForImportResult(2, shipMarker);
 			const v = arrived.validation_result || {};
 			step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
 				`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
