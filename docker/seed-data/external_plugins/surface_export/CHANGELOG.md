@@ -4,7 +4,7 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.3
 
 - Items in a machine's dump slots no longer fail a transfer. A machine whose recipe is set by a circuit
   moves what it holds into its dump slots when the circuit takes the recipe away, and the game lets no
