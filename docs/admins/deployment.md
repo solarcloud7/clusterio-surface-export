@@ -63,9 +63,6 @@ with the archive's absolute path:
 npm install --save-exact /absolute/path/to/package.tgz
 ```
 
-This is the package-install route exercised by the
-[acceptance fixture](../../tests/manual/package-install/README.md).
-
 ### Register the installed plugin
 
 After either installation route, check Clusterio's plugin list:
@@ -133,11 +130,6 @@ a repeated failure, or missing recovery state require investigation; do not dele
 `script.dat` or reset the world. Verify the plugin loaded and recovery completed.
 Rehearse the upgrade on a copy of your deployment and retain a coordinated
 pre-upgrade backup.
-
-The [consumer-install fixture](../../tests/manual/consumer-install/README.md) exercises
-Clusterio's published installer and plugin registration with a candidate npm tarball.
-Its recorded results identify exact tested versions. Docker-based backup and restart
-fixtures are test infrastructure, not an alternative operator installation path.
 
 ## Apply a desired state with the reconcile tool
 

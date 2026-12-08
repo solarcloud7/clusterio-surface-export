@@ -77,11 +77,4 @@ The implementation is in the plugin's
 [transfer orchestrator](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts),
 [source lock](../../docker/seed-data/external_plugins/surface_export/module/utils/surface-lock.lua)
 and [source recovery](../../docker/seed-data/external_plugins/surface_export/module/core/source-recovery.lua).
-The [deletion-failure fixture](../../tests/integration/transfer-cleanup/README.md)
-retains the original two-usable-copy failure and subsequent independent checks.
-The [manual recovery lab](../../tests/manual/transfer-reliability/README.md)
-separately records crashes, lost replies and older-save cases.
-
-These tests cover their recorded fixtures and failure boundaries. They do not
-establish arbitrary crash safety, compatibility with every mod, or recovery from
-loss of every matching world and journal. See [records and repair](records.md).
+See [records and repair](records.md).

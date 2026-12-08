@@ -73,8 +73,7 @@ unchanged full test. Run the full test target once, at the head you report, not 
 each edit. Both targets compile Node code; keep their output isolated.
 Use this wrapper for build/lint/test containers instead of hand-written Docker commands.
 `node tools/tests/run-integration-tests.mjs --list` lists integration suites; `--only`
-selects a suite on the configured cluster, not a disposable one. Use the checked-in
-`tests/manual/transfer-reliability/` harness for isolated recovery experiments.
+selects a suite on the configured cluster, not a disposable one.
 
 ## Independent review
 

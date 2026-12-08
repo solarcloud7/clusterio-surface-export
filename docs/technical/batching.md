@@ -54,8 +54,7 @@ rate or eliminate long engine calls.
 
 Compare whole-callback maxima, client/server tick-entry gaps and total operation
 duration separately. Keep fixture size, engine/mod versions, settings and host
-conditions with each result. The [tick recorder](../../tests/instruments/tick-watch/README.md) measures a different
-boundary. Their historical numbers are not limits for every platform.
+conditions with each result.
 
 Implementation entry points:
 [scheduler](../../docker/seed-data/external_plugins/surface_export/module/core/async-processor.lua),

@@ -1,9 +1,10 @@
 // requires: a built plugin directory whose dist/web/manifest.json names the entry and whose dist/web/build-assets.json lists every asset of that build, and a new destination path outside it
-// produces: a staged copy of the package containing only the current build's web assets, for package acceptance
+// produces: a staged copy of the package containing only the current build's web assets, for npm pack
 // does not: build, prune the live asset directory, or prove the staged package installs
 import assert from "node:assert/strict";
 import { cpSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export function stagePackage(source, destination) {
 	source = resolve(source); destination = resolve(destination);
@@ -28,4 +29,9 @@ export function stagePackage(source, destination) {
 		return asset === "manifest.json" || asset === "build-assets.json" || asset === ".prepare-build-stamp" || assets.has(asset)
 			|| [...assets].some(file => file.startsWith(asset + "/"));
 	} });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+	assert.ok(process.argv.length === 4, "usage: node tools/release/stage-package.mjs <built-plugin-directory> <new-stage-directory>");
+	stagePackage(process.argv[2], process.argv[3]);
 }

@@ -144,8 +144,8 @@ test("run_lab's status is derived from its result fields, not emitted as a const
 	assert.ok(constant === null,
 		`run_lab emits status = "${constant}" as a constant of its measured result, so every field it measures is `
 		+ `ignored: a result carrying ${CHIP_NAMED_ASSERTIONS.map(field => `${field} = false`).join(" and ")} `
-		+ `still reports status "${constant}", and the batch runner (tests/instruments/selftests/run-tests.mjs) `
-		+ "reads only status — a vacuous green");
+		+ `still reports status "${constant}", which is all a status-only runner `
+		+ "reads — a vacuous green");
 });
 
 test("the verdict list names the assertions the lab actually makes", () => {

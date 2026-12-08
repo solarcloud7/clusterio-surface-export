@@ -11,42 +11,23 @@ A runtime validator's own totals cannot independently prove cargo conservation.
 | Root `npm test` | Tooling, analyzers, manifests and fixtures' offline checks | Node; individual tests declare optional dependencies and skips. |
 | Plugin `build-plugin.ps1 test` / `smoke` | Controller, message, timing and recovery regressions | Isolated compilation; mocked engine/transport behavior is not live proof. |
 | `tests/lua/` | Lua state transitions, scheduling and guards | Lua 5.2 test harness with simulated engine objects. |
-| `tests/integration/` | Real transfers, gallery observations and browser behavior | Configured running cluster; suites can mutate or reload worlds. |
-| `tests/instruments/` | A bounded engine or performance question | Fixture-specific setup; some require an idle cluster or consenting client. |
-| `tests/manual/` | Crashes, save restoration, installation and backup acceptance | Explicitly invoked disposable Docker resources and recorded cleanup. |
+| `tests/integration/gallery-suite/` | Gallery observations | Configured running cluster; the suite reloads worlds. |
 
 The plugin's `smoke` target selects lifecycle tests already included in `test`.
 Use smoke for focused feedback while editing, or run the full target for the final
 check. Running smoke again after an unchanged full test adds no coverage. Root
 Node tests and Lua harnesses cover different code and remain separate checks.
 
-The `item-state` integration suite prepares inventory blueprints/books and belt
-item state on one clone, then transfers it once. All setup and source checks must
-pass before transfer; a partially prepared fixture is cleaned up without being
-transferred. After successful setup, both cases retain independent source and
-destination observations and their own stored counter assertions.
-`config-attrs` uses a separate clone for entity configuration. These suites share
-clone identity tracking, transfer observation and guarded cleanup; failures in any
-case or in cleanup fail the suite. Fault and recovery suites remain separate.
-
 ## Discover before running
 
 ```powershell
 node tools/tests/run-integration-tests.mjs --list
-node tools/tests/run-integration-tests.mjs --only 'transfer-cleanup'
 ```
 
-The second command uses the configured cluster; it does **not** create a disposable
+Running a listed suite uses the configured cluster; it does **not** create a disposable
 one. Read the selected suite's setup and cleanup before running it. Gallery suites
 consume baked fixtures and reload their paired saves. Do not rearrange a user's
 world just to satisfy a readiness check.
-
-The manual [transfer reliability lab](../../tests/manual/transfer-reliability/README.md)
-has explicit preview, run and cleanup modes. It creates labelled isolated resources
-and retains the original failure separately from a passing recovery observation.
-The [Docker acceptance fixture](../../tests/manual/production-profile/README.md) adds a
-complete deployment checkpoint/restore and another transfer. Follow each runner's
-current arguments and prerequisites; they do not all share one CLI.
 
 ## Example: investigate cargo loss
 
@@ -100,8 +81,7 @@ honestly. Do not treat command delivery as completion.
 
 Performance experiments must record local measured milliseconds independently of
 tick counts. Distinguish maximum callback cost from end-to-end latency and client
-rendering. See [timing](../technical/timing.md) and
-[client/server cadence](../../tests/instruments/tick-watch/README.md).
+rendering. See [timing](../technical/timing.md).
 
 ## Browser and diagnostic checks
 
@@ -172,9 +152,7 @@ image cache.
 ### Clusterio web interface
 
 Check which web bundle the controller serves before attributing a stale screen to
-source code. Browser regressions inspect actual navigation, permissions and error
-states. Motion/log previews are synthetic rendering tests. They do not certify a
-real transfer, physical cargo or performance.
+source code.
 
 Use `node tools/surface-export/canvas-shot.mjs --help` for the existing canvas
 capture tool. See [diagnostics](diagnostics.md) for logs and offline report analysis.

@@ -45,10 +45,6 @@ foreach ($testPath in $Test) {
     }
     if ($testPath -eq 'tests/mods/gateway-layout.lua') { $mounts += 'docker/seed-data/mods-src/surfexp_gateways' }
     if ($testPath -eq 'tests/lua/cluster-pause.lua') { $mounts += 'plugins/cluster_pause/module' }
-    if ($testPath -eq 'tests/lua/callback-profiler.lua') { $mounts += 'tests/integration/transfer-cleanup/callback-probe.lua' }
-    if ($testPath -eq 'tests/manual/transfer-reliability/performance.test.lua') {
-        $mounts += 'tests/manual/transfer-reliability/performance.lua'
-    }
     $dockerArgs = @('run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
         '--security-opt', 'no-new-privileges', '--pids-limit', '32', '--memory', '128m', '-w', '/repo')
     foreach ($relativePath in $mounts) {

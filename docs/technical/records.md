@@ -51,6 +51,4 @@ handoff, operator investigation is required. Neither elapsed time nor absence fr
 an offline roster proves a platform can safely be deleted or released.
 
 The [administrator recovery guide](../admins/recovery.md) covers policy choices,
-snapshot imports and deployment backups. The [manual lab](../../tests/manual/transfer-reliability/README.md)
-retains bounded recovery evidence. Journal loss, arbitrary mixed-generation
-restoration and hardware failure are not universally solved by those results.
+snapshot imports and deployment backups.

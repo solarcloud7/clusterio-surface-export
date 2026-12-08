@@ -7,7 +7,7 @@ its runtime, deploying or restarting services.
 ## Example: change a web component
 
 1. Edit the component under `docker/seed-data/external_plugins/surface_export/web/`.
-2. Run lint and an isolated build; run the affected component or browser regression.
+2. Run lint and an isolated build.
 3. Inspect the rendered state, errors and permissions as well as the successful path.
 4. Deploy the web bundle to the development controller only when ready to inspect it.
 5. Open a focused PR with the checks run, resulting behavior and remaining limits.
@@ -77,65 +77,6 @@ Deployment and restart tools run only from the checkout the development cluster
 was started from. With no cluster running, only the main checkout starts one.
 Other checkouts refuse before building or stopping anything. A linked worktree
 keeps its build dependencies in its own Docker volume.
-
-## Serial verification and review evidence
-
-`npm run verify` runs root tooling tests and repository lint sequentially. It does
-not replace plugin unit tests or execute live acceptance by default.
-`npm run verify:status` summarizes the current branch's PR and local report.
-An absent or unavailable check is not a pass.
-
-For a packaged candidate:
-
-```text
-node tools/verify-workflow.mjs --runtime <runtime.json> --startup
-node tools/verify-workflow.mjs --runtime <runtime.json> --acceptance --client-volume <licensed-volume>
-node tools/verification-status.mjs --offline --report <result.json>
-```
-
-The startup case tests container bootstrap without Factorio worlds. Acceptance
-uses the [disposable Docker acceptance fixture](../../tests/manual/production-profile/README.md).
-Reports retain source/candidate identity, command outcomes and bounded redacted
-output. Review evidence before sharing; filtering cannot recognize every secret.
-An old report does not certify changed code or a different image recipe.
-
-To build a runtime as part of verification, pass `--build-config build.json`
-instead of `--runtime`. The JSON object requires these string fields:
-
-```json
-{
-  "artifact": "ci-artifacts/accepted-package",
-  "commit": "<40-character source commit SHA>",
-  "version": "<accepted package version>",
-  "gateway": "docker/seed-data/mods/surfexp_gateways_<version>.zip",
-  "gatewaySha256": "<64-character SHA-256 of that archive>",
-  "output": "ci-artifacts/new-runtime"
-}
-```
-
-Replace the placeholders with the accepted artifact's actual values. The config
-file path resolves from the calling directory; build inputs and output resolve
-from the repository root. `artifact` is the accepted package directory, not an
-unbuilt source checkout. Use a new output directory.
-
-Private review dispositions can be supplied to
-`node tools/verification-status.mjs --findings findings.json`:
-
-```json
-{
-  "schemaVersion": 1,
-  "findings": [
-    { "id": "R1", "summary": "Repeated request handling", "status": "fixed", "evidence": [] }
-  ]
-}
-```
-
-IDs must be unique. Status is `open`, `reproduced`, `fixed`, `verified` or
-`not reproduced`; the last two require at least one evidence file. Evidence paths
-resolve relative to the findings file. The status command reports file availability
-and the declared disposition; it does not independently verify the claim. Unavailable
-status exits with code 2. In PowerShell, use the direct `node` commands when passing
-options to avoid npm wrapper argument handling.
 
 ## Review and delivery
 

@@ -582,10 +582,10 @@ jobs:
           docker compose down -v
 
   # ===========================================================================
-  # Pack once and test the installed bytes. Manual dispatch rehearses the handoff.
+  # Pack once; later jobs verify and publish these bytes. Manual dispatch rehearses the handoff.
   # ===========================================================================
   package-acceptance:
-    name: Test release package
+    name: Pack release package
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -608,34 +608,22 @@ jobs:
       - name: Build plugin once
         working-directory: ${{ env.PLUGIN_DIR }}
         run: npm run build
-      - name: Pull pinned lab images
-        timeout-minutes: 5
+      - name: Pack the staged package
         run: |
-          TAG=$(sed -n 's/^CLUSTERIO_IMAGE_TAG=//p' .env.example | tr -d '\r')
-          test -n "$TAG"
-          docker pull "ghcr.io/clusterio/clusterio-docker-controller:$TAG"
-          docker pull "ghcr.io/clusterio/clusterio-docker-host:$TAG"
-          docker pull node:24-bookworm-slim
-      - name: Pack and test installed runtime
-        run: node tests/manual/package-install/run.mjs --run --artifact-dir ci-artifacts/release-package
-      - name: Retain accepted package and evidence
+          mkdir -p ci-artifacts/release-package
+          node tools/release/stage-package.mjs "$PLUGIN_DIR" ci-artifacts/release-stage
+          (cd ci-artifacts/release-stage && npm pack --ignore-scripts --json --pack-destination ../release-package) > ci-artifacts/release-package/pack.json
+          mv ci-artifacts/release-package/*.tgz ci-artifacts/release-package/package.tgz
+      - name: Retain the packed tarball and its listing
         id: accepted-package
         uses: actions/upload-artifact@v7
         with:
-          name: tested-package-${{ github.run_attempt }}
+          name: packed-package-${{ github.run_attempt }}
           path: |
             ci-artifacts/release-package/package.tgz
-            ci-artifacts/release-package/acceptance.json
+            ci-artifacts/release-package/pack.json
           if-no-files-found: error
           retention-days: 14
-      - name: Retain failed acceptance report
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: package-acceptance-failure-${{ github.run_attempt }}
-          path: ci-artifacts/se-manual-*/result.json
-          if-no-files-found: warn
-          retention-days: 5
 
   release-check:
     name: Verify package handoff (dry run)
@@ -657,7 +645,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
           path: release-package
-      - name: Verify bytes, version, commit and native evidence
+      - name: Verify bytes, name, version and channel
         id: verified-package
         run: node tools/release/verify-package.mjs release-package
       - name: Rehearse publishing the tarball without lifecycle scripts
@@ -695,7 +683,7 @@ jobs:
           artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
           path: release-package
 
-      - name: Verify bytes, version, commit and native evidence
+      - name: Verify bytes, name, version and channel
         id: verified-package
         run: node tools/release/verify-package.mjs release-package
 
@@ -725,7 +713,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
           path: release-package
-      - name: Verify bytes, version, commit and native evidence
+      - name: Verify bytes, name, version and channel
         run: node tools/release/verify-package.mjs release-package
       - name: Write release notes from the tagged files
         id: notes

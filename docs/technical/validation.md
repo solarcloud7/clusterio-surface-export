@@ -34,16 +34,14 @@ Coverage depends on the fixture; having one example of an entity does not prove
 every setting or mod combination.
 
 The [gallery fixtures](../developers/fixtures.md) exercise varied platform content.
-The [transfer cleanup fixture](../../tests/integration/transfer-cleanup/README.md)
-combines physical cargo with ownership checks under an injected failure.
 
 ## Diagnostics are optional extra work
 
 Normal transaction history, required validation and phase measurements do not
 depend on debug mode. `belt_trace` adds successful belt-position evidence.
 `debug_destination_snapshot`, together with debug mode, adds a full destination
-snapshot after successful validation. That extra scan can be expensive and is
-disabled in the Docker acceptance fixture. Neither setting replaces the required check.
+snapshot after successful validation. That extra scan can be expensive. Neither
+setting replaces the required check.
 
 Relevant implementation: the
 [cargo integrity modules](../../docker/seed-data/external_plugins/surface_export/module/core/)

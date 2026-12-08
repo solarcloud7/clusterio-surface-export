@@ -42,15 +42,11 @@ from rounded legacy fields. The diagnostic details expose that older evidence.
 
 A long Lua callback delays simulation progress on that instance. It does not by
 itself reveal how many rendered frames a client missed. Client rendering, buffering
-and subsequent catch-up are separate observations. The tick recorder computes UPS
-from actual tick transitions divided by locally measured seconds; it also keeps
-maximum gaps and rolling windows so an average does not conceal a hitch.
+and subsequent catch-up are separate observations.
 
 An 85 ms phase spread across callbacks and one 85 ms uninterrupted callback have
 different effects. No fixed frame-loss calculation follows from an operation's
-total duration. See the [recorded client experiment](../../tests/instruments/tick-watch/README.md)
-and [codec comparison](../../tests/instruments/tick-watch/import-setup.md) for
-fixture sizes, raw evidence, instrumentation limits and historical results.
+total duration.
 
 ## Metrics and implementation
 

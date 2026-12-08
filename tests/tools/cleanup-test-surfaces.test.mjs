@@ -16,24 +16,6 @@ const selftestPath = path.join(repoRoot, "docker", "seed-data", "external_plugin
 const sweeper = fs.readFileSync(sweeperPath, "utf8");
 const selftest = fs.readFileSync(selftestPath, "utf8");
 
-function capturePlatformSweeps(replies) {
-	const script = `
-$module = Import-Module ./tests/integration/lib/TestBase.psm1 -Force -PassThru
-& $module {
-    function script:Invoke-Lua { param($Instance, $Code) $script:query=$Code; return $script:reply }
-    $results = foreach ($value in ($env:SE_SWEEP_REPLIES | ConvertFrom-Json)) {
-        $script:reply=$value; $script:query=$null
-        try { $result=Remove-PlatformSurfacesWhere -Instance fixture -PredicateLua "p.name == 'itemstate-retained'"; @{result=$result;query=$script:query} }
-        catch { @{error=$_.Exception.Message;query=$script:query} }
-    }
-    ConvertTo-Json -Depth 6 -Compress -InputObject @($results)
-}`;
-	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], { cwd: repoRoot, encoding: "utf8",
-		env: { ...process.env, SE_SWEEP_REPLIES: JSON.stringify(replies) } });
-	assert.equal(result.status, 0, result.stderr);
-	return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
-}
-
 const noPowerShell = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0;
 
 test("a refused platform sweep stops later surface and group deletion", { skip: noPowerShell }, () => {

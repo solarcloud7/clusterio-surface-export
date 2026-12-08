@@ -77,12 +77,6 @@ and message types in tests rather than approximating their response/error shapes
 
 ## Install through Clusterio
 
-The [consumer installation fixture](../../tests/manual/consumer-install/README.md)
-uses `npm init @clusterio` and the normal plugin install path with an accepted
-tarball, gateway archive and licensed full client. It creates fresh worlds and
-exports actual locale/icons. It is different from seeding this repository's
-development cluster or proving an upgrade from an older installation.
-
 For operator installation, use [the npm plugin procedure](../admins/deployment.md).
 Upstream install instructions apply to their pinned version; this documentation
 does not mirror a changing upstream setup wizard.

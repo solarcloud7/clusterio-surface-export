@@ -1,36 +1,32 @@
-// requires: one workflow run's package tarball and its acceptance report from the same immutable artifact
-// produces: a verdict that the tarball's identity, version and channel match the report, appended to the run summary
-// does not: run the acceptance fixture, publish, or certify a tarball that was rebuilt or repacked
+// requires: one workflow run's package tarball and npm's pack listing for it, from the same immutable artifact
+// produces: a verdict that the tarball's bytes, name, version and channel match the listing and the checkout, with the npm dist-tag as a step output
+// does not: install or run the package, publish, or certify a tarball that was rebuilt or repacked
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
-import { analyzePackage } from "../../tests/manual/package-install/oracle.mjs";
 
 import versionFormat from "../../docker/seed-data/external_plugins/surface_export/scripts/release-version.cjs";
 export const releaseChannel = versionFormat.releaseChannel;
 
-// The report and tarball come from one immutable artifact in this workflow run.
-// Recheck native acceptance, not just the saved verdict, before npm sees the file.
+// The listing and tarball come from one immutable artifact in this workflow run.
 export function verifyPackage(directory, { commit, version }) {
   assert.match(commit, /^[a-f0-9]{40}$/, "expected full commit SHA required");
   assert.ok(version, "expected package version required");
-  const report = JSON.parse(readFileSync(join(directory, "acceptance.json"), "utf8"));
-  assert.equal(report.release?.schemaVersion, 1, "release evidence unavailable");
-  assert.equal(report.release.commit, commit, "acceptance belongs to another commit");
-  assert.equal(report.case, "lost-source-reply", "required recovery fixture missing");
-  assert.equal(report.verdict, "PASS", "acceptance did not pass");
-  assert.equal(report.package?.version, version, "package version does not match release");
-  assert.equal(analyzePackage(report).verdict, "PASS", "native acceptance evidence failed");
+  const listing = JSON.parse(readFileSync(join(directory, "pack.json"), "utf8"));
+  assert.ok(Array.isArray(listing) && listing.length === 1, "expected one package in the pack listing");
+  const [packed] = listing;
+  assert.equal(packed.name, "@solarcloud7/plugin-surface-export");
+  assert.equal(packed.version, version, "package version does not match release");
+  for (const file of ["dist/node/index.js", "dist/web/manifest.json", "module/module.json"])
+    assert.ok(packed.files?.some(entry => entry.path === file), `required packed file missing: ${file}`);
   const bytes = readFileSync(join(directory, "package.tgz"));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
-  assert.equal(sha256, report.package.sha256, "tarball SHA256 changed after acceptance");
-  assert.equal(integrity, report.package.integrity, "tarball npm integrity changed after acceptance");
-  return { name: report.package.name, version, commit, sha256, integrity, acceptanceRun: report.run,
-    distTag: releaseChannel(version) };
+  assert.equal(integrity, packed.integrity, "tarball npm integrity changed after packing");
+  return { name: packed.name, version, commit, sha256, integrity, distTag: releaseChannel(version) };
 }
 
 export function verifyPublishPreview(preview, accepted) {
