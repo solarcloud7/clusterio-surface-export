@@ -18,9 +18,11 @@ function Get-ModuleVersionResponse {
 
 function Update-ModuleBuildStamp {
     param([Parameter(Mandatory)][string]$ModuleDir)
-    $buildId = [guid]::NewGuid().ToString('N')
-    $path = Join-Path (Resolve-Path -LiteralPath $ModuleDir).Path 'build-id.lua'
-    [IO.File]::WriteAllText($path, "return `"$buildId`"`n", [Text.UTF8Encoding]::new($false, $true))
+    $node = Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $buildId = & $node.Source (Join-Path $PSScriptRoot 'module-build.mjs') --stamp (Resolve-Path -LiteralPath $ModuleDir).Path
+    if ($LASTEXITCODE -ne 0 -or $buildId -isnot [string] -or $buildId -cnotmatch '\A[a-f0-9]{32}\z') {
+        throw 'Could not stamp the current module sources.'
+    }
     return $buildId
 }
 

@@ -86,6 +86,9 @@ controller-logs.txt
 # CI failure-repro captures and instrument run reports — run products, never committed
 /ci-artifacts/
 
+# Local save-patch deployment ID. Releases load the tracked fallback.
+/docker/seed-data/external_plugins/surface_export/module/local-build.lua
+
 # Local installations of plugins maintained in separate repositories.
 /docker/seed-data/external_plugins/chat_relay/
 /docker/seed-data/external_plugins/clusterio_atlas/

@@ -7,6 +7,7 @@ import path from "node:path";
 import url from "node:url";
 import { parseCtlJson } from "../shared/cluster-instances.mjs";
 import { CONTROLLER } from "../shared/cluster-transport.mjs";
+import { expectedModuleBuild } from "../shared/module-build.mjs";
 import { DEVELOPMENT, readRemoteCluster, withCluster } from "../shared/remote-cluster.mjs";
 
 export const PROBE = "/sc local i=remote.interfaces['surface_export']; "
@@ -15,14 +16,13 @@ export const PROBE = "/sc local i=remote.interfaces['surface_export']; "
 export const PLUGIN_DIR = "docker/seed-data/external_plugins/surface_export";
 export const REMOTE_PLUGINS_TIMEOUT_MS = 10_000;
 const VERSION = /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/;
-const BUILD_ID = /^[a-f0-9]{32}$/;
 const WORKING_DIR = "{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}";
 
 const USAGE = `usage: node tools/clusterio/loaded-build.mjs [--cluster dev|<name>] [--json]
 
 Reads the Surface Export module version and build id each instance's running game reports and compares
-them with the expected build: for dev, module/build-id.lua and package.json in the checkout the cluster
-runs from; for a remote cluster, the plugin version its controller serves (version only).
+them with the expected build. Development uses the module files, local deployment stamp and package.json
+in the controller's checkout. Remote clusters use the plugin version served by the controller.
 Instances are probed by id, so two instances with one name are told apart.
 Exit 0 when every instance matches; 1 on any MISMATCH or UNREADABLE (or no instances);
 3 when an instance was only reported because nothing could be compared; 2 for usage.`;
@@ -60,6 +60,7 @@ export function parseProbeReply(text) {
 export function verdictFor(observed, expected) {
 	if (observed.error) return { verdict: "UNREADABLE", detail: observed.error };
 	if (expected.error) return { verdict: "UNREADABLE", detail: `expected build unknown: ${expected.error}` };
+	if (expected.sourceChanged) return { verdict: "MISMATCH", detail: "module files no longer match the local deployment stamp" };
 	const compared = [];
 	const differences = [];
 	if (expected.version) {
@@ -75,22 +76,18 @@ export function verdictFor(observed, expected) {
 	return { verdict: "MATCH", detail: `${compared.join(" and ")} compared` };
 }
 
-export function developmentExpectation(transport, { read = readFileSync } = {}) {
+export function developmentExpectation(transport) {
 	let checkout;
 	try { checkout = String(transport.docker(["inspect", CONTROLLER, "--format", WORKING_DIR])).trim(); }
 	catch (error) { return { error: `cannot read ${CONTROLLER}'s compose working_dir label: ${firstLine(error)}` }; }
 	if (!checkout || checkout === "<no value>") return { error: `${CONTROLLER} has no compose working_dir label, so the checkout it runs from is unknown` };
-	const buildFile = path.join(checkout, PLUGIN_DIR, "module", "build-id.lua");
+	const moduleDir = path.join(checkout, PLUGIN_DIR, "module");
 	const packageFile = path.join(checkout, PLUGIN_DIR, "package.json");
-	let buildText, version;
 	try {
-		buildText = read(buildFile, "utf8");
-		version = JSON.parse(read(packageFile, "utf8")).version;
+		const version = JSON.parse(readFileSync(packageFile, "utf8")).version;
+		if (typeof version !== "string" || !VERSION.test(version)) return { checkout, error: `${packageFile} has no plugin version` };
+		return { checkout, version, ...expectedModuleBuild(moduleDir), source: `${packageFile}, ${moduleDir}` };
 	} catch (error) { return { checkout, error: `cannot read the expected build in ${checkout}: ${firstLine(error)}` }; }
-	const buildId = buildText.match(/^return\s+"([^"]*)"/)?.[1];
-	if (!buildId || !BUILD_ID.test(buildId)) return { checkout, error: `${buildFile} holds no deployed build stamp (${JSON.stringify(buildId ?? buildText.trim().slice(0, 60))})` };
-	if (typeof version !== "string" || !VERSION.test(version)) return { checkout, error: `${packageFile} has no plugin version` };
-	return { checkout, version, buildId, source: `${packageFile}, ${buildFile}` };
 }
 
 export async function remoteExpectation(cluster, { read = readRemoteCluster, fetchJson } = {}) {

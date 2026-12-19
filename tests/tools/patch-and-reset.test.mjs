@@ -17,7 +17,7 @@ function fixture(t, script = process.env.PATCH_AND_RESET_UNDER_TEST) {
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const put = (name, text) => { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), text); };
 	const copy = name => { mkdirSync(dirname(join(dir, name)), { recursive: true }); copyFileSync(new URL(name, repo), join(dir, name)); };
-	for (const name of ["tools/shared/instance-identity.ps1", "tools/shared/version-utils.ps1", "tools/shared/cluster-utils.ps1"]) copy(name);
+	for (const name of ["tools/shared/instance-identity.ps1", "tools/shared/version-utils.ps1", "tools/shared/module-build.mjs", "tools/shared/cluster-utils.ps1"]) copy(name);
 	if (script) { mkdirSync(join(dir, "tools/clusterio"), { recursive: true }); copyFileSync(script, join(dir, "tools/clusterio/patch-and-reset.ps1")); }
 	else copy("tools/clusterio/patch-and-reset.ps1");
 	writeFileSync(join(dir, "tools/shared/cluster-utils.ps1"), `. "$PSScriptRoot/cluster-utils.real.ps1"
@@ -30,6 +30,7 @@ function Update-ModuleVersionStamp {}
 	const plugin = "docker/seed-data/external_plugins/surface_export";
 	put(`${plugin}/package.json`, '{"version":"1.0.0"}');
 	put(`${plugin}/module/module.json`, '{"version":"1.0.0"}');
+	put(`${plugin}/module/control.lua`, "return true");
 	for (const name of BUILD_INPUTS) put(`${plugin}/${name}`, "");
 	put(`${plugin}/dist/node/.prepare-build-stamp`, "");
 	put(`${plugin}/dist/web/.prepare-build-stamp`, "");
@@ -102,7 +103,7 @@ try { & $env:PAR_SCRIPT -LuaOnly -SkipIncrement @extra *>&1 | ForEach-Object { $
 `;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", command], { cwd: dir, encoding: "utf8", timeout: 60_000,
 		env: { ...process.env, PAR_SCRIPT: join(dir, "tools/clusterio/patch-and-reset.ps1"),
-			PAR_BUILD_FILE: join(dir, "docker/seed-data/external_plugins/surface_export/module/build-id.lua"),
+			PAR_BUILD_FILE: join(dir, "docker/seed-data/external_plugins/surface_export/module/local-build.lua"),
 			SE_UPLOADED: JSON.stringify({ [IDS[1]]: uploaded[1], [IDS[2]]: uploaded[2] }),
 			SE_LOADED: JSON.stringify({ [IDS[1]]: loaded[1], [IDS[2]]: loaded[2] }), SE_UPLOAD_EXIT: String(uploadExit), SE_AUTO_STARTED: autoStarted ? "1" : "0", SE_STALE_READS: String(staleReads),
 				SE_JOURNALS: journals.join(","), SE_ARCHIVE_FAIL: archiveFails ? "1" : "0", SE_READINESS_EXIT: String(readinessExit),
