@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { galleryRoster } from "./roster.mjs";
 import { execFileSync } from "node:child_process";
 import { loadGalleryManifest, validateGalleryManifest } from "./manifest.mjs";
 import { CONTROLLER, CTL_CONFIG } from "../../tools/shared/cluster-transport.mjs";
@@ -9,28 +9,6 @@ if (!GALLERY_INSTANCE) throw new Error("--instance needs a value");
 
 const SINGLE_LIMIT = 3_000;
 const CHUNK_SIZE = 40_000;
-
-const ROSTER_FIELDS = [
-	"id", "name", "padKind", "platformName", "surfaceName", "origin", "anchors",
-	"fingerprint", "runnerExcluded", "lifecycle", "pasteExclude", "auditAggregateOnly",
-];
-
-function trimFixture(fixture) {
-	const out = {};
-	for (const key of ROSTER_FIELDS) {
-		if (fixture[key] !== undefined) out[key] = fixture[key];
-	}
-	return out;
-}
-
-function stableStringify(value) {
-	if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-	if (value && typeof value === "object") {
-		const keys = Object.keys(value).sort();
-		return `{${keys.map(k => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(",")}}`;
-	}
-	return JSON.stringify(value);
-}
 
 function rcon(command) {
 	return execFileSync("docker", ["exec", CONTROLLER, "npx", "clusterioctl", "--log-level", "error",
@@ -85,9 +63,7 @@ function main() {
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	validateGalleryManifest(manifest, { requireArtifacts: false });
 
-	const fixtures = manifest.fixtures.map(trimFixture);
-	const json = stableStringify({ schema: manifest.schema, fixtures });
-	const hash = createHash("sha256").update(json, "utf8").digest("hex").slice(0, 12);
+	const { fixtures, json, hash } = galleryRoster(manifest);
 	console.log(`roster: ${fixtures.length} fixtures, ${json.length} bytes, hash=${hash}, ` +
 		`transport=${json.length <= SINGLE_LIMIT ? "single" : `chunked (${Math.ceil(json.length / CHUNK_SIZE)} chunks)`}`);
 	if (dryRun) return;

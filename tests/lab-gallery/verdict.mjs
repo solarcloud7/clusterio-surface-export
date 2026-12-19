@@ -16,7 +16,7 @@ function compare(contract, rows, pin, stages) {
 		if (row.stage !== stage || row.host !== host || row.engine !== pin || typeof row.value !== "boolean") {
 			return unknown("Missing or incompatible reading at " + stage);
 		}
-		if (row.value !== contract.expected) return i === 0 ? unknown("Source was not armed") :
+		if (row.value !== contract.expected) return i === 0 ? unknown("Unexpected starting value in the source save") :
 			{ verification: "failed", reason: `Changed from ${contract.expected} to ${row.value} at ${stage}` };
 	}
 	if (rows.length !== stages.length) return unknown("Incomplete round trip");

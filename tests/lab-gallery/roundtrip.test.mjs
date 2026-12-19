@@ -9,29 +9,38 @@ import { loadGalleryManifest } from "./manifest.mjs";
 import { faultEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
+import requirements from "./requirements.json" with { type: "json" };
 
 // Test the observer against deliberately damaged readings. Only Gallery can test Factorio.
-function measuredSource(file = null, negative = false) {
+function measuredSource(file = null, negative = false, change = () => {}) {
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	const { fingerprint: f, platformName } = manifest.fixtures.find(r => r.id === "omnibus-adversarial-inventory");
-	const magazine = (slot, rounds) => ({ slot, name: "firearm-magazine", count: 1, quality: "rare", rounds });
+	const chest = structuredClone(requirements.sourceChest);
+	chest[0].grid = {
+		"0,0": { name: "battery-mk2-equipment", quality: f.battQuality, energy: f.battEnergy },
+		"1,0": { name: "energy-shield-mk2-equipment", quality: f.shieldQuality, shield: f.shieldValue, maxShield: f.shieldMax },
+	};
 	const reply = { success: true, owner: { index: 3, hidden: false, surfaceHidden: false }, engine: loadIndex().application_version, leftLane: false,
-		chest: [
-			{ slot: 1, name: "power-armor-mk2", quality: "normal", count: 1, grid: {
-				"0,0": { name: "battery-mk2-equipment", quality: f.battQuality, energy: f.battEnergy },
-				"3,0": { name: "energy-shield-mk2-equipment", quality: f.shieldQuality, shield: f.shieldValue, maxShield: f.shieldMax },
-			} },
-			magazine(47, 7), magazine(48, 3),
-		] };
+		chest };
+	change(reply);
 	const hosts = [];
 	const cluster = { lua(host) { hosts.push(host); return reply; } };
 	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, file, negative) };
 }
 
+test("the original world must already contain the disabled setting and all the expected stacks", () => {
+	const start = change => measuredSource(null, false, change);
+	assert.throws(() => start(r => { r.leftLane = true; }), /starting value/);
+	assert.throws(() => start(r => { delete r.leftLane; }), /unknown LuaEntity/);
+	assert.throws(() => start(r => { r.chest.at(-2).slot = 46; }), /starting chest/);
+	assert.throws(() => start(r => { r.chest.at(-1).rounds = 7; }), /starting chest/);
+	assert.throws(() => start(r => { r.chest.splice(1, 1); }), /starting chest/);
+});
+
 test("equal totals cannot hide swapped magazine rounds or a reset inserter setting", () => {
 	const swap = measuredSource();
-	swap.reply.chest[1].rounds = 3;
-	swap.reply.chest[2].rounds = 7;
+	swap.reply.chest.at(-2).rounds = 3;
+	swap.reply.chest.at(-1).rounds = 7;
 	assert.throws(() => swap.check("transfer"), /transfer.chest/);
 	const reset = measuredSource();
 	reset.check("transfer");
@@ -98,7 +107,8 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => d.observations.pop(), /Incomplete/, "unknown");
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");
 	await run(d => { d.observations[1].value = true; }, /Changed/, "failed");
-	await run(d => { d.measurements[3].chest[1].rounds = 3; }, /Chest changed/, "failed");
+	await run(d => { d.measurements[3].chest.at(-2).rounds = 3; }, /Chest changed/, "failed");
+	await run(d => { for (const row of d.measurements) row.chest.splice(1, 1); }, /Incomplete chest/, "unknown");
 	for (const field of ["slot", "quality", "count"]) {
 		await run(d => { for (const row of d.measurements) delete row.chest[0][field]; }, /Incomplete chest/, "unknown");
 	}

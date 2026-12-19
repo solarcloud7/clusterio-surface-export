@@ -13,18 +13,15 @@ function flagProbe(contract, fixture) {
 	assert.equal(typeof expected, "boolean");
 	const field = property.split(".")[1];
 	return { name, property, entity, fixture, detail: rule,
-		probe: seed => `
-			local e=anchor()
-			${seed ? `assert(e.${field}==${!expected}, 'unexpected fixture default') e.${field}=${expected}` : ""}
-			return e.${field}`,
-		validate(value, _, seed) {
+		probe: () => `return anchor().${field}`,
+		validate(value, _, source) {
 			assert.equal(typeof value, "boolean", "unknown " + property);
-			if (seed) assert.equal(value, expected, "could not seed " + property);
+			if (source) assert.equal(value, expected, "unexpected starting value for " + property);
 		} };
 }
 
 // One physical read per world for all probes. No serializer, payload, counters or plugin helpers.
-function measure(cluster, host, platform, probes, seed) {
+function measure(cluster, host, platform, probes) {
 	assert.match(platform, /^[\w .-]+$/);
 	const reads = probes.map(({ name, fixture, entity, probe }) => {
 		assert.equal(fixture.platformName, platform);
@@ -38,7 +35,7 @@ function measure(cluster, host, platform, probes, seed) {
 				assert(#found==1, "expected one "..name..", found "..#found)
 				return found[1]
 			end
-			${probe(seed)}
+			${probe()}
 		end)()`;
 	});
 	const reply = cluster.lua(host, `
@@ -73,11 +70,11 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 	function check(stage, ownership, fault) {
 		assert.equal(stage, pending[0], "unexpected measurement stage");
 		const host = worlds[stage];
-		const seed = stage === "source";
-		const reply = measure(cluster, host, platform, probes, seed);
+		const source = stage === "source";
+		const reply = measure(cluster, host, platform, probes);
 		for (const probe of probes) {
 			const value = reply[probe.name];
-			probe.validate(value, probe.fixture, seed);
+			probe.validate(value, probe.fixture, source);
 			if (probe.property && evidence) {
 				observations.push({ property: probe.property, fixture: probe.fixture.id, stage, host, engine: reply.engine, value });
 			}
@@ -86,14 +83,14 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, owner: reply.owner, ownership });
 			writeFileSync(evidence, JSON.stringify({ observations, measurements, fault }, null, 2) + "\n");
 		}
-		if (!seed) {
+		if (!source) {
 			for (const probe of probes) {
 				const name = stage + "." + probe.name;
 				assert.deepEqual(reply[probe.name], before[probe.name], name);
 				step(name, true, probe.detail);
 			}
 		}
-		if (seed) before = structuredClone(reply);
+		if (source) before = structuredClone(reply);
 		pending.shift();
 	}
 	check("source");

@@ -4,8 +4,20 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import test from "node:test";
 
 import { loadGalleryManifest, renderExpectFromLifecycle, validateGalleryManifest } from "./manifest.mjs";
+import { galleryRoster, verifyRosters } from "./roster.mjs";
 
 const repoRoot = new URL("../../", import.meta.url);
+
+test("both saved rosters must match the actual fixtures, even if an old hash still matches", () => {
+	const manifest = loadGalleryManifest(repoRoot);
+	const current = { success: true, ...galleryRoster(manifest) };
+	const destination = structuredClone(current);
+	const cluster = { lua: host => host === 1 ? current : destination };
+	assert.doesNotThrow(() => verifyRosters(cluster, manifest));
+	destination.fixtures[0].runnerExcluded = !current.fixtures[0].runnerExcluded;
+	assert.throws(() => verifyRosters(cluster, manifest), /Host 2: saved fixtures/);
+	assert.throws(() => verifyRosters({ lua: () => null }, manifest), /no roster reading/);
+});
 
 test("gallery manifest labs are the fixture-referenced categories (lab dirs removed 2026-07-19)", () => {
 	const manifest = loadGalleryManifest(repoRoot);

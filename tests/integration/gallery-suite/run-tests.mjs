@@ -7,7 +7,7 @@ import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { verifyRosters } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle } from "../../lab-gallery/batch-lifecycle.mjs";
 import { loadGalleryManifest, validateGalleryManifest } from "../../lab-gallery/manifest.mjs";
@@ -31,14 +31,6 @@ function step(name, ok, detail) {
 
 function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex").toUpperCase();
-}
-
-function pushRoster(instanceName) {
-	const out = execFileSync(process.execPath,
-		[`${repoRoot}tests/lab-gallery/push-roster.mjs`, "--instance", instanceName],
-		{ encoding: "utf8", timeout: 300_000 });
-	if (!/echo-verify OK/.test(out)) throw new Error(`roster push to ${instanceName} failed:\n${out}`);
-	return out.trim().split(/\r?\n/).at(-1);
 }
 
 function runBoard(host) {
@@ -219,13 +211,14 @@ async function main() {
 		console.log(collision.message);
 		if (collision.fatal) throw new Error(collision.message);
 
-		for (const host of [1, 2]) console.log(`roster: ${pushRoster(String(ids[host]))}`);
+		step("starting roster", true, verifyRosters(L, manifest));
 
 		const boardA = runBoard(1);
 		const verdictA = adjudicateBoard(boardA, manifest);
 		step("board.host1", verdictA.problems.length === 0,
 			verdictA.problems.length ? verdictA.problems.join(" | ")
 				: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
+		assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
 
 		await exerciseTransfers(manifest, platformName, ships, ids);
 	} finally {

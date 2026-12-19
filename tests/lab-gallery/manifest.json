@@ -19,8 +19,8 @@
 		"source": {
 			"role": "source",
 			"name": "lab-gallery-source-of-truth",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip",
-			"sha256": "816BF76B2F8F7BD0B5A15E62277FCCBD23DF98EA431A863E08C163C45A23C074",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-source-2026-12-19-ready.zip",
+			"sha256": "B578732B7F34B143C70446A0A6B4713C3B7D55EA646C430F7949A915DCB7CB32",
 			"expectedCensus": {
 				"totalEntities": 16701,
 				"totalGeneratedChunks": 7470,
@@ -55,13 +55,13 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Re-banked 2026-12-07 at Factorio 2.1.25 from the development Dev One save (sha256 340FE26942FB8364AC2B46F84D21994BEF6A5E62A62FAA04A5F0650CA989F256), loaded on an instance with surface_export.load_plugin false. That save carries the owner's test-v3 (platform-2) and The COMMON man 2.5 (platform-5) and no longer holds lab-transfer-fixture-v1. Before saving, the script-state-parity strip was placed with the builder removed in #483, the panel-hand-test platform and the surfexp_passenger_hold, gleba and fulgora surfaces were deleted, and the plugin storage keys absent from lab-gallery-snapshot-2026-12-06-turrets-on.zip (kept unpinned) were removed, including the recovery journal identity. Census measured on the re-banked save: 16701 entities, 7470 chunks. The owner's offline player (god controller) is on platform-1 (lab-omnibus-state-v1) at (104.078125, 55.1640625), as in lab-gallery-snapshot-2026-12-06-turrets-on.zip, not on test-v3."
+			"note": "Saved from lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip with the pinned mods and no Surface Export module or recovery identity. Both archives contain the manifest roster. The burner inserter has left-lane pickup disabled. The rare magazines in slots 47 and 48 hold seven and three rounds."
 		},
 		"destination": {
 			"role": "destination",
 			"name": "lab-gallery-destination-surface-export-2-1-25",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-destination-surface-export-2.1.25.zip",
-			"sha256": "9402DDAEA60D6EBD4814312C7B60E16B848BAB6A5B32CE2662BB29CFB8066831",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-destination-2026-12-19-ready.zip",
+			"sha256": "39C11A16853BB27F73E65352042633E74C7A3B3BBBE7BB966B9B8EE317DFB874",
 			"expectedCensus": {
 				"totalEntities": 0,
 				"totalGeneratedChunks": 479,
@@ -87,14 +87,14 @@
 				"surfexp_gateways": "0.8.3",
 				"maraxsis": "1.42.1"
 			},
-			"note": "Re-saved 2026-12-06 at Factorio 2.1.25 from lab-gallery-destination-surface-export-2.1.11.zip (kept unpinned) on an instance with surface_export.load_plugin false, with nothing built. Census measured on the re-saved save: 0 entities, 479 chunks."
+			"note": "Saved from lab-gallery-destination-surface-export-2.1.25.zip with the pinned mods and no Surface Export module or recovery identity. Both archives contain the manifest roster. No fixture platform is present before transfer."
 		}
 	},
 	"contract": {
 		"fixtureIsOracle": false,
 		"mutableDestinationsAreBaked": true,
 		"independentOracle": "A direct Factorio physical meter independently observes the loaded fixture before accepting a result.",
-		"resetModel": "Reload the paired source and destination golden saves at the batch boundary; never repair a consumed fixture."
+		"resetModel": "Start a fresh disposable pair from the pinned saves for each batch. Verify the loaded fixtures before transfer. Never repair a consumed fixture."
 	},
 	"labs": [
 		{
