@@ -19,6 +19,13 @@ The full run includes the Node/Lua and POSIX checks in Linux. The native Node
 runner reports unavailable platform-specific tests as skipped. Static integrity
 checks skip live anchors. The command stops at the first failing group.
 
+Each run records its scope, source fingerprint and outcomes in
+`ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
+the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
+Use `-- --offline` to skip the running cluster and repeat `--issue "follow-up"`
+for open work. Keep credentials out of notes. The report is local and labels
+changed sources, partial runs and unavailable deployment evidence.
+
 | Directory or runner | Scope |
 |---|---|
 | `tests/integration/gallery-suite/` | Live Gallery regressions on the configured cluster; discover with `node tools/tests/run-integration-tests.mjs --list`. |

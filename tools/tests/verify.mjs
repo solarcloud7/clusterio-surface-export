@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
+import { recordChecks } from "../shared/verification-run.mjs";
 
 export const plugin = "docker/seed-data/external_plugins/surface_export";
 
@@ -81,10 +82,8 @@ async function main() {
 	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
-	for (const check of plan) {
-		console.log("\nRunning", check);
-		await tasks[check]();
-	}
+	console.log("Verification evidence:", dir);
+	await recordChecks(dir, plan, tasks);
 	console.log("Completed:", plan.join(", "));
 }
 
