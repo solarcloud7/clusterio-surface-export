@@ -6,6 +6,16 @@ const { PERMISSIONS } = messages;
 const PLUGIN_NAME = "surface_export";
 
 declare module "@clusterio/lib" {
+	export interface ControllerConfigFields {
+		"surface_export.max_inflight_transfers_per_instance": number;
+		"surface_export.passenger_carry_armor": boolean;
+		"surface_export.passenger_carry_inventory": boolean;
+		"surface_export.max_storage_size": number;
+		"surface_export.platform_source_of_truth": string;
+		"surface_export.transaction_log_detail_entries": number;
+		"surface_export.transfer_validation_timeout_seconds": number;
+	}
+
 	export interface Permissions {
 		"surface_export.exports.list": never;
 		"surface_export.exports.transfer": never;

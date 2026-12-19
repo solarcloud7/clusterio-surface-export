@@ -2038,16 +2038,7 @@ export interface IControllerPlugin {
 	autoPauseRefusal(instanceId: number, role: "source" | "destination"): Promise<string | null>;
 	clusterPauseRefusal?(instanceIds: number[]): string | null;
 	clusterPauseHoldsChanged?(): void;
-	controller: {
-		wsServer: { controlConnections: Map<number, unknown> };
-		sendTo: (target: { instanceId: number }, message: unknown) => Promise<any>;
-		config?: { get(field: string): unknown };
-		instances: {
-			get(id: number): InstanceRecordLike | undefined;
-			values(): IterableIterator<InstanceRecordLike>;
-		};
-		hosts: Map<number, { id: number; name: string; connected: boolean; isDeleted: boolean }>;
-	};
+	controller: Pick<import("@clusterio/controller").Controller, "wsServer" | "sendTo" | "config" | "instances" | "hosts">;
 	logger: {
 		info(msg: string): void;
 		warn(msg: string): void;

@@ -130,6 +130,8 @@ export interface HostNodeModel {
 export type AuditRowKind = "start" | "terminal";
 
 export interface AuditRow {
+	lineage?: string;
+	lineageGeneration?: number;
 	lateDestinationCleanup?: boolean;
 	sourceRollback?: import("./recovery.js").SourceRollback;
 	timingPendingRecovery?: boolean;

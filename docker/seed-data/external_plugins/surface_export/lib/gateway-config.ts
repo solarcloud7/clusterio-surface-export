@@ -50,7 +50,7 @@ export class GatewayConfig {
 	}
 
 	passengerCarry(): messages.PassengerCarry {
-		const config = this.controller.config as { get(key: string): unknown };
+		const config = this.controller.config;
 		return {
 			armor: config.get("surface_export.passenger_carry_armor") !== false,
 			inventory: config.get("surface_export.passenger_carry_inventory") === true,

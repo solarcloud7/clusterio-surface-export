@@ -19,6 +19,8 @@ const instances = (entry: QueueEntry) => [entry.request.sourceInstanceId, entry.
 // overlap of external work; Factorio's shared scheduler still controls Lua job steps.
 export class TransferRequestQueue {
 	readonly entries = new Map<string, QueueEntry>();
+	// Duplicates can find an admission in flight, but only durable entries may run.
+	private readonly admitting = new Map<string, QueueEntry>();
 	readonly handoffs = new Map<string, {destination: number | null; cancelledBy?: string}>();
 	private running = new Set<string>();
 	private timer?: ReturnType<typeof setTimeout>;
@@ -99,7 +101,7 @@ export class TransferRequestQueue {
 	}
 
 	find(request: QueuedTransferRequest) {
-		return [...this.entries.values()].find(entry => entry.request.sourceInstanceId === request.sourceInstanceId
+		return [...this.entries.values(), ...this.admitting.values()].find(entry => entry.request.sourceInstanceId === request.sourceInstanceId
 			&& entry.request.sourcePlatformIndex === request.sourcePlatformIndex
 			&& (entry.request.forceName || "player") === (request.forceName || "player"));
 	}
@@ -107,20 +109,32 @@ export class TransferRequestQueue {
 	async add(entry: QueueEntry) {
 		if (this.unavailable) throw this.unavailable;
 		if (this.stopped) throw new Error("Controller is shutting down; transfer was not queued");
-		if (this.entries.size >= 100) throw new Error("Transfer queue is full (100 requests)");
-		this.entries.set(entry.id, entry);
-		try { await this.persist(); }
-		catch (error) { this.entries.delete(entry.id); throw error; }
+		if (this.entries.size + this.admitting.size >= 100) throw new Error("Transfer queue is full (100 requests)");
+		this.admitting.set(entry.id, entry);
+		try { await this.writeJournal(entry); }
+		finally { this.admitting.delete(entry.id); }
 		this.wake();
 	}
 
-	async persist() {
+	persist() { return this.writeJournal(); }
+
+	private async writeJournal(admission?: QueueEntry) {
 		if (this.unavailable) throw this.unavailable;
-		if (!this.path) return;
-		// Timers and profiler state are not durable queue state.
-		const value = JSON.stringify({v: 2, handoffs: [...this.handoffs], entries: [...this.entries.values()].map(entry => ({ ...entry,
-			operation: { ...entry.operation, validationTimeout: undefined, timing: undefined } }))});
-		await enqueueWrite(this.path, () => writeOutputFile(this.path!, value));
+		const path = this.path;
+		if (!path) {
+			if (admission) this.entries.set(admission.id, admission);
+			return;
+		}
+		await enqueueWrite(path, async () => {
+			// Build each snapshot after the previous write settles. A rejected admission
+			// must never leak into another caller's successful journal write.
+			const entries = [...this.entries.values()];
+			if (admission) entries.push(admission);
+			const value = JSON.stringify({ v: 2, handoffs: [...this.handoffs], entries: entries.map(entry => ({ ...entry,
+				operation: { ...entry.operation, validationTimeout: undefined, timing: undefined } })) });
+			await writeOutputFile(path, value);
+			if (admission) this.entries.set(admission.id, admission);
+		});
 	}
 
 	private wake() {

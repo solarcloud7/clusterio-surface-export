@@ -33,6 +33,42 @@ function entry(id, source = 1, target = 2) {
 		operation: { transferId: id, status: "queued", sourceInstanceId: source, targetInstanceId: target } };
 }
 
+test("a failed admission cannot run or reappear when the scheduler and another write overlap it", async t => {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-admit-"));
+	const file = path.join(dir, "queue.json");
+	const ran = [], restored = [];
+	const create = () => new TransferRequestQueue({
+		run: async e => { ran.push(e.id); },
+		interrupted: async e => { restored.push(e.id); },
+		busyInstances: () => [], error: assert.fail,
+	});
+	const queue = create(), restart = create();
+	t.after(async () => {
+		queue.stop();
+		restart.stop();
+		setOutputFileWriterForTest(null);
+		await fs.rm(dir, { recursive: true, force: true });
+	});
+	await queue.init(file);
+	const started = Promise.withResolvers(), write = Promise.withResolvers();
+	setOutputFileWriterForTest(async () => {
+		setOutputFileWriterForTest(null);
+		started.resolve();
+		await write.promise;
+	});
+	const rejected = assert.rejects(queue.add(entry("1")), /disk refused/);
+	await started.promise;
+	const tick = queue.pump();
+	const accepted = queue.add(entry("2", 3, 4));
+	write.reject(new Error("disk refused"));
+	await Promise.all([rejected, tick, accepted]);
+	queue.stop();
+	await restart.init(file);
+	assert.ok(!ran.includes("1"), "a rejected request started work");
+	assert.deepEqual(restored, ["2"]);
+});
+
 test("handoff claims survive queue removal, migration, restart and failed persistence", async t => {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-handoff-"));
 	t.after(() => fs.rm(dir, {recursive: true, force: true}));

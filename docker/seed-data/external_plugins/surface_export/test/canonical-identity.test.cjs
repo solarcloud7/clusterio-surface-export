@@ -19,7 +19,7 @@ test("save restoration requires available recovery authority and reserves startu
 	plugin.orchestrator = { requestQueue: {} };
 	plugin.lineageRegistry = { loadError: null };
 	let mode = "plugin_history";
-	plugin.cfg = () => mode;
+	plugin.controller.config = { get: () => mode };
 	const begin = epoch => plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch, action: "begin"}, {id: 1});
 	await assert.rejects(plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "a", action: "begin"}), /identity mismatch/);
 	assert.equal(plugin.recoveryReservations.size, 0, "an unauthenticated request reserved startup admission");
@@ -97,7 +97,7 @@ function makeControllerHarness() {
 	plugin.txLogger = require("./timing-harness.cjs").makeTimingHarness();
 	plugin.platformStorage = new Map();
 	plugin.logger = { info() {}, verbose() {}, error(msg) { throw new Error(msg); }, warn(msg) { calls.warns.push(msg); } };
-	plugin.cfg = () => 100;
+	plugin.controller = { config: { get: () => 100 } };
 	plugin.persistStorage = async () => { calls.persisted++; };
 	plugin.subscriptions = { queueTreeBroadcast: () => { calls.broadcasts++; } };
 	return { plugin, calls };

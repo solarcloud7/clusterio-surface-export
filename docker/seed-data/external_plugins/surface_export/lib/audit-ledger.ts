@@ -29,6 +29,9 @@ type RowInput = {
 		operationType?: string | null;
 		platformName?: string | null;
 		platformIndex?: number | null;
+		platformUid?: string | null;
+		lineage?: string | null;
+		lineageGeneration?: number | null;
 		sourceInstanceId?: number | null;
 		sourceInstanceName?: string | null;
 		targetInstanceId?: number | null;
@@ -73,6 +76,9 @@ export function buildAuditRow(input: RowInput): AuditRow {
 	if (truncated) {
 		row.errorTruncated = true;
 	}
+	if (info.platformUid) row.platformUid = info.platformUid;
+	if (info.lineage) row.lineage = info.lineage;
+	if (info.lineageGeneration != null) row.lineageGeneration = info.lineageGeneration;
 	if (info.observedDurationMs !== undefined) row.observedDurationMs = info.observedDurationMs;
 	if (typeof info.timingPendingRecovery === "boolean") row.timingPendingRecovery = info.timingPendingRecovery;
 	if (typeof info.sourceRestored === "boolean") row.sourceRestored = info.sourceRestored;

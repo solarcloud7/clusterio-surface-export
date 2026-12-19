@@ -1,28 +1,22 @@
-import { randomUUID } from "node:crypto";
+import { TransferAdmission, type TransferStartResult } from "./transfer-admission.js";
 import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./timing.js";
 import { wait } from "@clusterio/lib";
 import { normalizeExportMetrics, getErrorMessage, isSessionLostError, isBenignUnlockError, coercePlatformIndex, DEFAULT_VALIDATION_TIMEOUT_SECONDS, MIN_VALIDATION_TIMEOUT_SECONDS, MAX_VALIDATION_TIMEOUT_SECONDS, buildPayloadMetrics, buildImportMetrics, makeCanonicalTransferId, parseCanonicalTransferId } from "../helpers.js";
 import { createOperationRecord } from "./operation-record.js";
-import { TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
-import { hasRecordedOutcome, isAdmissionSettled, isSourceJobPending, isDestinationJobPending, isJobObservationPending } from "../shared/operation-lifecycle.js";
+import type { TransferRequestQueue, QueueEntry, QueuedTransferRequest } from "./transfer-request-queue.js";
+import { hasRecordedOutcome, isSourceJobPending, isDestinationJobPending, isJobObservationPending } from "../shared/operation-lifecycle.js";
 import { TransferRecovery, adoptQueueHistory, restoreCheckpoint } from "./transfer-recovery.js";
 import { JobObserver } from "./job-observer.js";
 import { isInstanceRouteRejection } from "./request-errors.js";
 import { isGeneration, isLineage, lineageCommitPlan } from "./lineage-registry.js";
 import { normalizeSourceTransferLockState } from "./source-lock-state.js";
 import type { JobStatusBatch } from "../shared/job-status.js";
-import type { TimingRecord } from "../shared/timing.js";
 import type { IControllerPlugin, ActiveTransfer, SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, StoredExport, PassengerManifestEntry,
 	PendingTransferIntent, SourceTransferLockStateResponse } from "../messages.js";
 
 const ROLLBACK_RETRY_INITIAL_MS = 30_000;
 const ROLLBACK_RETRY_MAX_MS = 10 * 60_000;
-
-type TransferStartResult = {
-	success: boolean; error?: string; transferId?: string; message?: string;
-	safeToUnlockSource?: boolean;
-};
 
 export class JobObservationStopped extends Error {}
 
@@ -40,8 +34,7 @@ export class TransferOrchestrator {
 	private settlingTransfers = new Map<string, Promise<void>>();
 	private startingTransfers = new Map<string, { targetInstanceId: number; result: Promise<TransferStartResult> }>();
 	readonly requestQueue: TransferRequestQueue;
-	private queueWaits = new Map<string, TimingRecord>();
-	private queueAdmissions = new Map<string, Promise<void>>();
+	private readonly admission: TransferAdmission;
 	private recoveryRunning = false;
 	private readonly recovery: TransferRecovery;
 	private readonly observer: JobObserver;
@@ -68,31 +61,9 @@ export class TransferOrchestrator {
 				jobs: jobs.map(ref => ({...ref, state: "unavailable" as const, error: "Instance is offline or unknown"}))};
 			return this.plugin.controller.sendTo({instanceId}, new this.messages.JobsStatusRequest(jobs));
 		});
-		this.requestQueue = new TransferRequestQueue({
-			run: entry => this.runQueuedRequest(entry),
-			interrupted: entry => this.recovery.restoreAdmission(entry),
-			capacity: () => {
-				const raw = this.plugin.controller?.config?.get("surface_export.max_inflight_transfers_per_instance");
-				return typeof raw === "number" ? raw : 1;
-			},
-			busyInstances: () => {
-				const owned = new Set([...this.requestQueue.entries.values()].map(entry => entry.operation));
-				const busy = [...this.plugin.activeTransfers.values()].filter(operation => operation.status !== "queued" && (!owned.has(operation) || operation.timingPendingRecovery)
-					&& !isAdmissionSettled(operation))
-					.flatMap(operation => [operation.sourceInstanceId, operation.targetInstanceId]);
-				for (const [id, pending] of this.plugin.pendingTransfers?.entries() || []) {
-					const operation = this.plugin.activeTransfers.get(id);
-					if (!operation || !owned.has(operation) || operation.timingPendingRecovery
-						|| pending.sourceInstanceId !== operation.sourceInstanceId || pending.targetInstanceId !== operation.targetInstanceId
-						|| hasRecordedOutcome(operation.status)) {
-						busy.push(pending.sourceInstanceId, pending.targetInstanceId);
-					}
-				}
-				busy.push(...(this.plugin.recoveryReservations?.keys() || []));
-				return busy;
-			},
-			error: error => this.logger.error(`Transfer queue: ${getErrorMessage(error)}`),
-		});
+		this.admission = new TransferAdmission(plugin, operation => this.updateTransfer(operation),
+			entry => this.runQueuedRequest(entry), entry => this.recovery.restoreAdmission(entry));
+		this.requestQueue = this.admission.requestQueue;
 		this.recovery = new TransferRecovery(plugin, this.requestQueue, operation => {
 			if (operation.operationType === "export") this.restoredExports.add(operation.transferId);
 			if (operation.operationType === "transfer" && operation.status === "preparing") {
@@ -298,11 +269,6 @@ export class TransferOrchestrator {
 
 
 
-	private linkRefusal(sourceInstanceId: number, targetInstanceId: number): string | null {
-		const gateways = this.plugin.gatewayConfig;
-		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId) : "Gateway links are not loaded yet; retry in a moment.";
-	}
-
 	async transferPlatform(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null = null, transferStartedAt: number | null = null, targetPlanet: string | null = null): Promise<TransferStartResult> {
 		// Automatic gateway requests reach this path without browser queue admission.
 		// An unreadable journal cannot prove that an earlier delivery never happened.
@@ -367,7 +333,7 @@ export class TransferOrchestrator {
 				&& entry.operation.sourceExportId === sourceExportId);
 		const clusterPaused = admitted ? null : this.plugin.clusterPauseRefusal?.([exportData.instanceId, targetInstanceId]);
 		if (clusterPaused) return { success: false, safeToUnlockSource: true, error: `${clusterPaused} The source platform is unchanged.` };
-		const unlinked = this.linkRefusal(exportData.instanceId, targetInstanceId);
+		const unlinked = this.admission.linkRefusal(exportData.instanceId, targetInstanceId);
 		if (unlinked) return { success: false, safeToUnlockSource: true, error: `${unlinked} The source platform is unchanged.` };
 		if (!this.plugin.isInstanceOnline(targetInstanceId)) {
 			const name = this.plugin.platformTree.resolveInstanceName(targetInstanceId);
@@ -1098,89 +1064,12 @@ export class TransferOrchestrator {
 	}
 
 
-	async handleStartPlatformTransferRequest(request: QueuedTransferRequest): Promise<TransferStartResult> {
-		const reject = async (error: string) => {
-			const id = `request:${randomUUID()}`;
-			try {
-				this.txLogger.beginObservation(id);
-				await this.txLogger.rejectObservation(id, { ...request }, error);
-			} catch (timingError) {
-				this.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(timingError)}`);
-			}
-			return { success: false, error };
-		};
-		const source = this.plugin.controller.instances.get(request.sourceInstanceId);
-		const target = this.plugin.controller.instances.get(request.targetInstanceId);
-		if (!source || source.isDeleted || !target || target.isDeleted || source.id === target.id
-			|| coercePlatformIndex(request.sourcePlatformIndex) === null) return reject("Invalid source, destination or platform");
-		if (!this.plugin.isInstanceOnline(source.id) || !this.plugin.isInstanceOnline(target.id)) return reject("Both instances must be online to queue a transfer");
-		const queued = this.requestQueue.find(request);
-		const clusterPaused = queued && !isAdmissionSettled(queued.operation) ? null : this.plugin.clusterPauseRefusal?.([source.id, target.id]);
-		if (clusterPaused) return reject(`${clusterPaused} Nothing was locked or exported.`);
-		for (const [instanceId, role] of [[source.id, "source"], [target.id, "destination"]] as const) {
-			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
-			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
-		}
-		const existing = this.requestQueue.find(request);
-		if (existing) {
-			if (request.sourcePlatformUid && existing.request.sourcePlatformUid !== request.sourcePlatformUid) {
-				return reject("Source platform identity changed; refresh before transferring");
-			}
-			if (existing.request.targetInstanceId !== request.targetInstanceId || (existing.request.targetPlanet ?? null) !== (request.targetPlanet ?? null)) {
-				return reject("This platform is already queued or transferring to another destination");
-			}
-			try { await this.queueAdmissions.get(existing.id); }
-			catch (error) { return { success: false, error: getErrorMessage(error) }; }
-			return { success: true, transferId: existing.operation.transferId, message: "Transfer already queued or active" };
-		}
-		const pausedSinceCheck = this.plugin.clusterPauseRefusal?.([source.id, target.id]);
-		if (pausedSinceCheck) return reject(`${pausedSinceCheck} Nothing was locked or exported.`);
-		const unlinked = this.linkRefusal(source.id, target.id);
-		if (unlinked) return reject(`${unlinked} Nothing was locked or exported.`);
-		if ([...this.plugin.activeTransfers.values()].some(operation => operation.sourceInstanceId === source.id
-			&& operation.platformIndex === request.sourcePlatformIndex && operation.forceName === (request.forceName || "player")
-			&& !hasRecordedOutcome(operation.status))) {
-			return reject("This platform already has an active transfer");
-		}
-		const observationId = `request:${randomUUID()}`;
-		try {
-			request = { ...request, sourcePlatformUid: await this.plugin.platformTree.resolvePlatformUid(source.id,
-				request.sourcePlatformIndex, request.forceName || "player", request.sourcePlatformUid) };
-		} catch (error) { return reject(getErrorMessage(error)); }
-		if (this.requestQueue.find(request)) return this.handleStartPlatformTransferRequest(request);
-		this.txLogger.beginObservation(observationId);
-		const operation = createOperationRecord("transfer", { operationId: observationId, status: "queued",
-			platformName: request.platformName || `Platform #${request.sourcePlatformIndex}`, platformIndex: request.sourcePlatformIndex,
-			platformUid: request.sourcePlatformUid,
-			sourceInstanceId: source.id, targetInstanceId: target.id, forceName: request.forceName || "player",
-			resolveInstanceName: id => this.plugin.platformTree.resolveInstanceName(id) });
-		this.plugin.activeTransfers.set(observationId, operation);
-		this.queueWaits.set(observationId, this.txLogger.clock(observationId).start("Transfer queue wait", "wait"));
-		this.txLogger.logTransactionEvent(observationId, "transfer_queued", "Waiting for source and destination instances", {});
-		try {
-			const admission = this.requestQueue.add({ id: observationId, request: { ...request }, operation });
-			this.queueAdmissions.set(observationId, admission);
-			await admission;
-			this.updateTransfer(operation);
-			return { success: true, transferId: observationId, message: "Transfer queued" };
-		} catch (error) {
-			const span = this.queueWaits.get(observationId);
-			if (span) this.txLogger.clock(observationId).stop(span, "failed");
-			this.queueWaits.delete(observationId);
-			operation.status = "failed"; operation.error = getErrorMessage(error); operation.failedAt = Date.now();
-			this.updateTransfer(operation);
-			await this.txLogger.persistTransactionLog(observationId);
-			return { success: false, error: operation.error };
-		} finally {
-			this.queueAdmissions.delete(observationId);
-		}
+	handleStartPlatformTransferRequest(request: QueuedTransferRequest): Promise<TransferStartResult> {
+		return this.admission.admit(request);
 	}
 
 	private async runQueuedRequest(entry: QueueEntry) {
-		const clock = this.txLogger.clock(entry.id);
-		const span = this.queueWaits.get(entry.id);
-		if (span) clock.stop(span);
-		this.queueWaits.delete(entry.id);
+		const clock = this.admission.release(entry.id);
 		// The root began at admission. Queue wait uses the same monotonic clock, independent of game ticks.
 		this.txLogger.logTransactionEvent(entry.id, "queue_released", "Source and destination reserved; preparing export", {});
 		this.updateTransfer(entry.operation);
@@ -1243,7 +1132,7 @@ export class TransferOrchestrator {
 			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
 			if (refusal) return { success: false, error: `${refusal} Nothing was locked or exported.` };
 		}
-		const unlinked = this.linkRefusal(sourceInstanceId, resolvedTarget.id);
+		const unlinked = this.admission.linkRefusal(sourceInstanceId, resolvedTarget.id);
 		if (unlinked) return { success: false, error: `${unlinked} Nothing was locked or exported.` };
 
 		let sourceJobId: string | undefined;

@@ -22,7 +22,7 @@ export interface ResolverHost {
 	transferIntoTrip?(instanceId: number, lineage: string | null, generation: number | null): string | null;
 	owningSourceJob(instanceId: number, platform: PlatformFacts): string | null;
 	lineagePresence(wanted: Map<number, Set<string>>): Promise<Map<string, Presence>>;
-	send(instanceId: number, message: unknown): Promise<any>;
+	send<Req, Res>(instanceId: number, message: import("@clusterio/lib").Request<Req, Res>): Promise<Res>;
 }
 
 export interface ResolveRequest {
@@ -251,13 +251,14 @@ export class LineageResolver {
 			const reply = await this.host.send(holder, new this.messages.LineagePresenceRequest({ lineages: [lineage] }));
 			const answer = reply?.success === true && Array.isArray(reply.lineages)
 				? reply.lineages.find((item: { lineage?: string }) => item?.lineage === lineage) : undefined;
-			if (!answer || answer.present !== true || answer.held === true || !Number.isSafeInteger(answer.platformIndex)
+			if (!answer || answer.present !== true || answer.held === true
+				|| typeof answer.platformIndex !== "number" || !Number.isSafeInteger(answer.platformIndex)
 				|| typeof answer.platformUid !== "string" || typeof answer.forceName !== "string") {
 				return this.refuse(request, "The other copy could not be identified as a live platform; refresh and choose again");
 			}
 			deleteTarget = { instanceId: holder, platformIndex: answer.platformIndex, platformUid: answer.platformUid,
 				platformName: String(answer.platformName ?? ""), forceName: answer.forceName, exportId: null,
-				passengers: Number.isSafeInteger(answer.passengers) ? answer.passengers : null };
+				passengers: typeof answer.passengers === "number" && Number.isSafeInteger(answer.passengers) ? answer.passengers : null };
 		}
 		const generation = candidate.generation ?? (lineage !== null && verdict.mint ? verdict.generation ?? null : null);
 		const claim = action === "release" && verdict.claim === true && lineage !== null;
