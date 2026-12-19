@@ -85,6 +85,20 @@ test("a short run leaves the last full result dated and separate from current fi
 	assert.deepEqual(savedNotes(root, { clear: true }), {});
 });
 
+test("a later focused pass cannot clear a failed or interrupted full run on the same source", () => {
+	const focused = { directory: "verify-part", started: "now", status: "passed", source, checks: [{ name: "lint", status: "passed" }] };
+	const render = (status, seen = source) => handoff(source, focused, offline, [], {
+		full: { full: true, started: "earlier", status, directory: "verify-full", source: seen },
+		report: { pin: "fixture", byClass: [] }, fault: { verification: "passed" }, review: { base: "base", changed: [] },
+	});
+	for (const status of ["failed", "incomplete"]) {
+		assert.match(render(status), /npm run verify -- --all/);
+		assert.doesNotMatch(render(status), /npm run dashboard/);
+	}
+	assert.match(render("passed"), /npm run dashboard/);
+	assert.doesNotMatch(render("failed", { ...source, sourceSha256: "older" }), /npm run verify -- --all/);
+});
+
 test("refresh after either outcome and retain the primary failure if the report also fails", async () => {
 	const calls = [];
 	const verify = () => { calls.push("verify"); throw new Error("transfer rejected"); };

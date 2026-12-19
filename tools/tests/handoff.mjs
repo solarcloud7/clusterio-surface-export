@@ -38,7 +38,7 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 		}
 	} else lines.push("No verification run recorded.");
 	if (full && full.directory !== run?.directory) {
-		lines.push("", link(full, "Last full run", "verification.json") + " — " + full.started + " on `" + full.source.head +
+		lines.push("", link(full, matches(full, current) ? "Last matching full run" : "Last full run", "verification.json") + " — " + full.started + " on `" + full.source.head +
 			"`, " + full.status + (matches(full, current) ? " (matching sources)" : " (stale)"));
 	} else if (!full) lines.push("", "No full run recorded under the current plan.");
 	lines.push("", "## Owner decisions and current evidence", "");
@@ -67,12 +67,15 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 		}
 	}
 	const retry = !run || !matches(run, current) || run.status !== "passed";
+	const unresolved = full && matches(full, current) && full.status !== "passed";
 	const needsGallery = fault?.verification !== "passed" || !report || wanted.some(r => r.contract && r.verification !== "passed");
-	lines.push("", "## Next step", "",
-		retry ? "Inspect the current plan with `npm run verify -- --plan` and rerun the affected checks." :
-			needsGallery ? "Investigate the missing or failed evidence with `npm run gallery -- --negative`." :
-				review?.owner || review?.unavailable ? "Resolve the scope review before merging." :
-					"Review the remaining wanted properties with `npm run dashboard`.",
+	let next = "Review the remaining wanted properties with `npm run dashboard`.";
+	if (historyError) next = "Inspect the unreadable verification history before relying on earlier checks.";
+	else if (unresolved) next = "Resolve the " + full.status + " full run on this source and rerun `npm run verify -- --all`.";
+	else if (retry) next = "Inspect the current plan with `npm run verify -- --plan` and rerun the affected checks.";
+	else if (needsGallery) next = "Investigate the missing or failed evidence with `npm run gallery -- --negative`.";
+	else if (!review || review.owner || review.unavailable) next = "Resolve the scope review before merging.";
+	lines.push("", "## Next step", "", next,
 		"", "## Recovery", "",
 		"Preserve both saves and their matching journals before intervening. Keep the source protected while ownership is uncertain.",
 		"Use the [recovery guide](../docs/admins/recovery.md) before retrying or unlocking a transfer.", "");
@@ -95,7 +98,6 @@ export async function writeHandoff(options = { offline: true }) {
 	let run, full, historyError;
 	try {
 		run = options.dir ? JSON.parse(readFileSync(join(options.dir, "verification.json"))) : latestRun(dir);
-		full = latestRun(dir, r => r.full);
 	} catch (error) {
 		historyError = error.message;
 	}
@@ -108,6 +110,11 @@ export async function writeHandoff(options = { offline: true }) {
 	catch (error) { console.error("Property evidence unavailable", clean(error.message)); }
 	const file = join(dir, "handoff.md");
 	const current = sourceIdentity(REPO_ROOT);
+	try {
+		full = latestRun(dir, r => r.full && matches(r, current)) ?? latestRun(dir, r => r.full);
+	} catch (error) {
+		historyError = error.message;
+	}
 	const fault = faultEvidence(dir, current, report?.pin);
 	writeFileSync(file, handoff(current, run, doctor, notes.issues, {
 		full, review, report, artifacts, historyError, fault, objective: notes.objective,
