@@ -23,7 +23,6 @@ Docker cluster is a development environment.
 - [Install and update the Clusterio plugin](docs/admins/deployment.md)
 - [Configure the plugin](docs/admins/configuration.md)
 - [Back up and recover worlds](docs/admins/recovery.md)
-- [Set up development](docs/developers/setup.md)
 
 The [documentation index](docs/README.md) also covers queues, batching, validation,
 timing and recovery records for technical readers.

@@ -1,9 +1,5 @@
 # Tests
 
-Use [test selection](../docs/developers/testing.md) for commands, prerequisites and
-independent comparisons, and [fixtures](../docs/developers/fixtures.md) for gallery
-maintenance.
-
 | Directory or runner | Scope |
 |---|---|
 | `tests/integration/gallery-suite/` | Live Gallery regressions on the configured cluster; discover with `node tools/tests/run-integration-tests.mjs --list`. |

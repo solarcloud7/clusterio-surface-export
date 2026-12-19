@@ -13,5 +13,3 @@ The plugin's `scripts/lint-derived-art.mjs` rederives registered images and chec
 byte equality. Register another derived image in that guard rather than creating
 an untracked copy of its source. This checks provenance, not subjective sharpness
 or whether a client displays the intended artwork.
-
-See [gateway mod development](../../../../../../../docs/developers/gateway-mod.md).

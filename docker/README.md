@@ -5,7 +5,6 @@ Runtime worlds live in Docker volumes; the seed archives are not the running sav
 This is development infrastructure. Install the published plugin into a Clusterio
 deployment managed through Clusterio or clusterio-docker.
 
-- [First startup and Steam mod synchronization](../docs/developers/setup.md)
 - [Install the plugin into Clusterio](../docs/admins/deployment.md)
 - [Backups and recovery](../docs/admins/recovery.md)
 
