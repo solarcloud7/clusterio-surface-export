@@ -37,6 +37,10 @@ function compareRequirements(root, base, changed) {
 	if (old && !isDeepStrictEqual(old.checkpoints, current.checkpoints)) {
 		changed.push({ key: "checkpoints", kind: "sequence", before: old.checkpoints, after: current.checkpoints, owner: true });
 	}
+	if (!isDeepStrictEqual(old?.sourceChest, current.sourceChest)) {
+		changed.push({ key: "sourceChest", kind: "contract", before: old?.sourceChest ?? null,
+			after: current.sourceChest ?? null, owner: old?.sourceChest !== undefined });
+	}
 	const asMap = list => new Map(list.map(c => [c.property + "@" + c.fixture, c]));
 	const before = asMap(old?.properties ?? []);
 	const after = asMap(current.properties);
