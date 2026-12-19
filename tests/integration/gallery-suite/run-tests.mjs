@@ -1,7 +1,7 @@
 // Pad boards, real transfer and rollback.
 import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
-import { readChest } from "../../lab-gallery/item-roundtrip.mjs";
+import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -131,12 +131,7 @@ async function main() {
 			verdictA.problems.length ? verdictA.problems.join(" | ")
 				: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
 
-		const fixture = manifest.fixtures.find(f => f.id === "omnibus-adversarial-inventory");
-		const before = readChest(L, 1, fixture, true);
-		function checkChest(host, name) {
-			assert.deepEqual(readChest(L, host, fixture), before, name);
-			step(name, true, "same slots, items, quality, counts, magazine rounds and armor equipment");
-		}
+		const checkWorld = observeRoundTrip(L, manifest, platformName, step);
 		const index = platformIndex(1, platformName);
 		const marker = L.dropMarker(2, "gallery-transfer");
 		L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
@@ -149,7 +144,7 @@ async function main() {
 		step("transfer.sourceDeleted", true,
 			"two-phase commit removes the source on success");
 
-		checkChest(2, "transfer.chest");
+		checkWorld("transfer");
 
 		for (const [n, ship] of ships.entries()) {
 			const shipIndex = platformIndex(1, ship);
@@ -201,7 +196,7 @@ async function main() {
 				`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
 		}
 
-		checkChest(2, "refusal.chest");
+		checkWorld("refusal");
 		if (!failed) {
 			const marker3 = L.dropMarker(1, "return-transfer");
 			L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
@@ -209,7 +204,7 @@ async function main() {
 			step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
 			await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
 			step("return.sourceDeleted", true);
-			checkChest(1, "return.chest");
+			checkWorld("return");
 		}
 	} finally {
 		await L.restoreLivePair(results, boundaryErrors);

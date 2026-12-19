@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { chestProbe, validateChest } from "./item-roundtrip.mjs";
+
+export const leftLane = {
+	property: "LuaEntity.pickup_from_left_lane",
+	fixture: "omnibus-burner-fuel",
+	entity: "burner-inserter",
+	rule: "An inserter with left-lane pickup disabled keeps it disabled after transfer, refusal and return.",
+};
+export const worlds = { source: 1, transfer: 2, refusal: 2, return: 1 };
+
+// One physical read per world for all probes. No serializer, payload, counters or plugin helpers.
+function measure(cluster, host, platform, probes, seed) {
+	assert.match(platform, /^[\w .-]+$/);
+	const reads = probes.map(({ name, fixture, entity, probe }) => {
+		assert.equal(fixture.platformName, platform);
+		const { x, y } = fixture.anchors.find(a => a.entity === entity);
+		assert.ok(Number.isFinite(x) && Number.isFinite(y));
+		return `${name}=(function()
+			local function anchor(name)
+				local x,y=${x},${y}
+				local found=surface.find_entities_filtered{name=name,area={{x-0.6,y-0.6},{x+0.6,y+0.6}}}
+				assert(#found==1, "expected one "..name..", found "..#found)
+				return found[1]
+			end
+			${probe(seed)}
+		end)()`;
+	});
+	const reply = cluster.lua(host, `
+		local surface
+		for _,p in pairs(game.forces.player.platforms) do
+			if p.valid and p.name=="${platform}" then
+				assert(not surface, "duplicate platform")
+				surface=p.surface
+			end
+		end
+		assert(surface,"missing platform")
+		return {success=true,engine=script.active_mods.base,${reads.join(",")}}`.replace(/\s+/g, " "));
+	assert.equal(reply.success, true, reply.error);
+	assert.match(reply.engine, /^\d+\.\d+\.\d+$/);
+	return reply;
+}
+
+export function observeRoundTrip(cluster, manifest, platform, step, evidence = process.env.SX_GALLERY_EVIDENCE) {
+	const fixture = id => manifest.fixtures.find(f => f.id === id);
+	const probes = [
+		{ name: "chest", entity: "steel-chest", fixture: fixture("omnibus-adversarial-inventory"),
+			probe: chestProbe, validate: validateChest, detail: "same slots, items, quality, counts, magazine rounds and armor equipment" },
+		{ name: "leftLane", entity: leftLane.entity, fixture: fixture(leftLane.fixture), detail: leftLane.rule,
+			property: leftLane.property,
+			probe: seed => `
+				local e=anchor("burner-inserter")
+				${seed ? "assert(e.pickup_from_left_lane==true, 'expected left pickup enabled') e.pickup_from_left_lane=false" : ""}
+				return e.pickup_from_left_lane`,
+			validate(value, _, seed) {
+				assert.equal(typeof value, "boolean", "unknown left-lane pickup setting");
+				if (seed) assert.equal(value, false, "could not disable left-lane pickup");
+			} },
+	];
+	const observations = [];
+	let before;
+	function check(stage) {
+		const host = worlds[stage];
+		const seed = stage === "source";
+		const reply = measure(cluster, host, platform, probes, seed);
+		for (const probe of probes) {
+			const value = reply[probe.name];
+			probe.validate(value, probe.fixture, seed);
+			if (probe.property && evidence) {
+				observations.push({ property: probe.property, fixture: probe.fixture.id, stage, host, engine: reply.engine, value });
+				writeFileSync(evidence, JSON.stringify(observations, null, 2) + "\n");
+			}
+			if (!seed) {
+				const name = stage + "." + probe.name;
+				assert.deepEqual(value, before[probe.name], name);
+				step(name, true, probe.detail);
+			}
+		}
+		if (seed) before = reply;
+	}
+	check("source");
+	return check;
+}

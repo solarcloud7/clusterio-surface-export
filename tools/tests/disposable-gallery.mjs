@@ -89,7 +89,7 @@ function runSuite(env, dir, signal) {
 	const log = join(dir, "gallery.log");
 	return new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, ["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
-			{ cwd: REPO_ROOT, env: { ...env, CI: "true" }, signal, stdio: ["ignore", "pipe", "pipe"] });
+			{ cwd: REPO_ROOT, env: { ...env, CI: "true", SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal, stdio: ["ignore", "pipe", "pipe"] });
 		child.on("error", reject);
 		for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
 			try {
