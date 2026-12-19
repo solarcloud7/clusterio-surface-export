@@ -111,11 +111,13 @@ export function breakRestoration(lua) {
 		throw new Error("Expected exactly one unmodified restoration site");
 	}
 	return lua.replace(target, call => call + `
-  if entity.name == "burner-inserter" and data.pickup_from_left_lane == false then
+  local fault = storage.sx_gallery_target
+  if fault and entity.name == "burner-inserter" and data.pickup_from_left_lane == false
+      and math.abs(entity.position.x - fault.x) <= 0.6 and math.abs(entity.position.y - fault.y) <= 0.6 then
     assert(entity.pickup_from_left_lane == false)
     entity.pickup_from_left_lane = true
     assert(entity.pickup_from_left_lane == true)
-    storage.sx_gallery_fault_count = (storage.sx_gallery_fault_count or 0) + 1
+    storage.sx_gallery_fault_count = storage.sx_gallery_fault_count + 1
   end`);
 }
 

@@ -1,18 +1,11 @@
 import assert from "node:assert/strict";
+import requirements from "./requirements.json" with { type: "json" };
 
 // Read the physical chest through RCON, independently of the export, importer and cargo counters.
 // Distinct rounds in two otherwise identical stacks expose swaps that preserve every aggregate.
-export function chestProbe(seed) {
+export function chestProbe() {
 	return `
 		local inv=anchor().get_inventory(defines.inventory.chest)
-		if ${seed ? "true" : "false"} then
-			for i,ammo in ipairs({3,7}) do
-				local s=inv[#inv-i+1]
-				assert(not s.valid_for_read, "fixture slot occupied")
-				assert(s.set_stack{name="firearm-magazine",quality="rare",count=1})
-				s.ammo=ammo
-			end
-		end
 		local rows={}
 		for i=1,#inv do
 			local s=inv[i]
@@ -34,7 +27,7 @@ export function chestProbe(seed) {
 		return rows`;
 }
 
-export function validateChest(rows, fixture, seed) {
+export function validateChest(rows, fixture, source) {
 	assert.ok(Array.isArray(rows) && rows.length, "empty fixture chest");
 	let previous = 0;
 	for (const item of rows) {
@@ -56,14 +49,14 @@ export function validateChest(rows, fixture, seed) {
 			}
 		}
 	}
-	if (seed) {
+	if (source) {
 		const grid = Object.values(rows.find(r => r.name === "power-armor-mk2")?.grid ?? {});
 		const f = fixture.fingerprint;
 		assert.ok(grid.some(e => e.name === "battery-mk2-equipment" && e.quality === f.battQuality &&
 			e.energy === f.battEnergy), "expected charged battery");
 		assert.ok(grid.some(e => e.name === "energy-shield-mk2-equipment" && e.quality === f.shieldQuality &&
 			e.shield === f.shieldValue && e.maxShield === f.shieldMax), "expected charged shield");
-		assert.deepEqual(rows.slice(-2).map(r => [r.name, r.quality, r.count, r.rounds]),
-			[["firearm-magazine", "rare", 1, 7], ["firearm-magazine", "rare", 1, 3]]);
+		assert.deepEqual(rows.map(({ grid: equipment, ...stack }) => stack), requirements.sourceChest,
+			"starting chest does not match the saved fixture");
 	}
 }

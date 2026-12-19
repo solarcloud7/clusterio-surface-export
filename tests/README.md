@@ -64,10 +64,18 @@ links them, records `gallery.log` and removes its own project and volumes.
 It requires Docker Compose 2.24+ and network access on cache misses.
 Optional mods from local development are excluded.
 
+Both disposable hosts start from the [pinned saves](../docker/seed-data/lab-saves/README.md).
+The suite checks the loaded names, empty transfer history, recovery journals,
+and actual fixture roster on both hosts. It reads the source chest and pickup
+setting exactly as loaded. If a starting condition is missing, the batch stops
+before transferring. Each scenario starts a new pair. The source board runs
+between two readings of the same fixture and must leave it unchanged.
+
 For restoration or evidence changes run `npm run gallery -- --negative` or
 `npm run verify -- --all`. After a passing control, a second private pair
 uses the same build with a fault in its temporary Lua copy. It must enable
-the disabled setting exactly once, reject that mismatch, preserve the original
+the disabled setting exactly once on the destination and zero times on the
+source, reject that mismatch, preserve the original
 and discard the copy. Its readings and log live under `negative/` in the run
 directory. They can only prove refusal.
 
@@ -99,7 +107,7 @@ API index, decisions, explicit Lua mappings and local readings. A passing
 contract applies to its named fixture and engine version. Missing, changed
 or incomplete evidence leaves verification unknown. Refresh after a run.
 
-**Manual runner only.** The raw Gallery suite replaces both worlds with the saves in the
+**Manual runner only.** Outside the private and GitHub-hosted runs, the raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.
 The runner targets `surface-export-controller` and its two seeded hosts.
 On a fresh cluster, link **Dev One** and **Dev Two** on the Gateways page first.

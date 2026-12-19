@@ -3,7 +3,6 @@
 // produces: human or JSON diagnostics, exit 1 for failures. Warnings identify missing development build evidence.
 // does not: install, rebuild, connect to remote profiles, change settings, or start or stop servers.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,7 +11,7 @@ import { checkEnginePins } from "../shared/engine-pins.mjs";
 import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { redactDiagnostic } from "../shared/diagnostics.mjs";
 import { PLUGIN_DIR, probeLoadedBuilds } from "../clusterio/loaded-build.mjs";
-import { loadGalleryManifest, validateGalleryManifest } from "../../tests/lab-gallery/manifest.mjs";
+import { loadGalleryManifest, validateGalleryManifest, verifySaveFiles } from "../../tests/lab-gallery/manifest.mjs";
 
 const command = (file, args) => execFileSync(file, args, { encoding: "utf8", cwd: REPO_ROOT,
 	timeout: 15000, stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -21,12 +20,8 @@ const json = file => JSON.parse(readFileSync(join(REPO_ROOT, file), "utf8"));
 export function checkFixtures(manifest, engine, root = REPO_ROOT) {
 	validateGalleryManifest(manifest);
 	if (manifest.engineVersion !== engine) throw new Error("Gallery targets " + manifest.engineVersion + ", expected " + engine);
-	for (const role of ["source", "destination"]) {
-		const { artifact, sha256 } = manifest.saves[role];
-		const digest = createHash("sha256").update(readFileSync(join(root, artifact))).digest("hex");
-		if (digest.toUpperCase() !== sha256) throw new Error("Wrong " + role + " fixture: " + artifact);
-	}
-	return "Both Gallery saves match the manifest";
+	verifySaveFiles(manifest, root);
+	return "Both Gallery archives and both host saves match the manifest";
 }
 
 export function checkInstances(instances, names, version) {

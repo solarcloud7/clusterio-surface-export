@@ -1,5 +1,16 @@
 {
 	"checkpoints": [["source", 1], ["transfer", 2], ["refusal", 2], ["return", 1]],
+	"sourceChest": [
+		{ "slot": 1, "name": "power-armor-mk2", "quality": "normal", "count": 1 },
+		{ "slot": 2, "name": "blueprint", "quality": "normal", "count": 1 },
+		{ "slot": 5, "name": "blueprint-book", "quality": "normal", "count": 1 },
+		{ "slot": 6, "name": "deconstruction-planner", "quality": "normal", "count": 1 },
+		{ "slot": 7, "name": "repair-pack", "quality": "normal", "count": 1 },
+		{ "slot": 8, "name": "piercing-rounds-magazine", "quality": "normal", "count": 1 },
+		{ "slot": 9, "name": "spoilage", "quality": "normal", "count": 10 },
+		{ "slot": 47, "name": "firearm-magazine", "quality": "rare", "count": 1, "rounds": 7 },
+		{ "slot": 48, "name": "firearm-magazine", "quality": "rare", "count": 1, "rounds": 3 }
+	],
 	"properties": [
 		{
 			"name": "leftLane",

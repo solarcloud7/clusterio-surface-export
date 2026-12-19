@@ -61,6 +61,22 @@ test("removing a fixture, changing its expectation or skipping refusal needs own
 	}
 });
 
+test("a new chest contract is visible and a removed or changed stack requires the owner", t => {
+	const { write, commit, review } = fixture(t);
+	const path = "tests/lab-gallery/requirements.json";
+	const base = { checkpoints: [["source", 1]], properties: [] };
+	const stack = { slot: 47, name: "firearm-magazine", quality: "rare", count: 1, rounds: 7 };
+	write(path, base);
+	commit();
+	write(path, { ...base, sourceChest: [stack] });
+	assert.deepEqual(review().changed.map(c => [c.key, c.owner]), [["sourceChest", false]]);
+	commit();
+	for (const change of [{}, { sourceChest: [] }, { sourceChest: [{ ...stack, rounds: 3 }] }]) {
+		write(path, { ...base, ...change });
+		assert.equal(review().owner, true);
+	}
+});
+
 test("unreadable decisions or missing history never masquerade as an empty comparison", t => {
 	const { root, commit, save, review } = fixture(t);
 	commit();

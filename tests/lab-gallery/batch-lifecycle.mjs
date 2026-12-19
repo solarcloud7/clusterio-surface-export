@@ -123,7 +123,9 @@ export function preflightState(host) {
 		`local p=f and f.platforms[t.platform_index]; evidence[#evidence+1]={validIdentity=valid,` +
 		`deletedTick=t.source_deleted_tick or false,surfacePresent=(s and s.valid) or false,` +
 		`platformPresent=(p and p.valid) or false}; end;` +
-		`return {success=true,tick=game.tick,players=#game.connected_players,paused=game.tick_paused==true,` +
+		`return {success=true,tick=game.tick,players=#game.connected_players,paused=game.tick_paused,` +
+		`ready=storage.source_recovery_ready,journal=storage.source_recovery_journal,epoch=storage.source_recovery_epoch,` +
+		`counter=storage.async_job_id_counter,latches=n(storage.latch_rearm_jobs),fault=storage.sx_gallery_fault_count~=nil,` +
 		`plugin=remote.interfaces['surface_export']~=nil,` +
 		`jobs=n(storage.async_jobs),locks=n(storage.locked_platforms),holds=n(storage.destination_holds),` +
 		`tombstones=n(storage.committed_source_transfer_tombstones),tombstoneEvidence=evidence}`);
@@ -131,10 +133,10 @@ export function preflightState(host) {
 
 export function assertLeaseClean(host, state, phase) {
 	const problems = [];
-	if (!state.success) problems.push(`lua error: ${state.error}`);
-	if (state.players > 0) problems.push(`${state.players} connected player(s)`);
-	if (state.paused) problems.push("game is tick-paused");
-	if (!state.plugin) problems.push("surface_export remote missing");
+	if (state.success !== true) problems.push(`lua error: ${state.error}`);
+	if (state.players !== 0) problems.push(`${state.players} connected player(s)`);
+	if (state.paused !== false) problems.push("game is tick-paused or pause state unknown");
+	if (state.plugin !== true) problems.push("surface_export remote missing");
 	for (const key of ["jobs", "locks", "holds"]) {
 		if (state[key] !== 0) problems.push(`${key}=${state[key]}`);
 	}
@@ -154,9 +156,28 @@ export function assertLeaseClean(host, state, phase) {
 
 export function loadedSave(host) {
 	const out = ctl("instance", "save", "list", instance(host));
-	const loaded = requireColumns(out, ["name", "loaded"], "instance save list").find(row => row.loaded === "true");
-	if (loaded) return loaded.name;
-	throw new Error(`No loaded save found for host ${host}:\n${out}`);
+	const loaded = requireColumns(out, ["name", "loaded"], "instance save list").filter(row => row.loaded === "true");
+	if (loaded.length === 1 && loaded[0].name) return loaded[0].name;
+	throw new Error(`Expected exactly one loaded save for host ${host}`);
+}
+
+// A new private cluster has no previous owner or ID history. Never reset it to fix a bad boot.
+export function inspectInitialPair(io, files) {
+	const history = io.fetchTransferSummaries();
+	if (!Array.isArray(history) || history.length) throw new Error("Expected an empty transfer history on first boot");
+	for (const host of [1, 2]) {
+		const name = io.loadedSave(host);
+		if (!name || name !== files[host]) throw new Error(`Host ${host} loaded ${name}, expected ${files[host]}`);
+		const journal = io.readContainerJson(host, io.instancePath(host, "surface_export_source_retirements.json"));
+		assertLegacySaveJournal(host, journal);
+		const state = io.preflightState(host);
+		assertLeaseClean(host, state, "first boot");
+		if (state.ready !== true || state.journal !== journal.id || typeof state.epoch !== "string" || !state.epoch
+			|| !Number.isSafeInteger(state.counter) || state.counter < 0 || state.latches !== 0
+			|| state.tombstones !== 0 || state.fault !== false) {
+			throw new Error(`Host ${host}: incomplete recovery or used fixture on first boot`);
+		}
+	}
 }
 
 // Independent destination/source read for fixture expectations, not the importer's report.

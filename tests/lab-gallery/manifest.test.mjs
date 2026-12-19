@@ -4,8 +4,25 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import test from "node:test";
 
 import { loadGalleryManifest, renderExpectFromLifecycle, validateGalleryManifest } from "./manifest.mjs";
+import { galleryRoster, verifyStartingWorlds } from "./roster.mjs";
+import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
 const repoRoot = new URL("../../", import.meta.url);
+
+test("both saved rosters must match the actual fixtures, even if an old hash still matches", () => {
+	const manifest = loadGalleryManifest(repoRoot);
+	const current = { success: true, engine: loadIndex().application_version, platforms: 4, ...galleryRoster(manifest) };
+	const destination = { ...structuredClone(current), platforms: 0 };
+	const cluster = { lua: host => host === 1 ? current : destination };
+	assert.doesNotThrow(() => verifyStartingWorlds(cluster, manifest));
+	for (const change of [{ platforms: 1 }, { platforms: undefined }, { engine: "2.1.10" }]) {
+		const bad = { lua: host => host === 1 ? current : { ...destination, ...change } };
+		assert.throws(() => verifyStartingWorlds(bad, manifest), /Destination|engine/);
+	}
+	destination.fixtures[0].runnerExcluded = !current.fixtures[0].runnerExcluded;
+	assert.throws(() => verifyStartingWorlds(cluster, manifest), /Host 2: saved fixtures/);
+	assert.throws(() => verifyStartingWorlds({ lua: () => null }, manifest), /no roster reading/);
+});
 
 test("gallery manifest labs are the fixture-referenced categories (lab dirs removed 2026-07-19)", () => {
 	const manifest = loadGalleryManifest(repoRoot);
