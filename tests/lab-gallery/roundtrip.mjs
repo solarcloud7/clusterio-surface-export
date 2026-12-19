@@ -102,8 +102,11 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	return {
 		sourceIndex: before.owner.index,
 		recordItemLoss: proof => { itemLoss = proof; },
-		confirmSource: () => assert.deepEqual(measure(cluster, worlds.source, platform, probes), before,
-			"source changed during board checks"),
+		confirmSource() {
+			const measured = measure(cluster, worlds.source, platform, probes);
+			assert.deepEqual(measured, before, "source changed during checks");
+			return measured;
+		},
 		check,
 		complete: () => assert.deepEqual(pending, [], "missing world measurements"),
 	};

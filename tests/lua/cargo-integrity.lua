@@ -27,23 +27,29 @@ local verification=loadmod('validators/verification')
 local accumulator=loadmod('export_scanners/source-cargo-integrity')
 do
  local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
-  get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false}
+  get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
  local function census(value)
   local state=accumulator.new({segments={}})
   accumulator.record(state,inserter,{entity_id=7,name=inserter.name,type=inserter.type,
-   specific_data={pickup_from_left_lane=value}})
+   specific_data={pickup_from_left_lane=value,pickup_from_right_lane=true}})
   return accumulator.verdict(state),state.entity_flags
  end
  local verified,readings=census(false)
  assert(verified.ok and readings.entity_7.pickup_from_left_lane==false)
  local flags=loadmod('validators/entity-flags')
- local record={entity_id=7,type='inserter',specific_data={pickup_from_left_lane=false}}
+ local record={entity_id=7,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true}}
  assert(not flags.check_destination({record},{[7]=inserter},readings))
+ inserter.pickup_from_right_lane=false
+ assert(flags.check_destination({record},{[7]=inserter},readings):find("pickup_from_right_lane"))
+ inserter.pickup_from_right_lane=true
  assert(flags.check_destination({},{},readings), 'missing destination record passed')
  assert(flags.check_destination({record,record},{[7]=inserter},readings), 'duplicate destination passed')
  local compat=dofile(root..'utils/version-compat.lua')
  assert(not compat.check_payload_schema({schema_version='2.2.0',verification={}}))
  assert(compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags=readings}}))
+ assert(compat.check_payload_schema({schema_version='2.3.0',verification={entity_flags={}}}))
+ assert(not compat.check_payload_schema({schema_version='2.3.0',verification={}}))
+ assert(not compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags={}}}))
  local omitted=census(nil)
  assert(not omitted.ok and not omitted.measurementAvailable and omitted.flagError:find('pickup_from_left_lane'))
  local flipped=census(true)
@@ -56,6 +62,7 @@ do
 end
 local validation=loadmod('validators/transfer-validation')
 local entity={valid=true,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
+env.defines={inventory={chest=1}}
 local inventory={{valid_for_read=true,prototype={type='item'},name='iron-plate',count=10,quality={name='normal'}}}
 inventory.get_contents=function()return {{name='iron-plate',count=inventory[1].count,quality='normal'}}end
 inventory.valid=true;inventory.is_empty=function()return false end
@@ -103,6 +110,28 @@ assert(sum(counter.count_entity_fluids(fluid_entity,fluid_state))==0)
 fluid_entity.get_fluid_segment_fluid=function()error('injected fluid read failure')end
 assert(not pcall(counter.count_entity_fluids,fluid_entity,{counted_segments={}}))
 print('PASS quality, inventory alias, belt, held, ground and shared-fluid quantity reads')
+do
+ local flags=loadmod("validators/entity-flags")
+ local function magazine(n) return {valid_for_read=true,name="firearm-magazine",quality={name="rare"},count=1,ammo=n} end
+ local inv={magazine(7),magazine(3),valid=true}
+ local chest={valid=true,type="container",name="steel-chest",get_inventory=function()return inv end}
+ local items={}
+ for i,stack in ipairs(inv) do items[i]={slot=i,name=stack.name,count=1,quality="rare",ammo=stack.ammo} end
+ local rec={entity_id=12,type=chest.type,name=chest.name,specific_data={inventories={{items=items}}}}
+ local readings={}
+ assert(not flags.capture_source(chest,rec,readings))
+ local function check() return flags.check_destination({rec},{[12]=chest},readings) end
+ assert(not check())
+ inv[1].ammo,inv[2].ammo=3,7
+ assert(check():find("ammo"),"equal totals hid swapped rounds")
+ inv[1].ammo,inv[2].ammo=7,3
+ items[1].ammo=3
+ assert(check() and flags.capture_source(chest,rec,{}),"payload change escaped comparison")
+ items[1].ammo=7
+ inv[1].ammo=nil
+ local detail,unknown=check()
+ assert(detail and unknown,"unknown rounds cannot pass")
+end
 local original=scanner.extract_all_inventories
 scanner.extract_all_inventories=function()return {}end
 local data={entity_id=1,name=entity.name,type=entity.type,specific_data={inventories=scanner.extract_all_inventories(entity)}}

@@ -106,30 +106,40 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 	world.confirmSource();
 	if (negative) {
-		const fixture = manifest.fixtures.find(f => f.id === "omnibus-burner-fuel");
-		const { x, y } = fixture.anchors.find(a => a.entity === "burner-inserter");
-		assert.ok(Number.isFinite(x) && Number.isFinite(y));
-		const armed = L.lua(2, `assert(not storage.sx_gallery_target and storage.sx_gallery_fault_count==0)
-			storage.sx_gallery_target={x=${x},y=${y}} return {success=true}`.replace(/\s+/g, " "));
-		assert.equal(armed.success, true, armed.error);
+		const attempts = [];
+		for (const mode of ["right", "swap", "missing", "left"]) {
+			const lane = mode === "left" || mode === "right";
+			const fixture = manifest.fixtures.find(f => f.id === (lane ? "omnibus-burner-fuel" : "omnibus-adversarial-inventory"));
+			const { x, y } = fixture.anchors.find(a => a.entity === (lane ? "burner-inserter" : "steel-chest"));
+			assert.ok(Number.isFinite(x) && Number.isFinite(y));
+			const armed = L.lua(2, `assert(storage.sx_gallery_fault_count==${attempts.length})
+				storage.sx_gallery_target={x=${x},y=${y},mode="${mode}"} return {success=true}`.replace(/\s+/g, " "));
+			assert.equal(armed.success, true, armed.error);
+			const marker = L.dropMarker(2, "broken-" + mode);
+			L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
+			const { result } = await L.waitForImportResult(2, marker);
+			const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
+			const executions = host => L.lua(host, "return {count=storage.sx_gallery_fault_count,swap=storage.sx_gallery_swap}");
+			const target = executions(2);
+			const validation = result.validation_result;
+			const attempt = { mode, sourceCount: executions(1).count, count: target.count - attempts.length,
+				mismatch: validation.mismatchDetails, available: validation.measurementAvailable, stage: validation.failedStage };
+			if (mode === "swap") attempt.rounds = target.swap;
+			if (mode === "left") {
+				const fault = { ...attempt, attempts, recovery };
+				world.check("refusal", ownership, fault);
+				world.complete();
+				assertRejection(fault);
+			} else {
+				attempts.push({ ...attempt, ownership, original: world.confirmSource() });
+			}
+			step("refusal." + mode, true, attempt.mismatch);
+		}
+		return;
 	}
 	const marker = L.dropMarker(2, "gallery-transfer");
 	L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
 	const { result } = await L.waitForImportResult(2, marker);
-	if (negative) {
-		const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
-		const executions = host => {
-			const r = L.lua(host, "return {success=true,count=storage.sx_gallery_fault_count}");
-			assert.equal(r.success, true, r.error);
-			return r.count;
-		};
-		const fault = { recovery, sourceCount: executions(1), count: executions(2), mismatch: result.validation_result?.mismatchDetails };
-		world.check("refusal", ownership, fault);
-		world.complete();
-		assertRejection(fault);
-		step("refusal.brokenRestore", true, fault.mismatch);
-		return;
-	}
 	step("transfer.gate", result.validation_success === true,
 		`validation_success=${result.validation_success}` +
 		(result.validation_result && result.validation_result.mismatchDetails

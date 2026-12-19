@@ -198,8 +198,10 @@ local function scenario(options)
     local inserter = job.entities_to_create[1]
     inserter.specific_data = inserter.specific_data or {}
     if options.flagFailure ~= "unmeasured" then
-        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false}}
+        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false, pickup_from_right_lane = true}}
     end
+    inserter.specific_data.pickup_from_right_lane = true
+    job.entity_map[1].pickup_from_right_lane = true
     if options.flagFailure ~= "missing" then
         inserter.specific_data.pickup_from_left_lane = options.flagFailure == "changed"
     end

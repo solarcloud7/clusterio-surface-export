@@ -1,6 +1,7 @@
 // requires: isolated node and web output from verify, Docker Compose 2.24+ and pwsh
 // produces: a private two-host project for one run, a Gallery log and teardown on success or failure
 // does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
+import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -114,9 +115,10 @@ export function breakRestoration(lua) {
   local fault = storage.sx_gallery_target
   if fault and entity.name == "burner-inserter" and data.pickup_from_left_lane == false
       and math.abs(entity.position.x - fault.x) <= 0.6 and math.abs(entity.position.y - fault.y) <= 0.6 then
-    assert(entity.pickup_from_left_lane == false)
-    entity.pickup_from_left_lane = true
-    assert(entity.pickup_from_left_lane == true)
+    local field = "pickup_from_"..fault.mode.."_lane"
+    assert(entity[field] == data[field])
+    entity[field] = not data[field]
+    assert(entity[field] ~= data[field])
     storage.sx_gallery_fault_count = storage.sx_gallery_fault_count + 1
   end`);
 }
@@ -142,6 +144,20 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 	try {
 		stage(seed, dist);
 		if (negative) {
+			const validator = join(seed, "external_plugins/surface_export/module/validators/entity-flags.lua");
+			const code = readFileSync(validator, "utf8");
+			const marker = "  local slots = {}";
+			assert.equal(code.split(marker).length, 2);
+			writeFileSync(validator, code.replace(marker, marker + `
+  local f = storage.sx_gallery_target
+  if f and (f.mode == "swap" or f.mode == "missing") and math.abs(entity.position.x - f.x) <= 0.6
+      and math.abs(entity.position.y - f.y) <= 0.6 then
+    assert(inv[47].ammo == 7 and inv[48].ammo == 3)
+    storage.sx_gallery_fault_count = storage.sx_gallery_fault_count + 1
+    if f.mode == "missing" then error("injected magazine read failure") end
+    inv[47].ammo, inv[48].ammo = inv[48].ammo, inv[47].ammo
+    storage.sx_gallery_swap = {inv[47].ammo, inv[48].ammo}
+  end`));
 			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
 			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));
 			const moduleDir = join(seed, "external_plugins/surface_export/module");

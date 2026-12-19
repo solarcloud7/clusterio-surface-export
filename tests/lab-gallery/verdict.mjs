@@ -37,8 +37,19 @@ export function compareProperties(pin, observations, contracts = requirements.pr
 
 export function assertRejection(fault) {
 	assert.deepEqual(fault?.recovery, { overflow: true, readRefused: true, recoveryRounds: 3 });
-	assert.equal(fault?.sourceCount, 0, "Unexpected or unmeasured source fault");
-	assert.equal(fault?.count, 1, "Expected one executed fault");
+	assert.deepEqual(fault.attempts.map(a => a.mode), ["right", "swap", "missing"]);
+	assert.equal(fault.mode, "left");
+	for (const a of [...fault.attempts, fault]) {
+		assert.equal(a.sourceCount, 0, "Unexpected or unmeasured source fault");
+		assert.equal(a.count, 1, "Expected one executed fault");
+		assert.equal(a.stage, "entities");
+		assert.equal(a.available, a.mode !== "missing");
+	}
+	const [right, swap, missing] = fault.attempts;
+	assert.match(right.mismatch, /^LuaEntity\.pickup_from_right_lane on burner-inserter #\d+ differs: payload=true live=false$/);
+	assert.deepEqual(swap.rounds, [3, 7]);
+	assert.match(swap.mismatch, /^LuaItemStack\.ammo slot_(47 differs: payload=7 live=3|48 differs: payload=3 live=7)$/);
+	assert.match(missing.mismatch, /^LuaItemStack\.ammo unreadable: .*injected magazine read failure$/);
 	assert.match(fault.mismatch, /^LuaEntity\.pickup_from_left_lane on burner-inserter #\d+ differs: payload=false live=true$/);
 }
 
@@ -108,7 +119,17 @@ export function galleryVerdict(data, pin, negative = false) {
 	}
 	if (failure) return { verification: "failed", reason: failure };
 	if (rows.length !== stages.length) return unknown("Incomplete round trip");
-	if (!negative) {
+	if (negative) {
+		for (const { ownership: proof, original } of data.fault.attempts) {
+			if (!proof || proof.source !== 1 || proof.destination !== 2 || proof.index !== rows[0].owner.index ||
+				!settled(proof, true) || typeof proof.transfer !== "string" || !proof.transfer || transfers.has(proof.transfer) ||
+				original?.success !== true || original.engine !== pin || !isDeepStrictEqual(original.owner, rows[0].owner) ||
+				!isDeepStrictEqual(original.chest, rows[0].chest) || contracts.some(c => original[c.name] !== c.expected)) {
+				return unknown("Unconfirmed source after refusal");
+			}
+			transfers.add(proof.transfer);
+		}
+	} else {
 		try {
 			assertItemLoss(manifest, data.itemLoss);
 			assert.ok(!transfers.has(data.itemLoss.ownership.transfer), "Reused transfer");

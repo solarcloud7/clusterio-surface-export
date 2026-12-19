@@ -181,7 +181,6 @@ local SIMPLE_RESTORE_RULES = {
   { field = "spoil_priority", prop = "inserter_spoil_priority", safecall = true },
   { field = "filter", prop = "splitter_filter", safecall = true,
     types = { ["splitter"] = true, ["lane-splitter"] = true } },
-  { field = "pickup_from_right_lane", present = true, safecall = true, types = { ["inserter"] = true } },
   { field = "loader_filter_mode", safecall = true, types = { ["loader"] = true, ["loader-1x1"] = true } },
   { field = "loader_belt_stack_size_override", safecall = true,
     types = { ["loader"] = true, ["loader-1x1"] = true } },

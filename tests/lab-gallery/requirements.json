@@ -20,6 +20,15 @@
 			"type": "inserter",
 			"expected": false,
 			"rule": "An inserter with left-lane pickup disabled keeps it disabled after transfer, refusal and return."
+		},
+		{
+			"name": "rightLane",
+			"property": "LuaEntity.pickup_from_right_lane",
+			"fixture": "omnibus-burner-fuel",
+			"entity": "burner-inserter",
+			"type": "inserter",
+			"expected": true,
+			"rule": "An inserter with right-lane pickup enabled keeps it enabled after transfer, refusal and return."
 		}
 	]
 }

@@ -423,8 +423,9 @@ local function prepare_completion(job, staged_belts)
 		fluid_counts = fluid_counts,
 	}
 	-- An older destination can acknowledge cargo without checking the inserter setting.
-	if job.destination_instance_id and next(job.census.entity_flags or {}) then
-		job.export_data.verification.entity_flags = job.census.entity_flags
+	if job.destination_instance_id then
+		-- Even transfers without flags require a peer that checks belt and inventory writes.
+		job.export_data.verification.entity_flags = job.census.entity_flags or {}
 		job.export_data.schema_version = VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
 	end
 

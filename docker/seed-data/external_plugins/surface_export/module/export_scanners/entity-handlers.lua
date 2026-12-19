@@ -277,11 +277,6 @@ EntityHandlers["inserter"] = function(entity)
     data.filter_mode = entity.inserter_filter_mode
   end
 
-  local pickup_from_right_lane = GameUtils.safe_get(entity, "pickup_from_right_lane")
-  if pickup_from_right_lane ~= nil then
-    data.pickup_from_right_lane = pickup_from_right_lane
-  end
-  
   data.use_filters = GameUtils.safe_get(entity, "use_filters")
 
   if entity.inserter_stack_size_override and entity.inserter_stack_size_override > 0 then

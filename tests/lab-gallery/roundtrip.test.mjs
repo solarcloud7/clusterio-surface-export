@@ -26,7 +26,7 @@ function measuredSource(file = null, negative = false, change = () => {}) {
 		"1,0": { name: "energy-shield-mk2-equipment", quality: f.shieldQuality, shield: f.shieldValue, maxShield: f.shieldMax },
 	};
 	const reply = { success: true, owner: { index: 3, hidden: false, surfaceHidden: false }, engine: loadIndex().application_version, leftLane: false,
-		chest };
+		rightLane: true, chest };
 	change(reply);
 	const hosts = [];
 	const cluster = { lua(host) { hosts.push(host); return structuredClone(reply); } };
@@ -101,7 +101,17 @@ function fault(file) {
 	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
 		from: { success: true, platform: 3, original: true, locked: false },
 		to: { success: true, platform: -1, live: -1, held: false } };
+	const attempt = (mode, mismatch) => ({
+		mode, stage: "entities", available: mode !== "missing", mismatch, count: 1, sourceCount: 0,
+		ownership: { ...ownership, transfer: mode }, original: world.reply,
+	});
 	world.check("refusal", ownership, {
+		mode: "left", stage: "entities", available: true,
+		attempts: [
+			attempt("right", "LuaEntity.pickup_from_right_lane on burner-inserter #5 differs: payload=true live=false"),
+			{ ...attempt("swap", "LuaItemStack.ammo slot_47 differs: payload=7 live=3"), rounds: [3, 7] },
+			attempt("missing", "LuaItemStack.ammo unreadable: injected magazine read failure"),
+		],
 		recovery: { overflow: true, readRefused: true, recoveryRounds: 3 },
 		sourceCount: 0, count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
 	});
@@ -141,7 +151,7 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.initial[1].platforms = 1; }, /starting worlds/, "unknown");
 	await run(d => { d.initial[1].engine = "2.1.10"; }, /starting worlds/, "unknown");
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");
-	await run(d => { d.observations[1].value = true; }, /Changed/, "failed");
+	await run(d => { d.observations[2].value = true; }, /Changed/, "failed");
 	await run(d => { d.measurements[3].chest.at(-2).rounds = 3; }, /Chest changed/, "failed");
 	await run(d => { for (const row of d.measurements) row.chest.splice(1, 1); }, /Incomplete chest/, "unknown");
 	for (const field of ["slot", "quality", "count"]) {
@@ -164,10 +174,13 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
 	assert.equal(galleryVerdict(data, pin).verification, "unknown");
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { d.fault.attempts.pop(); }, d => { d.fault.attempts[0].count = 0; },
+		d => { d.fault.attempts[1].rounds.reverse(); }, d => { d.fault.attempts[2].available = true; },
+		d => { d.fault.attempts[0].ownership.from.locked = true; }, d => { delete d.fault.attempts[1].original.chest; },
 		d => { delete d.fault.recovery; }, d => { d.fault.recovery.recoveryRounds = 10; },
 		d => { delete d.fault.sourceCount; }, d => { d.fault.sourceCount = 1; },
 		d => { d.fault.mismatch = "forced refusal"; }, d => { d.measurements[1].ownership.to.platform = 7; },
-		d => { d.measurements[1].ownership.to.live = 7; }, d => { d.observations[1].value = true; }]) {
+		d => { d.measurements[1].ownership.to.live = 7; }, d => { d.observations[2].value = true; }]) {
 		const bad = structuredClone(data);
 		corrupt(bad);
 		assert.notEqual(galleryVerdict(bad, pin, true).verification, "passed");
@@ -296,7 +309,7 @@ test("a failed broken restore keeps its own diagnosis and a later single run can
 		mutate(data);
 		writeFileSync(file, JSON.stringify(data));
 	};
-	await assert.rejects(run(edit(d => { d.observations[1].value = true; })), /Changed from false to true/);
+	await assert.rejects(run(edit(d => { d.observations[2].value = true; })), /Changed from false to true/);
 	const failed = read();
 	assert.equal(failed.fault.verification, "failed");
 	assert.match(failed.fault.reason, /at refusal/);
