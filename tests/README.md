@@ -98,7 +98,14 @@ Machine activity can change the other ships' totals between runs.
 
 ## Transfer support
 
-Run `npm run dashboard` and open [the local editor](http://127.0.0.1:3199/).
+Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
+**Round trip** shows the platform, inserter and chest at each checkpoint.
+**Broken restore** shows the isolated rejection test from the same run.
+**Swap rounds** and **Remove a reading** recheck edited copies in memory.
+They leave the games, recordings and property counts unchanged. To record both
+scenarios, run `npm run gallery -- --negative` and select **Refresh**.
+
+Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived or
 excluded properties. Save writes only edited rows to
 [`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).

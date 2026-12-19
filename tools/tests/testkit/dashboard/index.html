@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Transfer evidence · Surface Export</title>
+	<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+	<header>
+		<div class="wrap top">
+			<a class="brand" href="#evidence">
+				<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M4 10h21l-6-6M26 20H5l6 6"/>
+				</svg>
+				Surface Export
+			</a>
+			<nav aria-label="Dashboard">
+				<a href="#evidence" id="evidence-link">Evidence</a>
+				<a href="#decisions" id="decisions-link">Property decisions</a>
+			</nav>
+		</div>
+	</header>
+	<main class="wrap">
+		<noscript>Enable JavaScript to inspect the local transfer recordings.</noscript>
+		<section id="proof" aria-labelledby="proof-title" hidden>
+			<div class="heading">
+				<div>
+					<h1 id="proof-title">Transfer evidence</h1>
+					<div id="record" class="muted"></div>
+				</div>
+				<button id="refresh" type="button" aria-label="Refresh evidence">
+					<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M20 10a8 8 0 1 0-1.2 6.5M20 4v6h-6"/>
+					</svg>
+					Refresh
+				</button>
+			</div>
+			<div class="scenarios" role="group" aria-label="Transfer scenario">
+				<button type="button" data-scene="round">Round trip</button>
+				<button type="button" data-scene="fault">Broken restore</button>
+				<button type="button" data-scene="swap">Swap rounds</button>
+				<button type="button" data-scene="missing">Remove a reading</button>
+			</div>
+			<div id="outcome" role="status" aria-atomic="true"></div>
+			<div id="empty" hidden>
+				<p>Run both scenarios on disposable games, then refresh this page.</p>
+				<code>npm run gallery -- --negative</code>
+			</div>
+			<div id="reading" hidden>
+				<p id="context" class="muted">Compare the burner inserter’s left-lane setting and the rounds left in each rare magazine.</p>
+				<table class="checkpoints">
+					<caption class="sr">Burner inserter setting and rounds in two rare magazines</caption>
+					<thead><tr id="columns"></tr></thead>
+					<tbody id="points"></tbody>
+				</table>
+				<div id="summary"></div>
+				<details id="chest">
+					<summary id="chest-label"></summary>
+					<table class="inventory">
+						<caption class="sr">Original chest and comparison with the other measured checkpoints</caption>
+						<thead><tr><th>Slot</th><th>Item</th><th>Quality</th><th>Count</th><th>Comparison</th></tr></thead>
+						<tbody id="items"></tbody>
+					</table>
+					<div id="equipment"></div>
+				</details>
+				<details id="ownership">
+					<summary>Inspect platform ownership</summary>
+					<ul id="receipts"></ul>
+				</details>
+			</div>
+			<section class="progress" aria-labelledby="progress-title">
+				<div class="line">
+					<h2 id="progress-title">Property coverage</h2>
+					<a href="#decisions/track">Review wanted properties →</a>
+				</div>
+				<p id="coverage-text"></p>
+				<div id="coverage-bar" aria-hidden="true"></div>
+				<div id="counts"></div>
+			</section>
+		</section>
+		<section id="editor" aria-labelledby="editor-title" hidden>
+			<h1 id="editor-title">Property decisions</h1>
+			<p class="muted">Mark what a transfer should preserve. Verification comes from recorded game checks.</p>
+			<div class="toolbar">
+				<input id="query" type="search" aria-label="Search" placeholder="Search properties or reasons">
+				<select id="status" aria-label="Filter">
+					<option value="">All decisions</option>
+					<option value="track">Wanted</option>
+					<option value="passed">Wanted · Verified</option>
+					<option value="failed">Wanted · Failed</option>
+					<option value="unknown">Wanted · Unknown</option>
+					<option value="open">Undecided</option>
+					<option value="derived">Derived</option>
+					<option value="ignore">Excluded</option>
+					<option value="review">Changed decisions or API</option>
+					<option value="mapped">Mapped properties</option>
+				</select>
+				<span id="count"></span>
+				<button id="save" type="button" disabled>Saved</button>
+				<div id="message" role="status"></div>
+			</div>
+			<div id="list"></div>
+			<p id="no-results" hidden>No properties match this filter.</p>
+		</section>
+	</main>
+	<script type="application/json" id="model"><!--model--></script>
+	<script type="module" src="/dashboard.mjs"></script>
+</body>
+</html>
