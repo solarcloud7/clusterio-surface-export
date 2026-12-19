@@ -547,6 +547,7 @@ export class ControllerPlugin {
 	async onShutdown() {
 		if (this.recoveryTimer) clearInterval(this.recoveryTimer);
 		this.orchestrator.stop();
+		this.gatewayConfig?.stop();
 		this.subscriptions.treeBroadcastLimiter.cancel();
 		this.logger.info(`Shutting down - ${this.platformStorage.size} platforms in storage`);
 	}

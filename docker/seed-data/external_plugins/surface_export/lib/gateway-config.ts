@@ -20,6 +20,16 @@ export class GatewayConfig {
 	) {}
 
 	private readonly applied = new Map<number, string[]>();
+	private stopped = false;
+
+	/**
+	 * The controller is shutting down. Its hosts are disconnected one after another, and each
+	 * disconnect changes the status of that host's instances, which would push the config to
+	 * instances whose own connection is already closing. Nothing is pushed from here on.
+	 */
+	stop() {
+		this.stopped = true;
+	}
 
 	recordAppliedPlanets(instanceId: number, planets: unknown): boolean {
 		const list = appliedPlanetList(planets);
@@ -149,6 +159,7 @@ export class GatewayConfig {
 
 	async pushGatewayConfigToAllSources(): Promise<Map<number, string | null>> {
 		const results = new Map<number, string | null>();
+		if (this.stopped) return results;
 		for (const inst of this.liveInstances()) {
 			results.set(inst.id, await this.pushGatewayConfigToInstance(inst.id));
 		}

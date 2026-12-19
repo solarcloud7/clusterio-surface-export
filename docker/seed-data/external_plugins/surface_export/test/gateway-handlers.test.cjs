@@ -94,6 +94,19 @@ for (const reply of [undefined, {success: false, error: "rejected"}, new Error("
 	});
 }
 
+test("once the controller is shutting down, a status change pushes no gateway config and logs no failure", async t => {
+	const {plugin, sends, warnings} = await fixture(t);
+	plugin.startingInstances = new Set();
+	// What a host that is being disconnected answers.
+	plugin.controller.sendTo = async (target, message) => { sends.push({target, message}); throw new Error("Session Closed"); };
+	await plugin.onShutdown();
+	sends.length = 0;
+	warnings.length = 0;
+	await plugin.onInstanceStatusChanged({id: 2, status: "unknown"});
+	assert.deepEqual(sends, [], "nothing is sent to a host that is being disconnected");
+	assert.deepEqual(warnings, []);
+});
+
 test("a deleted instance's links are removed when the controller reports it deleted, and only then", async t => {
 	const {plugin, call, dir} = await fixture(t);
 	plugin.controller.instances.set(3, {id: 3, status: "running", config: {get: key => key === "instance.name" ? "fact3" : key.includes("planet") ? undefined : 1}});
