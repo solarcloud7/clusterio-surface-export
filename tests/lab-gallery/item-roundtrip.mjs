@@ -34,7 +34,10 @@ export function readChest(cluster, host, fixture, seed = false) {
 				if s.name=="power-armor-mk2" then
 					row.grid={}
 					for _,e in ipairs(s.grid.equipment) do
-						row.grid[e.position.x..","..e.position.y]={name=e.name,quality=e.quality.name}
+						local eq={name=e.name,quality=e.quality.name}
+						if e.name=="battery-mk2-equipment" then eq.energy=e.energy end
+						if e.name=="energy-shield-mk2-equipment" then eq.shield=e.shield eq.maxShield=e.max_shield end
+						row.grid[e.position.x..","..e.position.y]=eq
 					end
 				end
 				rows[#rows+1]=row
@@ -42,9 +45,14 @@ export function readChest(cluster, host, fixture, seed = false) {
 		end
 		return {success=true,rows=rows}`.replace(/\s+/g, " "));
 	assert.equal(reply.success, true, reply.error);
-	assert.ok(Array.isArray(reply.rows) && reply.rows.length);
+	assert.ok(Array.isArray(reply.rows) && reply.rows.length, "empty fixture chest");
 	if (seed) {
-		assert.ok(reply.rows.some(r => r.grid && Object.keys(r.grid).length >= 2), "expected equipped armor");
+		const grid = Object.values(reply.rows.find(r => r.grid)?.grid ?? {});
+		const f = fixture.fingerprint;
+		assert.ok(grid.some(e => e.name === "battery-mk2-equipment" && e.quality === f.battQuality &&
+			e.energy === f.battEnergy), "expected charged battery");
+		assert.ok(grid.some(e => e.name === "energy-shield-mk2-equipment" && e.quality === f.shieldQuality &&
+			e.shield === f.shieldValue && e.maxShield === f.shieldMax), "expected charged shield");
 		assert.deepEqual(reply.rows.slice(-2).map(r => [r.name, r.quality, r.count, r.rounds]),
 			[["firearm-magazine", "rare", 1, 7], ["firearm-magazine", "rare", 1, 3]]);
 	}

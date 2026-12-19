@@ -51,8 +51,10 @@ Optional mods from local development are excluded.
 
 The physical chest check reads both worlds through Factorio. Two rare magazines
 have identical counts and different rounds remaining. The suite compares the
-occupied slots, item names, counts, qualities, rounds and armor grid before
-transfer, after arrival, after refusal and after returning home. This samples
+occupied slots, item names, counts, qualities, rounds, armor grid, battery energy and shield charge before
+transfer, after arrival, after refusal and after returning home. Success requires a matching release receipt and source deletion.
+A refusal must leave the original source unlocked and the destination absent.
+This samples
 specific state. Machine activity can change the other ships' totals between runs.
 
 **Manual runner only.** The raw Gallery suite replaces both worlds with the saves in the

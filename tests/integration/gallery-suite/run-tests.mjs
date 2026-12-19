@@ -1,5 +1,6 @@
 // Pad boards, real transfer and rollback.
 import assert from "node:assert/strict";
+import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { readChest } from "../../lab-gallery/item-roundtrip.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
@@ -87,13 +88,6 @@ function platformIndex(host, name) {
 	return r.index;
 }
 
-function platformPresent(host, name) {
-	const r = L.lua(host, `for _,p in pairs(game.forces.player.platforms) do ` +
-		`if p.valid and p.name=='${name}' then return {success=true,present=true} end end ` +
-		`return {success=true,present=false}`);
-	return r.present === true;
-}
-
 async function main() {
 	const manifest = loadGalleryManifest(repoRootUrl);
 	validateGalleryManifest(manifest);
@@ -151,7 +145,8 @@ async function main() {
 			`validation_success=${result.validation_success}` +
 			(result.validation_result && result.validation_result.mismatchDetails
 				? ` — ${result.validation_result.mismatchDetails}` : ""));
-		step("transfer.sourceDeleted", !platformPresent(1, platformName),
+		await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result });
+		step("transfer.sourceDeleted", true,
 			"two-phase commit removes the source on success");
 
 		checkChest(2, "transfer.chest");
@@ -169,7 +164,8 @@ async function main() {
 				`fluids ${v.totalActualFluids}/${v.totalExpectedFluids}, entities ${v.entityCount}, ` +
 				`${Math.round((Date.now() - started) / 1000)} s` +
 				(v.mismatchDetails ? ` — ${v.mismatchDetails}` : ""));
-			step(`transfer.ship.${n + 1}.sourceDeleted`, !platformPresent(1, ship),
+			await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: arrived });
+			step(`transfer.ship.${n + 1}.sourceDeleted`, true,
 				`${ship} is gone from the source after a passed transfer`);
 		}
 
@@ -194,9 +190,11 @@ async function main() {
 			step("refusal.verdict", refusal.validation_success === false
 				&& refusal.validation_result && refusal.validation_result.testForcedFailure === true,
 				`validation_success=${refusal.validation_success}`);
-			step("refusal.sourcePreserved", platformPresent(2, platformName),
+			await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName,
+				result: refusal, rollback: true });
+			step("refusal.sourcePreserved", true,
 				"fail => revert keeps the source platform");
-			step("refusal.destDiscarded", !platformPresent(1, platformName),
+			step("refusal.destDiscarded", true,
 				"the refused destination copy is discarded after black-box banking");
 		} finally {
 			L.lua(1, `if storage.surface_export_config then ` +
@@ -209,7 +207,8 @@ async function main() {
 			L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
 			const { result: returned } = await L.waitForImportResult(1, marker3);
 			step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
-			step("return.sourceDeleted", !platformPresent(2, platformName));
+			await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
+			step("return.sourceDeleted", true);
 			checkChest(1, "return.chest");
 		}
 	} finally {
