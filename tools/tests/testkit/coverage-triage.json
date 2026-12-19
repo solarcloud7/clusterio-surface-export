@@ -563,12 +563,6 @@
 			"attribute": "pickup_target",
 			"disposition": "derived",
 			"reason": "Documented as a tie-breaker among entities at the same point (https://lua-api.factorio.com/2.1.11/classes/LuaEntity.html#pickup_target) - the destination re-derives it from pickup_position, which is itself derived from the direction create_entity already restores. Measured over all 187 inserters on lab-transfer-fixture-v1 at 2.1.11: 175 have a pickup_target whose bounding box covers that inserter own pickup_position, 12 read nil, 0 disagree; and no module code ever assigns it."
-		},
-		{
-			"class": "LuaSpacePlatform",
-			"attribute": "space_connection",
-			"disposition": "derived",
-			"reason": "Destination travel state is set by the import, not the payload: import-pipeline.lua:222 writes space_location = park_target at platform creation and import-completion.lua re-parks and verifies. Measured 2.1.11: both live platforms read space_connection = nil, speed = 0 while parked, which is the only state a transfer starts from. distance, speed and space_location are all RW and a space_connection write resets distance to 0.5 (https://lua-api.factorio.com/2.1.11/classes/LuaSpacePlatform.html#space_connection), so resume-in-transit stays feasible later as a feature, needing those three together rather than this attribute alone."
 		}
 	]
 }
