@@ -1,7 +1,38 @@
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copySeedFiles, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
+
+test("staging respects added and deleted plugin files without copying unrelated services", t => {
+	const root = mkdtempSync(join(tmpdir(), "sx-stage-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const plugin = "external_plugins/surface_export";
+	const put = path => {
+		const file = join(root, path);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, "fixture");
+	};
+	const git = (...args) => execFileSync("git", args, { cwd: root });
+	git("init", "-q");
+	put(plugin + "/old.lua");
+	put("external_plugins/other/file.lua");
+	put("hosts/host-1/test/instance.json");
+	git("add", ".");
+	rmSync(join(root, plugin, "old.lua"));
+	put(plugin + "/new.lua");
+	put("controller/private.txt");
+	const out = join(root, "staged");
+	copySeedFiles(root, out);
+	assert.equal(readFileSync(join(out, plugin, "new.lua"), "utf8"), "fixture");
+	assert.equal(readFileSync(join(out, "hosts/host-1/test/instance.json"), "utf8"), "fixture");
+	assert.ok(!existsSync(join(out, plugin, "old.lua")));
+	assert.ok(!existsSync(join(out, "external_plugins/other")));
+	assert.ok(!existsSync(join(out, "controller/private.txt")));
+});
 
 test("only a unique pair of running servers is linked, in seed order", () => {
 	const names = ["west", "east"];
@@ -26,6 +57,17 @@ test("partial startup and failed transfers both release disposable volumes and s
 		}), new RegExp(failure));
 		assert.deepEqual(calls, failure === "up" ? ["up", "down"] : ["up", "transfer", "down"]);
 	}
+});
+
+test("interrupting Gallery aborts the active wait and tears down the project before returning", async () => {
+	const events = new EventEmitter();
+	const calls = [];
+	await assert.rejects(runProject(action => calls.push(action), async signal => {
+		events.emit("SIGINT");
+		assert.equal(signal.aborted, true);
+	}, events), /interrupted/);
+	assert.deepEqual(calls, ["up", "down"]);
+	assert.equal(events.listenerCount("SIGINT"), 0);
 });
 
 test("the Gallery child targets its private controller and hosts and refuses the development name", () => {

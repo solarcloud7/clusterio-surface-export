@@ -76,6 +76,11 @@ if (tests.some((t) => t.kind === "ps1") && !pwshAvailable()) {
 
 const readiness = await runReadinessGate();
 if (!readiness.ok) {
+	if (process.env.SX_GALLERY_PROJECT) {
+		console.error("Disposable Gallery readiness failed. Check the failing seed or module above and rerun npm run gallery. "
+			+ "The private project will be torn down. Leave development saves and data untouched.");
+		process.exit(3);
+	}
 	console.error("ERROR: cluster readiness preflight FAILED — refusing to run any suite. Read the FAIL lines above; "
 		+ "each names what is wrong. Leftover test platforms name their dry-run cleanup audit; refused source recovery "
 		+ "quotes the host-log refusal to repair. A wrong or blank world or a stale module version is fixed by "

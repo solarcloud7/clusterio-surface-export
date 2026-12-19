@@ -11,14 +11,20 @@ import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { createClusterTransport } from "../shared/cluster-transport.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
 
-function stage(seed, dir) {
-	const root = join(REPO_ROOT, "docker/seed-data");
+export function copySeedFiles(root, seed) {
 	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
 	const sources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z",
 		"--", "external_plugins/surface_export"], { cwd: root, encoding: "utf8" });
+	const deleted = new Set(execFileSync("git", ["ls-files", "--deleted", "-z"], { cwd: root, encoding: "utf8" }).split("\0"));
 	for (const file of (files + sources).split("\0").filter(Boolean)) {
+		if (deleted.has(file)) continue;
 		cpSync(join(root, file), join(seed, file), { preserveTimestamps: true });
 	}
+}
+
+function stage(seed, dir) {
+	const root = join(REPO_ROOT, "docker/seed-data");
+	copySeedFiles(root, seed);
 	cpSync(join(dir, "surface_export/dist"), join(seed, "external_plugins/surface_export/dist"),
 		{ recursive: true, preserveTimestamps: true });
 	const modsDir = join(seed, "mods");
@@ -37,12 +43,13 @@ export function runningIds(rows, names) {
 	return ids;
 }
 
-async function link(project) {
+async function link(project, signal) {
 	const cluster = createClusterTransport({ controller: project + "-controller" });
 	const names = seededInstances().map(r => r.instance);
 	const deadline = Date.now() + 300_000;
 	let last;
 	do {
+		signal.throwIfAborted();
 		let ids;
 		try {
 			const rows = JSON.parse(cluster.ctl("instance", "list", "--output", "json"));
@@ -54,25 +61,35 @@ async function link(project) {
 			console.log("Linked Gallery instances", ids);
 			return;
 		}
-		await sleep(2500);
+		await sleep(2500, undefined, { signal });
 	} while (Date.now() < deadline);
 	throw new Error("Gallery servers did not start: " + last);
 }
 
-export async function runProject(compose, test) {
+export async function runProject(compose, test, events = process) {
+	const stop = new AbortController();
+	const cancel = () => stop.abort(new Error("Gallery interrupted"));
+	events.on("SIGINT", cancel);
+	events.on("SIGTERM", cancel);
 	try {
 		compose("up", "-d", "--wait", "--wait-timeout", "300");
-		await test();
+		stop.signal.throwIfAborted();
+		await test(stop.signal);
+		stop.signal.throwIfAborted();
 	} finally {
-		compose("down", "--volumes", "--timeout", "15");
+		try { compose("down", "--volumes", "--timeout", "15"); }
+		finally {
+			events.off("SIGINT", cancel);
+			events.off("SIGTERM", cancel);
+		}
 	}
 }
 
-function runSuite(env, dir) {
+function runSuite(env, dir, signal) {
 	const log = join(dir, "gallery.log");
 	return new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, ["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
-			{ cwd: REPO_ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+			{ cwd: REPO_ROOT, env: { ...env, CI: "true" }, signal, stdio: ["ignore", "pipe", "pipe"] });
 		child.on("error", reject);
 		for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
 			try {
@@ -107,9 +124,9 @@ export async function gallery(dir) {
 		stage(seed, dir);
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });
-		await runProject(compose, async () => {
-			await link(project);
-			await runSuite(env, dir);
+		await runProject(compose, async signal => {
+			await link(project, signal);
+			await runSuite(env, dir, signal);
 		});
 	} finally {
 		rmSync(seed, { recursive: true, force: true, maxRetries: 3 });
