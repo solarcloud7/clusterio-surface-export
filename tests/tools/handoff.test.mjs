@@ -58,7 +58,9 @@ test("malformed or contradictory records cannot pass or fall through to older ev
 	await recordChecks(dir, ["lint"], { lint() {} }, source, () => source);
 	const prior = latestRun(root);
 	const folder = mkdtempSync(join(root, "verify-"));
-	for (const patch of [{ source: null }, { checks: null }, { checks: [] }, { checks: [{ name: "lint", status: "failed" }] }]) {
+	for (const patch of [{ source: null }, { checks: null }, { checks: [] },
+		{ checks: [{ name: "lint", status: "failed" }] },
+		{ checks: [{ name: "gallery", status: "passed", evidence: { verification: "failed" } }] }]) {
 		writeFileSync(join(folder, "verification.json"), JSON.stringify({ ...prior, ...patch }));
 		assert.throws(() => latestRun(root), /contradictory verification record/);
 	}

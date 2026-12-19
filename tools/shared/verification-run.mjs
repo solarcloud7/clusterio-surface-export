@@ -93,7 +93,8 @@ export function readRun(dir) {
 	const run = JSON.parse(readFileSync(join(dir, "verification.json"), "utf8"));
 	if (!run?.source?.head || !run.source.sourceSha256 || !run.started || !run.status ||
 		!Array.isArray(run.checks) || !run.checks.length ||
-		run.checks.some(c => !c?.name || !c.status || (run.status === "passed" && c.status !== "passed"))) {
+		run.checks.some(c => !c?.name || !c.status || (run.status === "passed" && c.status !== "passed") ||
+			(c.status === "passed" && c.evidence && c.evidence.verification !== "passed"))) {
 		throw new Error("Incomplete or contradictory verification record in " + directory);
 	}
 	return { ...run, directory };
