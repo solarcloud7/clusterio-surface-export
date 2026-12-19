@@ -16,7 +16,7 @@ function workspace(t) {
 
 test("a failed group prevents later work and replaces a green handoff with failed and pending outcomes", async t => {
 	const { root, dir } = workspace(t);
-	await recordChecks(dir, ["small"], { small() {} }, () => source);
+	await recordChecks(dir, ["small"], { small() {} }, source, () => source);
 	const next = mkdtempSync(join(root, "verify-"));
 	const calls = [];
 	const tasks = {
@@ -24,7 +24,7 @@ test("a failed group prevents later work and replaces a green handoff with faile
 		second: async () => { throw new Error("token=private"); },
 		last: () => calls.push("last"),
 	};
-	await assert.rejects(recordChecks(next, Object.keys(tasks), tasks, () => source), /private/);
+	await assert.rejects(recordChecks(next, Object.keys(tasks), tasks, source, () => source), /private/);
 	assert.deepEqual(calls, ["first"]);
 	const report = handoff(source, latestRun(root), offline, ["investigate the failure"]);
 	assert.match(report, /second — failed/);
@@ -38,11 +38,18 @@ test("edits during a passing check invalidate verification, and later edits mark
 	let current = source;
 	await assert.rejects(recordChecks(dir, ["build"], {
 		build: () => { current = { ...source, sourceSha256: "two" }; },
-	}, () => current), /changed/);
+	}, source, () => current), /changed/);
 	const report = handoff(current, latestRun(root), offline);
 	assert.match(report, /source changed/);
 	assert.match(report, /Stale evidence/);
 	assert.match(report, /skipped the running cluster/);
+});
+
+test("edits between selecting the plan and starting the checks cannot receive a green result", async t => {
+	const { root, dir } = workspace(t);
+	const newer = { ...source, sourceSha256: "after-selection" };
+	await assert.rejects(recordChecks(dir, ["small"], { small() {} }, source, () => newer), /changed/);
+	assert.equal(latestRun(root).status, "source changed");
 });
 
 test("a handoff without a run includes observed builds and recovery guidance without claiming a test pass", () => {

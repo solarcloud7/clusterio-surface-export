@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkFixtures, checkInstances, diagnose } from "../../tools/tests/doctor.mjs";
@@ -19,6 +20,16 @@ test("the fixture check rejects a changed save even with a well-formed manifest"
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	manifest.saves.destination.sha256 = "0".repeat(64);
 	assert.throws(() => checkFixtures(manifest, manifest.engineVersion), /Wrong destination/);
+});
+
+test("a matching build in another checkout is identified without certifying this checkout", async () => {
+	const version = JSON.parse(readFileSync(new URL("../../docker/seed-data/external_plugins/surface_export/package.json", import.meta.url))).version;
+	const report = await diagnose({ run: () => "2.33.0",
+		probe: async () => ({ expected: { checkout: "/different-tree" },
+			instances: ["Dev One", "Dev Two"].map(name => ({ name, status: "running", version, verdict: "MATCH" })) }) });
+	const loaded = report.checks.find(c => c.name === "Loaded modules");
+	assert.equal(loaded.status, "warn");
+	assert.match(loaded.detail, /different-tree/);
 });
 
 test("offline diagnosis still checks fixtures after a missing prerequisite and never probes servers", async () => {

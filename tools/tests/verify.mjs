@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
+import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { recordChecks } from "../shared/verification-run.mjs";
 
 export const plugin = "docker/seed-data/external_plugins/surface_export";
@@ -28,8 +29,12 @@ export function selectChecks(files, all = false) {
 	const touches = pattern => files.some(file => pattern.test(file));
 	const full = all || touches(/^(\.github\/workflows\/|tools\/tests\/verify\.mjs|package(-lock)?\.json$)/);
 	const pause = full || touches(/^plugins\/cluster_pause\//);
-	const lua = full || pause || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
-	const integration = full || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const crossRuntime = touches(/^tests\/(tools\/(lineage-seams|lineage-carry|probe-transfer|check-cluster-drift|transaction-log-tools)|lab-gallery\/clone-fixture)\./)
+		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1|clusterio\/check-cluster-drift\.mjs)$/);
+	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
+	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
+	const galleryTools = touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
+	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
@@ -75,6 +80,7 @@ async function main() {
 	} });
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
+	const source = values.plan ? null : sourceIdentity(REPO_ROOT);
 	const files = values.all || values.gallery ? [] : changes(REPO_ROOT, values.base);
 	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, values.all);
 	if (values.plan) return console.log(JSON.stringify({ files, plan }, null, 2));
@@ -83,7 +89,7 @@ async function main() {
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);
-	await recordChecks(dir, plan, tasks);
+	await recordChecks(dir, plan, tasks, source);
 	console.log("Completed:", plan.join(", "));
 }
 

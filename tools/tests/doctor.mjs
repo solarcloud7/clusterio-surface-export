@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { checkEnginePins } from "../shared/engine-pins.mjs";
@@ -92,9 +92,12 @@ export async function diagnose({ offline = false, run = command, probe = probeLo
 			return names.join(", ");
 		});
 		await record("Loaded modules", async () => {
-			const { instances } = await probe("dev");
+			const { instances, expected } = await probe("dev");
 			const status = checkInstances(instances, seeds.map(s => s.instance), json(PLUGIN_DIR + "/package.json").version);
-			return { status, detail: instances.map(i => i.name + " " + i.version + " " +
+			const checkout = expected?.checkout;
+			const here = checkout && relative(REPO_ROOT, checkout) === "";
+			return { status: here ? status : "warn", detail: "Compared against " + (checkout || "unknown checkout") +
+				(here ? ". " : " (unverified for this checkout). ") + instances.map(i => i.name + " " + i.version + " " +
 				(i.buildId ?? "unstamped") + " (" + redactDiagnostic(i.detail) + ")").join(", ") };
 		});
 	}

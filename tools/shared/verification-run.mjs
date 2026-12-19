@@ -3,9 +3,9 @@ import { basename, join } from "node:path";
 import { REPO_ROOT } from "./seeded-instances.mjs";
 import { sourceIdentity } from "./verification-evidence.mjs";
 
-export async function recordChecks(dir, plan, tasks, identify = () => sourceIdentity(REPO_ROOT)) {
+export async function recordChecks(dir, plan, tasks, source, identify = () => sourceIdentity(REPO_ROOT)) {
 	const run = {
-		started: new Date().toISOString(), directory: basename(dir), source: identify(),
+		started: new Date().toISOString(), directory: basename(dir), source,
 		status: "incomplete", checks: plan.map(name => ({ name, status: "pending" })),
 	};
 	const save = () => {
