@@ -8,12 +8,17 @@ export const contract = { requires: ["canonical checkout"],
   produces: ["source identity"], "does not": ["certify test results", "inspect the live deployment"] };
 const digest = value => createHash("sha256").update(value).digest("hex");
 
+export function sourceFiles(root, command = runCommand) {
+  const files = command("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    { cwd: root, maxBuffer: 16 * 1024 * 1024 }).stdout;
+  return [...new Set(files.split("\0").filter(Boolean))].sort();
+}
+
 export function sourceIdentity(root, command = runCommand) {
   const git = args => command("git", args, { cwd: root, maxBuffer: 16 * 1024 * 1024 }).stdout;
   const head = git(["rev-parse", "HEAD"]).trim();
   assert.match(head, /^[a-f0-9]{40}$/);
-  const files = [...new Set(git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
-    .split("\0").filter(Boolean))].sort();
+  const files = sourceFiles(root, command);
   const hash = createHash("sha256");
   for (const file of files) {
     const path = resolve(root, file), local = relative(root, path);
