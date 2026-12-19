@@ -136,6 +136,8 @@ export class GatewayConfig {
 	}
 
 	private async pushGatewayConfigToInstance(sourceInstanceId: number): Promise<string | null> {
+		const interrupted = "controller shutdown interrupted the update";
+		if (this.stopped) return interrupted;
 		if (!this.context.isInstanceOnline(sourceInstanceId)) {
 			return null;
 		}
@@ -144,15 +146,15 @@ export class GatewayConfig {
 				{ instanceId: sourceInstanceId },
 				new messages.PushGatewayConfigRequest(this.configFor(sourceInstanceId)),
 			)) as { success?: boolean; error?: string } | undefined;
-			if (this.stopped) return null;
 			if (!response?.success) {
+				if (this.stopped) return interrupted;
 				const reason = response?.error || "the instance rejected the gateway config";
 				this.logger.error(`Instance ${sourceInstanceId} did not apply the gateway config: ${reason}`);
 				return reason;
 			}
 			return null;
 		} catch (err: unknown) {
-			if (this.stopped) return null;
+			if (this.stopped) return interrupted;
 			const reason = getErrorMessage(err);
 			this.logger.error(`Failed to push gateway config to instance ${sourceInstanceId}: ${reason}`);
 			return reason;

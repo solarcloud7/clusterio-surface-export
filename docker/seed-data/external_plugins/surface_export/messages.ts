@@ -1477,7 +1477,13 @@ export class PushGatewayConfigRequest {
 	static dst = "instance" as const;
 	static jsonSchema: JsonSchema = {
 		type: "object",
-		properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA },
+		properties: {
+			gateways: RESOLVED_GATEWAYS_SCHEMA,
+			activeGatewayNames: { type: "array", items: { type: "string" } },
+			passengerCarry: PASSENGER_CARRY_SCHEMA,
+			// Accept and ignore this retired field during a rolling controller upgrade.
+			discordInvite: { type: "string" },
+		},
 		required: ["gateways"],
 		additionalProperties: false,
 	};

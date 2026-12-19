@@ -110,6 +110,21 @@ test("shutdown stops an in-flight gateway broadcast and subsequent status change
 	assert.deepEqual(warnings, []);
 });
 
+test("shutdown during a link edit preserves the link and warns about unconfirmed endpoints", async t => {
+	const { plugin, call } = await fixture(t);
+	const sent = [];
+	plugin.controller.sendTo = async (target, message) => {
+		if (message instanceof messages.PushGatewayConfigRequest) sent.push(target.instanceId);
+		await plugin.onShutdown();
+		throw new Error("Session Closed");
+	};
+	const result = await call(messages.SetGatewayLinkRequest, { link: [[1, 2]] });
+	assert.deepEqual(sent, [1]);
+	assert.equal(result.success, true);
+	assert.match(result.error, /instance 1.*instance 2/i);
+	assert.deepEqual((await call(messages.GetGatewaysRequest, {})).links, [[1, 2]]);
+});
+
 test("a deleted instance's links are removed when the controller reports it deleted, and only then", async t => {
 	const {plugin, call, dir} = await fixture(t);
 	plugin.controller.instances.set(3, {id: 3, status: "running", config: {get: key => key === "instance.name" ? "fact3" : key.includes("planet") ? undefined : 1}});

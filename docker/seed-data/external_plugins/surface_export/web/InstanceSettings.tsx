@@ -23,8 +23,7 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 	const canWrite = account.hasPermission("core.instance.update_config") === true;
 	const [form] = Form.useForm<Values>();
 	const [chosen, setChosen] = useState<number | null>(null);
-	const [config, setConfig] = useState<Config<Values> | null>(null);
-	// The instance the values on screen belong to. They stay up while another instance loads, and may not be edited or saved meanwhile.
+	const [loadedConfig, setConfig] = useState<Config<Values> | null>(null);
 	const [loadedFor, setLoadedFor] = useState<number | null>(null);
 	const [saved, setSaved] = useState<Values>({});
 	const [dirty, setDirty] = useState(false);
@@ -33,6 +32,8 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 	const [notice, setNotice] = useState("");
 	const selected = instances.find(instance => instance.instanceId === chosen);
 	const instanceId = dirty ? loadedFor : selected?.instanceId ?? instances[0]?.instanceId ?? null;
+	// Never show the old instance's values under a different selection, even when a read fails.
+	const config = loadedFor === instanceId ? loadedConfig : null;
 	const missing = dirty && !selected;
 	const editable = canWrite && !busy && !missing && loadedFor === instanceId;
 	const debugOn = Form.useWatch("surface_export.debug_mode", form) === true;
@@ -61,7 +62,6 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 		setBusy(true);
 		setError(null);
 		setNotice("");
-		// The form stays as it is until the next instance's values arrive, so nothing on the page moves.
 		read(instanceId).then(next => { if (!cancelled) acceptConfig(instanceId, next); }).catch((err: unknown) => {
 			if (!cancelled) setError(getErrorMessage(err, "Could not load this instance's settings."));
 		}).finally(() => { if (!cancelled) setBusy(false); });

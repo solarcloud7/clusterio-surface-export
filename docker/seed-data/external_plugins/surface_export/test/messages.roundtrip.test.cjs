@@ -63,7 +63,19 @@ for (const { name, cls } of messageClasses) {
 			assert.ok(key in json, `${name}.toJSON omits required field "${key}"`);
 		}
 		for (const key of Object.keys(props)) {
+			// Only older controllers send the retired invite field.
+			if (cls === messages.PushGatewayConfigRequest && key === "discordInvite") continue;
 			assert.ok(key in json, `${name}.toJSON omits declared field "${key}" — it can never reach the wire`);
 		}
 	});
 }
+
+test("gateway config accepts an older controller's invite without forwarding it", () => {
+	const Ajv = require("ajv");
+	const request = messages.PushGatewayConfigRequest;
+	const accepts = new Ajv({ strict: false }).compile(request.jsonSchema);
+	const legacy = { gateways: [], discordInvite: "old-code" };
+	assert.equal(accepts(legacy), true);
+	assert.deepEqual(JSON.parse(JSON.stringify(request.fromJSON(legacy))), { gateways: [] });
+	assert.equal(accepts({ gateways: [], unknown: true }), false);
+});
