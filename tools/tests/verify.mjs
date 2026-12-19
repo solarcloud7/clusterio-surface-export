@@ -10,13 +10,13 @@ import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { recordChecks } from "../shared/verification-run.mjs";
+import { comparisonBase, scopeReview } from "./scope-review.mjs";
 
 export const plugin = "docker/seed-data/external_plugins/surface_export";
 
 export function changes(root, base) {
 	const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
-	const ref = base || (git("branch", "--list", "-r", "origin/main") ? "origin/main" : "main");
-	const commit = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
+	const commit = comparisonBase(root, base);
 	const names = [
 		git("diff", "--name-only", "--no-renames", "-z", commit + "...HEAD"),
 		git("diff", "--name-only", "--no-renames", "-z", "HEAD"),
@@ -85,9 +85,12 @@ async function main() {
 	const source = values.plan ? null : sourceIdentity(REPO_ROOT);
 	const files = values.all || values.gallery ? [] : changes(REPO_ROOT, values.base);
 	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, values.all);
-	if (values.plan) return console.log(JSON.stringify({ files, plan }, null, 2));
+	const review = scopeReview(REPO_ROOT, values.base);
+	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
 	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
+	writeFileSync(join(dir, "scope.json"), JSON.stringify(review, null, 2) + "\n");
+	if (review.unavailable || review.owner) console.warn(review.unavailable || "Owner review required. See scope.json");
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);

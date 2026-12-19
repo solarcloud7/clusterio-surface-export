@@ -13,6 +13,15 @@ Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compa
 with another branch, or `--all` for every group. Refresh the base before review.
 On an unchanged checkout it runs the repository tests and static checks.
 
+The plan compares decisions with the Git merge base. Each run saves
+`scope.json` with old and new values, history, API files and behavioral checks
+to inspect. A missing comparison needs investigation. Review the diff for
+changes to what the tests actually require, including rationale edits.
+On a PR, the separate **Owner decisions** job flags possible reductions.
+Only the repository owner can accept one by commenting
+`/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
+Make this a required check for automated merging. Local tests can still run.
+
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
 The full run includes the Node/Lua and POSIX checks in Linux. The native Node
