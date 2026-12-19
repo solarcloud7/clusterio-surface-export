@@ -89,10 +89,6 @@ test("a copy that never arrived by transfer links to the transfer that carried i
 		"a copy with no known transfer invented a link");
 });
 
-test("registry resolution markers are not linked as transfers", () => {
-	assert.equal(quarantineRow(conflict({ holderLastTransferId: null })).right.transferId, null);
-});
-
 test("trips are labelled as a count", () => {
 	assert.deepEqual([tripsLabel(null), tripsLabel(0), tripsLabel(1), tripsLabel(3)], ["untracked", "0 trips", "1 trip", "3 trips"]);
 });

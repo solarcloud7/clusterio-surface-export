@@ -19,7 +19,9 @@ const instances = (entry: QueueEntry) => [entry.request.sourceInstanceId, entry.
 // overlap of external work; Factorio's shared scheduler still controls Lua job steps.
 export class TransferRequestQueue {
 	readonly entries = new Map<string, QueueEntry>();
-	readonly handoffs = new Map<string, {destination: number | null; cancelledBy?: string}>();
+	// Duplicates can find an admission in flight, but only durable entries may run.
+	private readonly admitting = new Map<string, QueueEntry>();
+	readonly handoffs = new Map<string, Readonly<{destination: number | null; cancelledBy?: string}>>();
 	private running = new Set<string>();
 	private timer?: ReturnType<typeof setTimeout>;
 	private stopped = false;
@@ -76,7 +78,7 @@ export class TransferRequestQueue {
 		if (this.unavailable) throw this.unavailable;
 		if (this.handoffs.has(id)) throw new Error(`Export ${id} already belongs to a handoff; create a new export`);
 		this.handoffs.set(id, {destination, ...(cancelledBy ? {cancelledBy} : {})});
-		await this.persistAdmission();
+		await this.writeJournal({ handoff: true });
 	}
 
 	async cancelHandoff(id: string, destination: number, cancelledBy: string): Promise<void> {
@@ -86,20 +88,12 @@ export class TransferRequestQueue {
 		if (binding.destination !== destination || (binding.cancelledBy && binding.cancelledBy !== cancelledBy)) {
 			throw new Error(`Export ${id} belongs to another handoff`);
 		}
-		binding.cancelledBy = cancelledBy;
-		await this.persistAdmission();
-	}
-
-	private async persistAdmission() {
-		try { await this.persist(); }
-		catch (error) {
-			this.unavailable = new Error(`Transfer admission could not be persisted; restart after repairing the journal: ${String(error)}`);
-			throw this.unavailable;
-		}
+		this.handoffs.set(id, { ...binding, cancelledBy });
+		await this.writeJournal({ handoff: true });
 	}
 
 	find(request: QueuedTransferRequest) {
-		return [...this.entries.values()].find(entry => entry.request.sourceInstanceId === request.sourceInstanceId
+		return [...this.entries.values(), ...this.admitting.values()].find(entry => entry.request.sourceInstanceId === request.sourceInstanceId
 			&& entry.request.sourcePlatformIndex === request.sourcePlatformIndex
 			&& (entry.request.forceName || "player") === (request.forceName || "player"));
 	}
@@ -107,20 +101,42 @@ export class TransferRequestQueue {
 	async add(entry: QueueEntry) {
 		if (this.unavailable) throw this.unavailable;
 		if (this.stopped) throw new Error("Controller is shutting down; transfer was not queued");
-		if (this.entries.size >= 100) throw new Error("Transfer queue is full (100 requests)");
-		this.entries.set(entry.id, entry);
-		try { await this.persist(); }
-		catch (error) { this.entries.delete(entry.id); throw error; }
+		if (this.entries.size + this.admitting.size >= 100) throw new Error("Transfer queue is full (100 requests)");
+		this.admitting.set(entry.id, entry);
+		try { await this.writeJournal({ admission: entry }); }
+		finally { this.admitting.delete(entry.id); }
 		this.wake();
 	}
 
-	async persist() {
+	persist() { return this.writeJournal(); }
+
+	private async writeJournal({ admission, handoff }: { admission?: QueueEntry; handoff?: boolean } = {}) {
 		if (this.unavailable) throw this.unavailable;
-		if (!this.path) return;
-		// Timers and profiler state are not durable queue state.
-		const value = JSON.stringify({v: 2, handoffs: [...this.handoffs], entries: [...this.entries.values()].map(entry => ({ ...entry,
-			operation: { ...entry.operation, validationTimeout: undefined, timing: undefined } }))});
-		await enqueueWrite(this.path, () => writeOutputFile(this.path!, value));
+		const path = this.path;
+		if (!path) {
+			if (admission) this.entries.set(admission.id, admission);
+			return;
+		}
+		// Handoffs reserve exports immediately. Snapshot the immutable bindings now so
+		// a later claim or cancellation cannot ride along on an earlier write.
+		const handoffs = [...this.handoffs];
+		await enqueueWrite(path, async () => {
+			if (this.unavailable) throw this.unavailable;
+			try {
+				// Only include admissions committed by preceding writes, plus this one.
+				const entries = [...this.entries.values()];
+				if (admission) entries.push(admission);
+				const value = JSON.stringify({ v: 2, handoffs, entries: entries.map(entry => ({ ...entry,
+					operation: { ...entry.operation, validationTimeout: undefined, timing: undefined } })) });
+				await writeOutputFile(path, value);
+				if (admission) this.entries.set(admission.id, admission);
+			} catch (error) {
+				if (!handoff) throw error;
+				// Fence already queued writes before they can publish the failed binding.
+				this.unavailable = new Error(`Transfer admission could not be persisted; restart after repairing the journal: ${String(error)}`);
+				throw this.unavailable;
+			}
+		});
 	}
 
 	private wake() {
@@ -154,6 +170,7 @@ export class TransferRequestQueue {
 				}
 			}
 			for (const entry of this.entries.values()) {
+				if (this.stopped || this.unavailable) break;
 				if (entry.operation.status !== "queued" || this.running.has(entry.id)) continue;
 				const blocked = instances(entry).some(id => (occupied.get(id) ?? 0) >= capacity);
 				// Preserve FIFO for overlapping routes; independent pairs can run concurrently.
@@ -166,6 +183,12 @@ export class TransferRequestQueue {
 				entry.operation.status = "preparing";
 				try { await this.persist(); }
 				catch (error) { entry.operation.status = "queued"; this.running.delete(entry.id); throw error; }
+				if (this.stopped || this.unavailable) {
+					this.running.delete(entry.id);
+					entry.operation.status = "queued";
+					if (!this.unavailable) await this.persist();
+					break;
+				}
 				void this.hooks.run(entry).catch(error => this.hooks.error(error)).finally(() => {
 					this.running.delete(entry.id);
 					this.wake();

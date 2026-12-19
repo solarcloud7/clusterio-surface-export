@@ -107,6 +107,26 @@ function SidebarLabel({ plugin }: { plugin: Pick<SurfaceExportPlugin, "getState"
 	);
 }
 
+// The sidebar link carries no tab, so the page reopens on the tab this browser had open last.
+const LAST_TAB_KEY = "surface_export.last_tab";
+
+function lastOpenTab(): string | null {
+	try {
+		return window.localStorage.getItem(LAST_TAB_KEY);
+	} catch (err: unknown) {
+		console.warn("surface_export: could not read the last open tab; opening Gateways", err);
+		return null;
+	}
+}
+
+function rememberOpenTab(key: string): void {
+	try {
+		window.localStorage.setItem(LAST_TAB_KEY, key);
+	} catch (err: unknown) {
+		console.warn("surface_export: could not remember the open tab; the page will reopen on Gateways", err);
+	}
+}
+
 function SurfaceExportPage() {
 	const control = useContext(ControlContext);
 	const plugin = useSurfaceExportPlugin(control);
@@ -115,11 +135,12 @@ function SurfaceExportPage() {
 	const quarantine = useLineageConflicts(plugin, state);
 	const quarantinedKeys = useQuarantineKeys(quarantine.conflicts);
 	const [activeTab, setActiveTab] = useState<string>(() => {
-		const t = new URLSearchParams(window.location.search).get("tab");
+		const t = new URLSearchParams(window.location.search).get("tab") ?? lastOpenTab();
 		return t && ["logs", "gateways", "settings"].includes(t) ? t : "gateways";
 	});
 	function handleTabChange(key: string) {
 		setActiveTab(key);
+		rememberOpenTab(key);
 		const params = new URLSearchParams(window.location.search);
 		params.set("tab", key);
 		window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);

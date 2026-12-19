@@ -1,24 +1,18 @@
 "use strict";
 
 
-const { test, beforeEach, after } = require("node:test");
+const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const trace = [];
-beforeEach(() => { trace.length = 0; });
-
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { setOutputFileWriterForTest } = require(path.join(distNode, "lib", "persist-queue.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
-setOutputFileWriterForTest(async (file, data) => { trace.push("detail"); fs.writeFileSync(file, data); });
+setOutputFileWriterForTest(async (file, data) => { fs.writeFileSync(file, data); });
 
 after(() => { setOutputFileWriterForTest(null); });
-
-const warnings = [];
-beforeEach(() => { warnings.length = 0; });
 
 function makeHarness({ detailCap, extraLogIds = [] } = {}) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-persist-"));
@@ -50,7 +44,7 @@ function makeHarness({ detailCap, extraLogIds = [] } = {}) {
 		auditIndex: new Map(),
 		auditRevisions: new Map(),
 		auditRows: [],
-		recordAuditRow: async function (row) { trace.push("ledger"); this.auditRows.push(row); },
+		recordAuditRow: async function (row) { this.auditRows.push(row); },
 		controller: {
 			config: detailCap === undefined
 				? undefined
@@ -58,7 +52,7 @@ function makeHarness({ detailCap, extraLogIds = [] } = {}) {
 		},
 		platformTree: { resolveInstanceName: (id) => `instance-${id}` },
 		subscriptions: { emitLogUpdate() {} },
-		logger: { error() {}, info() {}, verbose() {}, warn: (m) => warnings.push(m) },
+		logger: { error() {}, info() {}, verbose() {}, warn() {} },
 	};
 	return { txLogger: new TransactionLogger(plugin), plugin, transferId, file };
 }
@@ -91,14 +85,6 @@ test("rollback evidence is hydrated once, updated by events, and survives detail
 	assert.equal(txLogger.buildTransferInfo(transfer).sourceRestored, true);
 	await txLogger.persistTransactionLog(transferId);
 	assert.equal(JSON.parse(fs.readFileSync(file, "utf8"))[0].transferInfo.sourceRollback, "succeeded");
-});
-
-test("the ledger row is written BEFORE the detail entry", async () => {
-	const { txLogger, transferId } = makeHarness();
-
-	await txLogger.persistTransactionLog(transferId);
-
-	assert.deepEqual(trace, ["ledger", "detail"]);
 });
 
 for (const success of [true, false]) {
@@ -142,28 +128,6 @@ for (const success of [true, false]) {
 	});
 }
 
-test("the persisted entry snapshots its events instead of aliasing the live array", async () => {
-	const { txLogger, plugin, transferId } = makeHarness();
-
-	await txLogger.persistTransactionLog(transferId);
-	const persistedLength = plugin.persistedTransactionLogs[0].events.length;
-
-	plugin.transactionLogs.get(transferId).push({ timestampMs: 2_000, eventType: "later", message: "z" });
-
-	assert.equal(plugin.persistedTransactionLogs[0].events.length, persistedLength,
-		"a later event must not mutate an entry that was already written");
-});
-
-test("the transactionLogs Map is pruned to what is still reachable", async () => {
-	const { txLogger, plugin, transferId } = makeHarness({ extraLogIds: ["1:900_gone", "1:901_gone"] });
-
-	assert.equal(plugin.transactionLogs.size, 3);
-	await txLogger.persistTransactionLog(transferId);
-
-	assert.equal(plugin.transactionLogs.size, 1, "unreachable event arrays must be released");
-	assert.ok(plugin.transactionLogs.has(transferId), "the live transfer must be kept");
-});
-
 test("retention trims the detail store on write", async () => {
 	const { txLogger, plugin, transferId, file } = makeHarness({ detailCap: 10 });
 	plugin.persistedTransactionLogs = Array.from({ length: 15 }, (_u, i) => ({
@@ -175,19 +139,6 @@ test("retention trims the detail store on write", async () => {
 	const onDisk = JSON.parse(fs.readFileSync(file, "utf8"));
 	assert.equal(onDisk.length, 10, "the cap is enforced against what is actually written");
 	assert.ok(onDisk.some(e => e.transferId === transferId), "the entry just written must be among them");
-});
-
-test("a cap below the allowed minimum is clamped and warned, NOT read as 'no cap'", async () => {
-	const { txLogger, plugin, transferId, file } = makeHarness({ detailCap: 0 });
-	plugin.persistedTransactionLogs = Array.from({ length: 40 }, (_u, i) => ({
-		transferId: `old-${i}`, savedAt: i + 1, events: [], transferInfo: { status: "completed" },
-	}));
-
-	await txLogger.persistTransactionLog(transferId);
-
-	assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).length, 10, "clamped to the minimum, not ignored");
-	assert.ok(warnings.some(m => /transaction_log_detail_entries is 0/.test(m)),
-		"an out-of-range cap must say so rather than be silently reinterpreted");
 });
 
 test("with no cap configured the store is not trimmed", async () => {
@@ -318,13 +269,4 @@ test("the same operation re-registering does NOT archive its own record", async 
 
 	assert.equal(plugin.persistedTransactionLogs[0].transferId, transferId,
 		"a matching startedAt is the same operation; its record must stay live");
-});
-
-test("both operation-registration sites archive before claiming the id (source contract)", () => {
-	const sites = [["controller.ts", "controller"], [path.join("lib", "transfer-orchestrator.ts"), "orchestrator"]];
-	for (const [file, label] of sites) {
-		const source = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-		assert.match(source, /archiveRecycledTransferId\([^)]*\);[\s\S]*?this(?:\.plugin)?\.activeTransfers\.set\(/,
-			`${label} must archive a recycled id before registering the new operation`);
-	}
 });

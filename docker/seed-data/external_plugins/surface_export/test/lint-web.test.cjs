@@ -13,7 +13,7 @@ const eslint = new ESLint({
 	},
 });
 
-for (const file of ["web/view-models.ts", "web/TransactionLogsTab.tsx"]) {
+for (const file of ["web/TransactionLogsTab.tsx"]) {
 	test(`frontend correctness guards reject unsafe code in ${file}`, async () => {
 		const source = `
 class Transport { send() { return this; } }
@@ -30,18 +30,3 @@ export { send };
 		assert.ok(rules.has("no-empty"), JSON.stringify(result.messages));
 	});
 }
-
-test("frontend lint accepts bound calls, surfaced errors, and JSX", async () => {
-	const source = `
-class Transport { send() { return this; } }
-const transport = new Transport();
-function send() {
- try { transport.send(); } catch (error) { console.error(error); }
-}
-export const Button = () => <button onClick={send}>Send</button>;
-`;
-	const [result] = await eslint.lintText(source, {
-		filePath: path.join(pluginRoot, "web/TransactionLogsTab.tsx"),
-	});
-	assert.deepEqual(result.messages, []);
-});

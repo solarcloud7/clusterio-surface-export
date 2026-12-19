@@ -22,6 +22,5 @@ RCON cannot return fresh progress while its execution is blocked. This does not
 make server-side measurement impossible: profiler boundaries and tick-entry
 recordings can measure gaps after execution resumes.
 
-See [diagnostics](../../../docs/developers/diagnostics.md) and the `cluster-logs`
-skill. Preserve original evidence; do not infer a mechanism from an old incident
+See the `cluster-logs` skill. Preserve original evidence; do not infer a mechanism from an old incident
 or a quiet server log.

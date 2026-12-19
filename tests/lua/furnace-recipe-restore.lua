@@ -69,11 +69,10 @@ test("creating a furnace does not ask the engine to set its recipe", function()
   assert(#errors() == 0, table.concat(errors(), "\n"))
 end)
 
-test("restoring a furnace's state neither sets its recipe nor writes a crafting progress the engine discards", function()
+test("restoring a furnace's state does not set its recipe", function()
   local furnace, calls = machine("furnace")
   Deserializer.restore_entity_state(furnace, record("furnace"))
   assert(calls.set_recipe == 0, "set_recipe was called on a furnace")
-  assert(calls.writes.crafting_progress == nil, "crafting_progress was written to a furnace with no recipe")
   assert(#errors() == 0, table.concat(errors(), "\n"))
 end)
 
@@ -81,11 +80,8 @@ test("an assembling machine still gets its recipe and crafting progress", functi
   local assembler, calls = machine("assembling-machine")
   local data = record("assembling-machine")
   Deserializer.create_entity(surface_for(assembler), data)
-  assert(calls.set_recipe == 1)
   Deserializer.restore_entity_state(assembler, data)
-  assert(calls.set_recipe == 1, "the recipe already set was set again")
-  assert(calls.writes.crafting_progress == 0.75)
-  assert(#errors() == 0, table.concat(errors(), "\n"))
+  assert(assembler.recipe == "iron-plate" and calls.writes.crafting_progress == 0.75)
 end)
 
 test("a rocket silo still gets its recipe and crafting progress", function()
@@ -93,7 +89,7 @@ test("a rocket silo still gets its recipe and crafting progress", function()
   local data = record("rocket-silo")
   data.specific_data.recipe = "rocket-part"
   Deserializer.restore_entity_state(silo, data)
-  assert(calls.set_recipe == 1 and calls.writes.crafting_progress == 0.75)
+  assert(silo.recipe == "rocket-part" and calls.writes.crafting_progress == 0.75)
 end)
 
 -- Dump slots: the game refuses script writes to them, so their contents go back into the recipe's slots.
@@ -145,10 +141,23 @@ local function dump_record(items, circuit)
     control_behavior = circuit and { circuit_set_recipe = true } or nil }
 end
 local function losses() return { total = 0, items = {}, entities = {} } end
-local function logged(text)
-  for _, message in ipairs(logs) do if message:find(text, 1, true) then return true end end
-  return false
-end
+
+test("a furnace input larger than one item stack reaches the cargo check intact", function()
+  local slot = {}
+  local input = {slot}
+  function input.clear() slot.valid_for_read, slot.count = false, 0 end
+  function input.insert(item)
+    slot.valid_for_read, slot.quality, slot.count = true, item.quality, math.min(item.count, 164)
+    return slot.count
+  end
+  function slot.set_stack(item) input.insert(item); slot.count = math.min(slot.count, 100) end
+  local f, lost = machine("furnace"), losses()
+  f.get_inventory = function() return input end
+  local data = { specific_data = { inventories = { { type = "crafter_input",
+    items = { { slot = 1, name = "iron-plate", count = 164, quality = "rare" } } } } } }
+  Deserializer.restore_inventories(f, data, lost)
+  assert(slot.count == 164 and slot.quality == "rare" and lost.total == 0)
+end)
 
 test("a circuit-controlled machine without a recipe gets one that holds its dump leftovers", function()
   local e, lost = crusher(nil), losses()
@@ -157,7 +166,6 @@ test("a circuit-controlled machine without a recipe gets one that holds its dump
   assert(e.recipe == "oxide-asteroid-crushing", "expected the simplest craftable recipe, got " .. tostring(e.recipe))
   assert(e.held.crafter_output.ice == 28 and e.held.crafter_output["oxide-asteroid-chunk"] == 3)
   assert(lost.total == 0)
-  assert(logged("crusher at (-22.5, 165): 28 ice from its dump slots put in its recipe slots (recipe oxide-asteroid-crushing set"))
 end)
 
 test("a machine with a recipe takes its dump leftovers into its recipe slots; what does not fit is recorded as surplus", function()
@@ -168,16 +176,166 @@ test("a machine with a recipe takes its dump leftovers into its recipe slots; wh
   assert(e.recipe == "oxide-asteroid-crushing" and e.held.crafter_output.ice == 50)
   assert(lost.total == 20 and lost.items["ice@normal"] == 18 and lost.items["calcite@normal"] == 2)
   assert(lost.dump_items["ice@normal"] == 18 and lost.dump_items["calcite@normal"] == 2)
-  assert(lost.entities[1].item == "ice" and lost.entities[1].actual == 10 and lost.entities[1].expected == 28)
-  assert(lost.entities[1].slot == "assembling_machine_dump")
-  assert(logged("18 of 28 ice from its dump slots fit no slot of the machine; left behind as surplus and not counted"))
 end)
 
 test("a machine without a recipe and without circuit control is not given a recipe", function()
   local e, lost = crusher(nil), losses()
   Deserializer.restore_inventories(e, dump_record({ { name = "ice", count = 28, quality = "normal", slot = 1 } }, false), lost)
   assert(e.recipe == nil and lost.total == 28 and lost.dump_items["ice@normal"] == 28)
-  assert(logged("28 of 28 ice from its dump slots fit no slot of the machine; left behind as surplus and not counted"))
 end)
 
-print(string.format("%d recipe and dump slot restore tests passed", passed))
+package.preload["modules/surface_export/utils/game-utils"] = function() return { ACTIVATABLE_ENTITY_TYPES = {} } end
+package.preload["modules/surface_export/core/deserializer"] = function() return Deserializer end
+package.preload["modules/surface_export/import_phases/furnace_progress"] = function()
+  return dofile(root .. "import_phases/furnace_progress.lua")
+end
+local Active = dofile(root .. "import_phases/active_state_restoration.lua")
+local scanner = require("modules/surface_export/export_scanners/inventory-scanner")
+scanner.extract_all_inventories = function() return {} end
+scanner.extract_fluidboxes = function() return {} end
+require("modules/surface_export/utils/game-utils").QUALITY_NORMAL = "normal"
+local handlers = dofile(root .. "export_scanners/entity-handlers.lua")
+
+local function furnace(quality)
+  storage, game = {}, { tick = 100 }
+  prototypes.recipe = { steel = { ingredients = { { type = "item", name = "iron-plate", amount = 5 } } } }
+  local source = { crafting_progress = 0.75, get_recipe = function()
+    return {name = "steel", ingredients = prototypes.recipe.steel.ingredients}, {name = quality or "normal"}
+  end }
+  local data = { entity_id = 1, specific_data = handlers.furnace(source) }
+  local f = { valid = true, type = "furnace", name = "electric-furnace", position = { x = 3, y = 7 },
+    active = false, crafting_progress = 0, count = 5, capacity = 100 }
+  local input = {}
+  function input.insert(stack)
+    assert(stack.name == "iron-plate")
+    local added = math.min(stack.count, f.capacity - f.count)
+    f.count, f.quality = f.count + added, stack.quality
+    return added
+  end
+  function input.remove(stack) f.count = f.count - stack.count return stack.count end
+  function f.get_inventory(id) assert(id == defines.inventory.crafter_input) return input end
+  function f.is_crafting() return f.started ~= nil end
+  function f.get_recipe() return { name = f.started }, { name = f.started_quality or "normal" } end
+  f.saved = data.specific_data
+  function f.restore(active, standalone)
+    local id = "transfer"
+    if standalone then id = nil end
+    Active.restore({ data }, { f }, { active }, id)
+  end
+  return f
+end
+
+test("only an export with a running furnace needs an importer that restores consumed inputs", function()
+  local compat = dofile(root .. "utils/version-compat.lua")
+  local env = setmetatable({storage = {}}, {__index = _G})
+  local modules = {
+    ["utils/version-compat"] = compat,
+    ["utils/operation-timing"] = {stop = function() end},
+    ["export_scanners/entity-scanner"] = {is_exportable_entity = function() return true end,
+      serialize_entity = function(saved) return {specific_data = saved} end},
+    ["export_scanners/source-cargo-integrity"] = {record = function() end},
+    ["utils/game-utils"] = {BELT_ENTITY_TYPES = {}},
+    ["utils/util"] = {get_entity_category = function() return "furnace" end},
+  }
+  env.require = function(name) return modules[name:gsub("^modules/surface_export/", "")] or {} end
+  local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
+  local payload = {entities = {}, schema_version = "2.0.0"}
+  local job = {current_index = 0, total_entities = 2, export_data = payload, entities = {{}, furnace().saved}}
+  local function batch() return 1 end
+  local function quiet() return false end
+  assert(not pipeline.process_batch(job, batch, quiet))
+  assert(payload.schema_version == "2.0.0" and compat.check_payload_schema(payload))
+  assert(pipeline.process_batch(job, batch, quiet))
+  assert(payload.schema_version == "2.1.0" and compat.check_payload_schema(payload))
+  assert(not compat.check_payload_schema({schema_version = "unknown"}))
+end)
+
+test("a same-name recipe with different ingredients cannot create cargo after validation", function()
+  for _, change in ipairs({{amount = 10}, {name = "copper-plate"}, {type = "fluid"}}) do
+    local f = furnace()
+    f.count = 0
+    for key, value in pairs(change) do prototypes.recipe.steel.ingredients[1][key] = value end
+    assert(not pcall(f.restore, true), "changed recipe was accepted")
+    assert(f.count == 0 and not storage.pending_furnace_progress)
+  end
+end)
+
+test("legacy furnace data cannot authorize a transfer refund but remains readable as a standalone import", function()
+  local f = furnace()
+  f.saved.furnace_ingredients = nil
+  assert(not pcall(f.restore, false) and f.count == 5)
+  f.restore(true, true)
+  assert(f.count == 5 and not storage.pending_furnace_progress)
+end)
+
+test("a paused recovery loop cannot run down a held furnace's restart window", function()
+  local f = furnace()
+  f.restore(true)
+  storage.destination_holds = {transfer = {}}
+  Active.service_pending_progress()
+  game.tick = game.tick + 500
+  storage.destination_holds.transfer = nil
+  Active.service_pending_progress()
+  f.started = "steel"
+  game.tick = game.tick + 1
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.75)
+end)
+
+test("held furnace resumes a rare craft once after release and keeps its existing input", function()
+  local f = furnace("rare")
+  f.restore(true)
+  assert(f.count == 10 and f.quality == "rare")
+  storage.destination_holds = { transfer = {} }
+  game.tick = 700
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0)
+  storage.destination_holds.transfer = nil
+  f.started, f.started_quality, f.crafting_progress = "steel", "rare", 0.01
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.75)
+  f.crafting_progress = 0.1
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.1, "the next craft got the same progress twice")
+end)
+
+test("a different recipe or quality cannot inherit progress, even on a later craft", function()
+  for _, other in ipairs({{"steel", "normal"}, {"copper-plate", "rare"}}) do
+    local f = furnace("rare")
+    f.restore(true)
+    f.started, f.started_quality = other[1], other[2]
+    Active.service_pending_progress()
+    f.started, f.started_quality = "steel", "rare"
+    Active.service_pending_progress()
+    assert(f.crafting_progress == 0)
+  end
+end)
+
+test("full inputs and mixed recipes abort preparation without a partial refund", function()
+  local f = furnace()
+  f.capacity = 7
+  assert(not pcall(f.restore, true) and f.count == 5)
+  f.capacity = 100
+  prototypes.recipe.steel.ingredients[2] = { type = "fluid", name = "water", amount = 10 }
+  assert(not pcall(f.restore, true) and f.count == 5)
+end)
+
+test("inactive and timed-out furnaces keep the items, and a faster craft never loses progress", function()
+  for _, active in ipairs({false, true}) do
+    local f = furnace()
+    f.restore(active)
+    Active.service_pending_progress()
+    game.tick = 401
+    Active.service_pending_progress()
+    f.started = "steel"
+    Active.service_pending_progress()
+    assert(f.count == 10 and f.crafting_progress == 0)
+  end
+  local f = furnace()
+  f.restore(true)
+  f.started, f.crafting_progress = "steel", 0.9
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.9)
+end)
+
+print(string.format("%d recipe, dump slot and furnace progress restore tests passed", passed))

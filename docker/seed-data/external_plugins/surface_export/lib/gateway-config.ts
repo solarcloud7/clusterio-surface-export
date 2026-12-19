@@ -20,6 +20,16 @@ export class GatewayConfig {
 	) {}
 
 	private readonly applied = new Map<number, string[]>();
+	private stopped = false;
+
+	/**
+	 * The controller is shutting down. Its hosts are disconnected one after another, and each
+	 * disconnect changes the status of that host's instances, which would push the config to
+	 * instances whose own connection is already closing. Nothing is pushed from here on.
+	 */
+	stop() {
+		this.stopped = true;
+	}
 
 	recordAppliedPlanets(instanceId: number, planets: unknown): boolean {
 		const list = appliedPlanetList(planets);
@@ -40,16 +50,11 @@ export class GatewayConfig {
 	}
 
 	passengerCarry(): messages.PassengerCarry {
-		const config = this.controller.config as { get(key: string): unknown };
+		const config = this.controller.config;
 		return {
 			armor: config.get("surface_export.passenger_carry_armor") !== false,
 			inventory: config.get("surface_export.passenger_carry_inventory") === true,
 		};
-	}
-
-	discordInvite(): string {
-		const value = (this.controller.config as { get(key: string): unknown }).get("surface_export.discord_invite");
-		return typeof value === "string" ? value.trim() : "";
 	}
 
 	private targetAddress(instanceId: number): string {
@@ -127,11 +132,12 @@ export class GatewayConfig {
 			gateways: this.resolveGateways(sourceInstanceId),
 			activeGatewayNames: [...messages.ONE_GATE_NAMES],
 			passengerCarry: this.passengerCarry(),
-			discordInvite: this.discordInvite(),
 		};
 	}
 
 	private async pushGatewayConfigToInstance(sourceInstanceId: number): Promise<string | null> {
+		const interrupted = "controller shutdown interrupted the update";
+		if (this.stopped) return interrupted;
 		if (!this.context.isInstanceOnline(sourceInstanceId)) {
 			return null;
 		}
@@ -141,12 +147,14 @@ export class GatewayConfig {
 				new messages.PushGatewayConfigRequest(this.configFor(sourceInstanceId)),
 			)) as { success?: boolean; error?: string } | undefined;
 			if (!response?.success) {
+				if (this.stopped) return interrupted;
 				const reason = response?.error || "the instance rejected the gateway config";
 				this.logger.error(`Instance ${sourceInstanceId} did not apply the gateway config: ${reason}`);
 				return reason;
 			}
 			return null;
 		} catch (err: unknown) {
+			if (this.stopped) return interrupted;
 			const reason = getErrorMessage(err);
 			this.logger.error(`Failed to push gateway config to instance ${sourceInstanceId}: ${reason}`);
 			return reason;
@@ -155,8 +163,11 @@ export class GatewayConfig {
 
 	async pushGatewayConfigToAllSources(): Promise<Map<number, string | null>> {
 		const results = new Map<number, string | null>();
+		if (this.stopped) return results;
 		for (const inst of this.liveInstances()) {
-			results.set(inst.id, await this.pushGatewayConfigToInstance(inst.id));
+			const error = await this.pushGatewayConfigToInstance(inst.id);
+			if (this.stopped) break;
+			results.set(inst.id, error);
 		}
 		return results;
 	}

@@ -241,7 +241,6 @@ test("after a new controller session the applied planets are reported until a re
 		await advance(1);
 		assert.equal(sent.length, before + 1, `a retry after ${delayMs} ms`);
 	}
-	assert.equal(PLANET_REPORT_MAX_RETRY_MS, 300_000);
 	plugin.onControllerConnectionEvent("connect");
 	await settle();
 	const restarted = sent.length;

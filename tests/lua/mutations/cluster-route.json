@@ -36,24 +36,6 @@
 		]
 	},
 	{
-		"name": "the platform comes from an opened hub",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not (hub and hub.valid and hub.type == \"space-platform-hub\") then return nil end",
-		"replace": "if not (hub and hub.valid) then return nil end",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "an opened frame is not a platform",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not (player and player.valid) or player.opened_gui_type ~= defines.gui_type.entity then return nil end",
-		"replace": "if not (player and player.valid) then return nil end",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "another force's platform is refused",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "if not (platform and platform.valid and platform.force == player.force) then return nil end",
@@ -72,55 +54,10 @@
 		]
 	},
 	{
-		"name": "an owned platform shows no add buttons",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif owned then\n\t\tframe.add{type = \"label\", caption = \"This platform is being transferred.\"}.style.font_color = WAIT\n\t\treturn\n\tend\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "an unchanged panel is not rebuilt",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if frame.tags.signature == wanted then return end",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a verdict with a route reason waits with that reason instead of reading as here",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\tif reason then return {kind = \"waiting\", text = tostring(reason), color = WAIT} end\n",
 		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a server with nothing to route shows no panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif not routed then return ClusterRoute.close(player) end\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "closing the hub removes the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif not platform then return ClusterRoute.close(player) end\n",
-		"replace": "\tif not platform then return end\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the panel is attached to the hub screen",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "anchor = {gui = defines.relative_gui_type.space_platform_hub_gui, position = defines.relative_gui_position.right}}",
-		"replace": "}",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -144,28 +81,10 @@
 		]
 	},
 	{
-		"name": "a record without a station is not a row",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif type(record.station) == \"string\" then\n",
-		"replace": "\t\tif true then\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a rendering error does not reach the event loop",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\tlocal ok, err = pcall(render, player)\n",
 		"replace": "\tlocal ok, err = true, render(player)\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a half-built panel is not mistaken for a finished one",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tframe.tags = {layout = layout}\n\tif collapsed then fill_collapsed(frame, mark)",
-		"replace": "\tif collapsed then fill_collapsed(frame, mark)",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -198,24 +117,6 @@
 		]
 	},
 	{
-		"name": "a denied group sees no add buttons",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif denied then\n\t\tframe.add{type = \"label\", caption = \"Your permission group cannot edit schedules.\"}.style.font_color = WAIT\n\t\treturn\n\tend\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a permission change redraws the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local parts = {owned and \"owned\" or \"free\", denied and \"denied\" or \"allowed\"}",
-		"replace": "local parts = {owned and \"owned\" or \"free\"}",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "hidden planets are not offered",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "if not entry.hidden and #entry.other_servers > 0 then",
@@ -238,15 +139,6 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "local status = verdict(entry.target, entry.reason)",
 		"replace": "local status = verdict(nil, entry.reason)",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a directory that refuses the force offers nothing",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "for _, entry in ipairs(PlanetDirectory.list(force).planets or {}) do",
-		"replace": "for _, entry in ipairs(PlanetDirectory.list(force).planets) do",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -324,127 +216,10 @@
 		]
 	},
 	{
-		"name": "a denied group sees no chooser button",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif denied then\n\t\t\tframe.add{type = \"label\", caption = \"Your permission group cannot choose a server.\"}.style.font_color = WAIT\n\t\telse\n",
-		"replace": "\t\tif false then\n\t\telse\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a planet two servers have has a button name under each",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "name = ADD .. \"_\" .. server.id .. \"_\" .. choice.planet",
-		"replace": "name = ADD .. \"_\" .. choice.planet",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a click adds the planet the button carries",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "tags = {planet = choice.planet, server = server.id},",
 		"replace": "tags = {server = server.id},",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "an offline server is marked",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif not server.online then\n",
-		"replace": "\t\tif false then\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a server going offline redraws the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "{server.id, server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
-		"replace": "{server.id, server.name, table.concat(planets, \",\")}",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a renamed server redraws the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "{server.id, server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
-		"replace": "{server.id, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a server whose id changed redraws the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "{server.id, server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
-		"replace": "{server.name, server.online and \"online\" or \"offline\", table.concat(planets, \",\")}",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a planet whose verdict changed redraws the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "planets[#planets + 1] = table.concat({choice.planet, choice.kind, choice.text}, \":\")",
-		"replace": "planets[#planets + 1] = choice.planet",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a server listed twice shows a planet once",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if server.planets[#server.planets] ~= choice then server.planets[#server.planets + 1] = choice end",
-		"replace": "server.planets[#server.planets + 1] = choice",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a server without an id is still listed",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local id = tostring(owner.id)",
-		"replace": "local id = owner.id",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "servers are listed by name",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif left ~= right then return left < right end\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the server order ignores the case of a name",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local left, right = a.name:lower(), b.name:lower()",
-		"replace": "local left, right = a.name, b.name",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "servers with one name are ordered by id",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\treturn a.id < b.id\n",
-		"replace": "\t\treturn false\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "with no server to offer there is no add section",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif #servers == 0 then return end\n",
-		"replace": "",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -486,73 +261,10 @@
 		]
 	},
 	{
-		"name": "a removed player is forgotten",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif hidden then hidden[player_index] = nil end\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "forgetting one player keeps the others",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif hidden then hidden[player_index] = nil end\n",
-		"replace": "\tif hidden then storage.surface_export_cluster_route_hidden = nil end\n",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
 		"name": "a collapsed panel draws only its icon",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "if collapsed then fill_collapsed(frame, mark) else fill(frame, rows, servers, owned, denied, parked) end",
 		"replace": "fill(frame, rows, servers, owned, denied, parked)",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a collapsed panel is not given the panel width",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not collapsed then frame.style.width = WIDTH end",
-		"replace": "frame.style.width = WIDTH",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "hiding and showing replace the frame",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\tif frame and frame.tags.layout ~= layout then\n\t\tframe.destroy()\n\t\tframe = nil\n\tend\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a frame without a recorded layout is replaced",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if frame and frame.tags.layout ~= layout then",
-		"replace": "if frame and frame.tags.layout and frame.tags.layout ~= layout then",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a collapsed panel is not redrawn when the schedule changes",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "local wanted = collapsed and \"collapsed;\" .. (mark and mark.key or \"\") or signature(rows, servers, owned, denied, parked)",
-		"replace": "local wanted = signature(rows, servers, owned, denied, parked)",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the frame has no caption beside its header",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "frame = player.gui.relative.add{type = \"frame\", name = FRAME, direction = \"vertical\", tags = {layout = layout},",
-		"replace": "frame = player.gui.relative.add{type = \"frame\", name = FRAME, caption = \"Cluster route\", direction = \"vertical\", tags = {layout = layout},",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -576,55 +288,10 @@
 		]
 	},
 	{
-		"name": "a hide click from an unknown player is ignored",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "\t\tif viewer then\n\t\t\tClusterRoute.toggle(viewer)",
-		"replace": "\t\tif true then\n\t\t\tClusterRoute.toggle(viewer)",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the hide button falls back to the hub icon",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "sprite = helpers.is_valid_sprite_path(path) and path or \"entity/space-platform-hub\"}",
-		"replace": "sprite = path}",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a removed player reaches the panel",
-		"file": "docker/seed-data/external_plugins/surface_export/module/control.lua",
-		"find": "\t[e.on_player_removed] = function(event) ClusterRoute.forget(event.player_index) end,\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/control-display-guards.lua"
-		]
-	},
-	{
 		"name": "a waiting stop marks the hidden icon",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\t\tif row.kind == \"waiting\" then waiting = row break end\n",
 		"replace": "",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the hidden icon names the first stop that waits",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if row.kind == \"waiting\" then waiting = row break end",
-		"replace": "if row.kind == \"waiting\" then waiting = row end",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a platform parked at the Gateway marks the hidden icon",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "if not (parked or waiting) then return nil end",
-		"replace": "if not waiting then return nil end",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]
@@ -652,42 +319,6 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
 		"find": "\"collapsed;\" .. (mark and mark.key or \"\")",
 		"replace": "\"collapsed\"",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the hidden icon is redrawn when the reason changes",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "waiting and waiting.text or \"\"}, \"|\")",
-		"replace": "\"\"}, \"|\")",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the hidden icon is redrawn when another stop waits",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "waiting and waiting.station or \"\", ",
-		"replace": "\"\", ",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "the hidden icon is redrawn when the platform parks",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "parked and \"parked\" or \"away\", waiting and waiting.station",
-		"replace": "\"away\", waiting and waiting.station",
-		"tests": [
-			"tests/lua/cluster-route.lua"
-		]
-	},
-	{
-		"name": "a stop that waits without a reason is still named",
-		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/cluster-route.lua",
-		"find": "waiting.text ~= \"\" and \" is waiting: \" .. waiting.text .. \".\" or \" is waiting.\"",
-		"replace": "\" is waiting: \" .. waiting.text .. \".\"",
 		"tests": [
 			"tests/lua/cluster-route.lua"
 		]

@@ -105,7 +105,7 @@ end
 
 function AsyncProcessor.process_tick(recovery_only)
 	if not recovery_only then
-		ActiveStateRestoration.service_pending_mining_progress()
+		ActiveStateRestoration.service_pending_progress()
 		LatchRearm.process_tick()
 		GatewayConfigStaging.prune()
 	end

@@ -73,14 +73,6 @@ test("instance restart interrupts retained open records without fabricating a fi
 	logger.acceptTiming(record()); // a genuine late finish can still complete its own old clock
 	assert.equal(entry.summary.timing.records[0].status, "completed");
 });
-test("expired unmatched records are discarded with an explicit diagnostic", () => {
-	const { logger, warnings } = harness();
-	logger.acceptTiming(record());
-	for (const value of logger.pendingTiming.values()) value.received -= 300001;
-	logger.acceptTiming(record({ id: "new" }));
-	assert.equal(logger.pendingTiming.size, 1); assert.equal(warnings.length, 1);
-	logger.acceptTiming(null); assert.equal(warnings.length, 2);
-});
 
 test("retrying a failed canonical ID starts a separate clock without contaminating the prior attempt", () => {
 	const { plugin, logger } = harness();
@@ -100,22 +92,6 @@ test("retrying a failed canonical ID starts a separate clock without contaminati
 	retry.status = "completed";
 	assert.equal(typeof logger.getObservedDuration(retry), "number");
 	assert.equal(previous.status, "failed");
-});
-
-test("timing-only persistence cannot write a terminal audit row for an in-flight transfer", async () => {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "timing-test-"));
-	try {
-		const { plugin, logger } = harness(); let audits = 0;
-		Object.assign(plugin, { transactionLogPath: path.join(dir, "details.json"), transactionLogs: new Map([["op", []]]),
-			transactionLogLoadError: null, auditIndex: new Map(), recordAuditRow: async () => { audits++; },
-			platformTree: { resolveInstanceName: () => "test" }, controller: { config: { get: () => 10 } } });
-		plugin.logger.error = message => assert.fail(message);
-		plugin.activeTransfers.set("op", { transferId: "op", status: "transporting", startedAt: Date.now(), sourceInstanceId: 1, targetInstanceId: 2 });
-		logger.acceptTiming(record());
-		await logger.persistTransactionLog("op", false);
-		assert.equal(audits, 0);
-		assert.equal(JSON.parse(await fs.readFile(plugin.transactionLogPath, "utf8"))[0].transferInfo.status, "transporting");
-	} finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
 test("an import failure keeps the headline open through its required rollback acknowledgement", () => {

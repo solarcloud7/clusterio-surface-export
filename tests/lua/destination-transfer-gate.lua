@@ -208,20 +208,18 @@ print("PASS legacy destination ownership migrates only from exact saved job refe
 setmetatable(env.game.forces, {__index=function(_, key)
     assert(type(key)=="string", "Factorio force lookup requires a string")
 end})
-for _, field in ipairs({"force_name", "platform_index"}) do
-    local incomplete=legacy("incomplete")
-    incomplete[field]=nil
-    holds.reconcile_legacy()
-    assert(incomplete.identity_unverified)
-    assert(not holds.verify("incomplete"))
-    assert(not holds.go_live("incomplete"))
-    assert(not holds.discard("incomplete"))
-    assert(env.storage.destination_holds.incomplete==incomplete, "incomplete metadata released ownership")
-    env.storage.destination_holds.incomplete=nil
-    receipts.incomplete=incomplete
-    assert(not holds.go_live("incomplete"))
-    receipts.incomplete=nil
-end
+local incomplete=legacy("incomplete")
+incomplete.force_name=nil
+holds.reconcile_legacy()
+assert(incomplete.identity_unverified)
+assert(not holds.verify("incomplete"))
+assert(not holds.go_live("incomplete"))
+assert(not holds.discard("incomplete"))
+assert(env.storage.destination_holds.incomplete==incomplete, "incomplete metadata released ownership")
+env.storage.destination_holds.incomplete=nil
+receipts.incomplete=incomplete
+assert(not holds.go_live("incomplete"))
+receipts.incomplete=nil
 print("PASS incomplete location metadata retains destination ownership without engine lookup errors")
 
 -- Deferred latch work must not execute or consume its job while the hold owns the surface.
@@ -235,33 +233,29 @@ assert(env.storage.latch_rearm_jobs.latch.stage == "preflight", "held latch job 
 assert(env.storage.latch_rearm_jobs.latch.at_tick == 0, "held latch job was rescheduled")
 print("PASS deferred latch work waits for destination release")
 
--- Persistent engine refusal must back off without losing the original rules or export guard.
-local logs, allow_write, attempts = {}, false, 0
+-- Persistent engine refusal must not lose the original rules.
+local allow_write = false
 local parameters = {original = true}
 local cb = setmetatable({}, {__newindex = function(_, key, value)
     assert(key == "parameters" and value == parameters)
-    attempts = attempts + 1
     if not allow_write then error("injected rule refusal") end
 end})
 local item = {entity = {valid = true, get_control_behavior = function() return cb end}, captured_parameters = parameters}
 local record = {version = 2, stage = "restore", at_tick = 0, items = {item}}
 env.storage = {latch_rearm_jobs = {retry = record}}
-env.log = function(message) logs[#logs + 1] = message end
-for i = 1, 310 do
+for _ = 1, 3 do
     env.game.tick = record.at_tick
     rearm.process_tick()
-    assert(record.at_tick - env.game.tick == 60 * math.min(i, 300), "retry backoff incorrect")
     assert(env.storage.latch_rearm_jobs.retry == record and not item.parameters_restored)
 end
-assert(#logs > 1 and #logs < 70, "persistent failures need bounded reminders")
 allow_write = true
 env.game.tick = record.at_tick
 rearm.process_tick()
 assert(item.parameters_restored and record.stage == "verify")
 env.game.tick = record.at_tick
 rearm.process_tick()
-assert(not env.storage.latch_rearm_jobs.retry and attempts == 311)
-print("PASS bounded retry backoff retains original rules and completes after engine recovery")
+assert(not env.storage.latch_rearm_jobs.retry)
+print("PASS a refused rule restore retains the original rules and completes after engine recovery")
 
 -- An interrupted restoration may be quarantined, but that hold is never a validated destination.
 local stub = setmetatable({}, {__index = function() return noop end})

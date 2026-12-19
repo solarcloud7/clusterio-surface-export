@@ -6,7 +6,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
-const { LineageRegistry, LINEAGE_REGISTRY_FILENAME, isLineage, lineageCommitPlan, transferCommitDecision } = require("../dist/node/lib/lineage-registry");
+const { LineageRegistry, LINEAGE_REGISTRY_FILENAME, lineageCommitPlan, transferCommitDecision } = require("../dist/node/lib/lineage-registry");
 let failWrites = false;
 let writes = 0;
 setOutputFileWriterForTest(async (file, data) => {
@@ -26,13 +26,6 @@ async function tempFile(t) {
 	t.after(() => fs.rm(dir, { recursive: true, force: true }));
 	return path.join(dir, LINEAGE_REGISTRY_FILENAME);
 }
-
-test("a lineage is only the prefixed travelling identity, never a per-copy uid", () => {
-	assert.equal(isLineage(L), true);
-	for (const value of ["boot-a:15", "lineage:boot-a:0", "lineage::15", "lineage:a:b:15", "lineage:boot a:15", null, 15]) {
-		assert.equal(isLineage(value), false, String(value));
-	}
-});
 
 test("the transfer compare-and-set writes only from the recorded holder and generation", () => {
 	assert.equal(transferCommitDecision(undefined, commit()), "write", "an unclaimed generation-zero lineage may transfer");

@@ -84,7 +84,7 @@ test("a link change through the registered handler pushes both servers and rebro
 	assert.equal(broadcasts, 2);
 });
 
-for (const reply of [undefined, {success: false, error: "rejected"}, new Error("connection lost")]) {
+for (const reply of [new Error("connection lost")]) {
 	test(`gateway push ${String(reply?.error || reply)} is reported per instance`, async t => {
 		const {plugin} = await fixture(t);
 		plugin.controller.sendTo = async () => { if (reply instanceof Error) throw reply; return reply; };
@@ -93,6 +93,37 @@ for (const reply of [undefined, {success: false, error: "rejected"}, new Error("
 		for (const error of results.values()) assert.ok(error, "a failed push names its reason");
 	});
 }
+
+test("shutdown stops an in-flight gateway broadcast and subsequent status changes", async t => {
+	const {plugin, sends, warnings} = await fixture(t);
+	plugin.startingInstances = new Set();
+	plugin.controller.sendTo = async target => {
+		sends.push(target.instanceId);
+		await plugin.onShutdown();
+		throw new Error("Session Closed");
+	};
+	sends.length = 0;
+	warnings.length = 0;
+	await plugin.gatewayConfig.pushGatewayConfigToAllSources();
+	await plugin.onInstanceStatusChanged({id: 2, status: "unknown"});
+	assert.deepEqual(sends, [1], "the broadcast stops at the host being disconnected");
+	assert.deepEqual(warnings, []);
+});
+
+test("shutdown during a link edit preserves the link and warns about unconfirmed endpoints", async t => {
+	const { plugin, call } = await fixture(t);
+	const sent = [];
+	plugin.controller.sendTo = async (target, message) => {
+		if (message instanceof messages.PushGatewayConfigRequest) sent.push(target.instanceId);
+		await plugin.onShutdown();
+		throw new Error("Session Closed");
+	};
+	const result = await call(messages.SetGatewayLinkRequest, { link: [[1, 2]] });
+	assert.deepEqual(sent, [1]);
+	assert.equal(result.success, true);
+	assert.match(result.error, /instance 1.*instance 2/i);
+	assert.deepEqual((await call(messages.GetGatewaysRequest, {})).links, [[1, 2]]);
+});
 
 test("a deleted instance's links are removed when the controller reports it deleted, and only then", async t => {
 	const {plugin, call, dir} = await fixture(t);

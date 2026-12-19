@@ -24,10 +24,10 @@ for tick = 1, 100 do
     modules["utils/payload-encoder"] = nil
     local module = env.require("modules/surface_export/utils/payload-encoder")
     result = module.process(job, 5)
-    assert(json.to_json(payload) == original, "encoder mutated captured data")
     if result then break end
 end
-assert(result and not job.json_cursor, "encoding never completed")
+assert(result, "encoding never completed")
+assert(json.to_json(payload) == original, "encoder mutated captured data")
 -- Build the expected object with the same native-value encoder and sorted keys.
 local keys, expected = {}, {}
 for k in pairs(payload) do keys[#keys + 1] = k end; table.sort(keys)

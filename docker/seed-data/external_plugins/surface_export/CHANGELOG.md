@@ -4,6 +4,52 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- A furnace keeps its full input buffer, even when it holds more than a single
+  item stack. A furnace transferred mid-craft gets its consumed items back. A running furnace
+  resumes its saved progress when it starts the same recipe at the same quality
+  within 300 ticks of release. A stopped furnace keeps the items. If the input
+  cannot accept them, the recipe uses fluids, or the servers disagree on the ingredients,
+  the transfer fails before source deletion. Update both servers before transferring a
+  furnace mid-craft. Only exports with these crafts require payload schema `2.1.0`.
+  Re-export older mid-craft platforms before transferring them. Standalone imports
+  can still read older exports and skip refunds when the ingredients are unknown.
+
+- The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`
+  controller setting is removed. A desired-state file that still sets it is refused by `reconcile.mjs`.
+- `surface_export.max_inflight_transfers_per_instance` defaults to 2 on a new cluster. A cluster that
+  already stores a value keeps it.
+- The passenger settings are titled "Transfer player armor" and "Transfer player inventory", and every
+  instance setting has a title; the diagnostic ones start with "Diagnostics:".
+- A transfer started from the dashboard no longer leaves a second entry behind that stays "preparing"
+  forever. The Gateways tab drew that entry as a ship waiting at the source server, and the transfer
+  list showed it beside the finished transfer. An entry left by an earlier version is removed from the
+  list the first time the controller starts with this version, as long as the finished transfer is
+  still among those whose details are kept (`surface_export.transaction_log_detail_entries`, 100 by
+  default). Once retired, a stale checkpoint can no longer reserve either server on restart.
+- Unsaved cluster and instance settings survive a switch to another dashboard tab. If the
+  selected instance goes offline or disappears from the list, its edits stay with that instance.
+- Stopping the controller no longer logs "Failed to push gateway config" and "Gateway status refresh
+  ... failed: Session Closed" for an instance whose host is being disconnected. Instances get their
+  gateway config when the controller is back, as before.
+- The Settings tab shows each setting as its name and its value. What a setting does and when a change
+  takes effect is in the mark beside its name, and what the two platform source of truth modes do is
+  under "What each mode does".
+- The Settings tab edits each instance's batch and diagnostic settings under "Instance settings": pick
+  the instance, change the values, save. A change applies when that instance next starts, as before.
+  The tab refuses a number the instance would refuse at startup. "Planets on this server" is shown
+  there as planet icons but edited on the instance's own configuration page.
+- The Surface Export page reopens on the tab this browser had open last, instead of always on Gateways.
+- The `surface_export.max_concurrent_jobs` instance setting ("Jobs advanced per tick") is removed. An instance
+  advances one import or export job per tick, which was the default. An instance that stored a higher
+  value goes back to one per tick at its next start; the stored value is ignored. A desired-state file
+  that still sets it is refused by `reconcile.mjs`.
+- The `surface_export.max_export_cache_size` instance setting ("Exports kept in the save") is removed. Every
+  instance keeps 10 completed exports in its save, which was the default. A save that stored another
+  number goes back to 10 at the instance's next start. An export belonging to a transfer still in flight
+  is never discarded, as before. A desired-state file that still sets it is refused by `reconcile.mjs`.
+
 ## 0.13.0-beta.3
 
 - Items in a machine's dump slots no longer fail a transfer. A machine whose recipe is set by a circuit

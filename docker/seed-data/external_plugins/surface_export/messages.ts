@@ -1301,7 +1301,6 @@ export interface GatewayConfigPayload {
 	gateways: ResolvedGateway[];
 	activeGatewayNames?: string[];
 	passengerCarry?: PassengerCarry;
-	discordInvite?: string;
 }
 
 export class GetGatewayConfigRequest {
@@ -1329,7 +1328,7 @@ export class GetGatewayConfigRequest {
 	toJSON() { return { instanceId: this.instanceId, planets: this.planets }; }
 
 	static Response = {
-		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } }, required: ["gateways"] } as JsonSchema,
+		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA }, required: ["gateways"] } as JsonSchema,
 		fromJSON(json: unknown) {
 			return json as GatewayConfigPayload;
 		},
@@ -1478,7 +1477,13 @@ export class PushGatewayConfigRequest {
 	static dst = "instance" as const;
 	static jsonSchema: JsonSchema = {
 		type: "object",
-		properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } },
+		properties: {
+			gateways: RESOLVED_GATEWAYS_SCHEMA,
+			activeGatewayNames: { type: "array", items: { type: "string" } },
+			passengerCarry: PASSENGER_CARRY_SCHEMA,
+			// Accept and ignore this retired field during a rolling controller upgrade.
+			discordInvite: { type: "string" },
+		},
 		required: ["gateways"],
 		additionalProperties: false,
 	};
@@ -1486,19 +1491,17 @@ export class PushGatewayConfigRequest {
 	gateways: ResolvedGateway[];
 	activeGatewayNames?: string[];
 	passengerCarry?: PassengerCarry;
-	discordInvite?: string;
 
 	constructor(json: GatewayConfigPayload) {
 		this.gateways = json.gateways;
 		this.activeGatewayNames = json.activeGatewayNames;
 		this.passengerCarry = json.passengerCarry;
-		this.discordInvite = json.discordInvite;
 	}
 
 	static fromJSON(json: GatewayConfigPayload) {
 		return new PushGatewayConfigRequest(json);
 	}
-	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, passengerCarry: this.passengerCarry, discordInvite: this.discordInvite }; }
+	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, passengerCarry: this.passengerCarry }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
@@ -1981,7 +1984,14 @@ export interface StoredExport {
 export interface PersistedTransactionLog {
 	transferId: string;
 	transferInfo: { [K in keyof ActiveTransfer]?: ActiveTransfer[K] | null } & { status: string; sourceRestored?: boolean };
-	summary: Record<string, unknown>;
+	summary: Record<string, unknown> & {
+		validation?: ValidationResult | null;
+		sourceVerification?: ActiveTransfer["sourceVerification"] | null;
+		export?: ExportMetrics | null;
+		import?: ImportMetrics | null;
+		payload?: PayloadMetrics | null;
+		timing?: OperationTiming | null;
+	};
 	events: TransactionLogEntryModel[];
 	savedAt: number;
 }
@@ -2014,6 +2024,8 @@ export interface PendingTransferIntent {
 	lineage?: string | null;
 	lineageGeneration?: number | null;
 	rollbackPending?: boolean;
+	rollbackValidation?: Pick<ValidationResult, "itemCountMatch" | "fluidCountMatch" | "failedStage" | "mismatchDetails"
+		| "cleanup_failed" | "cleanup_error" | "destinationPreserved">;
 }
 
 export interface IControllerPlugin {
@@ -2034,16 +2046,7 @@ export interface IControllerPlugin {
 	autoPauseRefusal(instanceId: number, role: "source" | "destination"): Promise<string | null>;
 	clusterPauseRefusal?(instanceIds: number[]): string | null;
 	clusterPauseHoldsChanged?(): void;
-	controller: {
-		wsServer: { controlConnections: Map<number, unknown> };
-		sendTo: (target: { instanceId: number }, message: unknown) => Promise<any>;
-		config?: { get(field: string): unknown };
-		instances: {
-			get(id: number): InstanceRecordLike | undefined;
-			values(): IterableIterator<InstanceRecordLike>;
-		};
-		hosts: Map<number, { id: number; name: string; connected: boolean; isDeleted: boolean }>;
-	};
+	controller: Pick<import("@clusterio/controller").Controller, "wsServer" | "sendTo" | "config" | "instances" | "hosts">;
 	logger: {
 		info(msg: string): void;
 		warn(msg: string): void;
@@ -2071,6 +2074,7 @@ export interface IControllerPlugin {
 	auditIndex: Map<string, AuditRow>;
 	auditRevisions: Map<string, number>;
 	recordAuditRow(row: AuditRow): Promise<void>;
+	retireQueueAuditRow(queueId: string, canonicalId: string): Promise<void>;
 	recordTransferStarted(transfer: ActiveTransfer): Promise<void>;
 	transactionLogLoadError: string | null;
 	lastTreeForceName: string;
@@ -2088,7 +2092,8 @@ export interface IControllerPlugin {
 		buildTransferInfo(transfer: ActiveTransfer): Record<string, unknown>;
 		buildDetailedTransferSummary(transferId: string, transfer: ActiveTransfer, lastEventAt: number | null): Record<string, unknown>;
 		getLastEventTimestamp(transferId: string): number | null;
-		persistTransactionLog(transferId: string): Promise<void>;
+		/** `profile` false writes the detail store only: no audit row and no timing span. */
+		persistTransactionLog(transferId: string, profile?: boolean): Promise<void>;
 		archiveRecycledTransferId(transferId: string, startedAt: number | null | undefined): Promise<void>;
 		startPhase(transferId: string, phaseName: string): void;
 		endPhase(transferId: string, phaseName: string): number;

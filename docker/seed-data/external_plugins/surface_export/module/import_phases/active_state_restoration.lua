@@ -1,5 +1,6 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Deserializer = require("modules/surface_export/core/deserializer")
+local FurnaceProgress = require("modules/surface_export/import_phases/furnace_progress")
 
 local ActiveStateRestoration = {}
 
@@ -123,7 +124,12 @@ function ActiveStateRestoration.service_pending_mining_progress()
     storage.pending_mining_progress = (#keep > 0) and keep or nil
 end
 
-function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states)
+function ActiveStateRestoration.service_pending_progress()
+    ActiveStateRestoration.service_pending_mining_progress()
+    FurnaceProgress.process_tick()
+end
+
+function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states, transfer_id)
     log("[Import] Restoring original active states (final step)...")
     frozen_states = frozen_states or {}
     
@@ -197,6 +203,9 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         local sd = entity_data.specific_data
         if sd and sd.mining_progress and entity.type == "mining-drill" then
             ActiveStateRestoration.queue_mining_progress(entity, sd)
+        end
+        if entity.type == "furnace" and sd and sd.recipe and (sd.crafting_progress or 0) > 0 then
+            FurnaceProgress.restore(entity, sd, was_active, transfer_id)
         end
         
         ::continue::

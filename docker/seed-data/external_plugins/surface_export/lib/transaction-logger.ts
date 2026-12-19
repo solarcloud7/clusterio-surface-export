@@ -639,16 +639,6 @@ export class TransactionLogger {
 
 			if (!events || !transfer) return;
 
-			if (this.plugin.transactionLogLoadError) {
-				this.plugin.logger.error(
-					`Refusing to write ${this.plugin.transactionLogPath}: the startup load failed `
-					+ `(${this.plugin.transactionLogLoadError}) and the file is being preserved as-is. `
-					+ "Transfers are still recorded in the audit ledger, so no transfer is being lost — "
-					+ "only its detail. Repair or move the file aside and restart the controller.",
-				);
-				return;
-			}
-
 			this.finishObservation(transfer);
 			if (profile && this.clocks.has(transferId)) persistence = this.clock(transferId).start("Audit persistence", "inclusive");
 			const transferInfo = this.buildTransferInfo(transfer);
@@ -683,8 +673,20 @@ export class TransactionLogger {
 				}));
 			}
 
+			if (this.plugin.transactionLogLoadError) {
+				this.plugin.logger.error(
+					`Refusing to write ${this.plugin.transactionLogPath}: the startup load failed `
+					+ `(${this.plugin.transactionLogLoadError}) and the file is being preserved as-is. `
+					+ "Transfers are still recorded in the audit ledger, so no transfer is being lost — "
+					+ "only its detail. Repair or move the file aside and restart the controller.",
+				);
+				return;
+			}
+
+			// The audit append can yield to a newer checkpoint. Serialize the current
+			// window when this write runs, so an older snapshot cannot undo it.
 			await enqueueWrite(this.plugin.transactionLogPath,
-				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(retained, null, 2)));
+				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
 		} catch (err: unknown) {
 			failed = true;
 			this.plugin.logger.error(`Failed to persist transaction log: ${getErrorMessage(err)}`);

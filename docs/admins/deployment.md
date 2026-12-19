@@ -221,23 +221,3 @@ an older plugin that predates those fields ignores them but does not remove them
 Never reset saves or volumes to roll back. Fresh-install acceptance does not
 establish compatibility with every historical save or code rollback, so rehearse
 the rollback on a copy first.
-
-## Discord bridge
-
-The Discord invite printed to joining players is the controller setting
-`surface_export.discord_invite` (see [configuration](configuration.md)). Relaying
-chat to Discord used the separate `@hornwitser/discord_bridge` Clusterio plugin,
-which is not part of this repository. Its last release, 0.2.5, is not a Clusterio
-2.0 plugin: a 2.0 controller throws at startup while it is registered, and a 2.0
-controller without it refuses `config set discord_bridge.channel_id`, so a
-desired-state file for a 2.0 cluster must not carry that field. On a
-2.0.0-alpha.27 controller, install and register it like any other plugin, set
-`discord_bridge.channel_id`, and set the bot token with
-
-```text
-node tools/clusterio/set-discord-token.mjs --cluster vm
-```
-
-which reads `DISCORD_BOT_TOKEN` from the ignored repository `.env` and prints only
-the token length. Creating the bot and inviting it to the server is done in Discord;
-the tool does not check that Discord accepts the token.

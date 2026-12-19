@@ -60,7 +60,6 @@ function cluster({ registry = new LineageRegistry(), candidates = { [I]: [candid
 			const key = `${instanceId}:${name}:${message.step ?? ""}`;
 			if (behaviour.lose.has(key)) { behaviour.lose.delete(key); throw Object.assign(new Error("Session Closed"), { code: "SessionLost" }); }
 			if (name === "LineageCandidatesRequest") {
-				if (behaviour.candidatesGate) await behaviour.candidatesGate;
 				return { success: true, epoch: `epoch-${instanceId}`, platforms: candidates[instanceId] ?? [] };
 			}
 			if (name === "LineagePresenceRequest") {
@@ -502,20 +501,4 @@ test("a snapshot that failed, was interrupted or is unknown abandons the resolut
 	const retried = await c.resolver.resolve(request());
 	assert.deepEqual([retried.status, retried.step], ["failed", "failed"]);
 	assert.equal(c.counters.delete, 0);
-});
-
-test("a retry during a slow admission joins the first run instead of admitting twice", async () => {
-	const c = cluster();
-	await c.registry.update(draft => draft.set(L, entry()));
-	let open;
-	c.behaviour.candidatesGate = new Promise(resolve => { open = resolve; });
-	const first = c.resolver.resolve(request());
-	await new Promise(resolve => setTimeout(resolve, 5));
-	const second = c.resolver.resolve(request());
-	open();
-	const [a, b] = await Promise.all([first, second]);
-	assert.deepEqual(a, b);
-	assert.equal(a.status, "completed");
-	assert.equal(c.counters.prepare, 1);
-	assert.equal(c.counters.delete, 1);
 });

@@ -909,7 +909,13 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
           local ok, err
           if item.slot and item.slot <= #inventory then
             ok, err = pcall(function()
-              inventory[item.slot].set_stack(stack_params)
+              -- A furnace can buffer more than one ordinary stack in its single input slot.
+              -- set_stack clips the buffer to the item stack size before cargo validation.
+              if entity.type == "furnace" and inv_index == defines.inventory.crafter_input and #inventory == 1 then
+                inventory.insert(stack_params)
+              else
+                inventory[item.slot].set_stack(stack_params)
+              end
             end)
             if entity.name == "beacon" then
               local slot = inventory[item.slot]

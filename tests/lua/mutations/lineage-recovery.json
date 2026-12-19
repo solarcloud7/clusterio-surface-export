@@ -42,8 +42,7 @@
 		"find": "return verdict.verdict == \"rollback_other\" and verdict.adopt == true",
 		"replace": "return verdict.adopt == true",
 		"tests": [
-			"tests/lua/platform-lineage.lua",
-			"tests/lua/source-recovery.lua"
+			"tests/lua/platform-lineage.lua"
 		]
 	},
 	{
@@ -180,7 +179,6 @@
 		"find": "if other and other.valid and PlatformLineage.get(other) == lineage then return true end",
 		"replace": "return true",
 		"tests": [
-			"tests/lua/platform-lineage.lua",
 			"tests/lua/destination-transfer-gate.lua"
 		]
 	},

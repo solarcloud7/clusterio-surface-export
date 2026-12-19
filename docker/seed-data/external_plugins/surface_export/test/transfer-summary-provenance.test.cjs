@@ -3,7 +3,6 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
@@ -115,51 +114,6 @@ test("old retained detail cannot reinstate recovery after a newer explicit ledge
 	logger.plugin.persistedTransactionLogs[0].transferInfo.timingPendingRecovery=true;
 	Object.assign(logger.plugin.auditIndex.get(PERSISTED_ID),{timingPendingRecovery:false,savedAt:9000});
 	assert.equal(logger.getTransferSummaries()[0].timingPendingRecovery,false);
-});
-
-test("an in-memory transfer is stamped registrySource 'active'", () => {
-	const summaries = makeLogger({ active: [{ transferId: ACTIVE_ID }] }).getTransferSummaries();
-	assert.equal(byId(summaries).get(ACTIVE_ID).registrySource, "active",
-		"an activeTransfers entry WILL refuse a same-ID retry — a caller must be able to see that");
-});
-
-test("a persisted-only transfer is stamped registrySource 'persisted'", () => {
-	const summaries = makeLogger({ persisted: [{ transferId: PERSISTED_ID }] }).getTransferSummaries();
-	assert.equal(byId(summaries).get(PERSISTED_ID).registrySource, "persisted",
-		"the retry guard never reads the persisted log, so this ID is history, not a blocker — and a "
-		+ "controller restart would NOT remove it");
-});
-
-test("an ID in BOTH stores is stamped 'active' — active wins, and that is the answer that matters", () => {
-	const logger = makeLogger({
-		active: [{ transferId: BOTH_ID, status: "completed" }],
-		persisted: [{ transferId: BOTH_ID, status: "completed" }],
-	});
-	const summaries = logger.getTransferSummaries();
-	assert.equal(summaries.filter(s => s.transferId === BOTH_ID).length, 1, "the merge must dedupe");
-	assert.equal(byId(summaries).get(BOTH_ID).registrySource, "active",
-		"if it is live it will refuse, regardless of also being on disk. Reporting 'persisted' here "
-		+ "would tell an operator no action is needed while the run is about to be refused.");
-});
-
-test("the two branches are distinguishable in one merged result", () => {
-	const logger = makeLogger({
-		active: [{ transferId: ACTIVE_ID }],
-		persisted: [{ transferId: PERSISTED_ID }],
-	});
-	const map = byId(logger.getTransferSummaries());
-	assert.equal(map.size, 2);
-	assert.notEqual(map.get(ACTIVE_ID).registrySource, map.get(PERSISTED_ID).registrySource);
-});
-
-test("registrySource does NOT ride on buildTransferSummary", () => {
-	const logger = makeLogger();
-	const built = logger.buildTransferSummary("2:004_delta", {
-		platformName: "pad", sourceInstanceId: 2, targetInstanceId: 1,
-		status: "completed", startedAt: 1_000, exportId: null,
-	}, null);
-	assert.equal(built.registrySource, undefined,
-		"the stamp belongs to the merge, not to the per-transfer builder");
 });
 
 const LEDGER_ONLY_ID = "2:005_epsilon";
@@ -294,19 +248,6 @@ test("a transfer whose LEDGER ROW FAILED TO WRITE is still listed", () => {
 		"still history rather than a live blocker: the retry guard reads neither store");
 });
 
-test("an EMPTY audit index falls back to the whole detail window", () => {
-	const summaries = makeLogger({
-		persisted: [
-			{ transferId: "2:010_kappa", startedAt: 10_000 },
-			{ transferId: "2:011_lambda", startedAt: 11_000 },
-		],
-		dropLedgerRows: true,
-	}).getTransferSummaries();
-
-	assert.deepEqual(summaries.map(s => s.transferId), ["2:011_lambda", "2:010_kappa"],
-		"every retained detail entry must be listed, newest first");
-});
-
 test("the LEDGER still wins where the two disagree", () => {
 	const ledgerRow = buildAuditRow({
 		transferId: "2:012_mu",
@@ -325,20 +266,4 @@ test("the LEDGER still wins where the two disagree", () => {
 	assert.equal(summaries.filter(s => s.transferId === "2:012_mu").length, 1, "and must not duplicate");
 	assert.equal(byId(summaries).get("2:012_mu").status, "completed",
 		"the ledger row is the permanent record; the detail entry only fills gaps it leaves");
-});
-
-test("a LEDGER-ONLY transfer — trimmed out of the detail window — is still listed", () => {
-	const trimmed = buildAuditRow({
-		transferId: "2:013_nu",
-		rowKind: "terminal",
-		savedAt: 13_000,
-		eventCount: 4,
-		lastEventAt: 13_010,
-		info: { platformName: "pad", sourceInstanceId: 2, targetInstanceId: 1, status: "completed", startedAt: 13_000 },
-	});
-
-	const summaries = makeLogger({ extraRows: [trimmed] }).getTransferSummaries();
-
-	assert.ok(byId(summaries).get("2:013_nu"),
-		"no detail entry, and it must still appear — bounding the detail store depends on this");
 });

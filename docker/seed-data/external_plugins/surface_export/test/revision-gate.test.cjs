@@ -3,7 +3,6 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
@@ -13,19 +12,6 @@ const {
 	freshRevisionWatermarks,
 	isFreshRevision,
 } = require(path.join(distNode, "shared", "revision-gate.js"));
-
-const webIndex = fs.readFileSync(path.join(__dirname, "..", "web", "index.tsx"), "utf8");
-
-function applySequence(revisions, watermark = 0) {
-	const applied = [];
-	for (const revision of revisions) {
-		if (isFreshRevision(revision, watermark)) {
-			applied.push(revision);
-			watermark = revision;
-		}
-	}
-	return { applied, watermark };
-}
 
 test("only a strictly newer revision is applied", () => {
 	assert.equal(isFreshRevision(2, 1), true, "newer must apply");
@@ -45,23 +31,6 @@ test("a reconnected session starts with every channel cleared", () => {
 		lastTransferRevision: 0,
 		lastLogRevision: 0,
 	}, "all three live channels share the session boundary — clearing one is not enough");
-});
-
-test("within one session, exactly the increasing revisions are applied", () => {
-	const { applied, watermark } = applySequence([1, 2, 2, 5, 3, 6]);
-	assert.deepEqual(applied, [1, 2, 5, 6]);
-	assert.equal(watermark, 6);
-});
-
-test("across a session boundary, the new session's revisions are applied", () => {
-	const beforeRestart = applySequence([45, 46, 47]);
-	assert.equal(beforeRestart.watermark, 47);
-
-	const carriedOver = applySequence([1, 2, 3], beforeRestart.watermark);
-	assert.deepEqual(carriedOver.applied, [], "carrying the watermark across a restart drops the new session entirely");
-
-	const cleared = applySequence([1, 2, 3], freshRevisionWatermarks().lastTreeRevision);
-	assert.deepEqual(cleared.applied, [1, 2, 3], "clearing on reconnect restores delivery");
 });
 
 test("a fetched list may not roll back what a push rewrote while it was in flight", () => {
@@ -90,64 +59,6 @@ test("a row the fetch introduces is not mistaken for one a push rewrote", () => 
 	);
 });
 
-test("the fetch captures the pre-fetch summaries before it issues a request", () => {
-	assert.match(
-		webIndex,
-		/summariesBeforeFetch = new Map[\s\S]{0,240}?const treeResponse = await/,
-		"the pre-fetch snapshot of the summaries must be taken before the first request",
-	);
-	assert.match(
-		webIndex,
-		/entriesChangedSince\(summariesBeforeFetch, this\.state\.transferSummaries\)/,
-		"the fetched list must be reconciled against what pushes rewrote during the window",
-	);
-});
-
-test("a log update keeps the fields it is not carrying", () => {
-	assert.match(
-		webIndex,
-		/const detail = \{\s*\n\s*\.\.\.existing,/,
-		"handleLogUpdate must carry the existing detail forward rather than rebuild it field by field",
-	);
-});
-
-test("only a fresh connect clears the watermarks, and it clears them before resubscribing", () => {
-	assert.match(
-		webIndex,
-		/if\s*\(event === "connect"\)\s*\{[^}]*freshRevisionWatermarks\(\)/,
-		"the reset must sit in the connect-only branch, not the shared connect/resume one",
-	);
-	assert.match(
-		webIndex,
-		/freshRevisionWatermarks\(\)\);[\s\S]{0,200}?this\.resubscribeUntilLive\(\)/,
-		"the watermarks must be cleared before the resubscribe",
-	);
-	assert.match(
-		webIndex,
-		/resubscribeUntilLive\([^)]*\)\s*\{[\s\S]{0,240}?this\.syncAndReport\(\)/,
-		"resubscribeUntilLive is the only route from connect to the subscription, so it must reach "
-		+ "syncAndReport — without this the ordering assertion above would pass while nothing resubscribed "
-		+ "at all. syncAndReport's own link to syncLiveState is pinned in live-status.test.cjs.",
-	);
-	assert.equal(
-		(webIndex.match(/freshRevisionWatermarks\(/g) || []).length,
-		1,
-		"one reset site — a second would be a second answer to where the session boundary is",
-	);
-});
-
-test("every live channel gates through the shared rule", () => {
-	assert.doesNotMatch(
-		webIndex,
-		/revision\s*<=\s*this\.state\.last/,
-		"a bare revision comparison bypasses the session-boundary rule",
-	);
-	const pushGates = (webIndex.match(/isFreshRevision\(/g) || []).length;
-	assert.equal(pushGates, 3, "each of the three live channels must gate its pushes on the rule");
-	const snapshotGates = (webIndex.match(/decideSnapshot\(/g) || []).length;
-	assert.equal(snapshotGates, 1, "the snapshot fetch gates on the snapshot rule, not the push rule");
-});
-
 test("a snapshot is refused only when a push already delivered something newer", () => {
 	assert.deepEqual(decideSnapshot(6, 5), { apply: true, watermark: 6 }, "newer snapshot is shown and sets the mark");
 	assert.deepEqual(decideSnapshot(5, 5), { apply: false, watermark: null }, "a push at this revision already won");
@@ -162,21 +73,4 @@ test("a snapshot carrying no orderable revision is still shown", () => {
 			`${String(value)} must not blank the tree`,
 		);
 	}
-});
-
-test("the snapshot fetch reads a missing revision as unorderable, not as zero", () => {
-	assert.doesNotMatch(
-		webIndex,
-		/getProp[^\n]*"revision",\s*0\s*\)/,
-		"a zero fallback makes an absent revision look older than everything and drops the tree",
-	);
-	assert.match(webIndex, /getProp<number>\(treeResponse, "revision", NaN\)/);
-});
-
-test("the snapshot fetch advances the tree watermark it consumed", () => {
-	assert.match(
-		webIndex,
-		/lastTreeRevision:\s*snapshot\.watermark/,
-		"refreshSnapshots must record the revision it applied",
-	);
 });

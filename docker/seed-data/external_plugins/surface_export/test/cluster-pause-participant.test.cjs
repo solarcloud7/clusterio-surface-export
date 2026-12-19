@@ -148,6 +148,7 @@ function orchestratorHarness(refusal) {
 		platformTree: { resolveInstanceName: id => `instance-${id}`, resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}` },
 		activeTransfers: new Map(), transactionLogs: new Map(), persistedTransactionLogs: [], pendingTransfers: new Map(),
 		recordTransferStarted: async () => {},
+		retireQueueAuditRow: async () => {},
 		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, archiveRecycledTransferId() {},
 			startPhase: noop, endPhase: () => 0, persistTransactionLog: async () => {}, buildPhaseSummary: () => ({}), rejectObservation: async () => {} },
 		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },

@@ -24,5 +24,4 @@ universally erases `docker logs`.
 
 Use `tools/clusterio/rcon.ps1` instead of personal aliases. Resolve the intended
 deployment's container names, which differ from Clusterio hostnames. Keep tokens
-out of reports. [Diagnostics](../../../docs/developers/diagnostics.md) maintains
-the human log map.
+out of reports.

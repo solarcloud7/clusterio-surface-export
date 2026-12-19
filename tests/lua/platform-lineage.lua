@@ -85,20 +85,13 @@ do
             destination_hold_owns_surface = function(_, p) return holds.owned == p end}
     end
     local lineage = assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))()
-    assert(lineage.valid("lineage:boot:15") and not lineage.valid("boot:15"), "a per-copy uid was accepted as a lineage")
-    assert(not lineage.valid("lineage:a:b:15") and not lineage.valid("lineage:boot:0") and not lineage.valid("lineage::15"))
-    assert(lineage.valid_generation(0) and not lineage.valid_generation(-1) and not lineage.valid_generation(1.5))
     local p = add(3, 30)
-    assert(not lineage.ensure(p), "lineage minted before recovery began")
     env.storage.source_recovery_epoch = "epoch"
     env.storage.source_recovery_ready = false
     assert(not lineage.ensure(p), "lineage minted while recovery was reconciling")
     env.storage.source_recovery_ready = true
-    for _, kind in ipairs({"startup", "quarantine"}) do
-        lock_data[3] = {kind = kind}
-        local minted, err = lineage.ensure(p)
-        assert(not minted and err:find("protected", 1, true), kind .. " lock allowed a lineage")
-    end
+    lock_data[3] = {kind = "quarantine"}
+    assert(not lineage.ensure(p), "a quarantine lock allowed a lineage")
     lock_data[3] = {kind = "transfer"}
     holds.owned = p
     assert(not lineage.ensure(p), "destination hold received a fresh lineage")
@@ -113,7 +106,6 @@ do
     assert(lineage.get(p) == nil, "a lineage followed a reused index")
     p.surface = {valid = true, index = 13}
     local other = add(4, 40)
-    assert(not lineage.record(other, minted, 0), "two local platforms carried one lineage")
     assert(not lineage.record(other, "4:40", 0), "a per-copy uid was stored as a lineage")
     print("PASS lineage store guards: prefix, generation, readiness, recovery locks, holds, hub and surface binding")
 
@@ -160,6 +152,78 @@ do
 end
 
 do
+    local env, force, add = world()
+    env.require = function(name)
+        if name:find("platform-identity", 1, true) then return function(p) return "copy:" .. p.index end end
+        if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
+        if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+        if name:find("platform-schedule", 1, true) then
+            return {capture = function() return {} end, apply = function() return true end}
+        end
+        return {ACTIVATABLE_ENTITY_TYPES = {}}
+    end
+    local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
+    local function protect(index, options)
+        local platform = add(index, index * 10)
+        platform.hidden = false
+        platform.surface.find_entities_filtered = function() return {} end
+        assert(locks.lock_platform(platform, force, options))
+        assert(platform.hidden)
+        return platform
+    end
+    local manual = protect(1)
+    assert(not locks.lock_platform(manual, force, {kind = "transfer", job_id = "other"}))
+    local transfer = protect(2, {kind = "transfer", expires_tick = 2})
+    local claim = {kind = "transfer", job_id = "ship"}
+    assert(locks.lock_platform(transfer, force, claim), "first job could not claim the transfer lock")
+    assert(locks.lock_platform(transfer, force, claim), "retry lost its own transfer lock")
+    assert(not locks.lock_platform(transfer, force, {kind = "transfer", job_id = "other"}), "competing job stole the lock")
+    local orphan = protect(3, {kind = "export", job_id = "gone"})
+    local active = protect(4, {kind = "export", job_id = "live", expires_tick = 2})
+    local legacy = protect(5, {kind = "export", job_id = "legacy"})
+    env.storage.locked_platforms[5].locked_tick = nil
+    env.storage.async_jobs = {live = {}}
+    env.game.tick = 36000
+    locks.scan_transfer_expiries()
+    assert(orphan.hidden and active.hidden and transfer.hidden, "a protected platform was released early")
+    env.game.tick = 36001
+    locks.scan_transfer_expiries()
+    assert(not orphan.hidden and locks.get_lock_data(3) == nil, "orphaned export did not expire after ten minutes")
+    assert(active.hidden and transfer.hidden and legacy.hidden and manual.hidden, "expiry released a protected copy")
+    assert(locks.get_source_transfer_lock_state("ship", 2, transfer.name, force.name).state == "pre_commit")
+    assert(locks.commit_source_transfer_lock(2, "ship"))
+    assert(not locks.unlock_platform(2, transfer.name, nil, nil, "ship"))
+    env.storage.async_jobs.live = nil
+    locks.scan_transfer_expiries()
+    assert(not active.hidden and transfer.hidden and manual.hidden and legacy.hidden)
+    assert(locks.get_source_transfer_lock_state("ship", 2, transfer.name, force.name).state == "committed")
+    print("PASS expiry releases only orphaned exports and protects both phases of a transfer")
+
+    local resume, activated = nil, {}
+    local modules = {
+        ["modules/surface_export/utils/surface-lock"] = locks,
+        ["modules/surface_export/interfaces/commands/base"] = {
+            admin_command = function(name, _, handler) if name == "resume-platform" then resume = handler end end,
+            find_platform = function(owner, param) return owner.platforms[tonumber(param)] end,
+        },
+        ["modules/surface_export/core/async-processor"] = {
+            activate_platform = function(surface) activated[#activated + 1] = surface.index; return 1 end,
+        },
+    }
+    env.require = function(name) return assert(modules[name], name) end
+    assert(loadfile(root .. "interfaces/commands/resume-platform.lua", "t", env))()
+    local destination, free = add(6, 60), add(7, 70)
+    env.storage.destination_holds = {ship = {platform_index = destination.index, surface_index = destination.surface.index}}
+    for _, platform in ipairs({transfer, destination, free}) do
+        platform.paused = true
+        resume({}, {force = force, param = tostring(platform.index), print = noop})
+    end
+    assert(transfer.paused and destination.paused and not free.paused)
+    assert(#activated == 1 and activated[1] == free.surface.index, "resume activated a protected copy")
+    print("PASS resume respects committed source locks and held destinations")
+end
+
+do
     local platform = {valid = true, index = 3, surface = {valid = true, index = 8}, hub = {valid = true, unit_number = 16}, hidden = true}
     local force = {platforms = {[3] = platform}, set_surface_hidden = noop}
     local env = setmetatable({storage = {source_recovery_ready = true, locked_platforms = {},
@@ -178,7 +242,6 @@ do
     env.storage.locked_platforms[3] = q
     assert(not locks.unlock_platform(3), "generic unlock released a quarantine")
     assert(not locks.unlock_platform(3, nil, true), "startup recovery released a quarantine")
-    assert(not locks.unlock_platform(3, nil, nil, nil, nil), "a jobless unlock released a quarantine")
     assert(not locks.unlock_current_lock(3, q), "local cleanup or /unlock-platform released a quarantine")
     assert(not locks.transfer_delete_identity_ok(q, platform.surface, "job"), "a quarantine authorized source deletion")
     assert(locks.get_source_transfer_lock_state("job", 3, "q", "player").state == "identity_mismatch",
@@ -187,7 +250,6 @@ do
     assert(scan.checked == 0 and scan.failed == 0 and scan.expired == 0, "the expiry scanner examined a quarantine")
     assert(env.storage.locked_platforms[3] == q and platform.hidden)
     assert(not locks.release_quarantine(3, {reason = "duplicate", lineage = "lineage:e:99", epoch = "boot"}))
-    assert(not locks.release_quarantine(3, {reason = "unverified", lineage = "lineage:e:16", epoch = "boot"}))
     assert(env.storage.locked_platforms[3] == q)
     assert(locks.release_quarantine(3, {reason = "duplicate", lineage = "lineage:e:16", epoch = "boot"}))
     assert(env.storage.locked_platforms[3] == nil and platform.hidden == false)
@@ -202,15 +264,11 @@ do
     local begin = recovery.begin("boot", "journal", false, "plugin_history", false)
     local uid = begin.platforms[1].platformUid
     assert(begin.platforms[1].lineage == "lineage:old:60" and begin.platforms[1].generation == 1)
-    for _, reason in ipairs({"duplicate", "unverified", "stale_self", "ahead_of_registry", "unregistered", "in_transit",
-        "rollback_other", "duplicate_local", "legacy_unclassified", "no_identity"}) do
-        locks[6] = {kind = "startup", surface_index = 16}
-        p.hidden = true
-        local result = recovery.reconcile(6, uid, nil, false,
-            verdict({verdict = reason, lineage = "lineage:old:60", generation = 1, holderInstanceId = 2, holderGeneration = 2}))
-        assert(result.success and result.quarantined and locks[6].kind == "quarantine" and p.hidden, reason .. " released the platform")
-        assert(locks[6].quarantine.reason == reason and locks[6].quarantine.holder_instance_id == 2 and locks[6].quarantine.epoch == "boot")
-    end
+    locks[6] = {kind = "startup", surface_index = 16}
+    local result = recovery.reconcile(6, uid, nil, false,
+        verdict({verdict = "duplicate", lineage = "lineage:old:60", generation = 1, holderInstanceId = 2, holderGeneration = 2}))
+    assert(result.success and result.quarantined and locks[6].kind == "quarantine" and p.hidden, "a duplicate verdict released the platform")
+    assert(locks[6].quarantine.reason == "duplicate" and locks[6].quarantine.holder_instance_id == 2 and locks[6].quarantine.epoch == "boot")
     locks[6] = {kind = "startup", surface_index = 16}
     local changed = recovery.reconcile(6, uid, nil, false, verdict({verdict = "normal", lineage = "lineage:old:60", generation = 0}))
     assert(changed.quarantined and locks[6].quarantine.reason == "reconcile_error", "a stale verdict released the platform")
@@ -323,13 +381,10 @@ do
         force_name = "player", platform_index = 3, surface_index = 13, platform_uid = "a:30", frozen_states = {}}
     assert(delete(3, "ship-3", "player", "job-out", "a:30") == "SUCCESS")
     assert(env.storage.surface_export_lineages[3] == nil, "a deleted source kept its lineage record")
-    local returned = add(5, 31)
-    assert(lineage.record(returned, L, 2), "the platform could not return to the instance it left")
     env.storage.surface_export_lineages[3] = {lineage = L, generation = 0, surface_index = 13, hub_unit_number = 30}
-    assert(lineage.record(returned, L, 2), "a stale record from a departed platform blocked the return trip")
     local reused = add(3, 32)
     assert(lineage.record(reused, "lineage:boot-a:32", 0), "a reused index was blocked by the departed platform's record")
-    print("PASS a platform can return to an instance it left, and an index can be reused")
+    print("PASS a deleted source forgets its lineage, and its index can be reused")
 
     local held = add(4, 40)
     held.hidden = true

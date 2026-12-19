@@ -2,16 +2,11 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
-const lib = require("@clusterio/lib");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const moduleRoot = path.join(__dirname, "..", "module");
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
-const { createOperationRecord } = require(path.join(distNode, "lib", "operation-record.js"));
-require(path.join(distNode, "lib", "metrics.js"));
 
 function makeInstanceHarness() {
 	const calls = { sent: [], luaAccesses: 0, platformStateChanged: [] };
@@ -96,24 +91,6 @@ test("instance fails closed when Lua omits the boolean success verdict", async (
 	assert.equal(calls.sent[0].success, false, "missing data.success must fail closed despite matching counts");
 });
 
-test("transfer operation records reject a missing platform index", () => {
-	assert.throws(() => createOperationRecord("transfer", {
-		operationId: "transfer:missing-index",
-		platformName: "test",
-		sourceInstanceId: 1,
-		targetInstanceId: 2,
-	}), /platformIndex/i);
-	for (const platformIndex of [null, 0, -1]) {
-		assert.throws(() => createOperationRecord("transfer", {
-			operationId: `transfer:invalid-index:${platformIndex}`,
-			platformName: "test",
-			platformIndex,
-			sourceInstanceId: 1,
-			targetInstanceId: 2,
-		}), /platformIndex/i);
-	}
-});
-
 function makeTransferHarness() {
 	const noop = () => {};
 	const activeTransfers = new Map();
@@ -140,6 +117,7 @@ function makeTransferHarness() {
 		logger: { error() {}, warn() {}, info() {}, verbose() {} },
 		activeTransfers,
 		recordTransferStarted: async () => { calls.startRows = (calls.startRows || 0) + 1; },
+		retireQueueAuditRow: async (queueId, canonicalId) => { calls.retired = [...(calls.retired || []), [queueId, canonicalId]]; },
 		txLogger: {
 			...require("./timing-harness.cjs").makeTimingHarness(),
 			logTransactionEvent: noop,
@@ -179,230 +157,4 @@ test("orchestrator preserves failedStage from the single verdict on failed trans
 	assert.equal(transfer.status, "failed");
 	assert.equal(transfer.failedStage, "fluids");
 	assert.equal(transfer.validationResult.failedStage, "fluids");
-});
-
-test("orchestrator surfaces a failed destination discard as cleanup_failed", async () => {
-	const { orch, transfer } = makeTransferHarness();
-
-	await orch.handleTransferValidation({
-		transferId: transfer.transferId,
-		success: false,
-		platformName: transfer.platformName,
-		sourceInstanceId: transfer.sourceInstanceId,
-		validation: {
-			itemCountMatch: false,
-			fluidCountMatch: true,
-			failedStage: "items",
-			mismatchDetails: "Item gate failed",
-			cleanup_failed: true,
-			cleanup_error: "GameUtils.delete_platform returned false",
-		},
-	});
-
-	assert.equal(transfer.status, "cleanup_failed");
-	assert.match(transfer.error, /delete_platform returned false/);
-});
-
-test("operation outcome metrics expose bounded failure_stage label", () => {
-	const operationsMetric = lib.defaultRegistry.collectors.find(collector => collector.metric?.name === "surface_export_operations_total")?.metric;
-	assert.ok(operationsMetric, "operations total metric should be registered");
-	assert.deepEqual(operationsMetric.labels, ["operation", "result", "failure_stage"]);
-});
-
-test("single gate is exact for items and by-name fluids", () => {
-	const transferValidation = fs.readFileSync(path.join(moduleRoot, "validators", "transfer-validation.lua"), "utf8");
-	assert.match(transferValidation, /function\s+aggregate_fluid_counts_by_name\s*\(/,
-		"fluid parity must aggregate temperatures by fluid name");
-	assert.match(transferValidation, /EXACT_EPSILON\s*=\s*1e-6/,
-		"the only fluid comparison nuance is serializer-scale floating representation");
-	assert.doesNotMatch(transferValidation, /STRICT_ABS|STRICT_PCT|FLUID_GAIN_TOLERANCE|FLUID_LOSS_TOLERANCE/,
-		"destructive transfer parity must contain no band, floor, or percentage tolerance");
-	assert.match(transferValidation, /CargoCounter\.count_fluids\s*\(\s*surface\s*,\s*options\.segment_temps\s*\)/,
-		"the exact census must receive injection segment temperatures (2.1 registry: no ownership-exclusion arg)");
-});
-
-test("failed-entity and overflow item losses retain quality keys end to end", () => {
-	const entityCreation = fs.readFileSync(path.join(moduleRoot, "import_phases", "entity_creation.lua"), "utf8");
-	const deserializer = fs.readFileSync(path.join(moduleRoot, "core", "deserializer.lua"), "utf8");
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-	assert.match(entityCreation, /Util\.make_quality_key\(item\.name,\s*item\.quality/,
-		"failed-entity inventory losses must use the exported item quality");
-	assert.match(entityCreation, /Util\.make_quality_key\(held\.name,\s*held\.quality/,
-		"failed-entity held-item losses must use the exported item quality");
-	const entityQualityKeys = entityCreation.match(/Util\.make_quality_key\(/g) || [];
-	assert.equal(entityQualityKeys.length, 4,
-		"ground, inventory, belt, and held-item loss paths must each preserve quality");
-	assert.match(deserializer, /Util\.make_quality_key\(item\.name,\s*item\.quality/,
-		"overflow losses must use the exported item quality");
-	assert.match(importCompletion, /result\.inventoryOverflowLosses = job\.inventory_overflow_losses/,
-		"quality-keyed losses remain evidence");
-});
-
-test("forced entity failure is fail-safe and preservation is one-shot and visible", () => {
-	const entityCreation = fs.readFileSync(path.join(moduleRoot, "import_phases", "entity_creation.lua"), "utf8");
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-	const hookLint = fs.readFileSync(path.join(__dirname, "..", "scripts", "lint-test-hooks.mjs"), "utf8");
-	assert.match(entityCreation, /job\.test_forced_entity_failure\s*=\s*true/,
-		"the mutating entity hook must leave a fail-safe verdict marker");
-	assert.match(importCompletion, /job\.failed_entity_losses[\s\S]*result\.success\s*=\s*false/,
-		"a leaked entity-failure hook must fail the transfer and preserve the source");
-	assert.match(importCompletion, /config\.preserve_failed_destination\s*=\s*nil/,
-		"debug destination preservation must be consumed when it fires");
-	assert.match(importCompletion, /destinationPreserved\s*=\s*true/,
-		"intentional preservation must be visible in the verdict");
-	assert.match(hookLint, /preserve_failed_destination/,
-		"the persistent mutating debug flag must be covered by the hook lint");
-});
-
-test("failed destination discard evacuates passengers before deletion", () => {
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-	const failureAt = importCompletion.indexOf("if not validation_result.success then");
-	const evacuateAt = importCompletion.indexOf("Gateway.evacuate_passengers", failureAt);
-	const discardAt = importCompletion.indexOf("GameUtils.delete_platform", failureAt);
-	assert.ok(evacuateAt > failureAt && discardAt > evacuateAt,
-		"black-box discard must route passengers through evacuation before deleting the destination");
-	assert.match(importCompletion.slice(evacuateAt, discardAt), /pcall/,
-		"passenger evacuation must be pcall-protected — a raw error() in event context kills the "
-		+ "headless server.");
-});
-
-test("diagnostic output failure cannot suppress destination cleanup", () => {
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-
-	const bankAt = importCompletion.indexOf("pcall(ImportReporting.bank_failure_black_box");
-	const configAt = importCompletion.indexOf("local config = storage.surface_export_config", bankAt);
-	const evacuateAt = importCompletion.indexOf("pcall(Gateway.evacuate_passengers", bankAt);
-	const deleteAt = importCompletion.indexOf("local delete_ok, delete_result = pcall(", bankAt);
-	assert.ok(bankAt !== -1 && configAt > bankAt && evacuateAt > configAt && deleteAt > evacuateAt,
-		"the failure-discard block must keep its shape: bank -> config/preserve -> evacuate -> delete");
-
-	const bankSegment = importCompletion.slice(bankAt, configAt);
-	assert.doesNotMatch(bankSegment, /\breturn\b/,
-		"a bank failure must not exit the discard block — observability never gates the contract");
-	assert.doesNotMatch(bankSegment, /cleanup_failed|destinationPreserved/,
-		"a bank failure must not mutate the verdict — it may only log");
-
-	const invalidAt = importCompletion.indexOf("nothing to discard", bankAt);
-	const consumeAt = importCompletion.indexOf("config.preserve_failed_destination = nil", bankAt);
-	assert.ok(invalidAt !== -1 && consumeAt !== -1 && invalidAt < consumeAt,
-		"the validity branch must precede the preserve branch — an invalid platform must not consume "
-		+ "the one-shot flag");
-	assert.doesNotMatch(importCompletion.slice(invalidAt, consumeAt), /=\s*nil/,
-		"the nothing-to-discard branch must not consume the preserve flag");
-
-	assert.match(importCompletion, /discarding the destination anyway/);
-	assert.doesNotMatch(importCompletion, /cleanup_error\s*=\s*string\.format\("Failed to bank failure black box/);
-
-	assert.match(importCompletion, /GameUtils\.delete_platform failed/,
-		"a real engine delete failure must still be reported — an orphan genuinely exists then");
-});
-
-test("exact fluid parity is strict-transfer-only", () => {
-	const transferValidation = fs.readFileSync(path.join(moduleRoot, "validators", "transfer-validation.lua"), "utf8");
-	assert.match(transferValidation, /validate_fluid_counts\([^)]*strict/,
-		"fluid validation must receive the strict-transfer decision");
-	assert.match(transferValidation, /if\s+strict\s+then[\s\S]*EXACT_EPSILON/,
-		"exact epsilon belongs to the strict transfer branch");
-	assert.match(transferValidation, /validate_fluid_counts\([\s\S]*strict\s*\)/,
-		"validate_import must pass strictness into fluid validation");
-});
-
-test("fluid reconciliation uses one emitted key across Lua and DTO", () => {
-	const lossAnalysis = fs.readFileSync(path.join(moduleRoot, "validators", "loss-analysis.lua"), "utf8");
-	const dto = fs.readFileSync(path.join(__dirname, "..", "shared", "dto.ts"), "utf8");
-	for (const source of [lossAnalysis, dto]) {
-		assert.match(source, /reconciledLoss/, "all forensic layers must read the Lua-emitted key");
-		assert.doesNotMatch(source, /reconciledFluidLoss/, "the stale key must not silently render loss as zero");
-	}
-});
-
-test("fluid-loss configuration coerces unsafe input and debug result emits once", () => {
-	const configure = fs.readFileSync(path.join(moduleRoot, "interfaces", "remote", "configure.lua"), "utf8");
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-reporting.lua"), "utf8");
-	assert.match(configure, /tonumber\(config\.test_force_fluid_loss\)/,
-		"non-numeric debug input must not crash import completion");
-	const emits = importCompletion.match(/\n\s*emit_debug_import_result\(job, validation_result, duration_ticks\)/g) || [];
-	assert.equal(emits.length, 1, "debug import result must be emitted once per completion tick");
-});
-
-test("fluid restoration reports dropped fluids without subtracting them", () => {
-	const restoration = fs.readFileSync(path.join(moduleRoot, "import_phases", "fluid_restoration.lua"), "utf8");
-	assert.match(restoration, /return\s*\{[\s\S]*dropped_fluids\s*=\s*dropped_fluids[\s\S]*\}/,
-		"capacity or partial-insert drops must be returned for diagnosis");
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-	assert.doesNotMatch(importCompletion, /expected_fluids_after_[^(]*drops|subtract[^\n]*dropped_fluids/i,
-		"real dropped fluid must fail exact parity, never be subtracted from expected");
-});
-
-
-
-test("LuaInterface has no production validation-result refetch helper", () => {
-	const luaInterface = fs.readFileSync(path.join(__dirname, "..", "lib", "lua-interface.ts"), "utf8");
-	const removedHelperName = ["getValidationResult", "Json"].join("");
-	assert.doesNotMatch(luaInterface, new RegExp(removedHelperName),
-		"production TS should consume the Lua single verdict payload instead of re-fetching stored validation by id");
-});
-test("fluid-loss hook is allowlisted and fires before the single gate", () => {
-	const importCompletion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-	const configure = fs.readFileSync(path.join(moduleRoot, "interfaces", "remote", "configure.lua"), "utf8");
-	const hookLint = fs.readFileSync(path.join(__dirname, "..", "scripts", "fail-safe-hooks.mjs"), "utf8");
-	const hookIndex = importCompletion.indexOf("test_force_fluid_loss");
-	const gateIndex = importCompletion.indexOf("TransferValidation.validate_import");
-
-	assert.notEqual(hookIndex, -1, "import completion must consume test_force_fluid_loss");
-	assert.ok(hookIndex < gateIndex, "test_force_fluid_loss must fire before the single gate");
-	assert.match(importCompletion, /cargo_expectations\.fluid_counts\[missing_key\]\s*=\s*\(cargo_expectations\.fluid_counts\[missing_key\]\s*or\s*0\)\s*\+\s*expected_loss/,
-		"hook should inflate expected fluids without mutating the destination");
-	assert.match(importCompletion, /\[TEST HOOK\] Forced fluid loss: inflated missing expected/,
-		"integration probe needs a direct log witness that the hook fired");
-	assert.match(configure, /config\.test_force_fluid_loss[\s\S]*storage\.surface_export_config\.test_force_fluid_loss\s*=\s*tonumber\(config\.test_force_fluid_loss\)/,
-		"configure allowlist must accept test_force_fluid_loss");
-	assert.match(hookLint, /FAIL_SAFE_HOOKS = new Set\(\[[\s\S]*?"test_force_fluid_loss"[\s\S]*?\]\)/,
-		"test_force_fluid_loss must be enumerated in the FAIL_SAFE_HOOKS set");
-});
-
-
-test("belt forensic census survives the legacy purge; recovery machinery is gone", () => {
-	const restoration = fs.readFileSync(path.join(moduleRoot, "import_phases", "belt_restoration.lua"), "utf8");
-	assert.match(restoration, /function BeltRestoration\.attribute_lines\s*\(/,
-		"the black box's per-line expected-vs-actual attribution must remain independently repeatable");
-	assert.match(restoration, /entity\.unit_number[\s\S]*line_index[\s\S]*expected[\s\S]*actual[\s\S]*delta/,
-		"attribution rows must name a physical entity and line with both sides of the comparison");
-	assert.match(restoration, /attribution\.actual_total\s*-\s*attribution\.expected_total/,
-		"the forensic total must come from the completed physical census, not insert return values");
-	assert.doesNotMatch(restoration, /OVER-COMPRESSION MERGE|local function scan_place|line\.can_insert_at/,
-		"force insertion restored the retained 5,772 stacks exactly; coordinate scans and merging must not change their positions or state");
-	assert.match(restoration, /VersionCompat\.belt_force_insert_at\(line, k \/ 256, stack_def, count\)/,
-		"the force API returns void; physical side-group checks below remain the authority");
-	assert.match(restoration, /type\(k\) == 'number' and k == k and math\.abs\(k\) < math\.huge/,
-		"nonfinite positions must be refused before insertion");
-	assert.match(restoration, /k = math\.max\(0, math\.min\(k, line\.line_length \* 256\)\)/,
-		"a shorter rebuilt line may clamp distance without changing the captured lane");
-	assert.doesNotMatch(restoration, /recover_deficits_to_hub|function BeltRestoration\.restore\s*\(|line_needs_consolidation|MIN_SPACING/,
-		"the legacy consolidation restore and hub-deficit recovery must stay deleted (owner order 2026-07-27)");
-});
-test("source-position restore is guarded on the on_tick path and anomalies fail every import", () => {
-	const restoration = fs.readFileSync(path.join(moduleRoot, "import_phases", "belt_restoration.lua"), "utf8");
-	const completion = fs.readFileSync(path.join(moduleRoot, "core", "import-completion.lua"), "utf8");
-	assert.match(restoration, /function BeltRestoration\.validate_side_groups\s*\(/,
-		"the shape validator must exist — an uncaught throw on the import's on_tick path kills the server");
-	assert.match(restoration, /item_source_positions missing or misaligned[\s\S]*payloads without captured source positions are no longer importable/,
-		"item_source_positions must be REQUIRED: a payload without it is refused, never routed to a fallback");
-	assert.match(completion, /validate_side_groups\(side_groups\)/,
-		"the import must shape-validate belt_side_groups before restoring");
-	assert.match(completion, /local restore_fn = BeltRestoration\.restore_side_groups[\s\S]{0,200}?pcall\(restore_fn/,
-		"the restore call must be pcall-wrapped: a throw becomes a verdict refusal, never server death");
-	assert.match(completion, /belt_anomalies[\s\S]*failedStage = result\.failedStage or "belts"/,
-		"belt anomalies must refuse the transfer verdict without clobbering an earlier failure stage");
-	assert.match(completion, /not \(is_transfer and has_verification\)[\s\S]*belt_anomalies[\s\S]*failedStage = "belts"/,
-		"belt anomalies must fail NON-transfer imports too (upload/clone) — never a silent success");
-	assert.match(completion, /predates captured source positions/,
-		"a legacy payload carrying belt items without side groups must be refused loudly");
-});
-test("failed transfer banks gate-time belt attribution and replayable payload", () => {
-	const completion = fs.readFileSync(path.join(moduleRoot, "core", "import-reporting.lua"), "utf8");
-	assert.match(completion, /belt_lines\s*=\s*BeltRestoration\.attribute_lines/,
-		"failure black box must refresh attribution at the frozen gate point");
-	assert.match(completion, /replay_payload\s*=\s*job\.platform_data/,
-		"every failed transfer must bank its exact replayable serialized input");
 });

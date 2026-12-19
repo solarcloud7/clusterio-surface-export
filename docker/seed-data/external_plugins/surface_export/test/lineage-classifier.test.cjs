@@ -77,15 +77,6 @@ test("another holder decides by presence; uncertainty is never absence", () => {
 	assert.equal(verdictOf(facts(), hints({ inTransit: true }), other, { state: "absent" }, context({ mode: "save_game", allowAdoption: true })), "in_transit");
 });
 
-test("restoring an untransferred snapshot is normal; a new epoch mints fresh lineages", () => {
-	const snapshot = facts({ generation: 4, platformUid: "boot-old:15" });
-	assert.equal(verdictOf(snapshot, hints(), entry({ generation: 4, source: "transfer", lastExportId: "9:x" }), undefined, context()), "normal");
-	const reset = classifyPlatform(facts({ lineage: null, generation: null, hadIdentity: false, platformUid: "boot-new:15" }),
-		hints(), undefined, undefined, context({ epoch: "seed-reset" }));
-	assert.deepEqual([reset.verdict, reset.lineage, reset.claim], ["normal", "lineage:seed-reset:15", true],
-		"a freshly reset instance was not treated as a new lineage");
-});
-
 function controllerHarness(overrides = {}) {
 	const plugin = Object.create(ControllerPlugin.prototype);
 	const sends = [];
@@ -190,6 +181,26 @@ test("a malformed or partial presence reply is uncertainty", async () => {
 		assert.equal(verdict.verdict, "unverified", JSON.stringify(reply));
 		assert.equal(plugin.lineageRegistry.get(L).instanceId, J);
 	}
+});
+
+test("a superseded boot cannot claim a platform while another registry write is in flight", async t => {
+	const fs = require("node:fs/promises");
+	const path = require("node:path");
+	const { enqueueWrite } = require("../dist/node/lib/persist-queue");
+	const dir = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "se-claims-"));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, "registry.json");
+	const { plugin } = controllerHarness();
+	await plugin.lineageRegistry.load(file);
+	const write = Promise.withResolvers();
+	const held = enqueueWrite(file, () => write.promise);
+	const prior = plugin.lineageRegistry.update(draft => draft.set("lineage:boot-old:16", entry()));
+	const stale = classify(plugin, [facts()]);
+	await new Promise(resolve => setImmediate(resolve));
+	plugin.recoveryReservations.set(I, { epoch: "new-boot" });
+	write.resolve();
+	await Promise.all([held, prior, assert.rejects(stale, /session changed/)]);
+	assert.equal(plugin.lineageRegistry.get(L), undefined);
 });
 
 test("two instances loading the same generation-zero copy: exactly one claims it", async () => {
@@ -328,8 +339,13 @@ test("gallery batch lifecycle: the live pair restored after golden transfers cla
 });
 
 
-test("transferIntoTrip finds only the completed transfer that brought this travel ID to this trip on this server", () => {
-	const plugin = Object.create(ControllerPlugin.prototype);
+test("the conflict list links a quarantined platform to its latest completed delivery on this instance", async () => {
+	const { plugin, presence } = controllerHarness({ recoveryReservations: new Map() });
+	plugin.resolver = plugin.createResolver();
+	presence.set(I, { success: true, epoch: EPOCH, platforms: [
+		facts({ state: "quarantined", generation: 2 }),
+		facts({ state: "quarantined", platformIndex: 4, platformUid: "boot-old:16", generation: 0 }),
+	] });
 	const record = (overrides) => ({ transferId: "x", operationType: "transfer", targetInstanceId: I, lineage: L, lineageGeneration: 1,
 		status: "completed", completedAt: 10, ...overrides });
 	Object.assign(plugin, {
@@ -342,8 +358,17 @@ test("transferIntoTrip finds only the completed transfer that brought this trave
 			{ transferInfo: record({ transferId: "2:export", operationType: "export", completedAt: 70 }) }],
 		auditIndex: new Map(),
 	});
-	assert.equal(plugin.transferIntoTrip(I, L, 2), "2:newer");
-	assert.equal(plugin.transferIntoTrip(I, L, 0), null, "trip 0 was never delivered by a transfer");
-	assert.equal(plugin.transferIntoTrip(I, null, 2), null);
-	assert.equal(plugin.transferIntoTrip(J, L, 4), null);
+	const result = await plugin.handleListLineageConflictsRequest({ instanceId: I });
+	assert.deepEqual(result.unavailable, []);
+	assert.deepEqual(result.conflicts.map(c => [c.platformIndex, c.lastTransferId]), [[3, "2:newer"], [4, null]]);
+
+	// The compact audit record must still identify the delivery after detail retention expires.
+	const { buildAuditRow } = require("../dist/node/lib/audit-ledger");
+	const info = plugin.persistedTransactionLogs[0].transferInfo;
+	const row = buildAuditRow({ transferId: info.transferId, info, rowKind: "terminal", savedAt: 21 });
+	plugin.auditIndex.set(row.transferId, row);
+	plugin.persistedTransactionLogs = [];
+	plugin.activeTransfers.clear();
+	const retained = await plugin.handleListLineageConflictsRequest({ instanceId: I });
+	assert.deepEqual(retained.conflicts.map(c => c.lastTransferId), ["2:newer", null]);
 });

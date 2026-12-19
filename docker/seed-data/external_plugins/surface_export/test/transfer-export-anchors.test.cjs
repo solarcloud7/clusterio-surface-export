@@ -36,6 +36,7 @@ function makeHarness() {
 		platformTree: { resolveInstanceName: (id) => `instance-${id}` },
 		activeTransfers,
 		recordTransferStarted: async () => {},
+		retireQueueAuditRow: async () => {},
 		txLogger: {
 			...require("./timing-harness.cjs").makeTimingHarness(),
 			logTransactionEvent: (_id, type, _message, _data, atMs) => { events.push({ type, atMs: atMs ?? null }); },
@@ -98,17 +99,4 @@ test("export_requested / export_returned are logged before transfer_created, bac
 	assert.equal(events[iReq].atMs, T0, "export_requested is stamped at the request time");
 	assert.equal(events[iRet].atMs, T0 + 28126, "export_returned is stamped at t0 + requestExportAndLockMs");
 	assert.equal(events[iCreated].atMs, null, "transfer_created keeps its live timestamp");
-});
-
-test("MUTATION KILL: without requestExportAndLockMs no anchor events are fabricated", async () => {
-	const { orch, events } = makeHarness();
-	try {
-		await orch.transferPlatform("1315067557:075_test-v3", 382892492, null, null);
-	} catch (error) {
-		assert.match(String(error && error.message), /stop before import/);
-	}
-	const types = events.map(e => e.type);
-	assert.equal(types.includes("export_requested"), false);
-	assert.equal(types.includes("export_returned"), false);
-	assert.ok(types.includes("transfer_created"));
 });

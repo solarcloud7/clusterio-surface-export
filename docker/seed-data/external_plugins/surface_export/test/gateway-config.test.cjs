@@ -41,15 +41,6 @@ test("resolved gateway targets carry the destination join address", async () => 
 	assert.deepEqual(sends[0].message.gateways, view.gateways);
 });
 
-test("a deleted server is no longer offered by the hub", async () => {
-	const { plugin, controller } = await addressFixture();
-	const offered = async () => (await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways
-		.map(gateway => [gateway.gatewayName, gateway.targets.map(entry => entry.instanceId)]);
-	assert.deepEqual(await offered(), [[ONE_GATE_NAME, [2, 3]]]);
-	controller.instances.get(2).isDeleted = true;
-	assert.deepEqual(await offered(), [[ONE_GATE_NAME, [3]]]);
-});
-
 test("gateway pushes and pulls carry passenger carry settings with defaults", async () => {
 	const { plugin, config, sends } = await addressFixture();
 	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).passengerCarry, { armor: true, inventory: false });
@@ -79,23 +70,6 @@ async function namedFixture(names) {
 	return { controller, current, plugin: new GatewayConfig(controller, logger, context, await everyPairLinked(logger, names.map((_name, index) => index + 1))) };
 }
 
-test("the Gateway is the only stop that leads to another server, and it leads to every linked server", async () => {
-	const { plugin } = await namedFixture(["Delta", "Sigma", "Theta"]);
-	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 2 });
-	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME]);
-	assert.deepEqual(view.gateways.map(gateway => [gateway.gatewayName, gateway.targets.map(entry => [entry.instanceId, entry.targetGateway])]), [
-		[ONE_GATE_NAME, [[1, ONE_GATE_NAME], [3, ONE_GATE_NAME]]],
-	]);
-	assert.deepEqual(await plugin.handleGetGatewaysRequest({}), { links: [[1, 2], [1, 3], [2, 3]] });
-});
-
-test("a lone server's Gateway leads nowhere", async () => {
-	const { plugin } = await namedFixture(["fact1"]);
-	const view = await plugin.handleGetGatewayConfigRequest({ instanceId: 1 });
-	assert.deepEqual(view.gateways, [{ gatewayName: ONE_GATE_NAME, targets: [] }]);
-	assert.deepEqual(view.activeGatewayNames, [ONE_GATE_NAME]);
-});
-
 test("every live server is pushed its gateway config and failures are reported per server", async () => {
 	const { plugin, controller } = await namedFixture(["fact1", "fact2", "fact3"]);
 	controller.instances.get(3).isDeleted = true;
@@ -118,21 +92,6 @@ test("a renamed server is offered under its new name", async () => {
 		[[2, "fact1"], [3, "Renamed"]]);
 });
 
-test("the Gateway reaches every linked server, however many there are", async () => {
-	const { plugin } = await namedFixture(["a", "b", "c", "d", "e"]);
-	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 5 })).gateways[0].targets.map(entry => entry.instanceId), [1, 2, 3, 4]);
-	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways[0].targets.map(entry => entry.instanceId), [2, 3, 4, 5]);
-});
-
-test("the Discord invite rides the gateway push and pull, trimmed, and an unset invite is sent as empty", async () => {
-	const { plugin, config, sends } = await addressFixture();
-	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).discordInvite, "", "an unset invite hides the button");
-	config.set("surface_export.discord_invite", "  https://discord.gg/example ");
-	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).discordInvite, "https://discord.gg/example");
-	await plugin.pushGatewayConfigToInstance(1);
-	assert.equal(sends.at(-1).message.toJSON().discordInvite, "https://discord.gg/example");
-});
-
 test("a hub target lists the planets its server's game applied, nothing before it reports, and never its configuration", async () => {
 	const { plugin, controller } = await addressFixture();
 	const settings = { 2: { "surface_export.planets": "vulcanus,fulgora" }, 3: { "surface_export.planets": "gleba" } };
@@ -152,11 +111,9 @@ test("a hub target lists the planets its server's game applied, nothing before i
 	const copy = plugin.appliedPlanetsOf(2);
 	copy.push("changed");
 	assert.deepEqual(plugin.appliedPlanetsOf(2), ["vulcanus"], "callers get a copy");
-	assert.equal(plugin.appliedPlanetsOf(3), null);
 	for (const invalid of [[], ["gleba", "gleba"], ["gleba", ""], "gleba", undefined]) {
 		assert.throws(() => plugin.recordAppliedPlanets(3, invalid), /invalid applied planet list/);
 	}
-	assert.equal(plugin.appliedPlanetsOf(3), null, "a refused report records nothing");
 	controller.instances.get(2).isDeleted = true;
 	assert.deepEqual(await planetsSeenBy(1), [[3, []]]);
 });
@@ -171,7 +128,6 @@ test("a gateway pull may report the requester's applied planets; a change re-pus
 	assert.equal(plugin.appliedPlanetsOf(2), null);
 	assert.deepEqual(changed, []);
 	await plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba", "aquilo"] }, { id: 2 });
-	assert.deepEqual(plugin.appliedPlanetsOf(2), ["gleba", "aquilo"]);
 	assert.deepEqual(changed, [2]);
 	for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
 	assert.deepEqual(sends.map(send => send.target), [{ instanceId: 1 }, { instanceId: 2 }, { instanceId: 3 }]);

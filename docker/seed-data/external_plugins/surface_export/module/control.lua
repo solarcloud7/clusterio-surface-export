@@ -156,7 +156,6 @@ SurfaceExportModule.events = {
 		end
 		refresh_player(event)
 		if player then GameUtils.pcall_warn("[Gateway] transfer dialog offer", function() GatewayTransferGui.offer(player) end) end
-		if player then GameUtils.pcall_warn("[Community] join notice", function() CommunityLinks.on_join(player) end) end
 		if player then GameUtils.pcall_warn("[SourceRecovery] quarantine notice", function() SourceRecovery.announce_pending(player) end) end
 	end,
 	[e.on_player_respawned] = refresh_player,

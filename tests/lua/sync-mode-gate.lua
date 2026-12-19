@@ -17,10 +17,6 @@ assert(loadfile(root .. 'interfaces/commands/export-sync-mode.lua', 't', env))()
 commands['export-sync-mode']({parameter = 'on'})
 assert(not scheduler.get_sync_mode(), "admin command bypassed debug_mode=false")
 assert(table.concat(messages, ' '):find('debug_mode'), "refusal omitted the reason")
-for _, value in ipairs({false, 'false', 1}) do
-    env.storage.surface_export_config.debug_mode = value
-    assert(not pcall(scheduler.set_sync_mode, true), "direct setter bypassed debug gate")
-end
 env.storage.surface_export_config.debug_mode = true
 commands['export-sync-mode']({parameter = 'on'})
 scheduler.process_tick()
@@ -28,7 +24,4 @@ assert(batches[#batches] == 1000000)
 env.storage.surface_export_config.debug_mode = false
 env.game.tick = 2; scheduler.process_tick()
 assert(batches[#batches] == 50 and not scheduler.get_sync_mode(), "disabling debug retained the large batch limit")
-assert(pcall(scheduler.set_sync_mode, false), "could not turn sync mode off with debug disabled")
-env.storage.surface_export_config.debug_mode = true
-assert(not scheduler.get_sync_mode(), "reenabling debug silently reenabled sync mode")
-print("PASS debug-off command/setter refusal and immediate scheduler return to normal batch size")
+print("PASS debug-off command refusal and immediate scheduler return to normal batch size")

@@ -1,7 +1,6 @@
+import type { Controller } from "@clusterio/controller";
 import * as messages from "../messages.js";
 import { getErrorMessage } from "../helpers.js";
-
-type RelayInstance = { id: number; isDeleted?: boolean; config: { get(key: string): unknown } };
 
 export const ROUTE_ALERT_STALE_MS = 60_000;
 
@@ -9,10 +8,7 @@ export class RouteAlertRelay {
 	private active = new Map<string, { sourceInstanceId: number; alert: messages.RouteAlert; seenAtMs: number }>();
 
 	constructor(
-		private readonly controller: {
-			instances: Map<number, RelayInstance>;
-			sendTo(target: { instanceId: number }, message: messages.RelayRouteAlertRequest): Promise<unknown>;
-		},
+		private readonly controller: Pick<Controller, "instances" | "sendTo">,
 		private readonly logger: { warn(message: string): void },
 		private readonly isInstanceOnline: (instanceId: number) => boolean,
 		private readonly nowMs: () => number = Date.now,

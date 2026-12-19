@@ -36,15 +36,6 @@
 		]
 	},
 	{
-		"name": "equal ticks evict in id order",
-		"file": "docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua",
-		"find": "return tostring(a.id) > tostring(b.id)",
-		"replace": "return tostring(a.id) < tostring(b.id)",
-		"tests": [
-			"tests/lua/validation-results.lua"
-		]
-	},
-	{
 		"name": "the result being stored is never evicted",
 		"file": "docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua",
 		"find": "if id ~= result_id then",

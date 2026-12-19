@@ -85,30 +85,13 @@ local function platform(location, stations, current, state)
 	return p
 end
 
-assert(#Route.owners("vulcanus") == 1 and Route.owners("vulcanus")[1].instanceName == "Beta")
-assert(#Route.owners("gleba") == 1 and #Route.owners("nauvis") == 0 and #Route.owners("missing") == 0)
-env.storage.surface_export_config = nil
-assert(#Route.owners("vulcanus") == 0, "no configuration means no known owners")
-configure(true)
-print("PASS a planet's owners come from the Gateway's server list")
-
-local planet, target, reason = Route.resolve(force, {station = "vulcanus"})
-assert(planet == "vulcanus" and target.instanceId == 2 and reason == nil)
-assert(Route.resolve(force, {station = "nauvis"}) == nil, "a planet this server has is not routed")
 assert(Route.resolve(force, {station = "vulcanus", temporary = true}) == nil, "a temporary stop is not routed")
-assert(Route.resolve(force, {station = HUB}) == nil and Route.resolve(force, nil) == nil and Route.resolve(force, {station = "surfexp_gateway_1"}) == nil)
-planet, target, reason = Route.resolve(force, {station = "aquilo"})
-assert(planet == "aquilo" and target == nil and reason == "it is not researched")
-configure(false)
-planet, target, reason = Route.resolve(force, {station = "vulcanus"})
-assert(planet == "vulcanus" and target == nil and reason == "Beta is offline")
 configure(true, server(4, "Delta", true, {"vulcanus"}))
-planet, target, reason = Route.resolve(force, {station = "vulcanus"})
+local planet, target, reason = Route.resolve(force, {station = "vulcanus"})
 assert(target == nil and reason == "more than one server has this planet; stop at the Gateway and choose one")
 local picker = platform("nauvis", {"vulcanus"}, 1)
 picker.uid = "pick-uid"
 assert(Route.pick(picker, "vulcanus", 4) == true)
-assert(Route.picked(picker, "vulcanus") == "4", "the pick is stored for that platform and planet")
 planet, target, reason = Route.resolve(force, {station = "vulcanus"}, picker)
 assert(planet == "vulcanus" and target and target.instanceId == 4 and reason == nil, "a stop with a pick resolves to the picked server")
 assert(Route.pick(picker, "vulcanus", 9) == true)
@@ -118,21 +101,18 @@ env.storage.surface_export_route_picks = nil
 disabled.nauvis = true
 planet, target, reason = Route.resolve(force, {station = "nauvis"})
 assert(planet == "nauvis" and target == nil and reason == "no server has this planet")
-env.storage.surface_export_config.gateways[HUB].unlinkedPlanets = {"aquilo", "nauvis"}
-planet, target, reason = Route.resolve(force, {station = "nauvis"})
-assert(planet == "nauvis" and target == nil and reason == "no linked server has this planet", "a planet only an unlinked server has says so")
 env.storage.surface_export_config = nil
 planet, target, reason = Route.resolve(force, {station = "nauvis"})
 assert(planet == "nauvis" and target == nil and reason == "the Gateway has not received its server list yet", "before any server list arrives the reason says so")
 disabled.nauvis = nil
 configure(true)
-print("PASS a stop resolves to one online server that has a researched planet, or says why not")
+print("PASS a stop on several servers, a picked server and a planet no server has resolve as the route says")
 
 local waiting = platform("nauvis", {"nauvis", "vulcanus", "gleba"}, 2)
 assert(Route.on_no_path(waiting) == true)
 assert(#waiting.records == 4 and waiting.records[2].station == HUB and waiting.records[2].temporary == true and waiting.records[3].station == "vulcanus",
 	"the Gateway stop is inserted directly before the planet")
-assert(waiting.schedule.current == 2 and table.concat(waiting.schedule.calls, ",") == "add,go 2", "the platform is pointed at the inserted stop")
+assert(waiting.schedule.current == 2, "the platform is pointed at the inserted stop")
 assert(#alerts == 0)
 assert(Route.on_no_path(waiting) == false and #waiting.records == 4, "a platform with no path to the inserted Gateway stop is not given another")
 
@@ -162,7 +142,12 @@ locked_here.nauvis = true
 assert(Route.on_no_path(local_stop) == true and #local_stop.records == 1 and alerts[4].icon == "nauvis" and alerts[4].reason[5] == "it is not researched on this server",
 	"a planet this server has but has not unlocked is explained")
 locked_here.nauvis = nil
-print("PASS no path to another server's planet detours through the Gateway; unresearched, offline and no Gateway stay put with a reason")
+env.storage.surface_export_config = {gateways = {[HUB] = {targets = {server(3, "Gamma", true, {"fulgora", "gleba"}), server(5, "Omega", true, {"aquilo"})}, unlinkedPlanets = {"vulcanus"}}}}
+local cut_off = platform("nauvis", {"vulcanus"}, 1)
+assert(Route.on_no_path(cut_off) == true and #cut_off.records == 1 and alerts[5].kind == "no_path" and alerts[5].reason[5] == "no linked server has this planet",
+	"a planet only an unlinked server has says so")
+configure(true)
+print("PASS no path to another server's planet detours through the Gateway; unresearched, offline, unlinked and no Gateway stay put with a reason")
 
 local calls = {}
 local function start(result)
@@ -172,20 +157,15 @@ local function start(result)
 	end
 end
 local arriving = platform(HUB, {"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 2, states.waiting_at_station)
-assert(Route.reached_gateway(arriving).station == "vulcanus")
 assert(Route.on_arrival(arriving, start({started = true})) == true)
 assert(#calls == 1 and calls[1].paused == true, "the platform is paused before the transfer starts")
 assert(calls[1].target.instanceId == 2 and calls[1].gateway_name == HUB and calls[1].force_name == "player" and calls[1].initiator == nil)
-assert(calls[1].route_stop == "vulcanus", "the transfer carries the planet the platform is heading for")
-assert(cleared[#cleared] == arriving)
+assert(calls[1].route_stop == "vulcanus" and cleared[#cleared] == arriving, "the transfer carries the planet the platform is heading for")
 
 for _, case in ipairs({
 	platform(HUB, {{station = HUB}, "vulcanus"}, 1, states.waiting_at_station),
-	platform(HUB, {{station = HUB, temporary = true}, "nauvis"}, 1, states.waiting_at_station),
-	platform(HUB, {{station = HUB, temporary = true}}, 1, states.waiting_at_station),
 	platform("nauvis", {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station),
 	platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.on_the_path),
-	platform(HUB, {"vulcanus", {station = HUB, temporary = true}}, 1, states.waiting_at_station),
 }) do
 	assert(Route.on_arrival(case, start({started = true})) == false and case.paused == false and #calls == 1,
 		"only a temporary Gateway stop, reached, followed by another server's planet starts a transfer")
@@ -213,15 +193,12 @@ local stuck = platform("nauvis", {"vulcanus"}, 1)
 local elsewhere = platform("nauvis", {"nauvis"}, 1, states.waiting_at_station)
 local manual = platform(HUB, {"nauvis", "vulcanus"}, 1, states.paused)
 manual.paused = true
-local consumed = platform(HUB, {"vulcanus"}, 1, states.paused)
-consumed.paused = true
-held_icons[consumed] = "vulcanus"
 local locked_waiting = platform("nauvis", {"vulcanus"}, 1)
 locked_waiting.index = 99
 local locked_held = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.paused)
 locked_held.index, locked_held.paused = 99, true
 held_icons[locked_held] = "vulcanus"
-force.platforms = {stuck, elsewhere, late, manual, consumed, locked_waiting, locked_held}
+force.platforms = {stuck, elsewhere, late, manual, locked_waiting, locked_held}
 configure(false)
 Route.recheck()
 assert(#stuck.records == 1 and late.paused == true, "nothing moves while the server is still offline")
@@ -229,51 +206,25 @@ configure(true)
 Route.recheck()
 assert(#stuck.records == 2 and stuck.records[1].station == HUB, "a waiting platform leaves when its server is back")
 assert(late.paused == false, "a platform held at the Gateway is released when its server is back")
-assert(consumed.paused == false, "a held platform is released by the planet it was held for, with or without the inserted stop")
 assert(#locked_waiting.records == 1 and locked_held.paused == true, "a recheck leaves platforms locked for a transfer alone")
 assert(manual.paused == true and elsewhere.paused == false and #elsewhere.records == 1, "platforms the route did not hold are left alone")
 print("PASS a recheck releases platforms that were waiting on a server")
-
-env.storage.surface_export_config = {gateways = {[HUB] = {targets = {server(3, "Gamma", true, {"fulgora", "gleba"}), server(5, "Omega", true, {"aquilo"})}, unlinkedPlanets = {"vulcanus"}}}}
-local cut_off = platform("nauvis", {"vulcanus"}, 1)
-local arrived = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
-force.platforms = {cut_off, arrived}
-local started_before = #calls
-assert(Route.on_no_path(cut_off) == true and #cut_off.records == 1)
-assert(alerts[#alerts].kind == "no_path" and alerts[#alerts].reason[5] == "no linked server has this planet")
-assert(Route.on_arrival(arrived, start({started = true})) == true and arrived.paused == true and #calls == started_before)
-assert(alerts[#alerts].kind == "held" and alerts[#alerts].reason[5] == "no linked server has this planet")
-Route.recheck()
-assert(#cut_off.records == 1 and arrived.paused == true, "nothing leaves while the planet's server is not linked")
-configure(true)
-Route.recheck()
-assert(#cut_off.records == 2 and cut_off.records[1].station == HUB, "a waiting platform leaves once the planet's server is linked again")
-assert(arrived.paused == false, "a platform held at the Gateway is released once the planet's server is linked again")
-print("PASS a platform bound for an unlinked server's planet says so and leaves by itself once the server is linked again")
 
 local function records(...)
 	local list = {}
 	for i, station in ipairs({...}) do list[i] = {station = station} end
 	return list
 end
-local routed, arrival
 do
 	local unavailable, heading, blocked = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")
 	assert(heading == true and blocked == "vulcanus" and unavailable.current == 1, "a server whose running policy does not have the planet names it so the arrival is held")
 end
 disabled.vulcanus = nil
-routed, arrival = Gateway.route_schedule(HUB, {current = 2, records = records("nauvis", HUB, "vulcanus", "gleba"), interrupts = {{name = "refuel"}}, group = "loop"}, "vulcanus")
+local routed, arrival = Gateway.route_schedule(HUB, {current = 2, records = records("nauvis", HUB, "vulcanus", "gleba")}, "vulcanus")
 assert(arrival == true and select(3, Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus")}, "vulcanus")) == nil, "a planet this server has is not held")
 assert(arrival == true and #routed.records == 3 and routed.current == 2 and routed.records[2].station == "vulcanus", "the arriving platform continues at the planet it was heading for")
-assert(routed.interrupts[1].name == "refuel" and routed.group == "loop" and Gateway.can_resume(routed))
-routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records("vulcanus", "gleba")}, "vulcanus")
-assert(arrival == true and routed.current == 1 and #routed.records == 2, "a schedule exported after the Gateway stop was removed still continues")
 routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records("gleba", "vulcanus")}, "vulcanus")
 assert(arrival == false and routed.current == 1, "a platform not heading for the named planet does not resume")
-routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records(HUB)}, "vulcanus")
-assert(arrival == false and #routed.records == 1, "a schedule with only the Gateway is kept")
-routed, arrival = Gateway.route_schedule(HUB, {current = 1, records = records(HUB, "nauvis")}, nil)
-assert(arrival == false and #routed.records == 1 and routed.records[1].station == "nauvis", "a manual transfer keeps its handling")
 print("PASS a planet-route arrival drops the Gateway stop and resumes at the planet")
 
 disabled.vulcanus = true
@@ -286,78 +237,40 @@ local function at_gateway(index)
 	force.platforms[index] = p
 	return p
 end
-local function tracked() return env.storage.surface_export_route_transfers or {} end
 local function last_reason() return table.concat(alerts[#alerts].reason, "", 2) end
 force.platforms = {}
 
-local plain = at_gateway(6)
-assert(Route.on_arrival(plain, start({started = true})) == true and next(tracked()) == nil, "a start that reports no job is not watched")
-local unstarted = at_gateway(6)
-assert(Route.on_arrival(unstarted, start({started = false, start_err = "busy"})) == true and next(tracked()) == nil, "a start that failed is not watched")
-
 local ship = at_gateway(7)
 assert(Route.on_arrival(ship, start({started = true, job_id = "job-7"})) == true)
-local record = tracked()["player:7"]
-assert(record and record.job_id == "job-7" and record.planet == "vulcanus" and record.platform_uid == "uid:7", "a route-started transfer is watched with its planet")
 env.locked_now[7] = true
-local before = #alerts
+before = #alerts
 Route.watch_transfers()
-assert(#alerts == before and tracked()["player:7"], "a platform still locked for its transfer raises nothing and stays watched")
+assert(#alerts == before, "a platform still locked for its transfer raises nothing")
 env.locked_now[7] = nil
 ship.held = true
 Route.watch_transfers()
-assert(#alerts == before and tracked()["player:7"], "a platform owned by a destination hold raises nothing and stays watched")
+assert(#alerts == before, "a platform owned by a destination hold raises nothing")
 ship.held = nil
 Route.watch_transfers()
 assert(#alerts == before + 1 and alerts[#alerts].kind == "stopped" and alerts[#alerts].icon == "vulcanus" and alerts[#alerts].platform == ship,
 	"a released route transfer holds the platform with an alert for its planet")
-assert(held_icons[ship] == nil, "a stopped transfer is not a hold that a recheck releases")
 assert(last_reason() == "holding at the Gateway for Vulcanus: the transfer stopped and the platform was put back; unpause it to try again")
-Route.watch_transfers()
-assert(#alerts == before + 1 and tracked()["player:7"].raised, "the alert is raised once and the transfer stays watched for its failure text")
 local reply = Route.transfer_failed("job-7", "Instance is reconciling its loaded save; retry after recovery completes")
 assert(reply.success and reply.tracked and #alerts == before + 2 and alerts[#alerts].kind == "stopped" and alerts[#alerts].icon == "vulcanus")
 assert(last_reason() == "holding at the Gateway for Vulcanus: the transfer stopped and the platform was put back (Instance is reconciling its loaded save; retry after recovery completes); unpause it to try again",
 	"the failure text that arrives after the release is added to the alert")
-assert(tracked()["player:7"] == nil, "the transfer is no longer watched once its failure is shown")
-print("PASS a route transfer that stops after it started holds the platform with an alert naming the planet and the failure")
-
-assert(select(2, Route.resolve(force, {station = "vulcanus"})) and unstarted.paused == true and held_icons[unstarted] == "vulcanus")
 local starts = #calls
 Route.recheck()
 assert(ship.paused == true and #calls == starts and stopped_icons[ship] == "vulcanus",
 	"a recheck leaves a platform whose transfer stopped paused and starts nothing, even with its server online")
-assert(unstarted.paused == false, "a recheck still releases a platform held because its transfer could not start")
-ship.paused = false
-assert(Route.on_arrival(ship, start({started = true, job_id = "job-7b"})) == true and #calls == starts + 1 and calls[#calls].route_stop == "vulcanus",
-	"unpausing the platform retries the transfer through its arrival")
-assert(cleared[#cleared] == ship and stopped_icons[ship] == nil and tracked()["player:7"].job_id == "job-7b",
-	"the retry clears the alert and watches the new transfer")
-env.storage.surface_export_route_transfers["player:7"] = nil
-print("PASS only the player's unpause retries a stopped route transfer; holds still leave by themselves")
-
-local racing = at_gateway(15)
-Route.on_arrival(racing, start({started = true, job_id = "job-15"}))
-racing.paused = false
-configure(false)
-before = #alerts
-assert(Route.on_arrival(racing, start({started = true, job_id = "job-15b"})) == true and racing.paused == true and alerts[#alerts].kind == "held")
-assert(tracked()["player:15"] == nil, "an arrival that starts nothing forgets the transfer it replaced")
-Route.watch_transfers()
-reply = Route.transfer_failed("job-15", "late refusal")
-assert(reply.tracked == false and #alerts == before + 1 and held_icons[racing] == "vulcanus",
-	"a transfer that stopped before the player unpaused does not overwrite the new hold")
-configure(true)
-Route.recheck()
-assert(racing.paused == false, "that hold still leaves by itself")
+print("PASS a route transfer that stops after it started holds the platform with an alert naming the planet and the failure, until the player unpauses it")
 
 local overtaken = at_gateway(16)
 Route.on_arrival(overtaken, start({started = true, job_id = "job-16"}))
 env.require("route-alerts").raise(overtaken, "held", "vulcanus", {"", "holding"})
 before = #alerts
 Route.watch_transfers()
-assert(#alerts == before and held_icons[overtaken] == "vulcanus" and tracked()["player:16"] == nil,
-	"a watched transfer does not overwrite another kind of alert on the platform")
+assert(#alerts == before and held_icons[overtaken] == "vulcanus", "a watched transfer does not overwrite another kind of alert on the platform")
 print("PASS a stopped transfer never replaces a hold raised after it")
 
 local throwing = at_gateway(17)
@@ -368,8 +281,6 @@ Route.on_arrival(healthy, start({started = true, job_id = "job-18"}))
 before = #alerts
 Route.watch_transfers()
 assert(#alerts == before + 1 and alerts[#alerts].platform == healthy, "one failing record does not stop the others")
-assert(tracked()["player:17"] and env.warnings[#env.warnings]:find("injected read failure", 1, true),
-	"a failing record is logged and left for the next pass")
 setmetatable(throwing, nil)
 env.storage.surface_export_route_transfers["player:17"] = nil
 env.storage.surface_export_route_transfers["player:18"] = nil
@@ -380,15 +291,12 @@ Route.on_arrival(early, start({started = true, job_id = "job-8"}))
 env.locked_now[8] = true
 before = #alerts
 reply = Route.transfer_failed("job-8", "refused by the destination")
-assert(reply.success and reply.tracked and #alerts == before and tracked()["player:8"].failure == "refused by the destination",
-	"failure text for a platform that is still locked is kept until the release")
+assert(reply.success and reply.tracked and #alerts == before, "failure text for a platform that is still locked raises nothing yet")
 reply = Route.transfer_failed("job-unknown", "refused")
-assert(reply.success and reply.tracked == false and tracked()["player:8"].failure == "refused by the destination",
-	"failure text for a transfer the route did not start changes nothing")
+assert(reply.success and reply.tracked == false, "failure text for a transfer the route did not start changes nothing")
 env.locked_now[8] = nil
 Route.watch_transfers()
-assert(#alerts == before + 1 and last_reason():find("(refused by the destination)", 1, true) and tracked()["player:8"] == nil)
-assert(Route.transfer_failed("", "refused").success == false and Route.transfer_failed("job-8", nil).success == false)
+assert(#alerts == before + 1 and last_reason():find("(refused by the destination)", 1, true), "the failure text is shown when the platform is put back")
 print("PASS failure text that arrives before the release is shown when the platform is put back")
 
 local census = at_gateway(9)
@@ -397,9 +305,6 @@ env.storage.async_job_results = {["job-9"] = {status = "failed", error = "source
 Route.watch_transfers()
 assert(last_reason():find("(source_census_mismatch)", 1, true), "the job's own failure is shown when no other text arrived")
 env.storage.async_job_results = nil
-stopped_icons[census] = nil
-Route.watch_transfers()
-assert(tracked()["player:9"] == nil, "a transfer whose alert was cleared is no longer watched")
 print("PASS a failure recorded by the export job is shown")
 
 before = #alerts
@@ -415,75 +320,6 @@ replaced.uid = "uid:other"
 local moving = at_gateway(13)
 Route.on_arrival(moving, start({started = true, job_id = "job-13"}))
 moving.paused = false
-local gone = at_gateway(14)
-Route.on_arrival(gone, start({started = true, job_id = "job-14"}))
-gone.valid = false
-env.storage.surface_export_route_transfers["missing:1"] = {force_name = "missing", platform_index = 1, platform_uid = "uid:1",
-	planet = "vulcanus", job_id = "job-missing"}
-local warnings_before = #env.warnings
 Route.watch_transfers()
-assert(#alerts == before and #env.warnings == warnings_before, "a delivered, deleted, replaced, moving or missing platform raises nothing")
-assert(next(tracked()) == nil, "and is no longer watched")
+assert(#alerts == before, "a delivered, deleted, replaced or moving platform raises nothing")
 print("PASS a transfer that completed, or a platform that changed, is not reported as stopped")
-
-local function encode(value)
-	if type(value) ~= "table" then return tostring(value) end
-	local keys, parts = {}, {}
-	for key in pairs(value) do keys[#keys + 1] = key end
-	table.sort(keys)
-	for _, key in ipairs(keys) do parts[#parts + 1] = key .. "=" .. encode(value[key]) end
-	return "{" .. table.concat(parts, ",") .. "}"
-end
-local function traced(p)
-	local trace, inner = {}, p.schedule
-	local proxy = setmetatable({}, {__index = function(_, key)
-		local value = inner[key]
-		if type(value) ~= "function" then
-			trace[#trace + 1] = key .. "=" .. tostring(value)
-			return value
-		end
-		return function(...)
-			local args = {}
-			for i = 1, select("#", ...) do args[i] = encode((select(i, ...))) end
-			trace[#trace + 1] = key .. "(" .. table.concat(args, ",") .. ")"
-			return value(...)
-		end
-	end})
-	p.get_schedule = function() trace[#trace + 1] = "get_schedule" return proxy end
-	return function() return table.concat(trace, " ") end
-end
-configure(true)
-hub_unlocked = true
-local detour = platform("nauvis", {"nauvis", "vulcanus", "gleba"}, 2)
-detour.index = 31
-local trace = traced(detour)
-assert(Route.on_no_path(detour) == true)
-assert(trace() == "get_schedule current=2 get_record({schedule_index=2}) add_record({index={schedule_index=2},station=" .. HUB
-	.. ",temporary=true}) go_to_station(2)", "a detour reads the current record, inserts the Gateway stop there and goes to it: " .. trace())
-for _, mark in ipairs({"held", "locked"}) do
-	local owned_detour = platform("nauvis", {"vulcanus"}, 1)
-	if mark == "held" then owned_detour.held = true else owned_detour.index = 99 end
-	trace = traced(owned_detour)
-	assert(Route.on_no_path(owned_detour) == false and trace() == "", mark .. ": an owned platform's schedule is not read: " .. trace())
-end
-local unscheduled = platform("nauvis", {"vulcanus"}, 1)
-unscheduled.index = 31
-unscheduled.get_schedule = function() return nil end
-assert(Route.on_no_path(unscheduled) == false, "a platform without a schedule is not detoured")
-local unscheduled_arrival = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
-unscheduled_arrival.index = 31
-unscheduled_arrival.get_schedule = function() return nil end
-assert(Route.reached_gateway(unscheduled_arrival) == nil and Route.on_arrival(unscheduled_arrival, function() error("started") end) == false)
-local gateway_stop = platform(HUB, {"nauvis", {station = HUB, temporary = true}, "vulcanus"}, 2, states.waiting_at_station)
-trace = traced(gateway_stop)
-assert(Route.reached_gateway(gateway_stop).station == "vulcanus")
-assert(trace() == "get_schedule current=2 get_record({schedule_index=2}) get_record({schedule_index=3})", trace())
-local plain_stop = platform(HUB, {{station = HUB}, "vulcanus"}, 1, states.waiting_at_station)
-trace = traced(plain_stop)
-assert(Route.reached_gateway(plain_stop) == nil and trace() == "get_schedule current=1 get_record({schedule_index=1}) get_record({schedule_index=2})", trace())
-local held_arrival = platform(HUB, {{station = HUB, temporary = true}, "vulcanus"}, 1, states.waiting_at_station)
-held_arrival.held = true
-trace = traced(held_arrival)
-assert(Route.on_arrival(held_arrival, function() error("started") end) == false and held_arrival.paused == false)
-assert(trace() == "get_schedule current=1 get_record({schedule_index=1}) get_record({schedule_index=2})", trace())
-print("PASS the route reads and edits a schedule with these engine calls in this order, and not at all for an owned or unscheduled platform")

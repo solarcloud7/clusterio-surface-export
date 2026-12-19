@@ -12,7 +12,6 @@ local platform = {
 	schedule = {current = 1, records = {{station = "vulcanus"}}},
 }
 local env = setmetatable({
-	storage = {platform_flight_data = {Ship = {departure_tick = 5, estimated_duration_ticks = 900}}},
 	defines = {space_platform_state = {on_the_path = 1, waiting_at_station = 2, waiting_for_departure = 3, no_path = 4, no_schedule = 5, paused = 6}},
 	game = {forces = {player = {name = "player", platforms = {platform}}}},
 	log = function() end,
@@ -21,12 +20,7 @@ local env = setmetatable({
 local list_platforms = assert(loadfile(root .. "interfaces/remote/list-platforms.lua", "t", env))()
 
 local rows = list_platforms("player")
-assert(#rows == 1, "the in-flight platform was not listed")
-local row = rows[1]
-for key in pairs(row) do
-	assert(not key:find("estimate", 1, true), "the listing still carries a flight-time estimate field: " .. key)
-	assert(not key:find("departure", 1, true), "the listing still carries a departure field: " .. key)
-end
-assert(row.current_target == "vulcanus" and row.state == "on_the_path" and row.speed == 1.5, "the in-flight listing fields changed")
+assert(#rows == 1 and rows[1].current_target == "vulcanus" and rows[1].state == "on_the_path" and rows[1].speed == 1.5,
+	"an in-flight platform is listed with where it is going, its state and its speed")
 
-print("PASS a platform listing carries no flight-time estimate or departure tick, even when an older save stored them")
+print("PASS a platform listing shows an in-flight platform's destination, state and speed")

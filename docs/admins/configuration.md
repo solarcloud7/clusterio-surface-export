@@ -19,10 +19,9 @@ There is no separate plugin settings store.
 | `transaction_log_detail_entries` | 100 | Saved Detailed Transfer Logs: retained timings and audit evidence, with failures prioritized. The UI accepts 10–5,000. Other operations retain summaries. |
 | `transfer_validation_timeout_seconds` | 30 | Delay before verifying job status after payload acceptance. Clamped to 5–120 seconds; takes effect on the next transfer. Queued or progressing work stays nonterminal. Missing status retains ownership for recovery. |
 | `platform_source_of_truth` | `plugin_history` | `plugin_history` quarantines every restored copy whose travel history is uncertain until an administrator decides. `save_game` additionally accepts a restored copy when the server recorded as holding the platform confirms it no longer has it; duplicates and unverifiable copies are quarantined in both modes. Applied at instance restart. See [recovery](recovery.md). |
-| `max_inflight_transfers_per_instance` | 1 | Experimental admission limit, 1–4; not exposed in the Settings tab. Unresolved recovery blocks admission. |
-| `passenger_carry_armor` | `true` | Armor carry over?: passengers take their worn armor through a gateway. Set it in the plugin's Settings tab under **Gateway passengers**; it is sent with the gateway configuration and applies to the next transfer. See [passenger transfer](passenger-transfer.md). |
-| `passenger_carry_inventory` | `false` | Inventory carry over?: passengers take their main inventory, weapons, ammunition and logistic trash. Set it in the plugin's Settings tab under **Gateway passengers**; it is sent with the gateway configuration and applies to the next transfer. |
-| `discord_invite` | empty | Discord invite link: printed in chat to each player who joins any server of the cluster. Empty prints nothing. Chat relay to Discord is the separate `discord_bridge` plugin; see [deployment](deployment.md#discord-bridge). |
+| `max_inflight_transfers_per_instance` | 2 | Max in-flight transfers per instance: transfers one instance takes part in at the same time, 1–4; 1 runs them one after another. Not exposed in the Settings tab. Unresolved recovery blocks admission. |
+| `passenger_carry_armor` | `true` | Transfer player armor: passengers take their worn armor through a gateway. Set it in the plugin's Settings tab under **Gateway passengers**; it is sent with the gateway configuration and applies to the next transfer. See [passenger transfer](passenger-transfer.md). |
+| `passenger_carry_inventory` | `false` | Transfer player inventory: passengers take their main inventory, weapons, ammunition and logistic trash. Set it in the plugin's Settings tab under **Gateway passengers**; it is sent with the gateway configuration and applies to the next transfer. |
 
 The Settings tab shows configured and applied recovery modes and restart
 requirements. Both modes retain active-transfer protections and existing outcomes.
@@ -35,14 +34,16 @@ applies them to Lua storage. The planet setting is applied as described in
 [planets on each instance](#planets-on-each-instance). Changing the configuration
 requires restarting the instance before its Lua behavior changes.
 
+The plugin's Settings tab edits these under **Instance settings**, one instance at a
+time, and refuses a number the instance would refuse when it starts. It shows
+`planets` without editing it; set that on the instance's own configuration page.
+
 | Field | Default | Behavior |
 |---|---|---|
 | `planets` | Empty | Comma-separated installed planet names this instance has. The first is the default planet: new players, displaced passengers and imports with no requested destination arrive there, so it must have a safe arrival position near 0,0. Every other planet is unavailable. Empty makes every planet available with Nauvis the default; normal research still controls discovery. |
 | `batch_size` | 50 | Entities processed per batch; not a time limit on a callback. |
-| `max_concurrent_jobs` | 1 | Combined import/export job steps advanced per tick. |
 | `belt_batch_size` | 500 | Target stacks or belt lines per restoration batch. A lane group remains indivisible and can exceed the target. |
 | `belt_capture_budget` | 100 | Belts whose cargo a transfer reads and clears per callback on the source; the items that drifted onto cleared belts meanwhile are swept in one more callback. Clones and file exports still capture every belt in one callback. |
-| `max_export_cache_size` | 10 | Positive integer count of completed exports retained in the instance save, raised to at least `max_concurrent_jobs + 1`. Transfer-owned exports are protected from eviction. Invalid persisted limits fall back to 10. |
 | `show_progress` | `true` | In-game batch progress notifications. |
 | `belt_trace` | `false` | Additional belt positions after successful restoration; failures retain evidence independently. |
 | `profile_batches` | `false` | Up to 2,000 individual batch timing records per job. Phase totals remain available when off. |

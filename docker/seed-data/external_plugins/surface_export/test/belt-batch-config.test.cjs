@@ -1,7 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { LuaInterface } = require("../dist/node/lib/lua-interface");
-const base = { batchSize: 50, maxConcurrentJobs: 3, showProgress: false, debugMode: true, maxExportCacheSize: 10 };
+const { INSTANCE_SETTINGS, instanceSettingProblem } = require("../dist/node/shared/instance-settings");
+const base = { batchSize: 50, showProgress: false, debugMode: true };
 
 test("belt batching configuration is separate from entity batching and expensive trace is opt-in", async () => {
 	const calls = [];
@@ -23,13 +24,17 @@ test("invalid belt budgets never reach RCON", async () => {
 	assert.equal(sends, 0);
 });
 
-test("general debug does not implicitly enable destination snapshots over RCON", async () => {
-	const calls = [];
-	const lua = new LuaInterface({ sendRcon: async command => { calls.push(command); return '{"configured":true,"debugMode":true}'; } }, {});
-	await lua.configure(base);
-	await lua.configure({ ...base, debugDestinationSnapshot: true });
-	await lua.configure({ ...base, debugDestinationSnapshot: false });
-	assert.match(calls[0], /debug_mode=true, debug_destination_snapshot=false,/);
-	assert.match(calls[1], /debug_destination_snapshot=true,/);
-	assert.match(calls[2], /debug_destination_snapshot=false,/);
+test("the Settings tab accepts exactly the numbers an instance accepts when it starts", async () => {
+	const lua = new LuaInterface({ sendRcon: async () => '{"configured":true,"debugMode":true}' }, {});
+	const key = { batch_size: "batchSize", belt_batch_size: "beltBatchSize", belt_capture_budget: "beltCaptureBudget" };
+	const startsWith = (name, value) => lua.configure({ ...base, [key[name]]: value });
+	const numbers = INSTANCE_SETTINGS.filter(setting => setting.kind === "number");
+	assert.deepEqual(numbers.map(setting => setting.name.replace("surface_export.", "")).sort(), Object.keys(key).sort());
+	for (const setting of numbers) {
+		const name = setting.name.replace("surface_export.", "");
+		for (const value of [setting.min - 1, setting.min, 1.5, ...(setting.max ? [setting.max, setting.max + 1] : [])]) {
+			const refused = await startsWith(name, value).then(() => false, () => true);
+			assert.equal(instanceSettingProblem(setting, value) !== null, refused, `${name}=${value}`);
+		}
+	}
 });

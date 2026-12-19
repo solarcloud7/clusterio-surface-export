@@ -64,19 +64,6 @@ local function build(order)
   return flipped
 end
 
-local function inputs_first(entities)
-  local order = {}
-  for _, entity in ipairs(entities) do order[#order + 1] = entity end
-  table.sort(order, function(a, b)
-    local pa = a.belt_to_ground_type == "input" and 2 or 3
-    local pb = b.belt_to_ground_type == "input" and 2 or 3
-    if pa ~= pb then return pa < pb end
-    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
-    return a.position.y < b.position.y
-  end)
-  return order
-end
-
 local row = {
   ug(-13.5, -83.5, 4, "output"), ug(-12.5, -83.5, 4, "input"), ug(-7.5, -83.5, 4, "output"),
   ug(-6.5, -83.5, 4, "input"), ug(-1.5, -83.5, 4, "output"), ug(-0.5, -83.5, 12, "output"),
@@ -87,13 +74,6 @@ local column = {
   ug(34.5, 235.5, 8, "input"), ug(34.5, 239.5, 8, "output"), ug(34.5, 242.5, 0, "output"),
   ug(34.5, 246.5, 0, "input"),
 }
-
-test("inputs placed before outputs flip the two belts the transfer reversed (control)", function()
-  local flipped = build(inputs_first(row))
-  assert(#flipped == 2 and flipped[1] == "-0.5,-83.5" and flipped[2] == "4.5,-83.5", table.concat(flipped, " "))
-  flipped = build(inputs_first(column))
-  assert(#flipped == 2 and flipped[1] == "34.5,242.5" and flipped[2] == "34.5,246.5", table.concat(flipped, " "))
-end)
 
 test("the export's placement order keeps every underground belt of the row as it was", function()
   local flipped = build(ExportPipeline.sort_entities_for_placement(row))

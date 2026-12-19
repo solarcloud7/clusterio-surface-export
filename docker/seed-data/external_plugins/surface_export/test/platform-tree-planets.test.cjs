@@ -52,8 +52,3 @@ test("each server carries the mod pack its instance config names, so its card dr
 	] });
 	assert.deepEqual((await nodes(tree)).map(node => node.modPackId), [1435814603, null, null]);
 });
-
-test("a controller without gateway config still builds the tree", async () => {
-	const tree = makeTree({ instances: [[1, {}]] });
-	assert.equal((await nodes(tree))[0].planets, null);
-});

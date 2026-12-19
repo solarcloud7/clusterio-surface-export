@@ -22,7 +22,8 @@ test("sender uses receiver chunk size and rejects oversized encoded payloads bef
 });
 test("missing or malformed receiver limits prevent any upload",async()=>{
 	for(const invalid of [undefined,{}, {...limits,chunkBytes:0},{...limits,maxSessions:1.5},
-		{...limits,maxUploadBytes:Infinity},{...limits,maxBufferedBytes:99},{...limits,chunkBytes:101}]) {
+		{...limits,maxUploadBytes:Infinity},{...limits,maxBufferedBytes:99},{...limits,chunkBytes:101},
+		{chunkBytes:64*1024*1024,maxUploadBytes:512*1024*1024,maxBufferedBytes:1024*1024*1024,maxSessions:4}]) {
 		const calls=[];
 		const client = new UploadSessions(async (action, q) => {
 			calls.push(action); return { version: 1, success: true, epoch: q.epoch, limits: invalid };
@@ -31,22 +32,6 @@ test("missing or malformed receiver limits prevent any upload",async()=>{
 		await assert.rejects(client.send("op","fixture","player",{}),/not ready/);
 		assert.deepEqual(calls,["initialize"]);client.stop();
 	}
-});
-
-test("oversized receiver chunks fail before admission even when their staging limits allow them", async () => {
-	const calls = [];
-	const client = new UploadSessions(async (action, q) => {
-		calls.push(action);
-		return { version: 1, success: true, epoch: q.epoch, limits: {
-			chunkBytes: 64 * 1024 * 1024, maxUploadBytes: 512 * 1024 * 1024,
-			maxBufferedBytes: 1024 * 1024 * 1024, maxSessions: 4,
-		} };
-	});
-	try {
-		await assert.rejects(client.initialize("boot"), /upload limits/i);
-		await assert.rejects(client.send("op", "fixture", "player", {}), /not ready/);
-		assert.deepEqual(calls, ["initialize"]);
-	} finally { client.stop(); }
 });
 test("late initialization cannot replace a newer runtime or revive a stopped one",async()=>{
 	for(const replacement of [true,false]) {

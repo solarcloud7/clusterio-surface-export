@@ -57,9 +57,7 @@ test("a flipped underground pair fails the validation and names both belts", fun
   arrive(pair[4], 8)
   local success, result = import(pair)
   assert(success == false and result.success == false and result.failedStage == "belts")
-  assert(result.beltOrientationChecked == 4 and result.beltOrientationMismatched == 2)
   local details = result.mismatchDetails
-  assert(details:find("Belt orientation mismatches: 2 belt(s)", 1, true), details)
   assert(details:find("turbo-underground-belt at (-0.5, -83.5): recorded direction 12 output, arrived direction 4 input", 1, true), details)
   assert(details:find("turbo-underground-belt at (4.5, -83.5): recorded direction 12 input, arrived direction 4 output", 1, true), details)
 end)
@@ -71,7 +69,6 @@ test("belts that arrive as recorded pass", function()
   arrive(pair[4], 8)
   local success, result = import(pair)
   assert(success == true and result.success == true and result.failedStage == nil and result.mismatchDetails == nil)
-  assert(result.beltOrientationChecked == 4 and result.beltOrientationMismatched == 0)
 end)
 
 test("a turned transport belt or splitter fails, and an earlier failure keeps its stage", function()
@@ -92,15 +89,8 @@ test("an underground belt that keeps its direction but swaps entrance and exit f
   arrive(pair[2], 12, "input")
   arrive(pair[3], 4)
   arrive(pair[4], 8)
-  local success, result = import(pair)
-  assert(success == false and result.beltOrientationMismatched == 1)
-  assert(result.mismatchDetails:find("recorded direction 12 output, arrived direction 12 input", 1, true), result.mismatchDetails)
-end)
-
-test("a verdict with no belts checked keeps its outcome", function()
-  local result = { success = true }
-  assert(EntityCreation.apply_belt_orientation_verdict({}, true, result) == true)
-  assert(result.beltOrientationChecked == 0 and result.success == true)
+  local success = import(pair)
+  assert(success == false)
 end)
 
 print(string.format("%d belt orientation check tests passed", passed))

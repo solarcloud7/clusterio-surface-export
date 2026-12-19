@@ -2,126 +2,105 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
+const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
+const { performance } = require("node:perf_hooks");
+const { ControllerPlugin } = require("../dist/node/controller");
+const { DestinationTransferGateRequest, JobsStatusRequest } = require("../dist/node/messages");
 
-const pluginDir = path.join(__dirname, "..");
-const distNode = path.join(pluginDir, "dist", "node");
-const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
+const noop = () => {};
+const intent = { transferId: "1:job", sourceInstanceId: 1, sourcePlatformIndex: 3, sourcePlatformName: "ship",
+	forceName: "player", targetInstanceId: 2, startedAt: 100, exportId: "1:job", sourceExportId: "job" };
 
-function read(rel) {
-	return fs.readFileSync(path.join(pluginDir, rel), "utf8");
+async function database(t) {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-recovery-"));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, "surface_export_pending_transfers.json");
+	await fs.writeFile(file, JSON.stringify([intent]));
+	return { dir, read: async () => JSON.parse(await fs.readFile(file, "utf8")) };
 }
 
-function makeControllerHarness(pendingEntries = []) {
-	const calls = { sends: [], persisted: 0, infos: [], warns: [], errors: [] };
+async function start(dir, sendTo) {
 	const plugin = Object.create(ControllerPlugin.prototype);
-	plugin.pendingTransfers = new Map(pendingEntries.map((entry) => [entry.transferId, entry]));
-	plugin.platformStorage = new Map();
-	plugin.logger = {
-		info: (msg) => calls.infos.push(msg),
-		warn: (msg) => calls.warns.push(msg),
-		error: (msg) => calls.errors.push(msg),
-		verbose: () => {},
-	};
-	plugin.subscriptions = { treeBroadcastLimiter: { cancel: () => {} } };
-	plugin.controller = {
-		sendTo: async (...args) => { calls.sends.push(args); },
-	};
-	plugin.persistPendingTransfers = async () => { calls.persisted++; };
-	return { plugin, calls };
+	Object.assign(plugin, {
+		logger: { info: noop, verbose: noop, warn: noop, error: noop },
+		recoveryReservations: new Map(),
+		controller: {
+			config: { get: key => key === "controller.database_directory" ? dir : undefined },
+			instances: new Map([1, 2].map(id => [id, { id, status: "running", config: {
+				get: key => key === "instance.assigned_host" ? 1 : undefined,
+			} }])),
+			hosts: new Map([[1, { connected: true }]]),
+			handle: noop, sendTo,
+		},
+	});
+	await plugin.init();
+	return plugin;
 }
 
-function pendingIntent(overrides = {}) {
-	return {
-		transferId: "transfer-1",
-		sourceInstanceId: 1,
-		sourcePlatformIndex: 3,
-		sourcePlatformName: "test-platform",
-		forceName: "player",
-		targetInstanceId: 2,
-		startedAt: Date.now(),
-		exportId: "export-1",
-		...overrides,
-	};
-}
-
-test("controller restart schedules the guarded recovery path without directly deleting or unlocking", async () => {
-	const { plugin, calls } = makeControllerHarness([pendingIntent()]);
-	let recoveries = 0, observations = 0;
-	plugin.orchestrator = { recoverPendingTransfers: async () => { recoveries++; }, observeJobs: async () => { observations++; } };
-
-	const origSetInterval = global.setInterval;
-	const origSetTimeout = global.setTimeout;
-	const timers = [];
-	global.setInterval = (...a) => { timers.push(["interval", a]); return { unref() {} }; };
-	global.setTimeout = (...a) => { timers.push(["timeout", a]); return { unref() {} }; };
-	try {
-		plugin.startRecovery();
-	} finally {
-		global.setInterval = origSetInterval;
-		global.setTimeout = origSetTimeout;
-	}
-
-	assert.equal(timers.length, 1);
-	assert.match(ControllerPlugin.prototype.init.toString(), /this\.startRecovery\(\)/,
-		"recovery must be wired into Clusterio's init hook, not an invented onStart hook");
-	assert.equal(timers[0][0], "interval");
-	assert.equal(timers[0][1][1], 5_000);
-	assert.equal(calls.sends.length, 0, "onStart must not send delete/unlock/reconcile requests for boot-leftover intents");
-	timers[0][1][0]();
-	await new Promise((r) => origSetTimeout(r, 0));
-	assert.equal(recoveries, 1);
-	timers[0][1][0]();
-	await new Promise((r) => origSetTimeout(r, 0));
-	assert.equal(recoveries, 1, "status visits must not accelerate ownership recovery");
-	assert.equal(observations, 1, "status must not wait for another recovery interval");
-	assert.equal(calls.sends.length, 0, "no delete/unlock send may fire on a later macrotask either");
-	assert.match(calls.warns.join("\n"), /validated destination hold/);
-});
-
-test("required recovery persistence refuses a missing intent before writing an empty store", async () => {
-	const { plugin } = makeControllerHarness();
-	await assert.rejects(ControllerPlugin.prototype.persistPendingTransfers.call(plugin, "1:expired"),
-		/Recovery intent unavailable for 1:expired/);
-});
-
-test("new transfers and recovery ticks retain unresolved intents across clock jumps", async () => {
-	const now = Date.now();
-	const { plugin, calls } = makeControllerHarness([
-		pendingIntent({ transferId: "fresh", startedAt: now - 1_000 }),
-		pendingIntent({ transferId: "old", startedAt: now - 24 * 60 * 60 * 1000 }),
-	]);
-
-	const old = plugin.pendingTransfers.get("old");
-	plugin.persistPendingTransfer(pendingIntent({transferId: "new"}));
-	assert.equal(plugin.pendingTransfers.get("old"), old, "new work must not erase unresolved recovery");
-	const originalInterval = global.setInterval, originalNow = Date.now;
-	let callback, observed;
-	plugin.orchestrator = { recoverPendingTransfers: async () => { observed = plugin.pendingTransfers.get("old"); } };
-	global.setInterval = fn => { callback = fn; return { unref() {} }; };
-	try {
-		plugin.startRecovery();
-		Date.now = () => now + 365 * 24 * 60 * 60 * 1000;
-		callback();
+test("restarts retry destination verification without releasing the source or losing an old intent", { timeout: 5000 }, async t => {
+	const db = await database(t);
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+	let elapsed = 0;
+	t.mock.method(performance, "now", () => elapsed);
+	const advance = async ms => {
+		elapsed += ms;
+		t.mock.timers.tick(ms);
 		await new Promise(resolve => setImmediate(resolve));
-		assert.equal(observed, old, "elapsed wall time does not invalidate recovery authority");
-	} finally { global.setInterval = originalInterval; Date.now = originalNow; }
-	plugin.removePendingTransfer("old");
-	assert.equal(plugin.pendingTransfers.has("old"), false, "explicit resolution still removes the intent");
-	assert.equal(calls.persisted, 2);
+	};
+	for (let boot = 0; boot < 2; boot++) {
+		const calls = [];
+		const observations = [];
+		let probe = Promise.withResolvers();
+		const plugin = await start(db.dir, async ({ instanceId }, message) => {
+			if (message instanceof JobsStatusRequest) {
+				observations.push(instanceId);
+				return { version: 1, epoch: "boot", observedTick: 100,
+					jobs: message.jobs.map(job => ({ ...job, state: "unavailable" })) };
+			}
+			calls.push([instanceId, message.constructor, message.action, message.transferId]);
+			if (message instanceof DestinationTransferGateRequest) probe.resolve();
+			return { success: false, error: "No verified destination hold" };
+		});
+		try {
+			assert.deepEqual(calls, []);
+			await advance(5000);
+			await probe.promise;
+			const verify = [2, DestinationTransferGateRequest, "verify", intent.transferId];
+			await advance(5000);
+			assert.deepEqual(calls, [verify], "status polling must not retry ownership recovery early");
+			probe = Promise.withResolvers();
+			await advance(25000);
+			await probe.promise;
+			assert.deepEqual(calls, [verify, verify]);
+			assert.ok(observations.includes(2), "unresolved imports should still be polled");
+			assert.deepEqual(await db.read(), [intent]);
+		} finally {
+			await plugin.onShutdown();
+		}
+		const polls = observations.length;
+		t.mock.timers.setTime(Date.now() + 365 * 86400000);
+		await advance(60000);
+		assert.equal(observations.length, polls, "shutdown must stop status polling");
+		assert.equal(calls.length, 2, "shutdown must stop recovery");
+	}
 });
 
-test("controller source-outcome failsafe code is retired", () => {
-	const controller = read("controller.ts");
-	const orchestrator = read(path.join("lib", "transfer-orchestrator.ts"));
-	const remoteInterface = read(path.join("module", "interfaces", "remote-interface.lua"));
-	const importCompletion = read(path.join("module", "core", "import-completion.lua"));
-
-	assert.doesNotMatch(controller, /GetTransferOutcomeRequest/, "controller boot/reconcile must not query destination outcome as a failsafe");
-	assert.doesNotMatch(controller, /resolveStrandedTransfer\s*\([^)]*["']complete["']/, "controller must not complete/delete a stranded source on boot");
-	assert.doesNotMatch(controller, /reconcilePendingTransfers/, "controller boot reconcile loop should be retired in Phase 1");
-	assert.doesNotMatch(orchestrator, /kind:\s*["']complete["']|kind\s*===\s*["']complete["']/, "orchestrator must not expose a restart-complete auto-delete branch");
-	assert.doesNotMatch(remoteInterface, /get_transfer_outcome/, "destination outcome query remote should not be registered as a failsafe");
-	assert.doesNotMatch(importCompletion, /surface_export_transfer_outcomes/, "destination must not persist transfer success before finalization");
+test("unrelated admissions and a missing required intent cannot erase unresolved recovery", async t => {
+	const db = await database(t);
+	const plugin = await start(db.dir, assert.fail);
+	try {
+		await assert.rejects(plugin.persistPendingTransfers("1:expired"), /Recovery intent unavailable for 1:expired/);
+		assert.deepEqual(await db.read(), [intent]);
+		const other = { ...intent, transferId: "1:new", sourceExportId: "new", exportId: "1:new", startedAt: Date.now() };
+		plugin.persistPendingTransfer(other);
+		await plugin.persistPendingTransfers(other.transferId);
+		assert.deepEqual(await db.read(), [intent, other]);
+		plugin.removePendingTransfer(intent.transferId);
+		await plugin.persistPendingTransfers(other.transferId);
+		assert.deepEqual(await db.read(), [other]);
+	} finally {
+		await plugin.onShutdown();
+	}
 });

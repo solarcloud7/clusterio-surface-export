@@ -61,7 +61,6 @@ services:
       - ./docker/seed-data:/clusterio/seed-data:ro
       # Mount external plugins (auto-discovered by install-plugins.sh)
       - ./docker/seed-data/external_plugins:/clusterio/external_plugins
-      # DEV static-cache patch script (run by the entrypoint wrapper above)
     environment:
       - HOST_COUNT=${HOST_COUNT:-2}
       - EXPORT_HOST=${EXPORT_HOST:-1}

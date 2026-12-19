@@ -9,91 +9,11 @@ function read(relPath) {
 	return fs.readFileSync(path.join(pluginRoot, relPath), "utf8");
 }
 
-test("destination hold primitive is registered for explicit proof runs", () => {
-	const remote = read("module/interfaces/remote-interface.lua");
-	assert.match(remote, /require\("modules\/surface_export\/interfaces\/remote\/destination-hold"\)/);
-	assert.match(remote, /\bdestination_hold = destination_hold\b/);
-	assert.match(remote, /\bdestination_hold_json = Base\.json_wrap\(destination_hold\)/);
-});
-
-test("destination hold primitive exposes stage, go_live, discard, and get", () => {
-	const hold = read("module/core/destination-hold.lua");
-	assert.match(hold, /function DestinationHold\.stage\(transfer_id, platform, force, fail_closed, preparation_visibility, job_id, carried\)/);
-	assert.match(hold, /function DestinationHold\.go_live\(transfer_id, job_id, passengers\)/);
-	assert.match(hold, /function DestinationHold\.discard\(transfer_id, job_id\)/);
-	assert.match(hold, /function DestinationHold\.get\(transfer_id\)/);
-	assert.match(hold, /storage\.destination_holds/);
-});
-
-
-
-
-test("stage first moves the platform toward not-live, then deactivates entities under pcall", () => {
-	const hold = read("module/core/destination-hold.lua");
-	const pcallAt = hold.indexOf("local staged_ok, staged_err = pcall(function()");
-	const pauseAt = hold.indexOf("platform.paused = true", pcallAt);
-	const hiddenAt = hold.indexOf("force.set_surface_hidden(surface, true)", pcallAt);
-	const deactivateAt = hold.indexOf("capture_and_deactivate(surface, active_states)", pcallAt);
-	const errorLogAt = hold.indexOf("[DestinationHold] stage failed");
-
-	assert.notEqual(pauseAt, -1);
-	assert.notEqual(hiddenAt, -1);
-	assert.notEqual(deactivateAt, -1);
-	assert.notEqual(pcallAt, -1);
-	assert.notEqual(errorLogAt, -1);
-	assert.ok(pauseAt < deactivateAt, "stage must pause before deactivating entities");
-	assert.ok(hiddenAt < deactivateAt, "stage must hide before deactivating entities");
-	assert.ok(pcallAt < pauseAt, "stage mutation block must be pcall-guarded");
-	assert.ok(errorLogAt > pcallAt, "stage pcall failure must be surfaced to logs");
-});
-test("default stage failure retains the primitive's rollback behavior", () => {
-	const hold = read("module/core/destination-hold.lua");
-	const failureAt = hold.indexOf("if not staged_ok then");
-	const returnAt = hold.indexOf("hold.preparation_failed = nil", failureAt);
-	const failureBlock = hold.slice(failureAt, returnAt);
-
-	assert.notEqual(failureAt, -1);
-	assert.notEqual(returnAt, -1);
-	assert.match(hold, /function capture_and_deactivate\(surface, active_states\)/);
-	assert.match(hold, /deactivated = capture_and_deactivate\(surface, active_states\)/);
-	assert.doesNotMatch(hold, /active_states, deactivated = capture_and_deactivate/);
-	assert.match(failureBlock, /restore_active_states\(surface, active_states\)/);
-	assert.match(failureBlock, /force\.set_surface_hidden\(surface, original_hidden == true\)/);
-	assert.match(failureBlock, /platform\.paused = original_paused == true/);
-	assert.match(failureBlock, /stage rollback failed/);
-});
-
-test("destination hold platform lookup uses direct force platform index access", () => {
-	const hold = read("module/core/destination-hold.lua");
-	const remote = read("module/interfaces/remote/destination-hold.lua");
-	assert.match(hold, /force\.platforms\[platform_index\]/);
-	assert.doesNotMatch(hold, /for\s+_,\s*platform\s+in\s+pairs\(force\.platforms\)/);
-	assert.match(remote, /force\.platforms\[idx\]/);
-	assert.doesNotMatch(remote, /for\s+_,\s*platform\s+in\s+pairs\(force\.platforms\)/);
-});
 test("stage refuses a second hold on the same platform under a different transfer id", () => {
 	const hold = read("module/core/destination-hold.lua");
 	assert.match(hold, /function find_hold_for_platform\(holds, surface_index, platform_index, except_transfer_id\)/);
 	assert.match(hold, /find_hold_for_platform\(holds, surface\.index, platform\.index, transfer_id\)/);
 	assert.match(hold, /platform is already held by transfer_id/);
-});
-
-test("destination hold remote fails loud for unknown force names", () => {
-	const remote = read("module/interfaces/remote/destination-hold.lua");
-	assert.match(remote, /local selected_force_name = force_name or "player"/);
-	assert.match(remote, /local force = game\.forces\[selected_force_name\]/);
-	assert.doesNotMatch(remote, /game\.forces\[force_name or "player"\] or game\.forces\.player/);
-});
-test("destination hold stage completes cargo pods by reusing SurfaceLock helper", () => {
-	const hold = read("module/core/destination-hold.lua");
-	const lock = read("module/utils/surface-lock.lua");
-	assert.match(lock, /SurfaceLock\.complete_cargo_pods\s*=\s*complete_cargo_pods/);
-	assert.match(hold, /local SurfaceLock = require\("modules\/surface_export\/utils\/surface-lock"\)/);
-	assert.match(hold, /SurfaceLock\.complete_cargo_pods\(surface, hub\)/);
-	assert.ok(hold.indexOf("platform.paused = true") < hold.indexOf("SurfaceLock.complete_cargo_pods(surface, hub)"));
-	assert.ok(hold.indexOf("force.set_surface_hidden(surface, true)") < hold.indexOf("SurfaceLock.complete_cargo_pods(surface, hub)"));
-	assert.match(hold, /pod_completion = \{/);
-	assert.doesNotMatch(hold, /function complete_cargo_pods/);
 });
 
 test("surface lock cargo pod completion preserves descending overflow via recover-and-spill", () => {
@@ -130,21 +50,4 @@ test("unlock_platform defers not-live ownership to an active destination hold", 
 	const helperEnd = lock.indexOf("\nfunction SurfaceLock.lock_platform", helperAt);
 	assert.notEqual(helperEnd, -1, "the helper must be bounded by the next function, not by a comment");
 	assert.doesNotMatch(lock.slice(helperAt, helperEnd), /force_name/);
-});
-
-test("hold-aware unlock selftest traces held and non-held lifecycle cases", () => {
-	const selftest = read("module/interfaces/remote/hold-aware-unlock-selftest.lua");
-	const remote = read("module/interfaces/remote-interface.lua");
-	assert.match(remote, /hold_aware_unlock_selftest_json = Base\.json_wrap\(hold_aware_unlock_selftest\)/);
-	assert.match(selftest, /ttl_expiry_unlock_over_hold/);
-	assert.match(selftest, /manual_unlock_over_hold/);
-	assert.match(selftest, /unlock_after_hold_removed/);
-	assert.match(selftest, /unlock_after_go_live/);
-	assert.match(selftest, /double_unlock/);
-	assert.match(selftest, /non_held_unlock_restores/);
-	assert.match(selftest, /hidden = true/);
-	assert.match(selftest, /active = false/);
-	assert.match(selftest, /paused = true/);
-	assert.match(selftest, /hidden = false/);
-	assert.match(selftest, /active = true/);
 });

@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import { enqueueWrite } from "./persist-queue.js";
+import { parseCanonicalTransferId } from "../shared/utils.js";
 import type { AuditRow, AuditRowKind } from "../shared/dto.js";
 
 export type { AuditRow, AuditRowKind } from "../shared/dto.js";
@@ -28,6 +29,9 @@ type RowInput = {
 		operationType?: string | null;
 		platformName?: string | null;
 		platformIndex?: number | null;
+		platformUid?: string | null;
+		lineage?: string | null;
+		lineageGeneration?: number | null;
 		sourceInstanceId?: number | null;
 		sourceInstanceName?: string | null;
 		targetInstanceId?: number | null;
@@ -72,6 +76,9 @@ export function buildAuditRow(input: RowInput): AuditRow {
 	if (truncated) {
 		row.errorTruncated = true;
 	}
+	if (info.platformUid) row.platformUid = info.platformUid;
+	if (info.lineage) row.lineage = info.lineage;
+	if (info.lineageGeneration != null) row.lineageGeneration = info.lineageGeneration;
 	if (info.observedDurationMs !== undefined) row.observedDurationMs = info.observedDurationMs;
 	if (typeof info.timingPendingRecovery === "boolean") row.timingPendingRecovery = info.timingPendingRecovery;
 	if (typeof info.sourceRestored === "boolean") row.sourceRestored = info.sourceRestored;
@@ -203,9 +210,24 @@ async function readLedgerFile(ledgerPath: string): Promise<LedgerLoadResult> {
 	return result;
 }
 
-export function foldAuditRows(rows: AuditRow[]): Map<string, AuditRow> {
+// A queue marker is the request:<uuid> record a queued transfer carries until its source job
+// gives it a canonical ID. Only such a marker can be retired, and only in favour of a canonical ID.
+export function isQueueRetirement(queueId: unknown, canonicalId: unknown): boolean {
+	return typeof queueId === "string" && queueId.startsWith("request:")
+		&& typeof canonicalId === "string" && Boolean(parseCanonicalTransferId(canonicalId));
+}
+
+export function retiredQueueMarkers(rows: AuditRow[]): Set<string> {
+	return new Set(rows.filter(row => isQueueRetirement(row.transferId, row.supersededBy)).map(row => row.transferId));
+}
+
+export function foldAuditRows(rows: AuditRow[], retired = retiredQueueMarkers(rows)): Map<string, AuditRow> {
 	const folded = new Map<string, AuditRow>();
 	for (const row of rows) {
+		// The marker's work continued under the canonical ID, which has its own rows.
+		if (retired.has(row.transferId)) {
+			continue;
+		}
 		const existing = folded.get(row.transferId);
 		if (!existing) {
 			folded.set(row.transferId, row);
@@ -219,10 +241,10 @@ export function foldAuditRows(rows: AuditRow[]): Map<string, AuditRow> {
 	return folded;
 }
 
-export function countRevisions(rows: AuditRow[]): Map<string, number> {
+export function countRevisions(rows: AuditRow[], retired = retiredQueueMarkers(rows)): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const row of rows) {
-		if (row.rowKind !== "terminal") {
+		if (row.rowKind !== "terminal" || retired.has(row.transferId)) {
 			continue;
 		}
 		counts.set(row.transferId, (counts.get(row.transferId) ?? 0) + 1);

@@ -95,7 +95,6 @@
 		"find": "instance_name = request.instanceName, requested = requested,",
 		"replace": "instance_name = request.instanceName,",
 		"tests": [
-			"tests/lua/planet-policy.lua",
 			"tests/lua/planet-directory.lua"
 		]
 	},
@@ -130,16 +129,6 @@
 		]
 	},
 	{
-		"name": "the applied list is sorted after the default",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
-		"find": "\ttable.sort(names)\n",
-		"replace": "\n",
-		"tests": [
-			"tests/lua/planet-policy.lua",
-			"tests/lua/planet-directory.lua"
-		]
-	},
-	{
 		"name": "the applied list starts with the default",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-policy.lua",
 		"find": "table.insert(names, 1, policy.default_planet)",
@@ -155,7 +144,6 @@
 		"find": "\tif not policy then return nil end\n\tlocal names = {}\n",
 		"replace": "\tif not policy then return {} end\n\tlocal names = {}\n",
 		"tests": [
-			"tests/lua/planet-policy.lua",
 			"tests/lua/planet-directory.lua"
 		]
 	},

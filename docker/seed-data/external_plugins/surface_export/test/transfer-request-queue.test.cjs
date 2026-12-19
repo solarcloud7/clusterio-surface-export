@@ -33,6 +33,110 @@ function entry(id, source = 1, target = 2) {
 		operation: { transferId: id, status: "queued", sourceInstanceId: source, targetInstanceId: target } };
 }
 
+test("a failed admission cannot run or reappear when the scheduler and another write overlap it", async t => {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-admit-"));
+	const file = path.join(dir, "queue.json");
+	const ran = [], restored = [];
+	const create = () => new TransferRequestQueue({
+		run: async e => { ran.push(e.id); },
+		interrupted: async e => { restored.push(e.id); },
+		busyInstances: () => [], error: assert.fail,
+	});
+	const queue = create(), restart = create();
+	t.after(async () => {
+		queue.stop();
+		restart.stop();
+		setOutputFileWriterForTest(null);
+		await fs.rm(dir, { recursive: true, force: true });
+	});
+	await queue.init(file);
+	const started = Promise.withResolvers(), write = Promise.withResolvers();
+	setOutputFileWriterForTest(async () => {
+		setOutputFileWriterForTest(null);
+		started.resolve();
+		await write.promise;
+	});
+	const rejected = assert.rejects(queue.add(entry("1")), /disk refused/);
+	await started.promise;
+	const tick = queue.pump();
+	const accepted = queue.add(entry("2", 3, 4));
+	write.reject(new Error("disk refused"));
+	await Promise.all([rejected, tick, accepted]);
+	queue.stop();
+	await restart.init(file);
+	assert.ok(!ran.includes("1"), "a rejected request started work");
+	assert.deepEqual(restored, ["2"]);
+});
+
+for (const action of ["claim", "cancel"]) {
+	test(`a failed handoff ${action} cannot leak into an overlapping journal write`, async t => {
+		const { setOutputFileWriterForTest, enqueueWrite } = require("../dist/node/lib/persist-queue");
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-handoff-order-"));
+		const file = path.join(dir, "queue.json");
+		const recovered = [];
+		const create = () => new TransferRequestQueue({ run: assert.fail, busyInstances: () => [3, 4],
+			interrupted: async item => { recovered.push(item.id); }, error: assert.fail });
+		const queue = create(), restarted = create();
+		t.after(async () => {
+			queue.stop();
+			restarted.stop();
+			setOutputFileWriterForTest(null);
+			await fs.rm(dir, {recursive: true, force: true});
+		});
+		await queue.init(file);
+		if (action === "cancel") await queue.claimHandoff("1:job", 2);
+		const barrier = Promise.withResolvers();
+		const held = enqueueWrite(file, () => barrier.promise);
+		let writes = 0;
+		setOutputFileWriterForTest(async (target, data) => {
+			if (++writes === 2) throw Error("handoff write failed");
+			await fs.writeFile(target, data);
+		});
+		const before = queue.add(entry("1", 3, 4));
+		const change = action === "claim" ? queue.claimHandoff("1:job", 2) : queue.cancelHandoff("1:job", 2, "1:job");
+		const rejected = assert.rejects(change, /handoff write failed/);
+		const after = queue.persist().catch(() => {});
+		barrier.resolve();
+		await Promise.all([held, before, rejected, after]);
+		queue.stop();
+		setOutputFileWriterForTest(null);
+		await restarted.init(file);
+		assert.deepEqual(recovered, ["1"]);
+		if (action === "claim") await restarted.claimHandoff("1:job", 2, "request:cleanup");
+		else assert.deepEqual(restarted.handoffs.get("1:job"), {destination: 2});
+	});
+}
+
+test("shutdown during dispatch preparation leaves the entire unsent batch queued for restart", async t => {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-stopping-"));
+	const file = path.join(dir, "queue.json");
+	const sent = [], recovered = [];
+	const create = () => new TransferRequestQueue({ run: async item => { sent.push(item.id); },
+		busyInstances: () => [], capacity: () => 2, error: assert.fail,
+		interrupted: async item => { recovered.push([item.id, item.operation.status]); } });
+	const queue = create(), restarted = create();
+	t.after(async () => {
+		queue.stop();
+		restarted.stop();
+		setOutputFileWriterForTest(null);
+		await fs.rm(dir, { recursive: true, force: true });
+	});
+	await queue.init(file);
+	await queue.add(entry("1"));
+	await queue.add(entry("2"));
+	setOutputFileWriterForTest(async (target, data) => {
+		setOutputFileWriterForTest(null);
+		queue.stop();
+		await fs.writeFile(target, data);
+	});
+	await queue.pump();
+	await restarted.init(file);
+	assert.deepEqual(sent, []);
+	assert.deepEqual(recovered, [["1", "queued"], ["2", "queued"]]);
+});
+
 test("handoff claims survive queue removal, migration, restart and failed persistence", async t => {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-handoff-"));
 	t.after(() => fs.rm(dir, {recursive: true, force: true}));
@@ -51,7 +155,9 @@ test("handoff claims survive queue removal, migration, restart and failed persis
 	await assert.rejects(second.claimHandoff("1:captured", 3), /already belongs/);
 	await assert.rejects(second.claimHandoff("1:legacy-snapshot", 2), /already belongs/);
 	assert.equal(second.handoffs.size, 2);
-	second.persist = async () => {throw Error("disk refused");};
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	t.after(() => setOutputFileWriterForTest(null));
+	setOutputFileWriterForTest(async () => {throw Error("disk refused");});
 	await assert.rejects(second.claimHandoff("1:unsent", 2), /could not be persisted/);
 	assert.ok(second.handoffs.has("1:unsent"));
 	await assert.rejects(second.claimHandoff("1:another", 2), /could not be persisted/);
@@ -158,113 +264,98 @@ test("queued markers stay at the source in both directions, without suggesting v
 	assert.equal(forward.markers[0].count, 2); assert.equal(forward.markers[0].distance, 0);
 	assert.equal(reverse.markers[0].distance, 1); assert.equal(reverse.markers[0].label, "queued");
 });
-test("duplicate admission returns the same request, competing destinations are refused", async t => {
-	const noop = () => {};
-	const plugin = { gatewayConfig: { transferRefusal: () => null }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
-		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
-		controller: { instances: new Map([1, 2, 3].map(id => [id, { id, isDeleted: false }])) },
-		isInstanceOnline: () => true, autoPauseRefusal: async () => null, platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}` },
-		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {} } };
-	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
-	let sends = 0; orchestrator.handleStartPlatformTransferRequestMeasured = async () => { sends++; return { success: true }; };
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	const [first, duplicate] = await Promise.all([orchestrator.handleStartPlatformTransferRequest(request), orchestrator.handleStartPlatformTransferRequest(request)]);
-	assert.equal(first.success, true); assert.equal(duplicate.transferId, first.transferId);
-	assert.equal(orchestrator.requestQueue.entries.size, 1); assert.equal(plugin.activeTransfers.size, 1);
-	const operation = plugin.activeTransfers.get(first.transferId);
-	assert.equal((await orchestrator.handleStartPlatformTransferRequest({ ...request, targetInstanceId: 3 })).success, false);
-	await orchestrator.requestQueue.pump(); await flush(); assert.equal(sends, 1);
-	assert.equal(plugin.activeTransfers.get(first.transferId), operation, "Replay must not replace the active record");
-});
+const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
 
-test("rejection before queue admission retains observation without running export", async t => {
-	const rejected = [], warnings = [];
+function admission(t) {
+	const noop = () => {};
+	const paused = new Set(), sent = [], updates = [], rejected = [], warnings = [];
+	const route = { linked: true, online: true };
 	const plugin = {
-		gatewayConfig: { transferRefusal: () => null },
-		logger: { warn: value => warnings.push(value), error: () => {} },
-		controller: { instances: new Map([1, 2].map(id => [id, { id }])) },
-		isInstanceOnline: () => false,
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(),
-			rejectObservation: async (...args) => rejected.push(args) },
+		gatewayConfig: { transferRefusal: (source, target) => route.linked ? null : `Instance ${source} is not linked to ${target}.` },
+		logger: { info: noop, warn: value => warnings.push(value), error: noop },
+		activeTransfers: new Map(), transactionLogs: new Map(), persistedTransactionLogs: [],
+		platformStorage: new Map(), pendingTransfers: new Map(),
+		controller: {
+			instances: new Map([1, 2, 3].map(id => [id, { id }])),
+			async sendTo(target, message) {
+				sent.push({ target, message });
+				return { success: false, error: "Source declined the export" };
+			},
+		},
+		isInstanceOnline: () => route.online,
+		autoPauseRefusal: async (id, role) => paused.has(id) ? `${role} instance-${id} has auto-pause on` : null,
+		platformTree: {
+			resolvePlatformUid: async (_id, index) => `fixture:${index}`,
+			resolveInstanceName: id => `instance-${id}`,
+			resolveTargetInstance: id => ({ id, instance: {} }),
+		},
+		subscriptions: {
+			emitTransferUpdate: ({ transferId, status, error }) => updates.push({ transferId, status, error }),
+			queueTreeBroadcast: noop,
+		},
+		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop,
+			persistTransactionLog: async () => {}, rejectObservation: async (...args) => rejected.push(args) },
 	};
 	const orchestrator = new TransferOrchestrator(plugin, messages);
-	t.after(() => orchestrator.requestQueue.stop());
-	orchestrator.handleStartPlatformTransferRequestMeasured = async () => assert.fail("Rejected request must not export");
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	const result = await orchestrator.handleStartPlatformTransferRequest(request);
+	t.after(() => orchestrator.stop());
+	return { paused, sent, updates, rejected, warnings, route, txLogger: plugin.txLogger,
+		start: (changes = {}) => orchestrator.handleStartPlatformTransferRequest({ ...request, ...changes }),
+		run: async () => { await orchestrator.requestQueue.pump(); await flush(); },
+	};
+}
+
+test("duplicate admissions share one source export and a competing destination cannot redirect it", async t => {
+	const { start, run, sent, updates } = admission(t);
+	const [first, duplicate] = await Promise.all([start(), start()]);
+	assert.ok(first.success && duplicate.success && first.transferId);
+	assert.equal(duplicate.transferId, first.transferId);
+	const competing = await start({ targetInstanceId: 3 });
+	assert.equal(competing.success, false);
+	assert.match(competing.error, /another destination/);
+	await run();
+	assert.equal(sent.length, 1);
+	const [{ target, message }] = sent;
+	assert.deepEqual(target, { instanceId: 1 });
+	assert.ok(message instanceof messages.ExportPlatformRequest);
+	assert.equal(message.operationId, first.transferId);
+	assert.equal(message.targetInstanceId, 2);
+	assert.equal(message.platformUid, "fixture:5");
+	assert.equal(updates.at(-1).error, "Source declined the export");
+});
+
+test("offline admission records the rejection and stays closed if profiling fails", async t => {
+	const { route, start, run, sent, txLogger, rejected, warnings } = admission(t);
+	route.online = false;
+	const result = await start();
 	assert.equal(result.success, false);
 	assert.equal(rejected.length, 1);
 	assert.match(rejected[0][0], /^request:/);
 	assert.deepEqual(rejected[0][1], request);
 	assert.equal(rejected[0][2], result.error);
-	assert.equal(orchestrator.requestQueue.entries.size, 0);
-	plugin.txLogger.rejectObservation = async () => { throw new Error("Telemetry unavailable"); };
-	assert.equal((await orchestrator.handleStartPlatformTransferRequest(request)).success, false);
+	txLogger.rejectObservation = async () => { throw new Error("Telemetry unavailable"); };
+	assert.equal((await start()).success, false);
 	assert.match(warnings[0], /Telemetry unavailable/);
+	await run();
+	assert.deepEqual(sent, []);
 });
 
-test("an auto-paused source or destination is refused before queue admission, and again before export", async t => {
-	const noop = () => {};
-	const autoPaused = new Set(), sent = [];
-	const plugin = { gatewayConfig: { transferRefusal: () => null }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
-		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
-		controller: { instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])),
-			sendTo: async (_target, message) => { sent.push(message.constructor.name); return { success: false, error: "not reached" }; } },
-		isInstanceOnline: () => true,
-		autoPauseRefusal: async (id, role) => (autoPaused.has(id) ? `${role} instance-${id} has auto-pause on` : null),
-		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}`,
-			resolveTargetInstance: id => ({ id, instance: {} }) },
-		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {},
-			rejectObservation: async () => {} } };
-	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	for (const [paused, role] of [[1, "source"], [2, "destination"]]) {
-		autoPaused.clear(); autoPaused.add(paused);
-		const result = await orchestrator.handleStartPlatformTransferRequest(request);
-		assert.equal(result.success, false);
-		assert.match(result.error, new RegExp(`${role} instance-${paused} has auto-pause on`));
-		assert.match(result.error, /Nothing was locked or exported/);
-		assert.equal(orchestrator.requestQueue.entries.size, 0);
-		assert.equal(plugin.activeTransfers.size, 0);
-	}
-	for (const [paused, role] of [[1, "source"], [2, "destination"]]) {
-		autoPaused.clear(); autoPaused.add(paused);
-		const result = await orchestrator.handleStartPlatformTransferRequestMeasured(request, `request:${role}`);
-		assert.equal(result.success, false);
-		assert.match(result.error, new RegExp(`${role} instance-${paused} has auto-pause on`));
-	}
-	assert.deepEqual(sent, [], "no export request reaches an instance while either end is auto-paused");
-});
-
-test("a request to an unlinked server is refused before queue admission and a linked one is admitted", async t => {
-	const noop = () => {};
-	let linked = false;
-	const routes = [];
-	const plugin = { gatewayConfig: { transferRefusal: (source, target) => {
-		routes.push([source, target]);
-		return linked ? null : `instance-${source} (instance ${source}) is not linked to instance-${target} (instance ${target}).`;
-	} }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
-		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
-		controller: { instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])) },
-		isInstanceOnline: () => true, autoPauseRefusal: async () => null,
-		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}` },
-		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {},
-			rejectObservation: async () => {} } };
-	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
-	let sends = 0; orchestrator.handleStartPlatformTransferRequestMeasured = async () => { sends++; return { success: true }; };
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	const refused = await orchestrator.handleStartPlatformTransferRequest(request);
-	assert.equal(refused.success, false);
-	assert.match(refused.error, /instance-1 \(instance 1\) is not linked to instance-2 \(instance 2\)\. Nothing was locked or exported\./);
-	assert.deepEqual(routes, [[1, 2]]);
-	assert.equal(orchestrator.requestQueue.entries.size, 0);
-	assert.equal(plugin.activeTransfers.size, 0);
-	linked = true;
-	const admitted = await orchestrator.handleStartPlatformTransferRequest(request);
-	assert.equal(admitted.success, true);
-	await orchestrator.requestQueue.pump(); await flush();
-	assert.equal(sends, 1);
-});
+for (const [condition, block, reason] of [
+	["source auto-pause", f => f.paused.add(1), /source instance-1 has auto-pause on/],
+	["destination auto-pause", f => f.paused.add(2), /destination instance-2 has auto-pause on/],
+	["gateway unlink", f => { f.route.linked = false; }, /Instance 1 is not linked to 2/],
+]) {
+	test(`${condition} blocks new requests and stops already queued exports`, async t => {
+		const fixture = admission(t);
+		const queued = await fixture.start();
+		assert.equal(queued.success, true);
+		block(fixture);
+		const refused = await fixture.start({ sourcePlatformIndex: 6 });
+		assert.equal(refused.success, false);
+		assert.match(refused.error, reason);
+		await fixture.run();
+		assert.deepEqual(fixture.sent, []);
+		const final = fixture.updates.findLast(update => update.transferId === queued.transferId);
+		assert.equal(final.status, "failed");
+		assert.match(final.error, reason);
+	});
+}

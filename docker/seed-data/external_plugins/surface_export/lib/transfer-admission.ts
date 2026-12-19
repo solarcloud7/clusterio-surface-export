@@ -1,0 +1,145 @@
+import { randomUUID } from "node:crypto";
+import { coercePlatformIndex, getErrorMessage } from "../helpers.js";
+import type { ActiveTransfer, IControllerPlugin } from "../messages.js";
+import { hasRecordedOutcome, isAdmissionSettled } from "../shared/operation-lifecycle.js";
+import type { TimingRecord } from "../shared/timing.js";
+import { createOperationRecord } from "./operation-record.js";
+import { TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
+
+export type TransferStartResult = {
+	success: boolean; error?: string; transferId?: string; message?: string;
+	safeToUnlockSource?: boolean;
+};
+
+type AdmissionHost = Pick<IControllerPlugin, "controller" | "logger" | "txLogger" | "gatewayConfig" | "platformTree"
+	| "activeTransfers" | "pendingTransfers" | "recoveryReservations" | "isInstanceOnline" | "clusterPauseRefusal" | "autoPauseRefusal">;
+
+export class TransferAdmission {
+	readonly requestQueue: TransferRequestQueue;
+	private queueWaits = new Map<string, TimingRecord>();
+	private queueAdmissions = new Map<string, Promise<void>>();
+
+	constructor(
+		private readonly plugin: AdmissionHost,
+		private readonly updateTransfer: (operation: ActiveTransfer) => void,
+		run: (entry: QueueEntry) => Promise<void>,
+		interrupted: (entry: QueueEntry) => Promise<void>,
+	) {
+		this.requestQueue = new TransferRequestQueue({
+			run,
+			interrupted,
+			capacity: () => {
+				const raw = this.plugin.controller?.config?.get("surface_export.max_inflight_transfers_per_instance");
+				return typeof raw === "number" ? raw : 1;
+			},
+			busyInstances: () => {
+				const owned = new Set([...this.requestQueue.entries.values()].map(entry => entry.operation));
+				const busy = [...this.plugin.activeTransfers.values()].filter(operation => operation.status !== "queued" && (!owned.has(operation) || operation.timingPendingRecovery)
+					&& !isAdmissionSettled(operation))
+					.flatMap(operation => [operation.sourceInstanceId, operation.targetInstanceId]);
+				for (const [id, pending] of this.plugin.pendingTransfers?.entries() || []) {
+					const operation = this.plugin.activeTransfers.get(id);
+					if (!operation || !owned.has(operation) || operation.timingPendingRecovery
+						|| pending.sourceInstanceId !== operation.sourceInstanceId || pending.targetInstanceId !== operation.targetInstanceId
+						|| hasRecordedOutcome(operation.status)) {
+						busy.push(pending.sourceInstanceId, pending.targetInstanceId);
+					}
+				}
+				busy.push(...(this.plugin.recoveryReservations?.keys() || []));
+				return busy;
+			},
+			error: error => this.plugin.logger.error(`Transfer queue: ${getErrorMessage(error)}`),
+		});
+	}
+
+	release(id: string) {
+		const clock = this.plugin.txLogger.clock(id);
+		const span = this.queueWaits.get(id);
+		if (span) clock.stop(span);
+		this.queueWaits.delete(id);
+		return clock;
+	}
+
+	linkRefusal(sourceInstanceId: number, targetInstanceId: number): string | null {
+		const gateways = this.plugin.gatewayConfig;
+		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId) : "Gateway links are not loaded yet; retry in a moment.";
+	}
+
+	async admit(request: QueuedTransferRequest): Promise<TransferStartResult> {
+		const reject = async (error: string) => {
+			const id = `request:${randomUUID()}`;
+			try {
+				this.plugin.txLogger.beginObservation(id);
+				await this.plugin.txLogger.rejectObservation(id, { ...request }, error);
+			} catch (timingError) {
+				this.plugin.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(timingError)}`);
+			}
+			return { success: false, error };
+		};
+		const source = this.plugin.controller.instances.get(request.sourceInstanceId);
+		const target = this.plugin.controller.instances.get(request.targetInstanceId);
+		if (!source || source.isDeleted || !target || target.isDeleted || source.id === target.id
+			|| coercePlatformIndex(request.sourcePlatformIndex) === null) return reject("Invalid source, destination or platform");
+		if (!this.plugin.isInstanceOnline(source.id) || !this.plugin.isInstanceOnline(target.id)) return reject("Both instances must be online to queue a transfer");
+		const queued = this.requestQueue.find(request);
+		const clusterPaused = queued && !isAdmissionSettled(queued.operation) ? null : this.plugin.clusterPauseRefusal?.([source.id, target.id]);
+		if (clusterPaused) return reject(`${clusterPaused} Nothing was locked or exported.`);
+		for (const [instanceId, role] of [[source.id, "source"], [target.id, "destination"]] as const) {
+			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
+			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
+		}
+		const existing = this.requestQueue.find(request);
+		if (existing) {
+			if (request.sourcePlatformUid && existing.request.sourcePlatformUid !== request.sourcePlatformUid) {
+				return reject("Source platform identity changed; refresh before transferring");
+			}
+			if (existing.request.targetInstanceId !== request.targetInstanceId || (existing.request.targetPlanet ?? null) !== (request.targetPlanet ?? null)) {
+				return reject("This platform is already queued or transferring to another destination");
+			}
+			try { await this.queueAdmissions.get(existing.id); }
+			catch (error) { return { success: false, error: getErrorMessage(error) }; }
+			return { success: true, transferId: existing.operation.transferId, message: "Transfer already queued or active" };
+		}
+		const pausedSinceCheck = this.plugin.clusterPauseRefusal?.([source.id, target.id]);
+		if (pausedSinceCheck) return reject(`${pausedSinceCheck} Nothing was locked or exported.`);
+		const unlinked = this.linkRefusal(source.id, target.id);
+		if (unlinked) return reject(`${unlinked} Nothing was locked or exported.`);
+		if ([...this.plugin.activeTransfers.values()].some(operation => operation.sourceInstanceId === source.id
+			&& operation.platformIndex === request.sourcePlatformIndex && operation.forceName === (request.forceName || "player")
+			&& !hasRecordedOutcome(operation.status))) {
+			return reject("This platform already has an active transfer");
+		}
+		const observationId = `request:${randomUUID()}`;
+		try {
+			request = { ...request, sourcePlatformUid: await this.plugin.platformTree.resolvePlatformUid(source.id,
+				request.sourcePlatformIndex, request.forceName || "player", request.sourcePlatformUid) };
+		} catch (error) { return reject(getErrorMessage(error)); }
+		if (this.requestQueue.find(request)) return this.admit(request);
+		this.plugin.txLogger.beginObservation(observationId);
+		const operation = createOperationRecord("transfer", { operationId: observationId, status: "queued",
+			platformName: request.platformName || `Platform #${request.sourcePlatformIndex}`, platformIndex: request.sourcePlatformIndex,
+			platformUid: request.sourcePlatformUid,
+			sourceInstanceId: source.id, targetInstanceId: target.id, forceName: request.forceName || "player",
+			resolveInstanceName: id => this.plugin.platformTree.resolveInstanceName(id) });
+		this.plugin.activeTransfers.set(observationId, operation);
+		this.queueWaits.set(observationId, this.plugin.txLogger.clock(observationId).start("Transfer queue wait", "wait"));
+		this.plugin.txLogger.logTransactionEvent(observationId, "transfer_queued", "Waiting for source and destination instances", {});
+		try {
+			const admission = this.requestQueue.add({ id: observationId, request: { ...request }, operation });
+			this.queueAdmissions.set(observationId, admission);
+			await admission;
+			this.updateTransfer(operation);
+			return { success: true, transferId: observationId, message: "Transfer queued" };
+		} catch (error) {
+			const span = this.queueWaits.get(observationId);
+			if (span) this.plugin.txLogger.clock(observationId).stop(span, "failed");
+			this.queueWaits.delete(observationId);
+			operation.status = "failed"; operation.error = getErrorMessage(error); operation.failedAt = Date.now();
+			this.updateTransfer(operation);
+			await this.plugin.txLogger.persistTransactionLog(observationId);
+			return { success: false, error: operation.error };
+		} finally {
+			this.queueAdmissions.delete(observationId);
+		}
+	}
+}

@@ -555,7 +555,8 @@ function ImportCompletion.run_phase2(job, batch_size)
 					log(string.format("[Validation] Platform %s UNPAUSED after successful validation", job.platform_name))
 				end
 				PhaseRecorder.start(job, "activation")
-				ActiveStateRestoration.restore(job.entities_to_create or {}, job.entity_map or {}, job.frozen_states or {})
+				local source_transfer = job.platform_data._standaloneImport ~= true and job.transfer_id or nil
+				ActiveStateRestoration.restore(job.entities_to_create or {}, job.entity_map or {}, job.frozen_states or {}, source_transfer)
 				PhaseRecorder.stop(job, "activation")
 
 
@@ -744,8 +745,11 @@ function ImportCompletion.run_phase2(job, batch_size)
 	Timing.finish(job.job_id, validation_result and validation_result.success == false and "failed" or "completed")
 	ImportReporting.record_performance(job, validation_result)
 
-	if validation_result and validation_result.cleanup_failed
-		and not quarantine(job, validation_result.cleanup_error) then return end
+	-- Preparation can fail after some entities have already been reactivated.
+	-- A retained debug copy must never run or authorize source deletion.
+	if validation_result and (validation_result.cleanup_failed
+		or (validation_result.destinationPreserved and validation_result.failedStage == "destination_hold"))
+		and not quarantine(job, validation_result.cleanup_error or validation_result.mismatchDetails) then return end
 	JobResults.prune(25)
 
 	storage.async_jobs[job.job_id] = nil

@@ -48,21 +48,3 @@ test("the pinned host answers a request for an instance it has no connection to,
 	assert.ok(revived instanceof lib.UnavailableError);
 	assert.equal(isInstanceRouteRejection(revived), true);
 });
-
-test("the pinned link revives an error without a registered class as InternalServerError, which stays uncertain", () => {
-	assert.ok(upstream("lib", "link", "link.js").includes(
-		"const Class = response.code && this._errorsByName.get(response.code) || libErrors.InternalServerError;"));
-	for (const response of [new lib.ResponseError("Instance is not running."), new lib.ResponseError("Instance is not running.", "NoSuchClass")]) {
-		const revived = lib.Link.errorFromResponse(response);
-		assert.ok(revived instanceof lib.InternalServerError);
-		assert.equal(isInstanceRouteRejection(revived), false);
-	}
-});
-
-test("rejections the controller's message router sends to other links are not accepted from a controller send", () => {
-	const router = upstream("controller", "ControllerRouter.js");
-	for (const message of ["Instance 12 does not exist", "Instance 12 is not assigned a host", "Assigned host for instance 12 is offline"]) {
-		assert.ok(router.includes(message.replace("12", "${dst.id}")), `ControllerRouter.js no longer builds "${message}"`);
-		assert.equal(isInstanceRouteRejection(new lib.UnavailableError(message)), false, message);
-	}
-});

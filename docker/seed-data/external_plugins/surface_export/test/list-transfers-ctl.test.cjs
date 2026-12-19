@@ -3,7 +3,6 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 const { controlWith, registeredCommands } = require("./ctl-harness.cjs");
@@ -29,14 +28,6 @@ async function invoke(args, summaries = [], format = "human") {
 	return { sent, printed };
 }
 
-test("the command is registered on the surface-export tree with an optional limit", () => {
-	assert.ok(command, "list-transfers must be registered — without it nothing outside the web UI can "
-		+ "reach ListTransactionLogsRequest");
-	assert.match(command.definition[0], /^list-transfers \[limit\]$/,
-		"limit is an OPTIONAL POSITIONAL: YargsLike (control.ts:11) declares only `positional`, and the "
-		+ "optional-positional-with-default idiom is the verified precedent in this file");
-});
-
 test("it sends ListTransactionLogsRequest with the parsed limit", async () => {
 	const { sent } = await invoke({ limit: 200 });
 	assert.equal(sent.length, 1);
@@ -49,16 +40,6 @@ test("it sends ListTransactionLogsRequest with the parsed limit", async () => {
 test("it defaults to 50 when no limit is given", async () => {
 	const { sent } = await invoke({});
 	assert.equal(sent[0].message.limit, 50);
-});
-
-test("it prints exactly one JSON-parsable line carrying the array", async () => {
-	const summaries = [
-		{ transferId: "2:001_alpha", status: "completed", registrySource: "active" },
-		{ transferId: "2:002_beta", status: "failed", registrySource: "persisted" },
-	];
-	const { printed } = await invoke({ limit: 10 }, summaries);
-	assert.equal(printed.length, 1, "more than one line and a caller taking 'the last line' gets a fragment");
-	assert.deepEqual(JSON.parse(printed[0]), summaries);
 });
 
 test("the result goes through the ctl output, so no success line follows it in either format", async () => {

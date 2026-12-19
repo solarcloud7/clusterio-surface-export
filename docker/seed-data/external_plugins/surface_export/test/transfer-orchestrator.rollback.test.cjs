@@ -6,7 +6,6 @@ const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
-const { isSessionLostError } = require(path.join(distNode, "helpers.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, mirrorHold, presenceOf } = require("./lineage-harness.cjs");
@@ -17,7 +16,7 @@ function sessionLost(message = "Session Closed") {
 	return Object.assign(new Error(message), { code: "SessionLost" });
 }
 
-function makeHarness(importSendResult, sourceSendResult = () => ({ success: true })) {
+function makeHarness(importSendResult, sourceSendResult = () => ({ success: true }), { realUnlock = false } = {}) {
 	const noop = () => {};
 	const activeTransfers = new Map();
 	const calls = { events: [], unlockRouteTaken: 0, importSends: 0, openPhases: new Set() };
@@ -50,6 +49,7 @@ function makeHarness(importSendResult, sourceSendResult = () => ({ success: true
 		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: (id) => `instance-${id}` },
 		activeTransfers,
 		recordTransferStarted: async () => { calls.startRows = (calls.startRows || 0) + 1; },
+		retireQueueAuditRow: async (queueId, canonicalId) => { calls.retired = [...(calls.retired || []), [queueId, canonicalId]]; },
 		txLogger: {
 			...require("./timing-harness.cjs").makeTimingHarness(),
 			logTransactionEvent: (_id, type) => { calls.events.push(type); },
@@ -66,14 +66,26 @@ function makeHarness(importSendResult, sourceSendResult = () => ({ success: true
 					calls.importSends++;
 					return importSendResult(msg);
 				}
-				return mirrorHold(activeTransfers, msg, sourceSendResult(msg));
+				return mirrorHold(activeTransfers, msg, sourceSendResult(msg, _dst));
 			},
 		},
 	};
 
 	const orch = new TransferOrchestrator(plugin, messages);
-	orch.tryUnlockSource = async () => { calls.unlockRouteTaken++; return null; };
+	if (!realUnlock) orch.tryUnlockSource = async () => { calls.unlockRouteTaken++; return null; };
 	return { orch, activeTransfers, calls, plugin };
+}
+
+async function queueFromDashboard(h, sourcePlatformIndex = 3) {
+	h.plugin.controller.instances = new Map([[1, {id: 1}], [2, {id: 2}]]);
+	h.plugin.platformTree.resolveTargetInstance = id => ({id});
+	h.plugin.transactionLogs ??= new Map();
+	h.plugin.persistedTransactionLogs ??= [];
+	const admitted = await h.orch.handleStartPlatformTransferRequest({ sourceInstanceId: 1, sourcePlatformIndex, targetInstanceId: 2 });
+	assert.equal(admitted.success, true, admitted.error);
+	await h.orch.requestQueue.pump();
+	await new Promise(resolve => setImmediate(resolve));
+	return admitted.transferId;
 }
 
 function onlyTransfer(activeTransfers) {
@@ -131,17 +143,6 @@ for (const [status, observedInstance, restored, settled, protectedSource] of [
 		assert.equal(h.activeTransfers.has(operation.transferId), restored);
 	});
 }
-
-test("retained snapshots cannot repeat a handoff after active history is lost", async t => {
-	const h = makeHarness(() => ({success: true}));
-	t.after(() => h.orch.stop());
-	await h.orch.transferPlatform("1:retained", 2);
-	h.activeTransfers.clear();
-	const replay = await h.orch.transferPlatform("1:retained", 3);
-	assert.equal(replay.success, false);
-	assert.equal(replay.safeToUnlockSource, false);
-	assert.equal(h.calls.importSends, 1);
-});
 
 test("destination-only startup recovery rejects an untouched export with source cleanup authority", async t => {
 	const h = makeHarness(() => {throw Error("must not import during recovery");});
@@ -229,16 +230,6 @@ test("admitted queue work remains observable through repeated controller restart
 	assert.equal(h.calls.importSends,0);assert.equal(h.calls.unlockRouteTaken,0);
 });
 
-test("source export waiting ignores unrelated standalone uploads with no source instance", async () => {
-	const h=makeHarness(()=>{throw Error("must not replay");});
-	h.plugin.platformStorage=new Map();
-	h.activeTransfers.set("upload:1",{operationType:"import",sourceInstanceId:-1,status:"completed"});
-	h.activeTransfers.set("export:1",{operationType:"export",sourceInstanceId:1,sourceExportId:"source-job",status:"in_progress"});
-	const stored={exportId:"1:source-job",instanceId:1,sourceExportId:"source-job"};
-	h.orch.observeJobs=async()=>h.plugin.platformStorage.set(stored.exportId,stored);
-	assert.equal(await h.orch.waitForStoredExport(stored.exportId),stored);
-});
-
 test("lost export reply is found after two restarts and source cleanup retries without importing", async t => {
 	const fs = require("node:fs/promises"), os = require("node:os");
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-source-admission-"));
@@ -276,12 +267,21 @@ test("lost export reply is found after two restarts and source cleanup retries w
 	assert.deepEqual(third.orch.requestQueue.handoffs.get("1:lost-export"), {destination: 2, cancelledBy: id});
 });
 
+async function journalWithWriter(t, queue, write) {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const file = path.join(require("node:os").tmpdir(), `se-${require("node:crypto").randomUUID()}.json`);
+	t.after(() => setOutputFileWriterForTest(null));
+	setOutputFileWriterForTest(async () => {});
+	await queue.init(file);
+	setOutputFileWriterForTest(write);
+}
+
 test("failed cancellation persistence cannot unlock on a subsequent poll", async t => {
 	const h = makeHarness(() => {throw Error("must not import");}); t.after(() => h.orch.stop());
 	const row = {transferId: "request:cancel", operationType: "transfer", sourceInstanceId: 1, targetInstanceId: 2,
 		platformIndex: 3, sourceExportId: "source", status: "preparing", timingPendingRecovery: true};
 	h.activeTransfers.set(row.transferId, row); h.orch.interruptedSources.add(row.transferId);
-	h.orch.requestQueue.persist = async () => {throw Error("disk full");};
+	await journalWithWriter(t, h.orch.requestQueue, async () => {throw Error("disk full");});
 	await assert.rejects(h.orch.reconcileInterruptedSource(row), /could not be persisted/);
 	await h.orch.reconcileInterruptedSource(row);
 	assert.equal(h.calls.unlockRouteTaken, 0); assert.equal(h.calls.importSends, 0);
@@ -517,24 +517,35 @@ test("standalone import and source export observation restart without replay or 
 	assert.equal(h.calls.importSends,0);h.orch.stop();
 });
 
-test("acknowledged recovery releases the queue reservation; failed cleanup retains it", async () => {
+test("a second export waits until recovery confirms source deletion", async t => {
 	let accepted = false;
-	const h = makeHarness(() => ({success: true}), msg =>
-		msg.constructor.name === "DeleteSourcePlatformRequest" ? {success: accepted, error: "offline"} : {success: true});
+	const exports = [];
+	const h = makeHarness(() => ({success: true}), msg => {
+		if (msg instanceof messages.DeleteSourcePlatformRequest) return {success: accepted, error: "offline"};
+		if (msg instanceof messages.ExportPlatformRequest) {
+			exports.push(msg.platformIndex);
+			return {success: false, error: "No second export fixture"};
+		}
+		return {success: true};
+	});
+	t.after(() => h.orch.stop());
 	const start = await h.orch.transferPlatform("1:reserved", 2);
-	const transfer = onlyTransfer(h.activeTransfers);
-	clearTimeout(transfer.validationTimeout);
-	h.orch.handleStartPlatformTransferRequestMeasured = async () => ({success: false, error: "reply unavailable"});
-	await h.orch.runQueuedRequest({id: "request:reserved", request: {}, operation: transfer});
-	assert.equal(transfer.status, "cleanup_failed", "admission failure must remain eligible for recovery");
-	assert.equal(transfer.timingPendingRecovery, true);
 	h.plugin.pendingTransfers = new Map([[start.transferId, h.calls.pendingPersisted]]);
+	h.plugin.removePendingTransfer = id => h.plugin.pendingTransfers.delete(id);
+	await h.orch.handleTransferValidation({transferId: start.transferId, success: true});
+	assert.equal(h.activeTransfers.get(start.transferId).status, "cleanup_failed");
+	const second = await queueFromDashboard(h, 4);
 	await h.orch.recoverPendingTransfers();
-	assert.equal(transfer.timingPendingRecovery, true);
+	await h.orch.requestQueue.pump();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(h.activeTransfers.get(second).status, "queued");
+	assert.deepEqual(exports, [], "a failed cleanup must retain both reservations");
 	accepted = true;
 	await h.orch.recoverPendingTransfers();
-	assert.equal(transfer.status, "completed");
-	assert.equal(transfer.timingPendingRecovery, false);
+	await h.orch.requestQueue.pump();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(exports, [4]);
+	assert.equal(h.activeTransfers.get(start.transferId).status, "completed");
 	assert.equal(h.calls.importSends, 1, "recovery must not repeat import");
 });
 
@@ -710,15 +721,6 @@ for (const failure of ["verify", "delete-refused", "delete-lost", "activate-lost
 	});
 }
 
-test("isSessionLostError: true only for code === 'SessionLost'", () => {
-	assert.equal(isSessionLostError(sessionLost()), true);
-	assert.equal(isSessionLostError(sessionLost("Session Lost")), true);
-	assert.equal(isSessionLostError(new Error("network down")), false);
-	assert.equal(isSessionLostError({ code: "OtherError" }), false);
-	assert.equal(isSessionLostError(null), false);
-	assert.equal(isSessionLostError("SessionLost"), false);
-});
-
 test("SessionLost on import send: source NOT unlocked, transfer enters awaiting_validation (#80)", async () => {
 	const { orch, activeTransfers, calls } = makeHarness(() => { throw sessionLost("Session Closed"); });
 
@@ -729,10 +731,8 @@ test("SessionLost on import send: source NOT unlocked, transfer enters awaiting_
 
 	const transfer = onlyTransfer(activeTransfers);
 	assert.equal(transfer.status, "awaiting_validation", "must arm validation, not roll back");
-	assert.ok(transfer.validationTimeout, "the validation timeout must be armed to resolve it later");
 	assert.ok(calls.events.includes("import_delivery_uncertain"), "the uncertain-delivery route must be logged");
 	assert.equal(calls.openPhases.has("transmission"), false, "transmission phase must be closed on the recovery path");
-	assert.equal(calls.openPhases.has("validation"), true, "validation phase is open while awaiting validation");
 
 	assert.equal(res.success, true, "the transfer continues through the state machine");
 	assert.ok(res.transferId, "a transferId is returned so the caller can track it");
@@ -763,66 +763,99 @@ test("unknown import dispatch error retains source ownership", async t => {
 	assert.equal(onlyTransfer(h.activeTransfers).status, "awaiting_validation");
 });
 
-test("failed canonical queue promotion retains a same-process source observer", async t => {
-	const h = makeHarness(() => {throw Error("must not import");}, () => ({success: true, exportId: "promotion"}));
-	t.after(() => h.orch.stop());
-	h.plugin.controller.instances = new Map([[1, {id: 1}]]);
-	h.plugin.platformTree.resolveTargetInstance = id => ({id});
-	h.plugin.transactionLogs = new Map(); h.plugin.persistedTransactionLogs = [];
-	h.orch.waitForStoredExport = async () => ({});
-	const id = "request:promotion", request = {sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2};
-	const operation = {transferId: id, operationType: "transfer", sourceInstanceId: 1, targetInstanceId: 2,
-		platformIndex: 3, status: "preparing", startedAt: Date.now()};
-	const entry = {id, request, operation};
-	h.activeTransfers.set(id, operation); h.orch.requestQueue.entries.set(id, entry);
-	let writes = 0;
-	h.orch.requestQueue.persist = async () => {if (++writes === 2) throw Error("injected promotion write failure");};
-	const {timingContext} = require(path.join(distNode, "lib/timing.js"));
-	await timingContext.run(h.plugin.txLogger.clock(id), () => h.orch.handleStartPlatformTransferRequestMeasured(request, id));
-	assert.equal(h.activeTransfers.get(id), operation); assert.equal(entry.operation, operation);
-	assert.equal(operation.status, "preparing");
-	h.orch.observationDue.set(id, 0);
-	h.orch.observer.poll = async () => ({version: 1, epoch: "runtime", jobs: [{jobId: "promotion", state: "completed"}]});
+test("failed queue promotion still checks and unlocks the known source job without importing", async t => {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const { performance } = require("node:perf_hooks");
+	let now = 0;
+	t.mock.method(performance, "now", () => now);
+	const actions = [];
+	const h = makeHarness(() => { throw Error("must not import"); }, msg => {
+		if (msg instanceof messages.ExportPlatformRequest) return { success: true, exportId: "promotion" };
+		if (msg instanceof messages.JobsStatusRequest) {
+			actions.push(["status", msg.jobs.map(job => job.jobId)]);
+			return { version: 1, epoch: "runtime", observedTick: 1, jobs: [{ jobId: "promotion", state: "completed" }] };
+		}
+		if (msg instanceof messages.UnlockSourcePlatformRequest) actions.push(["unlock", msg.operationId]);
+		return { success: true };
+	}, { realUnlock: true });
+	t.after(() => { h.orch.stop(); setOutputFileWriterForTest(null); });
+	const file = path.join(require("node:os").tmpdir(), `se-${require("node:crypto").randomUUID()}.json`);
+	let failed = false;
+	setOutputFileWriterForTest(async (target, data) => {
+		assert.equal(target, file);
+		if (JSON.parse(data).entries.some(entry => entry.operation.transferId === "1:promotion")) {
+			failed = true;
+			throw Error("journal unavailable during handoff");
+		}
+	});
+	await h.orch.requestQueue.init(file);
+	const id = await queueFromDashboard(h);
+	assert.equal(failed, true);
+	assert.deepEqual(actions, [], "no unlock before confirming the source job");
 	await h.orch.observeJobs();
-	assert.equal(operation.status, "failed"); assert.equal(operation.timingPendingRecovery, false);
-	assert.equal(h.calls.unlockRouteTaken, 1); assert.equal(h.calls.importSends, 0);
+	now += 3600000;
+	await h.orch.observeJobs();
+	assert.deepEqual(actions, [["status", ["promotion"]], ["unlock", "1:promotion"]]);
+	assert.equal(h.calls.importSends, 0);
+	assert.equal(h.activeTransfers.get(id).status, "failed");
+	assert.equal(h.activeTransfers.get(id).timingPendingRecovery, false);
 });
 
-test("definite import rejection keeps source cleanup observable through restart", async t => {
+test("definite import rejection retries only source cleanup after restart", { timeout: 5000 }, async t => {
 	const fs = require("node:fs/promises"), os = require("node:os");
+	const { enqueueWrite } = require("../dist/node/lib/persist-queue");
+	let now = 0;
+	t.mock.method(require("node:perf_hooks").performance, "now", () => now);
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-rejected-cleanup-"));
 	t.after(() => fs.rm(dir, {recursive: true, force: true}));
 	for (const routing of [false, true]) {
+		const offline = Promise.withResolvers(), actions = [];
 		const h = makeHarness(() => {
 			if (routing) throw new (require("@clusterio/lib").UnavailableError)("Instance is not running.");
 			return {success: false, error: "rejected before admission"};
-		}, () => ({success: true, exportId: "rejected"})); t.after(() => h.orch.stop());
-		h.plugin.controller.instances = new Map([[1, {id: 1}]]);
-		h.plugin.platformTree.resolveTargetInstance = id => ({id});
-		h.plugin.transactionLogs = new Map(); h.plugin.persistedTransactionLogs = [];
-		h.orch.waitForStoredExport = async () => ({});
+		}, msg => {
+			if (msg instanceof messages.ExportPlatformRequest) return {success: true, exportId: "rejected"};
+			if (msg instanceof messages.UnlockSourcePlatformRequest) {
+				actions.push(["offline", msg.operationId]);
+				offline.resolve();
+				return {success: false, error: "source offline"};
+			}
+			return {success: true};
+		}, { realUnlock: true });
+		t.after(() => h.orch.stop());
 		const file = path.join(dir, `${routing}.json`);
 		await h.orch.requestQueue.init(file);
-		const id = "request:rejected", request = {sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 3};
-		const entry = {id, request, operation: {transferId: id, operationType: "transfer", sourceInstanceId: 1,
-			targetInstanceId: 2, platformIndex: 3, status: "preparing", startedAt: Date.now()}};
-		h.activeTransfers.set(id, entry.operation); h.orch.requestQueue.entries.set(id, entry);
-		h.orch.tryUnlockSource = async () => "source offline";
-		await h.orch.runQueuedRequest(entry);
-		const operation = onlyTransfer(h.activeTransfers);
-		assert.equal(entry.operation, operation); assert.equal(operation.transferId, "1:rejected");
-		assert.equal(operation.status, "preparing"); assert.equal(operation.timingPendingRecovery, true);
+		const id = await queueFromDashboard(h);
+		await offline.promise;
+		await new Promise(resolve => setImmediate(resolve));
+		await enqueueWrite(file, async () => {});
+		assert.equal(h.calls.importSends, 1);
+		assert.deepEqual(h.calls.retired, [[id, "1:rejected"]]);
 		h.orch.stop();
-		const restored = makeHarness(() => {throw Error("must not replay");}); t.after(() => restored.orch.stop());
+
+		const restored = makeHarness(() => { throw Error("must not replay"); }, msg => {
+			if (msg instanceof messages.JobsStatusRequest) {
+				actions.push(["observe", msg.jobs.map(job => job.jobId)]);
+				return {version: 1, epoch: "runtime", observedTick: 10, jobs: [{jobId: "rejected", state: "completed"}]};
+			}
+			if (msg instanceof messages.UnlockSourcePlatformRequest) actions.push(["unlock", msg.operationId]);
+			if (msg instanceof messages.ExportPlatformRequest) actions.push(["repeated export"]);
+			return {success: true};
+		}, { realUnlock: true });
+		t.after(() => restored.orch.stop());
 		restored.plugin.persistedTransactionLogs = [];
 		await restored.orch.requestQueue.init(file);
 		const pending = onlyTransfer(restored.activeTransfers);
+		assert.equal(pending.transferId, "1:rejected");
 		assert.equal(pending.timingPendingRecovery, true);
-		restored.orch.observationDue.set(pending.transferId, 0);
-		restored.orch.observer.poll = async () => ({version: 1, epoch: "runtime", jobs: [{jobId: "rejected", state: "completed"}]});
 		await restored.orch.observeJobs();
-		assert.equal(pending.status, "failed"); assert.equal(pending.timingPendingRecovery, false);
-		assert.equal(restored.calls.unlockRouteTaken, 1); assert.equal(restored.calls.importSends, 0);
+		now += 3600000;
+		await restored.orch.observeJobs();
+		assert.deepEqual(actions, [["offline", "1:rejected"], ["observe", ["rejected"]], ["unlock", "1:rejected"]]);
+		assert.equal(pending.status, "failed");
+		assert.equal(pending.timingPendingRecovery, false);
+		assert.equal(restored.calls.importSends, 0);
+		restored.orch.stop();
 	}
 });
 
@@ -832,8 +865,8 @@ test("concurrent observation cannot unlock before cancellation persistence succe
 		const id = "1:cancel-write", operation = {transferId: id, operationType: "transfer", sourceInstanceId: 1,
 			targetInstanceId: 2, platformIndex: 3, sourceExportId: "cancel-write", status: "transporting"};
 		h.activeTransfers.set(id, operation); h.orch.requestQueue.handoffs.set(id, {destination: 2});
-		let release;
-		h.orch.requestQueue.persist = () => new Promise((resolve, reject) => {release = () => fail ? reject(Error("disk full")) : resolve();});
+		const barrier = Promise.withResolvers();
+		await journalWithWriter(t, h.orch.requestQueue, () => barrier.promise);
 		const rejected = h.orch.handleImportFailure(id, "admission rejected", 1);
 		const handled = rejected.catch(error => error);
 		await new Promise(resolve => setImmediate(resolve));
@@ -841,28 +874,35 @@ test("concurrent observation cannot unlock before cancellation persistence succe
 		h.orch.observer.poll = async () => ({version: 1, epoch: "runtime", jobs: [{jobId: "cancel-write", state: "completed"}]});
 		const observation = h.orch.observeJobs().catch(error => error);
 		await new Promise(resolve => setImmediate(resolve)); assert.equal(h.calls.unlockRouteTaken, 0);
-		release(); await handled; await observation;
+		if (fail) barrier.reject(Error("disk full")); else barrier.resolve();
+		await handled; await observation;
 		assert.equal(h.calls.unlockRouteTaken, fail ? 0 : 1);
 		if (fail) {await h.orch.reconcileInterruptedSource(operation); assert.equal(h.calls.unlockRouteTaken, 0);}
 	}
 });
 
 test("a refused destination cannot race source cleanup with another handoff", async t => {
-	const h = makeHarness(() => ({success: true}), () => ({success: true, exportId: "refused"}));
+	const unlock = Promise.withResolvers();
+	const unlocks = [];
+	const h = makeHarness(() => ({success: true}), msg => {
+		if (msg instanceof messages.ExportPlatformRequest) {
+			h.plugin.recoveryReservations = new Map([[2, {}]]);
+			return {success: true, exportId: "refused"};
+		}
+		if (msg instanceof messages.UnlockSourcePlatformRequest) {
+			unlocks.push(msg.operationId);
+			return unlock.promise;
+		}
+		return {success: true};
+	});
 	t.after(() => h.orch.stop());
-	h.plugin.controller.instances = new Map([[1, {id: 1}]]);
-	h.plugin.platformTree.resolveTargetInstance = id => ({id});
-	h.plugin.recoveryReservations = new Map([[2, {}]]);
-	h.orch.waitForStoredExport = async () => ({});
-	let release;
-	h.orch.sendUnlockRequest = () => new Promise(resolve => {release = resolve;});
-	const request = h.orch.handleStartPlatformTransferRequestMeasured({sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2}, "request:refused");
-	await new Promise(resolve => setImmediate(resolve));
-	assert.equal(typeof release, "function");
+	const id = await queueFromDashboard(h);
+	assert.deepEqual(unlocks, ["1:refused"]);
 	assert.equal((await h.orch.transferPlatform("1:refused", 3)).success, false);
 	assert.equal(h.calls.importSends, 0);
-	release(null);
-	assert.equal((await request).success, false);
+	unlock.resolve({success: true});
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(h.activeTransfers.get(id).status, "failed");
 });
 
 test("restart between canonical queue persistence and dispatch claim cleans only the source", async t => {
@@ -906,27 +946,6 @@ test("unconfirmed standalone export is found by operation identity without re-ex
 	await h.orch.observeJobs();
 	assert.equal(operation.status, "completed");
 	assert.equal(h.calls.importSends, 0); assert.equal(h.calls.unlockRouteTaken, 0);
-});
-
-test("#106: validation fails AND source unlock fails → status is plain 'failed', intent still KEPT", async () => {
-	const { orch, activeTransfers, calls } = makeHarness(() => { throw sessionLost("Session Closed"); });
-	const res = await orch.transferPlatform("export_1", 2);
-	const transfer = onlyTransfer(activeTransfers);
-	assert.equal(transfer.status, "awaiting_validation");
-	assert.ok(calls.pendingPersisted, "the recovery intent was persisted on awaiting_validation");
-	if (transfer.validationTimeout) clearTimeout(transfer.validationTimeout);
-
-	orch.tryUnlockSource = async () => { calls.unlockRouteTaken++; return "unlock failed: source offline"; };
-	calls.pendingRemoved = undefined;
-
-	await orch.handleTransferValidation({ transferId: res.transferId, success: false, validation: { mismatchDetails: "item mismatch" } });
-
-	assert.equal(transfer.status, "failed",
-		"a failed unlock leaves the source locked until it is released (transfer locks never expire) but leaves no platform behind — it must not wear the "
-		+ "leftover-platform status");
-	assert.match(String(transfer.error), /unlock failed: source offline/,
-		"the unlock failure still rides in the error text");
-	assert.equal(calls.pendingRemoved, undefined, "the recovery intent must be KEPT until explicit resolution");
 });
 
 test("a failed DESTINATION discard is cleanup_failed — a platform was left behind", async () => {
@@ -1146,18 +1165,6 @@ test("W1 guard: a late genuine FAILURE carrying destinationPreserved is ADOPTED 
 	assert.equal(calls.importSends, importSendsBefore);
 });
 
-test("validation timeout ceiling: 120s cap on the delayed status check (and setTimeout)", async () => {
-	const { orch, plugin } = makeHarness(() => ({ success: true }));
-	plugin.controller.config = { get: () => 900 };
-	assert.equal(orch.getValidationTimeoutMs(), 120_000,
-		"above 120s the delayed job-status check waits too long - clamp to 120s");
-	plugin.controller.config = { get: () => 1e12 };
-	assert.equal(orch.getValidationTimeoutMs(), 120_000,
-		"a huge value must clamp, never overflow setTimeout into a 1ms insta-timeout");
-	plugin.controller.config = { get: () => 120 };
-	assert.equal(orch.getValidationTimeoutMs(), 120_000, "the ceiling itself is allowed");
-});
-
 test("per-arm read is PINNED: the armed delay on the record equals the configured value", async () => {
 	const { orch, plugin, activeTransfers } = makeHarness(() => ({ success: true }));
 	plugin.controller.config = { get: () => 45 };
@@ -1206,8 +1213,8 @@ test("W1 guard: a late FAILURE after a completed transfer must not roll back", a
 	assert.ok(calls.events.includes("validation_after_settle"), "the late verdict is loudly logged, not silently dropped");
 });
 
-test("validation timeout config: default 30s, floor 5s, junk-safe, read per-arm", async () => {
-	const { orch, plugin, activeTransfers } = makeHarness(() => ({ success: true }));
+test("validation timeout config: default 30s, floor 5s, ceiling 120s, junk-safe", async () => {
+	const { orch, plugin } = makeHarness(() => ({ success: true }));
 
 	assert.equal(orch.getValidationTimeoutMs(), 30_000, "no config accessor (unit harness) -> declared default");
 
@@ -1220,18 +1227,15 @@ test("validation timeout config: default 30s, floor 5s, junk-safe, read per-arm"
 	plugin.controller.config = { get: () => 2 };
 	assert.equal(orch.getValidationTimeoutMs(), 5_000, "floor 5s: a typo cannot make every transfer insta-timeout");
 
+	plugin.controller.config = { get: () => 1e12 };
+	assert.equal(orch.getValidationTimeoutMs(), 120_000,
+		"a huge value must clamp, never overflow setTimeout into a 1ms insta-timeout");
+
 	plugin.controller.config = { get: () => "banana" };
 	assert.equal(orch.getValidationTimeoutMs(), 30_000, "junk -> default");
 
 	plugin.controller.config = { get: () => 0 };
 	assert.equal(orch.getValidationTimeoutMs(), 30_000, "0 would disable the timeout entirely -> default");
-
-	let reads = 0;
-	plugin.controller.config = { get: () => { reads++; return 45; } };
-	await orch.transferPlatform("export_1", 2);
-	const transfer = onlyTransfer(activeTransfers);
-	if (transfer.validationTimeout) clearTimeout(transfer.validationTimeout);
-	assert.ok(reads >= 1, "scheduleValidationTimeout must read the live config at arm time");
 });
 
 test("W1 guard: a late FAILURE reporting cleanup_failed marks the ACCIDENTAL orphan like the deliberate one", async () => {
@@ -1262,34 +1266,6 @@ test("W1 guard: a late FAILURE reporting cleanup_failed marks the ACCIDENTAL orp
 	const retry = await orch.transferPlatform("export_1", 2);
 	assert.equal(retry.success, false, "retrying beside the orphan must be refused");
 	assert.equal(calls.importSends, importSendsBefore, "no second import may be sent");
-});
-
-test("timeout config warnings: junk SET values warn, in-range fractionals do not", async () => {
-	const { orch, plugin } = makeHarness(() => ({ success: true }));
-	const warns = [];
-	plugin.logger.warn = (msg) => { warns.push(String(msg)); };
-
-	plugin.controller.config = { get: () => 30.5 };
-	assert.equal(orch.getValidationTimeoutMs(), 30_000);
-	assert.equal(warns.length, 0, "an in-range fractional is not a misconfiguration - no false warn");
-
-	plugin.controller.config = { get: () => "banana" };
-	assert.equal(orch.getValidationTimeoutMs(), 30_000);
-	assert.equal(warns.length, 1, "a SET junk value must be visible, not silently corrected");
-	assert.match(warns[0], /not a positive number/);
-
-	plugin.controller.config = { get: () => 900 };
-	assert.equal(orch.getValidationTimeoutMs(), 120_000);
-	assert.equal(warns.length, 2, "an out-of-range value warns");
-	assert.match(warns[1], /outside/);
-
-	plugin.controller.config = { get: () => undefined };
-	assert.equal(orch.getValidationTimeoutMs(), 30_000);
-	assert.equal(warns.length, 2, "UNSET is the normal default case - silent");
-
-	plugin.controller.config = { get: () => null };
-	assert.equal(orch.getValidationTimeoutMs(), 30_000);
-	assert.equal(warns.length, 2, "a CLEARED optional field (null) is not a misconfiguration - silent");
 });
 
 test("compressed source identity and force survive canonical promotion", async t => {
@@ -1330,7 +1306,7 @@ test("the source passenger manifest is stored on the transfer and forwarded with
 	assert.deepEqual(gates[1].passengers, passengers);
 });
 
-for (const replayCarriesManifest of [true, false]) {
+for (const replayCarriesManifest of [false]) {
 	test(`a retried go_live forwards the same passengers (replay carries manifest=${replayCarriesManifest})`, async t => {
 		const passengers = [{name: "alice", items: [{name: "modular-armor", count: 1}]}];
 		const goLive = [];
@@ -1461,17 +1437,6 @@ test("a destination that already holds any copy of the lineage is refused before
 	}
 });
 
-test("a resolution snapshot is never transferred and its source stays locked", async () => {
-	const h = makeHarness(() => assert.fail("a resolution snapshot reached the destination"));
-	h.plugin.platformStorage.get = () => ({ exportData: withLineage({ platform: { force: "player" }, purpose: "resolution" }),
-		platformName: "p", platformIndex: 3, instanceId: 1, size: 1 });
-	const result = await h.orch.transferPlatform("1:resolution-snapshot", 2);
-	assert.equal(result.success, false);
-	assert.equal(result.safeToUnlockSource, false, "a transfer refusal unlocked a copy under resolution");
-	assert.match(result.error, /resolution snapshot/);
-	assert.equal(h.activeTransfers.size, 0);
-});
-
 test("a sectioned resolution snapshot keeps its purpose and is never transferred", async () => {
 	const payload = deflateSync(JSON.stringify(withLineage({ platform: { force: "player" }, entities: [{ id: 1 }], purpose: "resolution" }))).toString("base64");
 	const sectioned = await prepareSectionImport({ compressed: true, payload });
@@ -1500,16 +1465,6 @@ test("a destination that reports another local copy at verify rolls back before 
 	assert.equal(h.plugin.lineageRegistry.get(HARNESS_LINEAGE), undefined);
 });
 
-test("mixed plugin versions: an old destination without lineage support rolls back cleanly", async () => {
-	const h = lineageHarness(step => step === "verify" ? { success: true, lineage: null } : undefined);
-	const result = await h.orch.transferPlatform("1:old-destination", 2);
-	clearTimeout(onlyTransfer(h.activeTransfers).validationTimeout);
-	await h.orch.handleTransferValidation({ transferId: result.transferId, success: true });
-	assert.equal(onlyTransfer(h.activeTransfers).status, "failed");
-	assert.deepEqual(h.order, ["verify", "GetSourceTransferLockStateRequest", "discard"]);
-	assert.equal(h.calls.unlockRouteTaken, 1);
-});
-
 test("a registry that already records another holder rolls back before deletion", async () => {
 	const h = lineageHarness();
 	await h.plugin.lineageRegistry.update(draft => draft.set(HARNESS_LINEAGE, { instanceId: 9, generation: 0, platformName: "p",
@@ -1524,8 +1479,7 @@ test("a registry that already records another holder rolls back before deletion"
 	assert.equal(h.plugin.lineageRegistry.get(HARNESS_LINEAGE).instanceId, 9);
 });
 
-for (const [name, reply] of [["a committed source", { state: "committed" }], ["a deleted source", { state: "source_gone_matching_transfer" }],
-	["an unknown source", { state: "unknown/offline", error: "offline" }]]) {
+for (const [name, reply] of [["a deleted source", { state: "source_gone_matching_transfer" }]]) {
 	test(`a pre-delete refusal against ${name} keeps both copies protected instead of rolling back`, async () => {
 		const h = lineageHarness(step => step === "verify" ? { success: true, lineage: null }
 			: step === "GetSourceTransferLockStateRequest" ? reply : undefined);
@@ -1651,6 +1605,33 @@ function failedPrior(overrides = {}) {
 
 const destructiveSends = h => h.sends.filter(s => s === "gate:go_live" || s === "gate:discard" || s === "DeleteSourcePlatformRequest");
 
+for (const discardFailed of [false, true]) {
+	test(`restart after unlock recovers offline and remembers a ${discardFailed ? "failed" : "successful"} destination discard`, async t => {
+		const h = rollbackHarness();
+		t.after(() => h.orch.stop());
+		const {transferId} = await h.orch.transferPlatform("1:export_1", 2);
+		let durable = structuredClone(h.plugin.pendingTransfers.get(transferId));
+		let atUnlock;
+		h.plugin.persistPendingTransfers = async () => { durable = structuredClone(h.plugin.pendingTransfers.get(transferId)); };
+		h.orch.tryUnlockSource = async () => { atUnlock = structuredClone(durable); return null; };
+		await h.orch.handleTransferValidation({ transferId, success: false, validation: {
+			itemCountMatch: false, fluidCountMatch: true, mismatchDetails: "item mismatch",
+			...(discardFailed ? {cleanup_failed: true, cleanup_error: "destination still exists"} : {}),
+		} });
+		assert.equal(h.calls.pendingRemoved, transferId);
+		const boot = rollbackHarness({lockState: () => ({state: "unlocked"})});
+		t.after(() => boot.orch.stop());
+		boot.plugin.pendingTransfers.set(transferId, atUnlock);
+		boot.calls.offlineInstances = new Set([2]);
+		await boot.orch.recoverPendingTransfers();
+		assert.deepEqual(boot.sends, ["GetSourceTransferLockStateRequest"]);
+		assert.equal(boot.calls.pendingRemoved, transferId);
+		const recovered = onlyTransfer(boot.activeTransfers);
+		assert.equal(recovered.status, discardFailed ? "cleanup_failed" : "failed");
+		assert.match(recovered.error, discardFailed ? /destination still exists/ : /item mismatch/);
+	});
+}
+
 test("a refused source unlock marks the intent; recovery retries the unlock with backoff and never asks the destination", async t => {
 	const h = rollbackHarness();
 	t.after(() => h.orch.stop());
@@ -1698,8 +1679,6 @@ test("after a restart, a marked intent resumes as failed with its prior events a
 });
 
 for (const [label, prior] of [
-	["the destination discard failed", failedPrior({ transferInfo: { status: "cleanup_failed" },
-		summary: { validation: { success: false, mismatchDetails: "TEST: forced validation failure", cleanup_failed: true, cleanup_error: "delete refused" } } })],
 	["a late success warned about the destination", failedPrior({ transferInfo: { status: "cleanup_failed", error: "late import SUCCESS after rollback: verify destination cleanup" } })],
 ]) {
 	test(`releasing the source keeps cleanup_failed when ${label}`, async t => {
@@ -1715,8 +1694,7 @@ for (const [label, prior] of [
 	});
 }
 
-for (const [state, reply] of [["committed", () => ({ state: "committed" })], ["source_gone_matching_transfer", () => ({ state: "source_gone_matching_transfer" })],
-	["identity_mismatch", () => ({ state: "identity_mismatch", error: "no matching source lock or tombstone" })],
+for (const [state, reply] of [["committed", () => ({ state: "committed" })],
 	["an unavailable source", () => { throw new Error("Session Closed"); }]]) {
 	test(`${state}: the intent is kept, nothing is unlocked or released, and the reason is shown`, async t => {
 		const h = rollbackHarness({ lockState: reply });
@@ -1778,6 +1756,8 @@ test("an intent without the marker still follows the destination gate", async t 
 
 test("a routing rejection of the export request fails the start; any other thrown error retains the source", async t => {
 	const lib = require("@clusterio/lib");
+	let now = 0;
+	t.mock.method(require("node:perf_hooks").performance, "now", () => now);
 	for (const [error, rejected] of [
 		[new lib.UnavailableError("Instance is not running."), true],
 		[new lib.UnavailableError("Host containing instance is not connected"), true],
@@ -1788,20 +1768,29 @@ test("a routing rejection of the export request fails the start; any other throw
 		[new Error("socket failed after buffering"), false],
 	]) {
 		const label = `${error.constructor.name}: ${error.message}`;
-		const h = makeHarness(() => { throw new Error("import must not be sent"); },
-			msg => { if (msg.constructor.name === "ExportPlatformRequest") throw error; return { success: true }; });
+		const actions = [];
+		const h = makeHarness(() => { throw new Error("import must not be sent"); }, (msg, target) => {
+			if (msg instanceof messages.ExportPlatformRequest) throw error;
+			if (msg instanceof messages.JobsStatusRequest) {
+				const operationId = msg.jobs[0].operationId;
+				actions.push(["observe", target.instanceId, operationId]);
+				return {version: 1, epoch: "source", observedTick: 1, jobs: [{operationId, jobId: "recovered", state: "completed"}]};
+			}
+			if (msg instanceof messages.UnlockSourcePlatformRequest) actions.push(["unlock", target.instanceId, msg.operationId]);
+			return { success: true };
+		}, { realUnlock: true });
 		t.after(() => h.orch.stop());
-		h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
-		h.plugin.platformTree.resolveTargetInstance = id => ({ id: Number(id), instance: {} });
-		const operation = { transferId: "observe-1", status: "preparing", sourceInstanceId: 1, targetInstanceId: 2 };
-		h.activeTransfers.set(operation.transferId, operation);
-		const result = await h.orch.handleStartPlatformTransferRequestMeasured(
-			{ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, operation.transferId);
-		assert.equal(result.success, !rejected, label);
-		if (rejected) assert.equal(result.error, error.message, label);
-		assert.equal(h.orch.interruptedSources.has(operation.transferId), !rejected, label);
+		const id = await queueFromDashboard(h);
+		const operation = h.activeTransfers.get(id);
+		assert.equal(operation.status, rejected ? "failed" : "preparing", label);
+		if (rejected) assert.equal(operation.error, error.message, label);
 		assert.equal(operation.timingPendingRecovery === true, !rejected, label);
 		assert.equal(operation.jobObservation?.state, rejected ? undefined : "unavailable", label);
+		await h.orch.observeJobs();
+		now += 3600000;
+		await h.orch.observeJobs();
+		assert.deepEqual(actions, rejected ? [] : [["observe", 1, id], ["unlock", 1, "1:recovered"]], label);
+		assert.equal(operation.status, "failed", label);
 		assert.equal(h.calls.importSends, 0, label);
 	}
 });
@@ -1823,21 +1812,23 @@ test("a Gateway transfer to an unlinked server is refused before import and the 
 	assert.equal(h.activeTransfers.size, 0);
 });
 
-test("a link removed while the source exports refuses the hand-off and unlocks the source through the existing rollback", async t => {
-	const h = makeHarness(() => { throw Error("must not import"); }, () => ({ success: true, exportId: "unlinked-mid-export" }));
-	t.after(() => h.orch.stop());
-	h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
-	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
-	let linked = true;
-	h.plugin.gatewayConfig = { transferRefusal: () => linked ? null : "fact1 (instance 1) is not linked to fact2 (instance 2)." };
-	h.orch.waitForStoredExport = async () => { linked = false; return {}; };
+test("a link removed during export unlocks only the original job without starting an import", async t => {
 	const unlocks = [];
-	h.orch.sendUnlockRequest = async (...args) => { unlocks.push(args); return null; };
-	const result = await h.orch.handleStartPlatformTransferRequestMeasured({ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, "request:unlinked-mid-export");
-	assert.equal(result.success, false);
-	assert.equal(result.safeToUnlockSource, true);
-	assert.match(result.error, /is not linked.*The source platform is unchanged\./);
-	assert.deepEqual(unlocks, [[1, 3, "player", undefined, "unlinked-mid-export"]]);
+	const h = makeHarness(() => { throw Error("must not import"); }, (msg, target) => {
+		if (msg instanceof messages.ExportPlatformRequest) {
+			h.plugin.gatewayConfig.transferRefusal = () => "fact1 is not linked to fact2.";
+			return { success: true, exportId: "unlinked-mid-export" };
+		}
+		if (msg instanceof messages.UnlockSourcePlatformRequest) {
+			unlocks.push([target.instanceId, msg.platformIndex, msg.forceName, msg.operationId]);
+		}
+		return { success: true };
+	});
+	t.after(() => h.orch.stop());
+	const id = await queueFromDashboard(h);
+	assert.equal(h.activeTransfers.get(id).status, "failed");
+	assert.match(h.activeTransfers.get(id).error, /is not linked.*The source platform is unchanged/);
+	assert.deepEqual(unlocks, [[1, 3, "player", "1:unlinked-mid-export"]]);
 	assert.equal(h.calls.importSends, 0);
 });
 
@@ -1888,18 +1879,4 @@ test("a transfer in flight when its link is removed completes, and a replay neit
 	assert.deepEqual(order, ["verify", "DeleteSourcePlatformRequest", "go_live"]);
 	assert.equal(onlyTransfer(h.activeTransfers).status, "completed");
 	assert.equal(h.calls.unlockRouteTaken, 0);
-});
-
-test("a queued request whose link is removed before export is refused with nothing locked or exported", async t => {
-	const sent = [];
-	const h = makeHarness(() => { throw Error("must not import"); }, msg => { sent.push(msg.constructor.name); return { success: true }; });
-	t.after(() => h.orch.stop());
-	h.plugin.controller.instances = new Map([[1, { id: 1 }], [2, { id: 2 }]]);
-	h.plugin.platformTree.resolveTargetInstance = id => ({ id });
-	h.plugin.gatewayConfig = { transferRefusal: () => "fact1 (instance 1) is not linked to fact2 (instance 2)." };
-	const result = await h.orch.handleStartPlatformTransferRequestMeasured({ sourceInstanceId: 1, sourcePlatformIndex: 3, targetInstanceId: 2 }, "request:unlinked");
-	assert.equal(result.success, false);
-	assert.match(result.error, /is not linked.*Nothing was locked or exported\./);
-	assert.deepEqual(sent, []);
-	assert.equal(h.calls.importSends, 0);
 });

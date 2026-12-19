@@ -1,5 +1,7 @@
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
-import { appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, loadAuditLedger } from "./audit-ledger.js";
+import {
+	appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, isQueueRetirement, loadAuditLedger, retiredQueueMarkers,
+} from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
 import { getErrorMessage } from "../helpers.js";
 import type { IControllerPlugin } from "../messages.js";
@@ -8,6 +10,7 @@ type ControllerAuditState = Pick<IControllerPlugin,
 	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs">;
 
 export async function loadControllerAudit(state: ControllerAuditState) {
+	let retired = new Set<string>();
 	try {
 		let { rows, skipped } = await loadAuditLedger(state.auditLedgerPath);
 		if (!rows.length && state.persistedTransactionLogs.length) {
@@ -19,8 +22,9 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 				+ `(${drop.reason}). Every other row was loaded.`,
 			);
 		}
-		state.auditIndex = foldAuditRows(rows);
-		state.auditRevisions = countRevisions(rows);
+		retired = retiredQueueMarkers(rows);
+		state.auditIndex = foldAuditRows(rows, retired);
+		state.auditRevisions = countRevisions(rows, retired);
 		state.logger.info(
 			`Audit ledger: ${state.auditIndex.size} transfer(s) from ${rows.length} row(s)`
 			+ (skipped.length ? `, ${skipped.length} unreadable line(s) skipped` : ""),
@@ -35,6 +39,48 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 			+ "and the controller restarts. New transfers are still recorded. NOTE: the most likely "
 			+ "cause is not a read at all — migrateAuditLedger WRITES inside this same block, and "
 			+ "loadAuditLedger already tolerates a missing file and damaged lines on its own.",
+		);
+	}
+	// Ledgers written before markers were retired at the handoff: the retained canonical record
+	// names its marker. Recorded in the ledger once, so it holds after that record ages out.
+	for (const entry of state.persistedTransactionLogs) {
+		const marker = entry.transferInfo?.queuedRequestId;
+		if (marker && isQueueRetirement(marker, entry.transferId)) {
+			retired.add(marker);
+			await retireQueueAuditRow(state, marker, entry.transferId);
+		}
+	}
+	// A failed detail write can leave an older checkpoint on disk even after the queue has drained.
+	// Do this before recovery uses those details to reserve the source and destination again.
+	state.persistedTransactionLogs = state.persistedTransactionLogs.filter(entry => !retired.has(entry.transferId));
+}
+
+/**
+ * A queued transfer is recorded under a request:<uuid> marker until its source job gives it a
+ * canonical ID. From then on the canonical ID owns every record, and the marker must not be
+ * listed as a second transfer in progress. Never throws: the transfer does not depend on it.
+ */
+export async function retireQueueAuditRow(state: ControllerAuditState, queueId: string | null | undefined, canonicalId: string) {
+	if (!queueId || !isQueueRetirement(queueId, canonicalId)) return;
+	// A readable queue can outlive its audit row. Retire a surviving detail before
+	// the queue drains, or the next boot will treat it as a fresh source job.
+	let marker = state.auditIndex.get(queueId);
+	if (!marker) {
+		const detail = state.persistedTransactionLogs.find(log => log.transferId === queueId);
+		if (detail) marker = buildAuditRow({ transferId: queueId, rowKind: "terminal", savedAt: detail.savedAt,
+			eventCount: detail.events?.length ?? 0, lastEventAt: null, info: detail.transferInfo });
+	}
+	if (!marker) return;
+	state.auditIndex.delete(queueId);
+	state.auditRevisions.delete(queueId);
+	try {
+		await appendAuditRow(state.auditLedgerPath, { ...marker, savedAt: Date.now(), supersededBy: canonicalId });
+	} catch (err: unknown) {
+		state.logger.error(
+			`Audit ledger: failed to record that queued request ${queueId} continued as ${canonicalId} `
+			+ `(${getErrorMessage(err)}). The transfer itself is unaffected. The request is no longer listed, `
+			+ "but a controller restart will list it as in progress again unless that start can write "
+			+ `${state.auditLedgerPath} while the detail record of ${canonicalId} is still retained.`,
 		);
 	}
 }

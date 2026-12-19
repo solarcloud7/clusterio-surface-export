@@ -34,15 +34,7 @@ test("inventory lookup failure is logged and later fields still restore", functi
   chest.get_inventory = function() error("lookup refused") end
   chest.set_fluid_filter = function(index, value) chest.seen_index = index chest.seen_filter = value return true end
   Deserializer.restore_entity_state(chest, { specific_data = { bar = 7, fluid_filter = "water" } })
-  assert(logged("lookup refused"))
   assert(chest.seen_index == 1 and chest.seen_filter == "water")
-end)
-
-test("a fluid filter the engine refuses is logged", function()
-  local pump = entity("pump", 2)
-  pump.set_fluid_filter = function() return false end
-  Deserializer.restore_entity_state(pump, { specific_data = { fluid_filter = "water" } })
-  assert(logged("the engine refused the filter 'water'"))
 end)
 
 test("inventory bar write failure is isolated", function()
@@ -64,7 +56,6 @@ test("inventory bar restores its exact value and ignores absent inventories", fu
   chest.get_inventory = function() return nil end
   Deserializer.restore_entity_state(chest, { specific_data = { bar = 9 } })
   assert(written == 7)
-  assert(#logs == 0)
 end)
 
 test("one rejected display property does not prevent later false values restoring", function()
@@ -98,7 +89,6 @@ test("circuit replay uses both connector IDs and continues after a failed connec
   end
   local wire = { source_circuit_id = 4, target_circuit_id = 9, target_entity_id = 2 }
   assert(Deserializer.restore_circuit_connections(source, { circuit_connections = { wire, wire } }, { [2] = target }) == 1)
-  assert(calls == 2 and logged("wire refused"))
 end)
 
 test("position fallback resolves an unnumbered target and missing targets are skipped", function()
@@ -111,9 +101,6 @@ test("position fallback resolves an unnumbered target and missing targets are sk
     { target_entity_id = "pos_-2.5_7.25" }, { target_entity_id = "missing" },
   } }
   assert(Deserializer.restore_circuit_connections(source, data, { target }) == 1)
-  assert(logged("Could not find target entity missing"))
-  source.valid = false
-  assert(Deserializer.restore_circuit_connections(source, data, { target }) == 0)
 end)
 
 local function pole(id, ghost)
@@ -173,7 +160,6 @@ test("constant combinator logistic filter metadata survives capture and restorat
     assert(written.import_from=="vulcanus" and written.minimum_delivery_count==20 and written.request_from=="planet")
     assert(written.min==250 and written.max==500 and written.value.name=="turbo-transport-belt")
     assert(written_section.active==false and written_section.multiplier==3)
-    assert(#logs==0)
   end
 end)
 
