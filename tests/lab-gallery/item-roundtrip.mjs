@@ -36,6 +36,26 @@ export function chestProbe(seed) {
 
 export function validateChest(rows, fixture, seed) {
 	assert.ok(Array.isArray(rows) && rows.length, "empty fixture chest");
+	let previous = 0;
+	for (const item of rows) {
+		assert.ok(Number.isSafeInteger(item?.slot) && item.slot > previous, "missing, duplicate or unordered inventory slot");
+		previous = item.slot;
+		assert.ok(typeof item.name === "string" && item.name && typeof item.quality === "string" && item.quality,
+			"unknown item or quality");
+		assert.ok(Number.isSafeInteger(item.count) && item.count > 0, "unknown item count");
+		if (item.name === "firearm-magazine") assert.ok(Number.isSafeInteger(item.rounds) && item.rounds > 0, "unknown rounds");
+		if (item.name === "power-armor-mk2") {
+			assert.ok(item.grid && typeof item.grid === "object" && !Array.isArray(item.grid), "unknown armor grid");
+			for (const [position, equipment] of Object.entries(item.grid)) {
+				assert.match(position, /^\d+,\d+$/);
+				assert.ok(equipment?.name && equipment.quality, "unknown equipment");
+				if (equipment.name === "battery-mk2-equipment") assert.ok(Number.isFinite(equipment.energy));
+				if (equipment.name === "energy-shield-mk2-equipment") {
+					assert.ok(Number.isFinite(equipment.shield) && Number.isFinite(equipment.maxShield));
+				}
+			}
+		}
+	}
 	if (seed) {
 		const grid = Object.values(rows.find(r => r.name === "power-armor-mk2")?.grid ?? {});
 		const f = fixture.fingerprint;

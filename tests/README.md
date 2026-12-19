@@ -67,6 +67,11 @@ occupied slots, item names, counts, qualities, rounds, armor grid, battery energ
 transfer, after arrival, after refusal and after returning home. Success requires a matching release receipt and source deletion.
 A refusal must leave the original source unlocked and the destination absent.
 The same four measurements check the burner inserter's left-lane pickup setting.
+The required fixtures and checkpoints are selected from
+[`requirements.json`](lab-gallery/requirements.json) before the run. Both CI and
+local verification check the recorded observations, chest and ownership in
+`properties.json`. Missing readings block verification even when the process
+exits successfully. Unimplemented wanted properties stay visible as unknown.
 Machine activity can change the other ships' totals between runs.
 
 ## Transfer support

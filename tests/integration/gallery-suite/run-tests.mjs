@@ -140,11 +140,11 @@ async function main() {
 			`validation_success=${result.validation_success}` +
 			(result.validation_result && result.validation_result.mismatchDetails
 				? ` — ${result.validation_result.mismatchDetails}` : ""));
-		await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result });
+		const arrival = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result });
 		step("transfer.sourceDeleted", true,
 			"two-phase commit removes the source on success");
 
-		world.check("transfer");
+		world.check("transfer", arrival);
 
 		for (const [n, ship] of ships.entries()) {
 			const shipIndex = platformIndex(1, ship);
@@ -177,6 +177,7 @@ async function main() {
 		const backIndex = platformIndex(2, platformName);
 		const armed = L.lua(1, `remote.call('surface_export','configure',{test_force_validation_failure=true});` +
 			`return {success=true}`);
+		let rollback;
 		if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
 		try {
 			const marker2 = L.dropMarker(1, "refusal-transfer");
@@ -185,7 +186,7 @@ async function main() {
 			step("refusal.verdict", refusal.validation_success === false
 				&& refusal.validation_result && refusal.validation_result.testForcedFailure === true,
 				`validation_success=${refusal.validation_success}`);
-			await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName,
+			rollback = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName,
 				result: refusal, rollback: true });
 			step("refusal.sourcePreserved", true,
 				"fail => revert keeps the source platform");
@@ -196,15 +197,15 @@ async function main() {
 				`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
 		}
 
-		world.check("refusal");
+		world.check("refusal", rollback);
 		if (!failed) {
 			const marker3 = L.dropMarker(1, "return-transfer");
 			L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
 			const { result: returned } = await L.waitForImportResult(1, marker3);
 			step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
-			await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
+			const home = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
 			step("return.sourceDeleted", true);
-			world.check("return");
+			world.check("return", home);
 			world.complete();
 		}
 	} finally {

@@ -65,9 +65,10 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 	];
 	assert.equal(new Set(probes.map(p => p.name)).size, probes.length, "duplicate probe");
 	const observations = [];
+	const measurements = [];
 	const pending = Object.keys(worlds);
 	let before;
-	function check(stage) {
+	function check(stage, ownership) {
 		assert.equal(stage, pending[0], "unexpected measurement stage");
 		const host = worlds[stage];
 		const seed = stage === "source";
@@ -79,7 +80,10 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 				observations.push({ property: probe.property, fixture: probe.fixture.id, stage, host, engine: reply.engine, value });
 			}
 		}
-		if (evidence) writeFileSync(evidence, JSON.stringify(observations, null, 2) + "\n");
+		if (evidence) {
+			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, ownership });
+			writeFileSync(evidence, JSON.stringify({ observations, measurements }, null, 2) + "\n");
+		}
 		if (!seed) {
 			for (const probe of probes) {
 				const name = stage + "." + probe.name;

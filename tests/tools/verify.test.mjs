@@ -40,7 +40,8 @@ test("edits to platform-specific contracts select their real execution environme
 		assert.ok(selectChecks([path]).includes("lua"), path);
 	}
 	for (const path of ["tools/tests/measure-rig.ps1", "tools/tests/measure-rig.compose.yml",
-		".env.example", "tools/shared/cluster-transport.mjs"]) assert.ok(selectChecks([path]).includes("gallery"), path);
+		".env.example", "tools/shared/cluster-transport.mjs", "tools/tests/testkit/property-evidence.mjs",
+		"tools/shared/verification-run.mjs", "tools/tests/ci-gallery.mjs"]) assert.ok(selectChecks([path]).includes("gallery"), path);
 });
 
 test("a tool change runs its contracts without requiring a game, while full checks include both plugins and Lua", () => {

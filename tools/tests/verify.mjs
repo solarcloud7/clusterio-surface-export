@@ -35,8 +35,9 @@ export function selectChecks(files, all = false) {
 		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1|clusterio\/check-cluster-drift\.mjs)$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
-	const galleryTools = touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
-	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
+		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
+	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
@@ -76,6 +77,24 @@ function checks(dir) {
 	};
 }
 
+export async function executePlan(dir, source, plan, tasks) {
+	let completed = false;
+	try {
+		await recordChecks(dir, plan, tasks, source);
+		completed = true;
+	} finally {
+		if (plan.includes("gallery")) {
+			try {
+				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
+				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
+			} catch (error) {
+				if (completed) throw error;
+				console.error("Could not write support report:", error.message);
+			}
+		}
+	}
+}
+
 async function main() {
 	const { values } = parseArgs({ options: {
 		gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
@@ -94,21 +113,7 @@ async function main() {
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);
-	let completed = false;
-	try {
-		await recordChecks(dir, plan, tasks, source);
-		completed = true;
-	} finally {
-		if (plan.includes("gallery")) {
-			try {
-				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
-				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
-			} catch (error) {
-				if (completed) throw error;
-				console.error("Could not write support report:", error.message);
-			}
-		}
-	}
+	await executePlan(dir, source, plan, tasks);
 	console.log("Completed:", plan.join(", "));
 }
 
