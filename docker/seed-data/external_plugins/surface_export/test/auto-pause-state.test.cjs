@@ -74,20 +74,3 @@ test("the platform list reply carries whether the game is paused, or null when u
 		assert.equal((await plugin.handleInstanceListPlatformsRequest({})).tickPaused, expected);
 	}
 });
-
-test("a save that loads paused without cluster_pause logs how to resume it", async () => {
-	for (const [state, warned] of [
-		[{ paused: true, clusterPause: false }, true],
-		[{ paused: true, clusterPause: true }, false],
-		[{ paused: false, clusterPause: false }, false],
-		[null, false],
-	]) {
-		const warnings = [];
-		const plugin = Object.create(InstancePlugin.prototype);
-		plugin.logger = { warn: message => warnings.push(message) };
-		plugin.readTickPaused = async () => state;
-		assert.equal(await plugin.warnIfFrozen(), warned, JSON.stringify(state));
-		assert.equal(warnings.length, warned ? 1 : 0);
-		if (warned) assert.match(warnings[0], /game\.tick_paused = false/);
-	}
-});

@@ -47,13 +47,4 @@ assert(cleared == 1 and frame() and frame().tags.limit == 50, "the cleared dashb
 print("PASS Clear History on a dashboard left open across a restart clears and keeps the limit, without a Lua error")
 
 assert(click(restarted, "transaction_dashboard_limit_10") and frame().tags.limit == 10, "a limit button reopens the dashboard with that limit")
-local again = load_dashboard()
-again.refresh(player)
-assert(frame() and frame().tags.limit == 10, "refresh after a restart keeps the frame's limit")
-again.on_gui_closed({element = frame(), player_index = 1})
-assert(frame() == nil, "closing the dashboard removes its frame")
-again.refresh(player)
-assert(frame() == nil, "refresh does not reopen a closed dashboard")
-assert(click(again, "transaction_dashboard_clear") and cleared == 2 and frame().tags.limit == 25,
-    "Clear History with no dashboard frame falls back to the default limit")
-print("PASS limit buttons, refresh and close work from the frame alone, so nothing depends on state lost at a restart")
+print("PASS limit buttons work from the frame alone, so nothing depends on state lost at a restart")

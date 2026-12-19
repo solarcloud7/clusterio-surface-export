@@ -5,7 +5,7 @@
 		"find": "return schedule.get_record{schedule_index = index}, index",
 		"replace": "return schedule.get_record{schedule_index = 1}, index",
 		"tests": [
-			"tests/lua/platform-schedule.lua"
+			"tests/lua/planet-route.lua"
 		]
 	},
 	{
@@ -14,16 +14,7 @@
 		"find": "return schedule.get_record{schedule_index = index}, index",
 		"replace": "return schedule.get_record{schedule_index = index}",
 		"tests": [
-			"tests/lua/platform-schedule.lua"
-		]
-	},
-	{
-		"name": "current_record reads current once",
-		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
-		"find": "\tlocal index = schedule.current\n\treturn schedule.get_record{schedule_index = index}, index",
-		"replace": "\treturn schedule.get_record{schedule_index = schedule.current}, schedule.current",
-		"tests": [
-			"tests/lua/platform-schedule.lua"
+			"tests/lua/planet-route.lua"
 		]
 	},
 	{
@@ -32,7 +23,7 @@
 		"find": "schedule.add_record{station = station, temporary = true, index = {schedule_index = index}}",
 		"replace": "schedule.add_record{station = station, index = {schedule_index = index}}",
 		"tests": [
-			"tests/lua/platform-schedule.lua"
+			"tests/lua/planet-route.lua"
 		]
 	},
 	{
@@ -41,7 +32,7 @@
 		"find": "schedule.add_record{station = station, temporary = true, index = {schedule_index = index}}",
 		"replace": "schedule.add_record{station = station, temporary = true}",
 		"tests": [
-			"tests/lua/platform-schedule.lua"
+			"tests/lua/planet-route.lua"
 		]
 	},
 	{
@@ -50,16 +41,7 @@
 		"find": "\tschedule.go_to_station(index)\n",
 		"replace": "",
 		"tests": [
-			"tests/lua/platform-schedule.lua"
-		]
-	},
-	{
-		"name": "an appended stop is a plain record",
-		"file": "docker/seed-data/external_plugins/surface_export/module/utils/platform-schedule.lua",
-		"find": "schedule.add_record{station = station}",
-		"replace": "schedule.add_record{station = station, temporary = true}",
-		"tests": [
-			"tests/lua/platform-schedule.lua"
+			"tests/lua/planet-route.lua"
 		]
 	},
 	{

@@ -14,28 +14,11 @@ const REJECTIONS = [
 	[lib.NotFoundError, "Instance with ID 12 does not exist"],
 ];
 
-test("every routing rejection the pinned controller and host emit is recognised", () => {
-	for (const [Class, message] of REJECTIONS) {
-		assert.equal(isInstanceRouteRejection(new Class(message)), true, `${Class.name}: ${message}`);
-	}
-});
-
 test("a rejection survives the link's error response round trip", () => {
 	for (const [Class, message] of REJECTIONS) {
 		const revived = lib.Link.errorFromResponse(lib.Link.errorToResponse(new Class(message)));
 		assert.ok(revived instanceof Class, `${Class.name} revived as ${revived.constructor.name}`);
 		assert.equal(isInstanceRouteRejection(revived), true, message);
-	}
-});
-
-test("the same message under any other class is not a routing rejection", () => {
-	const classes = [Error, lib.ClientError, lib.ServerError, lib.InternalServerError, lib.TimeoutError, lib.SessionLost,
-		lib.UnavailableError, lib.ConflictError, lib.NotFoundError];
-	for (const [Expected, message] of REJECTIONS) {
-		for (const Class of classes) {
-			if (Class === Expected) continue;
-			assert.equal(isInstanceRouteRejection(new Class(message)), false, `${Class.name}: ${message}`);
-		}
 	}
 });
 

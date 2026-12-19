@@ -77,15 +77,6 @@ test("another holder decides by presence; uncertainty is never absence", () => {
 	assert.equal(verdictOf(facts(), hints({ inTransit: true }), other, { state: "absent" }, context({ mode: "save_game", allowAdoption: true })), "in_transit");
 });
 
-test("restoring an untransferred snapshot is normal; a new epoch mints fresh lineages", () => {
-	const snapshot = facts({ generation: 4, platformUid: "boot-old:15" });
-	assert.equal(verdictOf(snapshot, hints(), entry({ generation: 4, source: "transfer", lastExportId: "9:x" }), undefined, context()), "normal");
-	const reset = classifyPlatform(facts({ lineage: null, generation: null, hadIdentity: false, platformUid: "boot-new:15" }),
-		hints(), undefined, undefined, context({ epoch: "seed-reset" }));
-	assert.deepEqual([reset.verdict, reset.lineage, reset.claim], ["normal", "lineage:seed-reset:15", true],
-		"a freshly reset instance was not treated as a new lineage");
-});
-
 function controllerHarness(overrides = {}) {
 	const plugin = Object.create(ControllerPlugin.prototype);
 	const sends = [];

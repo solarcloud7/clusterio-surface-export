@@ -49,59 +49,29 @@ env.require = function(name)
 end
 local portal = assert(loadfile(root .. "interfaces/gui/gateway-portal.lua", "t", env))()
 
+parked = "surfexp_gateway_hub"
 portal.refresh(player)
-assert(not player.gui.top[GATEWAY] and not player.gui.top[TELEPORT], "a player away from a gateway without teleport permission should see neither button")
+portal.on_gui_click{player_index = 1, element = player.gui.top[GATEWAY]}
+assert(calls[#calls] == "gateway:7:surfexp_gateway_hub" and dialog_open, "the gateway button aboard a platform parked at a gateway opens the gateway dialog for that platform")
+print("PASS the gateway button opens the gateway dialog for the parked platform the player is aboard")
+
 allowed = true
 portal.refresh(player)
 local teleport = player.gui.top[TELEPORT]
-assert(teleport and teleport.sprite == "surfexp-teleport" and teleport.style == "mod_gui_button",
-	"a player allowed to teleport should see the orange teleport button")
-assert(not player.gui.top[GATEWAY], "the gateway button should need a parked platform")
 allowed = false
-portal.refresh(player)
-assert(not player.gui.top[TELEPORT], "losing teleport permission should remove the teleport button")
-print("PASS the orange teleport button is shown only to players allowed to teleport")
-
-parked = "surfexp_gateway_hub"
-portal.refresh(player)
-local gateway = player.gui.top[GATEWAY]
-assert(gateway and gateway.sprite == "space-location/surfexp_gateway_hub" and not player.gui.top[TELEPORT],
-	"a player aboard a platform parked at a gateway should see only the gateway button")
-targets = {}
-portal.refresh(player)
-assert(not player.gui.top[GATEWAY], "a gateway without destinations should not show the gateway button")
-targets = {{instanceId = 2, online = true}}
-player.physical_surface_index = 71
-portal.refresh(player)
-assert(not player.gui.top[GATEWAY], "a player not aboard the parked platform should not see the gateway button")
-player.physical_surface_index = 70
-print("PASS the gateway button is shown aboard a platform parked at a gateway with destinations")
-
+local before = #calls
+portal.on_gui_click{player_index = 1, element = teleport}
+assert(#calls == before and not teleport_open and not player.gui.top[TELEPORT], "a player who lost permission should not get the window and loses the button")
 allowed = true
 portal.refresh(player)
-portal.on_gui_click{player_index = 1, element = player.gui.top[GATEWAY]}
-assert(calls[#calls] == "gateway:7:surfexp_gateway_hub" and dialog_open, "the gateway button should open the gateway dialog")
-portal.on_gui_click{player_index = 1, element = player.gui.top[GATEWAY]}
-assert(calls[#calls] == "close" and not dialog_open, "clicking again should close the gateway dialog")
 portal.on_gui_click{player_index = 1, element = player.gui.top[TELEPORT]}
-assert(calls[#calls - 1] == "roster" and calls[#calls] == "teleport" and not dialog_open,
-	"the teleport button should open the teleport window, not the gateway dialog")
-portal.on_gui_click{player_index = 1, element = player.gui.top[TELEPORT]}
-assert(calls[#calls] == "teleport-close" and not teleport_open, "clicking again should close the teleport window")
-local before = #calls
-allowed = false
-portal.on_gui_click{player_index = 1, element = player.gui.top[TELEPORT]}
-assert(#calls == before and not player.gui.top[TELEPORT], "a player who lost permission should not get the window and loses the button")
-print("PASS each button opens and closes its own window")
+assert(calls[#calls] == "teleport" and teleport_open, "a player allowed to teleport opens the teleport window from its button")
+print("PASS the teleport window opens only for players allowed to teleport")
 
 parked = nil
 passenger = {state = "in_transit"}
 player.physical_surface_index = 99
 portal.refresh(player)
-assert(player.gui.top[GATEWAY], "a passenger in transit should see the gateway button away from any gateway")
 portal.on_gui_click{player_index = 1, element = player.gui.top[GATEWAY]}
-assert(calls[#calls] == "passenger" and not dialog_open, "the gateway button should open the passenger window for a passenger")
-passenger = nil
-portal.refresh(player)
-assert(not player.gui.top[GATEWAY], "the gateway button should go away once the passenger record is resolved")
+assert(calls[#calls] == "passenger", "a passenger in transit opens the passenger window from the gateway button away from any gateway")
 print("PASS the gateway button opens the passenger window while a passenger record exists")

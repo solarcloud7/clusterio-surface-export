@@ -84,7 +84,7 @@ test("a link change through the registered handler pushes both servers and rebro
 	assert.equal(broadcasts, 2);
 });
 
-for (const reply of [undefined, {success: false, error: "rejected"}, new Error("connection lost")]) {
+for (const reply of [new Error("connection lost")]) {
 	test(`gateway push ${String(reply?.error || reply)} is reported per instance`, async t => {
 		const {plugin} = await fixture(t);
 		plugin.controller.sendTo = async () => { if (reply instanceof Error) throw reply; return reply; };

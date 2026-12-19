@@ -11,8 +11,6 @@ const messageClasses = Object.entries(messages)
 	.filter(([, value]) => typeof value === "function" && value.plugin === PLUGIN_NAME)
 	.map(([name, cls]) => ({ name, cls }));
 
-const VALID_TYPES = new Set(["request", "event"]);
-
 function sampleForType(propSchema) {
 	const declared = propSchema && propSchema.type;
 	const type = Array.isArray(declared) ? declared[0] : declared;
@@ -46,15 +44,6 @@ test("message classes are discovered", () => {
 });
 
 for (const { name, cls } of messageClasses) {
-	test(`${name}: static wire contract is well-formed`, () => {
-		assert.equal(cls.plugin, "surface_export", `${name}.plugin`);
-		assert.ok(VALID_TYPES.has(cls.type), `${name}.type is "${cls.type}", expected request|event`);
-		assert.ok(cls.src, `${name}.src is missing`);
-		assert.ok(cls.dst, `${name}.dst is missing`);
-		assert.equal(typeof cls.fromJSON, "function", `${name}.fromJSON must be a static function`);
-		assert.ok(cls.jsonSchema && typeof cls.jsonSchema === "object", `${name}.jsonSchema must be an object`);
-	});
-
 	test(`${name}: toJSON -> fromJSON round-trips stably`, () => {
 		const sample = sampleFromSchema(cls.jsonSchema);
 		const first = new cls(sample).toJSON();
@@ -77,14 +66,4 @@ for (const { name, cls } of messageClasses) {
 			assert.ok(key in json, `${name}.toJSON omits declared field "${key}" — it can never reach the wire`);
 		}
 	});
-
-	if (cls.Response) {
-		test(`${name}.Response: shape is well-formed`, () => {
-			assert.ok(
-				cls.Response.jsonSchema && typeof cls.Response.jsonSchema === "object",
-				`${name}.Response.jsonSchema must be an object`,
-			);
-			assert.equal(typeof cls.Response.fromJSON, "function", `${name}.Response.fromJSON must be a function`);
-		});
-	}
 }

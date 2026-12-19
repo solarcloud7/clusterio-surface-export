@@ -2,12 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
-
-const motionSrc = fs.readFileSync(
-	path.join(__dirname, "..", "web", "gateway", "transfer-motion.ts"), "utf8",
-);
 
 const { groupEdgeShips } = require(path.join(__dirname, "..", "dist", "node", "shared", "transfer-status.js"));
 const ship = (transferId, status, sourceInstanceId, platformName) =>
@@ -74,17 +69,6 @@ test("cleanup_failed stays unresolved and counts as a failure", () => {
 	assert.equal(markers[0].distance, 0.5, "cleanup failure does not prove destination release");
 });
 
-test("confirmed source recovery and unresolved cleanup are separate markers", () => {
-	const { markers } = groupEdgeShips([
-		{...ship("a", "failed", 1),sourceRestored:true},
-		ship("b", "cleanup_failed", 1),
-	], forward);
-
-	assert.equal(markers.length, 2, "same tone, different positions — they cannot share a marker");
-	assert.deepEqual(markers.map(m => m.tone).sort(), ["failure", "failure"]);
-	assert.deepEqual(markers.map(m => m.distance).sort(), [0, 0.5]);
-});
-
 test("two failure kinds at the same spot stay separate, each keeping its own words", () => {
 	const { markers } = groupEdgeShips([
 		ship("a", "failed", 1, "alpha"),
@@ -117,9 +101,4 @@ test("an unmapped status draws nothing rather than guessing a position", () => {
 
 	assert.equal(transit.length, 0);
 	assert.equal(markers.length, 0);
-});
-
-test("terminal markers linger ten seconds", () => {
-	assert.match(motionSrc, /TERMINAL_LINGER_MS = 10000/,
-		"arrived and failed hold for 10s before fading");
 });

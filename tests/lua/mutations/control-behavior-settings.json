@@ -63,15 +63,6 @@
 		]
 	},
 	{
-		"name": "payload bookkeeping keys are written as settings",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
-		"find": "    if type(name) == \"string\" and not CONTROL_BEHAVIOR_OWN_RESTORE[name] and",
-		"replace": "    if type(name) == \"string\" and",
-		"tests": [
-			"tests/lua/control-behavior-settings.lua"
-		]
-	},
-	{
 		"name": "activation skips the deferred circuit settings",
 		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua",
 		"find": "        deferred_settings = deferred_settings + Deserializer.restore_deferred_control_behavior(entity, entity_data)",

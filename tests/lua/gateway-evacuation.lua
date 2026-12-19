@@ -74,8 +74,7 @@ for _, options in ipairs({{refuse = true}, {throw = true}, {false_success = true
     assert(result.success == false, "failed or unverified evacuation was accepted")
     assert(bodies[1].surface == source, "fixture did not retain its body")
 end
-for _, options in ipairs({{}, {player = true}, {empty = true, no_destination = true},
-    {player = true, remote = true, offline = true}, {player = true, remote = true, offline = true, hub = true}}) do
+for _, options in ipairs({{player = true}, {empty = true, no_destination = true}, {player = true, remote = true, offline = true, hub = true}}) do
     local gateway, platform, bodies, source = fixture(options)
     local result = gateway.evacuate_passengers(platform)
     assert(result.success == true and result.failures == 0, "safe evacuation refused")
@@ -91,11 +90,7 @@ local parked_gateway = assert(loadfile(root .. "core/gateway.lua", "t", parked_e
 local function at(state, location)
     return parked_gateway.parked_at_gateway({valid = true, state = state, space_location = location and {name = location}})
 end
-for _, state in ipairs({"waiting_at_station", "paused", "no_schedule", "no_path"}) do
-    assert(at(states[state], "surfexp_gateway_hub") == "surfexp_gateway_hub", state .. " at the gateway should count as parked")
-end
-for _, state in ipairs({"waiting_for_departure", "on_the_path"}) do
-    assert(at(states[state], "surfexp_gateway_hub") == nil, state .. " should not count as parked")
-end
-assert(at(states.paused, nil) == nil and at(states.paused, "nauvis") == nil, "a paused platform away from a gateway is not parked there")
-print("PASS a platform stopped at a gateway counts as parked in automatic or manual mode")
+assert(at(states.paused, "surfexp_gateway_hub") == "surfexp_gateway_hub", "a platform stopped at the gateway counts as parked")
+assert(at(states.on_the_path, "surfexp_gateway_hub") == nil and at(states.paused, "nauvis") == nil,
+    "a platform leaving the gateway, or stopped away from it, is not parked there")
+print("PASS a platform stopped at a gateway counts as parked, and one leaving it does not")

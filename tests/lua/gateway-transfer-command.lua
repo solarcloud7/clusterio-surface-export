@@ -33,7 +33,6 @@ env.require = function(name)
 	error("unexpected require " .. name)
 end
 assert(loadfile(root .. "interfaces/commands/gateway-transfer.lua", "t", env))()
-assert(type(handler) == "function", "the command registers a handler")
 
 local force = {platforms = {[7] = {valid = true, name = "Ship"}}}
 local function run(param)
@@ -42,10 +41,8 @@ end
 
 parked = HUB
 run("7 42")
-assert(#started == 1, "a platform parked at the Gateway starts one transfer")
-assert(started[1].index == 7 and started[1].destination == 42, "the command passes the platform and destination")
-assert(started[1].arrival == HUB, "a Gateway transfer arrives at the destination's Gateway")
-assert(started[1].route_stop == nil, "the command names no route stop")
+assert(#started == 1 and started[1].index == 7 and started[1].destination == 42 and started[1].arrival == HUB and started[1].route_stop == nil,
+	"a platform parked at the Gateway starts one transfer of that platform to the named server, arriving at its Gateway with no route stop")
 print("PASS /gateway-transfer at the Gateway starts one transfer to the named server")
 
 parked = nil

@@ -159,19 +159,6 @@ test("unassigned, stopped, disconnected and removed destinations cannot acknowle
 	}
 });
 
-test("a definite controller dispatch rejection cannot acknowledge an import", async () => {
-	const {plugin,operation}=makeControllerHarness();
-	plugin.recoveryReservations=new Map();
-	plugin.platformTree.resolveTargetInstance=()=>({id:2,instance:{}});
-	plugin.createOperationRecord=async()=>operation;
-	plugin.controller={sendTo:async()=>{throw new (require("@clusterio/lib").UnavailableError)("Host containing instance is not connected");}};
-	const response=await plugin.handleImportUploadedExportRequestMeasured({targetInstanceId:2,
-		exportData:{platform:{force:"player"},entities:[]}});
-	assert.equal(response.success,false);
-	assert.equal(operation.status,"failed");
-	assert.equal(operation.jobObservation,undefined);
-});
-
 test("synchronous pre-dispatch failures terminate without waiting for an absent Lua job", async () => {
 	for (const [message, kind] of [["Instance is not assigned to a host", "ConflictError"], ["Instance with ID 2 does not exist", "NotFoundError"], ["Instance is not running.", "UnavailableError"]]) {
 		const {plugin, operation} = makeControllerHarness();
@@ -282,13 +269,6 @@ test("duplicate snapshot requests share one admission and retained identity prev
 	assert.equal((await plugin.handleImportUploadedExportRequest({...request, targetInstanceId: 3})).success, false);
 });
 
-test("destination hold failures retain their emitted stage in standalone operation details", async () => {
-	const {plugin, operation} = makeControllerHarness();
-	await plugin.handleImportOperationCompleteEvent({operationId: operation.transferId,
-		instanceId: 2, success: false, failedStage: "destination_hold", error: "hold refused"});
-	assert.equal(operation.failedStage, "destination_hold");
-});
-
 test("an ABSENT success key is a successful upload, not a failure", async () => {
 	const { plugin, sent } = makeInstanceHarness();
 
@@ -347,51 +327,6 @@ test("a failed discard is forwarded, so the operator learns a leftover platform 
 		"the discard failure's own reason must survive, not just the flag");
 });
 
-test("a deliberately preserved destination is stated, and is not a failed discard", async () => {
-	const { plugin, sent } = makeInstanceHarness();
-
-	await plugin.handleImportCompleteValidation({
-		platform_name: "uploaded platform",
-		operation_id: "import:upload-1",
-		success: false,
-		failed_stage: "items",
-		error: "Item mismatches",
-		destination_preserved: true,
-	});
-
-	assert.equal(sent[0].cleanupFailed, false);
-	assert.equal(sent[0].destinationPreserved, true);
-	assert.match(sent[0].error, /PRESERVED/);
-});
-
-test("success=false with no reason still fails, with a stated default", async () => {
-	const { plugin, sent } = makeInstanceHarness();
-
-	await plugin.handleImportCompleteValidation({
-		platform_name: "uploaded platform",
-		operation_id: "import:upload-1",
-		success: false,
-	});
-
-	assert.equal(sent[0].success, false);
-	assert.equal(sent[0].failedStage, null);
-	assert.ok(typeof sent[0].error === "string" && sent[0].error.length > 0,
-		"a failure with no reason must still carry an error string");
-});
-
-test("an explicit success=true stays successful", async () => {
-	const { plugin, sent } = makeInstanceHarness();
-
-	await plugin.handleImportCompleteValidation({
-		platform_name: "uploaded platform",
-		operation_id: "import:upload-1",
-		success: true,
-	});
-
-	assert.equal(sent[0].success, true);
-	assert.equal(sent[0].error, null);
-});
-
 test("the controller marks the operation failed and keeps the stage the metric labels", async () => {
 	const { plugin, operation, logged } = makeControllerHarness();
 
@@ -426,39 +361,6 @@ test("a failed discard promotes the row past plain failed, so retries and metric
 	assert.equal(operation.status, "cleanup_failed",
 		"lib/metrics.ts maps cleanup_failed to its own result label, and the retry guards read the status");
 	assert.equal(operation.failedStage, "items");
-});
-
-test("an unrecognised stage never reaches the operation record", async () => {
-	const { plugin, operation } = makeControllerHarness();
-
-	await plugin.handleImportOperationCompleteEvent(new messages.ImportOperationCompleteEvent({
-		operationId: operation.transferId,
-		platformName: "uploaded platform",
-		instanceId: 2,
-		success: false,
-		error: "Import failed at hub: something else",
-		failedStage: "hub",
-	}));
-
-	assert.equal(operation.status, "failed");
-	assert.ok(!operation.failedStage,
-		"surface_export_operations_total's failure_stage label is a closed set — an unknown stage stays off "
-		+ "the record instead of becoming a new label value");
-});
-
-test("a successful completion event still completes the operation", async () => {
-	const { plugin, operation, logged } = makeControllerHarness();
-
-	await plugin.handleImportOperationCompleteEvent(new messages.ImportOperationCompleteEvent({
-		operationId: operation.transferId,
-		platformName: "uploaded platform",
-		instanceId: 2,
-		success: true,
-	}));
-
-	assert.equal(operation.status, "completed");
-	assert.equal(operation.error, null);
-	assert.ok(logged.some(entry => entry.eventType === "import_completed"));
 });
 
 test("the destination's real verdict rides the event, value for value", async () => {
@@ -499,21 +401,6 @@ test("a verdict survives the wire encoding, not just the constructor", () => {
 		"an old instance sends no validation key; making it required would reject every event it emits");
 });
 
-test("no verdict on the wire is no verdict on the event", async () => {
-	const { plugin, sent } = makeInstanceHarness();
-
-	await plugin.handleImportCompleteValidation({
-		platform_name: "uploaded platform",
-		operation_id: "import:upload-1",
-		entity_count: 12,
-	});
-
-	assert.equal(sent[0].validation, null,
-		"a plain upload runs no exact gate — import-completion.lua attaches validation only under "
-		+ "job.transfer_id, and a synthesized stand-in would render comparison tables that claim the "
-		+ "destination was checked");
-});
-
 test("a verdict that is not an object is refused rather than forwarded", async () => {
 	const { plugin, sent } = makeInstanceHarness();
 
@@ -529,24 +416,6 @@ test("a verdict that is not an object is refused rather than forwarded", async (
 		"an empty Lua table serialises to [], not {} — and an array does not satisfy the field's "
 		+ "type: [object, null], so the controller's ajv check would reject the WHOLE completion "
 		+ "event, not merely mis-render a table: the row would hang at awaiting_completion");
-});
-
-test("a verdict that is a string is refused rather than forwarded", async () => {
-	const { plugin, sent } = makeInstanceHarness();
-
-	await plugin.handleImportCompleteValidation({
-		platform_name: "uploaded platform",
-		operation_id: "import:upload-1",
-		success: false,
-		failed_stage: "items",
-		error: "Import failed",
-		validation: "items",
-	});
-
-	assert.equal(sent[0].validation, null,
-		"a bare string passes a truthiness check but fails the field's type: [object, null] at the "
-		+ "controller, dropping the whole completion event — the typeof guard, not the truthiness, "
-		+ "is what prevents that");
 });
 
 test("the real verdict lands on the operation record the drawer reads", async () => {

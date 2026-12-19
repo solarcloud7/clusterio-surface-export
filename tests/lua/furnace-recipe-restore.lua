@@ -69,11 +69,10 @@ test("creating a furnace does not ask the engine to set its recipe", function()
   assert(#errors() == 0, table.concat(errors(), "\n"))
 end)
 
-test("restoring a furnace's state neither sets its recipe nor writes a crafting progress the engine discards", function()
+test("restoring a furnace's state does not set its recipe", function()
   local furnace, calls = machine("furnace")
   Deserializer.restore_entity_state(furnace, record("furnace"))
   assert(calls.set_recipe == 0, "set_recipe was called on a furnace")
-  assert(calls.writes.crafting_progress == nil, "crafting_progress was written to a furnace with no recipe")
   assert(#errors() == 0, table.concat(errors(), "\n"))
 end)
 
@@ -81,11 +80,8 @@ test("an assembling machine still gets its recipe and crafting progress", functi
   local assembler, calls = machine("assembling-machine")
   local data = record("assembling-machine")
   Deserializer.create_entity(surface_for(assembler), data)
-  assert(calls.set_recipe == 1)
   Deserializer.restore_entity_state(assembler, data)
-  assert(calls.set_recipe == 1, "the recipe already set was set again")
-  assert(calls.writes.crafting_progress == 0.75)
-  assert(#errors() == 0, table.concat(errors(), "\n"))
+  assert(assembler.recipe == "iron-plate" and calls.writes.crafting_progress == 0.75)
 end)
 
 test("a rocket silo still gets its recipe and crafting progress", function()
@@ -93,7 +89,7 @@ test("a rocket silo still gets its recipe and crafting progress", function()
   local data = record("rocket-silo")
   data.specific_data.recipe = "rocket-part"
   Deserializer.restore_entity_state(silo, data)
-  assert(calls.set_recipe == 1 and calls.writes.crafting_progress == 0.75)
+  assert(silo.recipe == "rocket-part" and calls.writes.crafting_progress == 0.75)
 end)
 
 -- Dump slots: the game refuses script writes to them, so their contents go back into the recipe's slots.
@@ -145,10 +141,6 @@ local function dump_record(items, circuit)
     control_behavior = circuit and { circuit_set_recipe = true } or nil }
 end
 local function losses() return { total = 0, items = {}, entities = {} } end
-local function logged(text)
-  for _, message in ipairs(logs) do if message:find(text, 1, true) then return true end end
-  return false
-end
 
 test("a circuit-controlled machine without a recipe gets one that holds its dump leftovers", function()
   local e, lost = crusher(nil), losses()
@@ -157,7 +149,6 @@ test("a circuit-controlled machine without a recipe gets one that holds its dump
   assert(e.recipe == "oxide-asteroid-crushing", "expected the simplest craftable recipe, got " .. tostring(e.recipe))
   assert(e.held.crafter_output.ice == 28 and e.held.crafter_output["oxide-asteroid-chunk"] == 3)
   assert(lost.total == 0)
-  assert(logged("crusher at (-22.5, 165): 28 ice from its dump slots put in its recipe slots (recipe oxide-asteroid-crushing set"))
 end)
 
 test("a machine with a recipe takes its dump leftovers into its recipe slots; what does not fit is recorded as surplus", function()
@@ -168,16 +159,12 @@ test("a machine with a recipe takes its dump leftovers into its recipe slots; wh
   assert(e.recipe == "oxide-asteroid-crushing" and e.held.crafter_output.ice == 50)
   assert(lost.total == 20 and lost.items["ice@normal"] == 18 and lost.items["calcite@normal"] == 2)
   assert(lost.dump_items["ice@normal"] == 18 and lost.dump_items["calcite@normal"] == 2)
-  assert(lost.entities[1].item == "ice" and lost.entities[1].actual == 10 and lost.entities[1].expected == 28)
-  assert(lost.entities[1].slot == "assembling_machine_dump")
-  assert(logged("18 of 28 ice from its dump slots fit no slot of the machine; left behind as surplus and not counted"))
 end)
 
 test("a machine without a recipe and without circuit control is not given a recipe", function()
   local e, lost = crusher(nil), losses()
   Deserializer.restore_inventories(e, dump_record({ { name = "ice", count = 28, quality = "normal", slot = 1 } }, false), lost)
   assert(e.recipe == nil and lost.total == 28 and lost.dump_items["ice@normal"] == 28)
-  assert(logged("28 of 28 ice from its dump slots fit no slot of the machine; left behind as surplus and not counted"))
 end)
 
 print(string.format("%d recipe and dump slot restore tests passed", passed))

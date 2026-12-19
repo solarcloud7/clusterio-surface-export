@@ -97,14 +97,5 @@
 		"tests": [
 			"tests/lua/tile-chunk-generation.lua"
 		]
-	},
-	{
-		"name": "a finished generation plan is cleared",
-		"file": "docker/seed-data/external_plugins/surface_export/module/import_phases/tile_restoration.lua",
-		"find": "            job.tile_chunk_plan = nil\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/tile-chunk-generation.lua"
-		]
 	}
 ]

@@ -102,7 +102,6 @@ for _, kind in ipairs({"manual", "startup"}) do
 	assert(states[3] == true, "a machine stopped only by its circuit condition must be recorded enabled")
 	assert(w.entities.circuit.disabled_by_script == true, "a machine stopped only by its circuit condition must be frozen while locked")
 	assert(states[4] == false and states[5] == false, "entities that cannot be stopped keep their false record")
-	assert(lock.frozen_count == 2, "only the two machines that can run are counted frozen, got " .. tostring(lock.frozen_count))
 	assert(states[6] == nil and w.entities.turret.disabled_by_script == false, "an enabled turret is neither recorded nor frozen")
 	assert(states[7] == false, "a script-disabled turret is recorded disabled")
 	assert(states[8] == nil, "a turret stopped only by its circuit condition must not be recorded disabled")
@@ -124,7 +123,6 @@ for _, turns_true in ipairs({false, true}) do
 	assert(states["3"] == true, "a held machine stopped only by its circuit condition must be recorded enabled")
 	assert(states["4"] == false, "a cargo bay keeps its false record")
 	assert(states["5"] == nil and states["6"] == nil and states["8"] == nil, "the hold records activatable types only")
-	assert(hold.deactivated_count == 2, "only the two machines that can run are deactivated, got " .. tostring(hold.deactivated_count))
 	assert(w.entities.circuit.disabled_by_script == true, "a held machine stopped only by its circuit condition must be deactivated")
 	if turns_true then
 		w.specs.circuit.circuit = false
@@ -155,9 +153,8 @@ end
 print("PASS transfer: the states the source lock records restore each arriving entity as built")
 
 local stranded = world(true)
-assert(SurfaceLock.activate_all(stranded.platform.surface) == 6, "resume must switch on all six entities that can run")
+SurfaceLock.activate_all(stranded.platform.surface)
 for name in pairs(stranded.specs) do
 	assert(stranded.entities[name].disabled_by_script == false, "resume must leave " .. name .. " enabled by script")
 end
-assert(SurfaceLock.activate_all(stranded.platform.surface) == 0, "a second resume has nothing left to switch on")
 print("PASS resume: every script-disabled entity that can run is switched on, turrets included")

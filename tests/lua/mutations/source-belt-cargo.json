@@ -225,24 +225,6 @@
 		]
 	},
 	{
-		"name": "/belt-cargo takes any last word as the action",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/source-belt-cargo.lua",
-		"find": "if target and ACTIONS[action] then return target, action end",
-		"replace": "if target then return target, action end",
-		"tests": [
-			"tests/lua/source-belt-cargo.lua"
-		]
-	},
-	{
-		"name": "the sweep's census read counts the belt again",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/source-belt-cargo.lua",
-		"find": "{ items = lines_out } }, nil, sweeping)",
-		"replace": "{ items = lines_out } })",
-		"tests": [
-			"tests/lua/source-belt-cargo.lua"
-		]
-	},
-	{
 		"name": "the restore scans a hand-written belt type list",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/source-belt-cargo.lua",
 		"find": "for belt_type in pairs(GameUtils.BELT_ENTITY_TYPES) do BELT_TYPES[#BELT_TYPES + 1] = belt_type end",

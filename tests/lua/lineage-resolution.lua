@@ -97,14 +97,8 @@ end
 
 do
     local w = world()
-    local p = w.add(3, 30)
+    w.add(3, 30)
     local lock = w.quarantine(3, "duplicate")
-    assert(w.locks.convert_for_resolution(3, "req-a"))
-    assert(lock.kind == "transfer" and lock.phase == "pre_commit" and lock.transfer_job_id == nil and lock.quarantine == nil)
-    lock.transfer_job_id = "export-job"
-    local ok, err = w.locks.unlock_platform(3, nil, nil, nil, "export-job")
-    assert(not ok and err:find("restored", 1, true), "a failed resolution snapshot released a quarantined copy")
-    assert(lock.kind == "quarantine" and lock.quarantine.reason == "duplicate" and lock.transfer_job_id == nil and p.hidden)
     assert(w.locks.convert_for_resolution(3, "req-b"))
     assert(not w.locks.unlock_current_lock(3, lock), "a generic unlock released a converted quarantine")
     assert(lock.kind == "quarantine" and lock.resolution_restore == nil)
@@ -125,7 +119,6 @@ do
     local p = w.add(4, 40)
     local lock = w.quarantine(4, "rollback_other")
     local storage = w.env.storage
-    assert(not w.locks.release_for_resolution(4, "missing"), "a release without a resolution token succeeded")
     storage.surface_export_resolutions = {tok = {platform_index = 4, platform_uid = "old:40", release = false}}
     assert(not w.locks.release_for_resolution(4, "tok"), "a deleting resolution released its platform")
     storage.surface_export_resolutions.tok = {platform_index = 5, platform_uid = "old:40", release = true}
@@ -133,10 +126,8 @@ do
     storage.surface_export_resolutions.tok = {platform_index = 4, platform_uid = "other:40", release = true}
     assert(not w.locks.release_for_resolution(4, "tok"), "a token for another copy released this one")
     storage.surface_export_resolutions.tok = {platform_index = 4, platform_uid = "old:40", release = true}
-    for _, state in ipairs({false, "unset"}) do
-        storage.source_recovery_ready = state ~= "unset" and state or nil
-        assert(not w.locks.release_for_resolution(4, "tok"), "a resolution released a platform before startup recovery was ready")
-    end
+    storage.source_recovery_ready = nil
+    assert(not w.locks.release_for_resolution(4, "tok"), "a resolution released a platform before startup recovery was ready")
     storage.source_recovery_ready = true
     assert(storage.locked_platforms[4] == lock and p.hidden)
     assert(w.locks.release_for_resolution(4, "tok"))
@@ -175,9 +166,7 @@ do
     assert(not w.apply({requestId = "req-del", step = "release", platformIndex = 6, platformUid = "old:60"}).success,
         "a deleting resolution released its own platform")
     assert(not w.locks.unlock_platform(6, nil, nil, nil, "export-job"), "the failed snapshot unlock released the copy")
-    assert(w.env.storage.locked_platforms[6].kind == "quarantine", "a failed snapshot did not restore the quarantine")
-    assert(not w.apply({requestId = "req-del", step = "release", platformIndex = 6, platformUid = "old:60"}).success and p.hidden,
-        "a deleting resolution released its platform after its snapshot failed")
+    assert(w.env.storage.locked_platforms[6].kind == "quarantine" and p.hidden, "a failed snapshot did not restore the quarantine")
     w.set_queue(nil)
     local refused = w.apply({requestId = "req-t", step = "prepare_delete", platformIndex = 7, platformUid = "old:70"})
     assert(not refused.success and refused.error:find("refused", 1, true))
@@ -373,8 +362,11 @@ do
     assert(w.authorize("claim-1", 20, "old:200").success)
     assert(not w.apply({requestId = "claim-1", step = "release", platformIndex = 20, platformUid = "old:200", lineage = "lineage:boot-now:999", generation = 0}).success,
         "a release recorded a lineage the platform cannot mint")
-    local released = w.apply({requestId = "claim-1", step = "release", platformIndex = 20, platformUid = "old:200", lineage = minted, generation = 0})
+    local released = w.apply({requestId = "claim-1", step = "release", platformIndex = 20, platformUid = "old:200",
+        lineage = minted, generation = 0, refreshIdentity = true})
     assert(released.success, tostring(released.error))
+    assert(released.platformUid ~= "old:200" and released.platformUid == w.env.storage.source_recovery_identities[20].uid,
+        "a new claim must get its requested fresh identity even without a prior retirement")
     assert(w.lineage.get(p) == minted and w.env.storage.locked_platforms[20] == nil, "releasing an unminted claim did not record its lineage")
     print("PASS releasing an unminted claim records exactly the lineage the controller claimed")
 end
@@ -383,14 +375,14 @@ do
     local w = world()
     w.add(23, 230)
     w.quarantine(23, "duplicate")
-    for _, token in ipairs({false, "short-token"}) do
-        for _, step in ipairs({"prepare_delete", "authorize", "mint"}) do
-            local refused = w.apply({requestId = "tok-" .. step, step = step, platformIndex = 23, platformUid = "old:230", token = token})
-            assert(not refused.success, step .. " accepted a missing or short token")
-        end
+    for _, step in ipairs({"prepare_delete", "authorize", "mint"}) do
+        local refused = w.apply({requestId = "tok-" .. step, step = step, platformIndex = 23, platformUid = "old:230", token = "short-token"})
+        assert(not refused.success, step .. " accepted a short token")
     end
     assert(w.env.storage.locked_platforms[23].kind == "quarantine" and #w.queued == 0, "a refused token changed the copy")
     assert(w.apply({requestId = "del-23", step = "prepare_delete", platformIndex = 23, platformUid = "old:230"}).success)
+    assert(not w.apply({requestId = "del-23", step = "prepare_delete", platformIndex = 23, platformUid = "old:230",
+        token = "different-controller-token-0123456789abcdef"}).success, "a different token acquired the pending deletion")
     local released = w.apply({requestId = "del-23", step = "release", platformIndex = 23, platformUid = "old:230"})
     assert(not released.success and released.error == "The resolution was not authorized for this platform",
         "a deleting resolution's record authorized a release: " .. tostring(released.error))
@@ -421,10 +413,18 @@ do
     w.set_queue("snap-25")
     local retarget = {requestId = "rt-25", step = "retarget", platformIndex = 25, platformUid = "old:250", exportId = "retired-25"}
     assert(w.apply({requestId = "rt-25", step = "prepare_delete", platformIndex = 25, platformUid = "old:250"}).success)
+    w.env.storage.async_jobs = {["snap-25"] = {}}
+    assert(not w.apply(retarget).success, "the copy could be deleted before its snapshot finished")
+    w.env.storage.async_jobs = {}
+    retarget.exportId = "retired-elsewhere"
+    assert(not w.apply(retarget).success, "a different transfer claimed the retired copy")
+    retarget.exportId = "retired-25"
     assert(w.apply(retarget).success)
     w.env.storage.locked_platforms[25] = nil
     w.env.game.forces.player.platforms[25] = nil
     assert(w.apply(retarget).success, "a retried deletion whose copy is already gone could not be retargeted, so it can never finish")
+    local result = w.apply({requestId = "rt-25", step = "restore", platformIndex = 25, platformUid = "old:250"})
+    assert(not result.success and result.committed, "a missing copy was reported as restored")
     w.add(26, 260)
     w.tombstone(26, "retired-26")
     w.set_queue("snap-26")

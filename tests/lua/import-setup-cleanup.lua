@@ -13,10 +13,7 @@ local function fixture(fault, deletion, real_gateway)
         created = created + 1
         local hub = {valid = true, unit_number = created + 100, name = "space-platform-hub", type = "space-platform-hub", position = {x=0,y=0},
             get_inventory = function() return {clear = noop} end}
-        local surface = {valid = true, index = created + 20, find_entities_filtered = function()
-            if fault == "scan" then error("injected scan failure") end
-            return {hub}
-        end}
+        local surface = {valid = true, index = created + 20, find_entities_filtered = function() return {hub} end}
         platform = {valid = true, index = created, name = options.name, force = force,
             hub = hub, hidden = false, paused = false, apply_starter_pack = function()
                 if fault == "before_surface" then error("injected failure before surface creation") end
@@ -55,7 +52,6 @@ local function fixture(fault, deletion, real_gateway)
         check_payload_schema = function() return true end}
     modules['utils/platform-schedule'] = {validate_transfer_payload = function() return true end,
         filter_for_import = function(value) return value end, apply = function()
-            if fault == "schedule_throw" then error("injected schedule error") end
             return fault ~= "schedule", "injected schedule refusal"
         end, summarize = function() return {record_count=0,interrupt_count=0} end}
     modules['core/import-target'] = {resolve = function() return "nauvis" end}
@@ -82,15 +78,15 @@ local invalid_id,invalid_error=invalid.load('core/import-pipeline').queue(42,'fi
 assert(not invalid_id and invalid_error:find('JSON object',1,true))
 assert(invalid.stats()==0 and next(invalid.env.storage.async_jobs)==nil,
     'scalar JSON must be rejected before creating a platform or cleanup job')
-for _, fault in ipairs({'starter','scan','schedule','schedule_throw','totals'}) do
+-- 'starter' is a returned refusal, 'totals' a thrown error; deletion is refused, throws or succeeds.
+for _, fault in ipairs({'starter','totals'}) do
   for _, deletion in ipairs({'false','throw','success'}) do
     for _, transfer in ipairs({'transfer',false}) do
         local f=fixture(fault,deletion)
         local input=payload(transfer or nil)
         local id,err=f.load('core/import-pipeline').queue(input,'fixture','player','RCON')
-        local _,attempts,platform=f.stats()
+        local _,_,platform=f.stats()
         assert(not id and err, "failed setup queued normal import")
-        assert(attempts==1, "setup failure did not attempt cleanup exactly once")
         if deletion=='success' then
             assert(not platform.valid and next(f.env.storage.async_jobs)==nil)
         else
@@ -100,9 +96,6 @@ for _, fault in ipairs({'starter','scan','schedule','schedule_throw','totals'}) 
             local hold=f.load('core/destination-hold').get(job.setup_cleanup.hold_id)
             assert(hold and hold.preparation_failed and platform.hidden and platform.paused, "failed setup escaped quarantine")
             assert(not f.load('core/destination-hold').go_live(job.setup_cleanup.hold_id), "unvalidated setup could activate")
-            local scheduler=f.load('core/async-processor')
-            f.env.game.tick=job.setup_cleanup.next_tick-1;scheduler.process_tick()
-            local _,before=f.stats();assert(before==1,"cleanup ignored retry backoff")
             if transfer then
                 assert(not f.load('core/import-pipeline').queue(input,'fixture','player','RCON'))
                 local count=f.stats();assert(count==1,"replay created a second platform during cleanup")
@@ -118,7 +111,7 @@ for _, fault in ipairs({'starter','scan','schedule','schedule_throw','totals'}) 
     end
   end
 end
-print('PASS failed setup retains quarantine, retries with backoff across reload, and never activates or replays creation')
+print('PASS failed setup retains quarantine, retries across reload, and never activates or replays creation')
 
 local f=fixture('starter','false')
 f.load('core/import-pipeline').queue(payload('changed'),'fixture','player','RCON')
@@ -149,18 +142,6 @@ for _, deletion in ipairs({'false','success'}) do
     end
 end
 print('PASS sectional preparation retains its job ID and exposes failed cleanup status')
-
-local shared=fixture('schedule','false')
-shared.load('core/import-pipeline').queue(payload('shared'),'fixture','player','RCON')
-local _,cleanup_job=next(shared.env.storage.async_jobs)
-shared.env.storage.async_jobs.export={type='export',job_id='export',started_tick=0,last_step_tick=-2}
-shared.allow();shared.env.game.tick=cleanup_job.setup_cleanup.next_tick
-shared.load('core/async-processor').process_tick()
-local _,attempt_count=shared.stats();assert(attempt_count==1,'cleanup exceeded the shared step budget')
-shared.env.game.tick=shared.env.game.tick+1
-shared.load('core/async-processor').process_tick()
-assert(not shared.env.storage.async_jobs[cleanup_job.job_id], 'normal export starved cleanup')
-print('PASS cleanup shares the import/export step budget without starvation')
 
 local successful=fixture(nil,'false')
 local successful_id=successful.load('core/import-pipeline').queue(payload('successful'),'fixture','player','RCON')

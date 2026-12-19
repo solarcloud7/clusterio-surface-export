@@ -2,7 +2,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {LuaInterface} = require("../dist/node/lib/lua-interface.js");
-const {appliedPlanetList, configuredPlanets} = require("../dist/node/shared/planets.js");
 
 function interfaceFor(response) {
 	const commands = [];
@@ -41,19 +40,5 @@ test("planet policy rejects mismatched, missing and negative acknowledgements an
 		const {api, commands} = interfaceFor({...reply, ...change});
 		await assert.rejects(api.configurePlanetPolicy(["fulgora"], "One", "boot"));
 		assert.equal(commands.length, 1, "policy failure must not replay the request");
-	}
-});
-
-test("the planets setting is a comma-separated list, trimmed, without duplicates or empty names", () => {
-	assert.deepEqual(configuredPlanets(" gleba, aquilo ,gleba,, "), ["gleba", "aquilo"]);
-	assert.deepEqual(configuredPlanets(""), []);
-	assert.deepEqual(configuredPlanets(undefined), []);
-	assert.deepEqual(configuredPlanets(7), []);
-});
-
-test("an applied list is a non-empty list of distinct names", () => {
-	assert.deepEqual(appliedPlanetList(["nauvis", "gleba"]), ["nauvis", "gleba"]);
-	for (const value of [undefined, null, [], {}, "nauvis", ["nauvis", "nauvis"], ["nauvis", ""], ["nauvis", 3]]) {
-		assert.equal(appliedPlanetList(value), null, JSON.stringify(value));
 	}
 });

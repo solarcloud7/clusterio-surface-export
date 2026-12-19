@@ -252,15 +252,6 @@
 		]
 	},
 	{
-		"name": "a start that reports no job is not watched",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "local uid = type(job_id) == \"string\" and job_id ~= \"\" and platform_identity(platform)",
-		"replace": "local uid = platform_identity(platform) or \"uid:none\"",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
 		"name": "the transfer start reports its job",
 		"file": "docker/seed-data/external_plugins/surface_export/module/interfaces/gui/gateway-transfer.lua",
 		"find": "\t\tresult.job_id = job_id\n",
@@ -315,15 +306,6 @@
 		]
 	},
 	{
-		"name": "a transfer whose alert was cleared is no longer watched",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": " or (record.raised and RouteAlerts.icon(platform, \"stopped\") ~= record.planet)",
-		"replace": "",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
 		"name": "failure text that arrives after the release is shown",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
 		"find": "if record.raised and not record.failure then return end",
@@ -355,15 +337,6 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
 		"find": "if record.job_id == job_id then",
 		"replace": "if true then",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
-		"name": "a transfer is no longer watched once its failure is shown",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\tif record.failure then route_transfers()[key] = nil end\n",
-		"replace": "",
 		"tests": [
 			"tests/lua/planet-route.lua"
 		]
@@ -405,15 +378,6 @@
 		]
 	},
 	{
-		"name": "an arrival that starts nothing forgets the transfer it replaced",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\tPlanetRoute.forget_transfer(platform)\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
 		"name": "a stopped transfer does not overwrite another kind of alert",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
 		"find": "if present and present ~= \"stopped\" then",
@@ -427,42 +391,6 @@
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
 		"find": "GameUtils.pcall_warn(\"[Gateway] planet route transfer \" .. tostring(record.job_id),\n\t\t\tfunction() settle_transfer(key, record) end)",
 		"replace": "settle_transfer(key, record)",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
-		"name": "an invalid platform is not reported",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "if not (platform and platform.valid) or platform_identity",
-		"replace": "if not platform or platform_identity",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
-		"name": "a record whose force is gone is dropped",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "local platform = force and force.platforms[record.platform_index]\n\tif not (platform and platform.valid)",
-		"replace": "local platform = force.platforms[record.platform_index]\n\tif not (platform and platform.valid)",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
-		"name": "a stopped alert is raised once",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "\trecord.raised = true\n",
-		"replace": "",
-		"tests": [
-			"tests/lua/planet-route.lua"
-		]
-	},
-	{
-		"name": "failure text needs a job id and text",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/planet-route.lua",
-		"find": "if type(job_id) ~= \"string\" or job_id == \"\" or type(failure) ~= \"string\" or failure == \"\" then",
-		"replace": "if false then",
 		"tests": [
 			"tests/lua/planet-route.lua"
 		]

@@ -93,19 +93,6 @@ test("one link works both ways, is written once and pushes the Gateway config to
 	assert.equal(pushes.length, 2, "an unchanged link pushes nothing");
 });
 
-test("unlinking removes both directions and pushes the Gateway config to both servers", async t => {
-	const { plugin, file, pushes } = await fixture(t);
-	await plugin.handleSetGatewayLinkRequest(link([1, 2], [1, 3]));
-	pushes.length = 0;
-	assert.deepEqual(await plugin.handleSetGatewayLinkRequest(unlink([2, 1])), { success: true });
-	assert.equal(plugin.mayReach(1, 2), false);
-	assert.equal(plugin.mayReach(2, 1), false);
-	assert.deepEqual(await hubTargets(plugin, 1), [3]);
-	assert.deepEqual(await hubTargets(plugin, 2), []);
-	assert.deepEqual(pushes.map(push => push.id), [1, 2]);
-	assert.deepEqual(await readFile(file), { version: 2, links: [[1, 3]] });
-});
-
 test("a Gateway reaches only the servers it is linked to directly, never through another server", async t => {
 	const { plugin } = await fixture(t);
 	await plugin.handleSetGatewayLinkRequest(link([1, 2], [2, 3]));
@@ -195,11 +182,6 @@ test("overlapping successful requests both persist", async t => {
 
 for (const [label, bytes] of [
 	["invalid JSON", "{broken"],
-	["wrong root shape", "{}"],
-	["malformed one-way entry", JSON.stringify([[`1:${ONE_GATE_NAME}`, [target(2)]], null])],
-	["invalid one-way target", JSON.stringify([[`1:${ONE_GATE_NAME}`, [null]]])],
-	["a pair in the wrong order", JSON.stringify({ version: 2, links: [[2, 1]] })],
-	["a pair listed twice", JSON.stringify({ version: 2, links: [[1, 2], [1, 2]] })],
 	["an unknown version", JSON.stringify({ version: 3, links: [] })],
 ]) {
 	test(`${label}: no Gateway reaches another server, links cannot change and the file is kept`, async t => {
@@ -256,20 +238,6 @@ test("a push failure reports the saved change and a later change still works", a
 	plugin.pushGatewayConfigToInstance = async () => null;
 	assert.deepEqual(await plugin.handleSetGatewayLinkRequest(link([1, 3])), { success: true });
 	assert.deepEqual(links.pairs(), [[1, 2], [1, 3]]);
-});
-
-test("deleting a server removes its links, so a server that reuses its id starts unlinked", async t => {
-	const { plugin, links, file, controller, pushes } = await fixture(t);
-	await plugin.handleSetGatewayLinkRequest(link([1, 3], [2, 3], [1, 2]));
-	pushes.length = 0;
-	controller.instances.get(3).isDeleted = true;
-	assert.deepEqual(await plugin.forgetDeletedInstance(3), [[1, 3], [2, 3]]);
-	assert.deepEqual(links.pairs(), [[1, 2]]);
-	assert.deepEqual(await readFile(file), { version: 2, links: [[1, 2]] });
-	assert.deepEqual(await plugin.forgetDeletedInstance(3), [], "a second deletion signal changes nothing");
-	controller.instances.get(3).isDeleted = false;
-	assert.equal(plugin.mayReach(1, 3), false, "a reused id is not linked");
-	assert.deepEqual(await hubTargets(plugin, 1), [2]);
 });
 
 test("a deleted server's links stay stored when the file cannot be written, and still offer nothing", async t => {

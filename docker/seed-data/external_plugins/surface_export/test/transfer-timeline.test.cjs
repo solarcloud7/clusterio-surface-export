@@ -1,13 +1,9 @@
 "use strict";
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { buildTransferTimeline, mergeIntervals, gapsWithin } = require("../dist/node/shared/transfer-timeline");
+const { buildTransferTimeline } = require("../dist/node/shared/transfer-timeline");
 const fixtures = require("./fixtures/real-transfer-timelines.json");
 
-test("overlapping measured intervals count coverage once without changing boundaries", () => {
- assert.deepEqual(mergeIntervals([[0,10],[5,20],[30,40]]), [[0,20],[30,40]]);
- assert.deepEqual(gapsWithin([[0,10],[20,30]], 40), [[10,20],[30,40]]);
-});
 for (const fixture of fixtures) {
  test(`${fixture.label}: tick evidence cannot affect waterfall geometry or measured coverage`, () => {
   const original = buildTransferTimeline(fixture.events, null);

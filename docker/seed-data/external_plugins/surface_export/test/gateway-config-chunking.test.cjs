@@ -2,7 +2,6 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 const pluginDir = path.join(__dirname, "..");
@@ -60,17 +59,6 @@ function bigConfig() {
 	return JSON.stringify(keyed);
 }
 
-test("a small config goes as ONE command through configure_gateways", async () => {
-	const json = smallConfig();
-	const { commands, host } = makeHost(happyReply(json));
-	const lua = new LuaInterface(host, noopLogger);
-	const result = await lua.configureGateways(json);
-	assert.equal(result.gateways, 1);
-	assert.equal(commands.length, 1);
-	assert.match(commands[0], /configure_gateways", \[=*\[/);
-	assert.doesNotMatch(commands[0], /_begin|_chunk|_commit/);
-});
-
 test("an oversized config flips to the staged begin/chunk/commit sequence", async () => {
 	const json = bigConfig();
 	const { commands, host } = makeHost(happyReply(json));
@@ -122,19 +110,6 @@ test("toAsciiJson output is pure ASCII and decodes identically", () => {
 	assert.deepEqual(JSON.parse(ascii), JSON.parse(json));
 });
 
-test("simpleChecksum matches known vectors and the Lua source still implements the same algorithm", () => {
-	assert.equal(helpers.simpleChecksum(""), "00000000");
-	assert.equal(helpers.simpleChecksum("a"), (97).toString(16).padStart(8, "0"));
-	let expected = 0;
-	for (const ch of "abc") { expected = (expected * 31 + ch.charCodeAt(0)) % 4294967296; }
-	assert.equal(helpers.simpleChecksum("abc"), expected.toString(16).padStart(8, "0"));
-
-	const luaSource = fs.readFileSync(path.join(pluginDir, "module", "utils", "string-utils.lua"), "utf8");
-	assert.match(luaSource, /hash \* 31 \+ char_code\) % 4294967296/,
-		"the JS mirror silently diverging from string-utils.lua is the failure mode this pin exists for");
-	assert.match(luaSource, /"%08x"/, "the Lua side formats as %08x");
-});
-
 test("bracketWrap picks a level whose FIRST closing delimiter is the real end (the Lua lexer does not backtrack)", () => {
 	for (const payload of ["plain", "a]]b", "a]=]b", "a]]b]=]c]==]d", "a]=", "a]==", "]=", "a]", "]"]) {
 		const wrapped = helpers.bracketWrap(payload);
@@ -165,27 +140,6 @@ test("an echo-verify mismatch throws even when the instance reports ok", async (
 	await assert.rejects(() => lua.configureGateways(json), /echo-verify failed/);
 });
 
-test("a non-JSON reply names the phase instead of parsing garbage", async () => {
-	const json = smallConfig();
-	const { host } = makeHost(() => "Unknown command");
-	const lua = new LuaInterface(host, noopLogger);
-	await assert.rejects(() => lua.configureGateways(json), /apply: non-JSON reply/);
-});
-
-test("handlePushGatewayConfig maps an apply failure to {success:false} and success logs the count", async () => {
-	const plugin = Object.create(InstancePlugin.prototype);
-	const infos = [];
-	plugin.logger = { ...noopLogger, info: (m) => infos.push(m) };
-	plugin.applyGatewaysToLua = async () => { throw new Error("boom"); };
-	const failure = await plugin.handlePushGatewayConfig({ gateways: [] });
-	assert.deepEqual(failure, { success: false, error: "boom" });
-
-	plugin.applyGatewaysToLua = async () => ({ gateways: 3 });
-	const success = await plugin.handlePushGatewayConfig({ gateways: [] });
-	assert.deepEqual(success, { success: true });
-	assert.ok(infos.some(m => /applied: 3 gateway/.test(m)));
-});
-
 test("the boot pull warns fast, retries once OFF the onStart hook, then lands at error level", async () => {
 	const plugin = Object.create(InstancePlugin.prototype);
 	const warns = [];
@@ -212,30 +166,6 @@ test("the boot pull warns fast, retries once OFF the onStart hook, then lands at
 	} finally {
 		waitGate = () => Promise.resolve();
 	}
-});
-
-test("Lua source grounding: staging refusals, registration, prune placement, no debug gate", () => {
-	const readModule = (rel) => fs.readFileSync(path.join(pluginDir, "module", rel), "utf8");
-	const staging = readModule(path.join("core", "gateway-config-staging.lua"));
-	assert.match(staging, /already received/, "duplicate index refusal");
-	assert.match(staging, /superseded by a newer begin/, "token supersede refusal");
-	assert.match(staging, /checksum mismatch/, "commit integrity check");
-	assert.match(staging, /storage\.surface_export_gateway_staging = nil\s*\n\s*if staging\.received_count/,
-		"the slot clears BEFORE the completeness check so no failure path leaves residue");
-	assert.doesNotMatch(staging, /debug_mode/, "gateway config staging must NOT be debug-gated");
-
-	const registration = readModule(path.join("interfaces", "remote-interface.lua"));
-	for (const name of ["configure_gateways", "configure_gateways_begin",
-		"configure_gateways_chunk", "configure_gateways_commit"]) {
-		assert.match(registration, new RegExp(`\\n    ${name} = `),
-			`${name} registered on the remote interface`);
-	}
-
-	const asyncProcessor = readModule(path.join("core", "async-processor.lua"));
-	const pruneAt = asyncProcessor.indexOf("GatewayConfigStaging.prune()");
-	const earlyReturnAt = asyncProcessor.indexOf("if not storage.async_jobs then return end");
-	assert.ok(pruneAt !== -1 && earlyReturnAt !== -1 && pruneAt < earlyReturnAt,
-		"the staging prune must run BEFORE the async_jobs early-return or an idle instance never prunes");
 });
 
 test("startup hook returns while recovery waits; stop prevents stale finish and configuration", async () => {

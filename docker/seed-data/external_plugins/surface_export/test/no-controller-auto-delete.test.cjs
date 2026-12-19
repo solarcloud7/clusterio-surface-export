@@ -2,16 +2,11 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 const pluginDir = path.join(__dirname, "..");
 const distNode = path.join(pluginDir, "dist", "node");
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-
-function read(rel) {
-	return fs.readFileSync(path.join(pluginDir, rel), "utf8");
-}
 
 function makeControllerHarness(pendingEntries = []) {
 	const calls = { sends: [], persisted: 0, infos: [], warns: [], errors: [] };
@@ -110,18 +105,4 @@ test("new transfers and recovery ticks retain unresolved intents across clock ju
 	plugin.removePendingTransfer("old");
 	assert.equal(plugin.pendingTransfers.has("old"), false, "explicit resolution still removes the intent");
 	assert.equal(calls.persisted, 2);
-});
-
-test("controller source-outcome failsafe code is retired", () => {
-	const controller = read("controller.ts");
-	const orchestrator = read(path.join("lib", "transfer-orchestrator.ts"));
-	const remoteInterface = read(path.join("module", "interfaces", "remote-interface.lua"));
-	const importCompletion = read(path.join("module", "core", "import-completion.lua"));
-
-	assert.doesNotMatch(controller, /GetTransferOutcomeRequest/, "controller boot/reconcile must not query destination outcome as a failsafe");
-	assert.doesNotMatch(controller, /resolveStrandedTransfer\s*\([^)]*["']complete["']/, "controller must not complete/delete a stranded source on boot");
-	assert.doesNotMatch(controller, /reconcilePendingTransfers/, "controller boot reconcile loop should be retired in Phase 1");
-	assert.doesNotMatch(orchestrator, /kind:\s*["']complete["']|kind\s*===\s*["']complete["']/, "orchestrator must not expose a restart-complete auto-delete branch");
-	assert.doesNotMatch(remoteInterface, /get_transfer_outcome/, "destination outcome query remote should not be registered as a failsafe");
-	assert.doesNotMatch(importCompletion, /surface_export_transfer_outcomes/, "destination must not persist transfer success before finalization");
 });

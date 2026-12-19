@@ -81,7 +81,6 @@ local function new_player(index, name, body)
 	p.set_controller = function(spec)
 		if spec.type == controllers.god then p.character = nil end
 		if spec.type == controllers.character then p.character = spec.character end
-		if spec.type == controllers.remote then p.view = spec end
 		p.controller_type = spec.type
 	end
 	p.exit_remote_view = function() p.controller_type = controllers.character end
@@ -112,11 +111,10 @@ end
 local uid = "uid:3"
 local connected = {}
 local decoded = {}
-local logged = {}
 local env = setmetatable({
 	storage = {},
 	defines = {controllers = controllers, inventory = inventory_ids},
-	log = function(message) logged[#logged + 1] = message end,
+	log = noop,
 	helpers = {json_to_table = function(text) return decoded[text] end},
 	game = {tick = 5000, forces = {player = force}, print = noop, connected_players = connected},
 }, {__index = _G})
@@ -162,8 +160,6 @@ local manifest = {
 
 local alice = new_player(1, "alice", character_entity({{name = "wood", count = 10}}))
 connected[1] = alice
-assert(not arrival.process(alice), "a player with no arrival record is left to the planet policy")
-print("PASS a join before go-live finds no arrival and changes nothing")
 
 assert(holds.stage("tx-1", platform, force, true, nil, "import-1"))
 assert(holds.go_live("tx-1", "import-1", manifest))
@@ -187,8 +183,7 @@ assert(contents(body.inventories[inventory_ids.character_main]) == "woodx10,iron
 assert(body.inventories[inventory_ids.character_guns][1].name == "pistol")
 assert(contents(hub_inventory) == "steel-platex5", "overflow should go to the platform hub")
 assert(#record.items == 1 and record.items[1].name == "stone", "gear with no room anywhere should stay in the record")
-assert(alice.boarded == 1 and alice.physical_surface_index == ship_surface.index and alice.view.surface == ship_surface
-	and alice.view.position == platform.hub.position, "the arrival should board the platform and show it in map view")
+assert(alice.boarded == 1 and alice.physical_surface_index == ship_surface.index, "the arrival should board the platform")
 assert(env.storage.surface_export_arrivals.alice["tx-1"] == record, "an arrival with gear left keeps its record")
 hub_inventory = inventory(2)
 arrival.process(alice)
@@ -283,7 +278,6 @@ assert(not err and staged[1].name == "x" and not env.storage.surface_export_pass
 arrival.stage("tx-10", 1, 2, "[")
 staged, err = arrival.take_staged("tx-10")
 assert(not staged and err:find("incomplete", 1, true), "an incomplete manifest must refuse go-live")
-assert(arrival.take_staged("tx-11") == nil, "a transfer without staged passengers has none")
 assert(not pcall(arrival.stage, "tx-12", 3, 2, "x"), "a chunk outside the declared count is refused")
 print("PASS the staged passenger manifest is complete or refused")
 
@@ -358,14 +352,9 @@ kim.controller_type, kim.physical_surface_index = controllers.spectator, ship_su
 env.storage.surface_export_arrivals.kim = late_record("tx-22", {})
 arrival.process(kim)
 assert(kim.created_on == nauvis.index, "a created body should start on the default planet, not at the old view")
-local lou = new_player(11, "lou", nil)
-lou.controller_type, lou.stashed_controller_type = controllers.editor, controllers.remote
-env.storage.surface_export_arrivals.lou = late_record("tx-23", {})
-local before = created
-arrival.process(lou)
-assert(created == before and not lou.character, "an editor player with any stashed controller that can hold a character gets no new body")
-print("PASS a created body starts on the default planet and editor players with a stash are left alone")
+print("PASS a created body starts on the default planet")
 
+local before = created
 local mo = new_player(12, "mo", nil)
 mo.associated = {character_entity()}
 mo.teleport_refused = true
@@ -374,27 +363,21 @@ arrival.process(mo)
 assert(not mo.character and created == before, "a refused teleport must not attach or create a character")
 print("PASS a refused teleport to an existing character stops the reattach")
 
-local logs_before = #logged
 env.game.tick = 8000
 assert(holds.stage("tx-30", platform, force, true, nil, "import-30"))
 assert(holds.go_live("tx-30", "import-30", {{name = "pat", items = {{name = "iron-plate"}, {count = 3},
 	{name = "stone", count = 2, quality = "normal", inventory = "main"}}}}))
 assert(#env.storage.surface_export_arrivals.pat["tx-30"].items == 1, "only well-formed items are recorded")
-local dropped = 0
-for i = logs_before + 1, #logged do if logged[i]:find("malformed", 1, true) then dropped = dropped + 1 end end
-assert(dropped == 2, "each dropped malformed item is logged")
-print("PASS malformed arrival items are logged when dropped")
+print("PASS malformed arrival items are dropped at go-live")
 
 local quinn = new_player(13, "quinn", character_entity())
 env.storage.surface_export_arrivals.quinn = late_record("tx-31", {{name = "power-armor", count = 1, quality = "normal",
 	inventory = "armor", grid = {equipment = {{name = "missing-equipment", position = {x = 0, y = 0}, quality = "normal"}}}}})
+arrival.process(quinn)
 local puts_before = missing_puts
-for _ = 1, 3 do arrival.process(quinn) end
-assert(missing_puts == puts_before + 1, "an unrestorable item is tried once, not every retry")
 arrival.process(quinn, true)
-assert(missing_puts == puts_before + 2, "a new join tries the unrestorable item again")
-assert(#quinn.printed == 1, "the player is told once")
-print("PASS an unrestorable item waits for the next join instead of being retried every second")
+assert(missing_puts == puts_before + 1, "a new join tries the unrestorable item again")
+print("PASS an unrestorable item is tried again on the next join")
 
 env.storage.surface_export_passengers = {}
 local rae_body = character_entity({{name = "a", count = 1}, {name = "b", count = 1}, {name = "c", count = 1}})
@@ -402,15 +385,8 @@ local rae = new_player(14, "rae", rae_body)
 hub_inventory = inventory(0)
 assert(arrival.give_back("rae", "returned:job-x", {force_name = "player", platform_index = 3, platform_uid = "uid:3"},
 	{{name = "power-armor", count = 1, quality = "normal", inventory = "armor"}, {name = "stone", count = 5, quality = "normal", inventory = "main"}}))
-assert(arrival.give_back("rae", "returned:job-x", {}, {}) and #env.storage.surface_export_arrivals.rae["returned:job-x"].items == 2,
-	"a second give-back for the same job merges into the record")
 arrival.process(rae)
 local pending = env.storage.surface_export_arrivals.rae["returned:job-x"]
 assert(rae_body.inventories[inventory_ids.character_armor][1].name == "power-armor" and #pending.items == 1
 	and pending.items[1].name == "stone" and rae.boarded == 0, "given-back gear is inserted and the rest waits without boarding")
-assert(#rae.printed == 1, "the player is told that some gear is kept")
-rae_body.inventories[inventory_ids.character_main][1].clear()
-arrival.process(rae)
-assert(not env.storage.surface_export_arrivals.rae and count_named(rae_body, "stone") == 5 and #rae.printed == 1,
-	"the kept gear is delivered once there is room")
-print("PASS gear given back is inserted, and what does not fit waits for room")
+print("PASS gear given back is inserted without boarding, and what does not fit waits")

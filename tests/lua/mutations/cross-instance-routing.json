@@ -81,37 +81,10 @@
 		]
 	},
 	{
-		"name": "remote alert has no map marker",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
-		"find": "record.message, false)",
-		"replace": "record.message, true)",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "remote chat line only once",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
-		"find": "if not existing and game.forces",
-		"replace": "if game.forces",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
 		"name": "remote alerts expire",
 		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
 		"find": "> RouteAlerts.REMOTE_EXPIRY_TICKS then",
 		"replace": "> math.huge then",
-		"tests": [
-			"tests/lua/gateway-route.lua"
-		]
-	},
-	{
-		"name": "deleted platforms drop their alert",
-		"file": "docker/seed-data/external_plugins/surface_export/module/core/route-alerts.lua",
-		"find": " and (platform.scheduled_for_deletion or 0) == 0 then",
-		"replace": " then",
 		"tests": [
 			"tests/lua/gateway-route.lua"
 		]

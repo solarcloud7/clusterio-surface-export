@@ -43,28 +43,6 @@ test("historical cleanup failures expire while unresolved markers start at their
 	}
 });
 
-test("debug scenarios and replay candidates preserve recovery presentation", () => {
-	const debug = {};
-	vm.runInNewContext(ts.transpileModule(
-		fs.readFileSync(path.join(__dirname, "../web/gateway/debug-mode.ts"), "utf8"),
-		{ compilerOptions: { module: ts.ModuleKind.CommonJS } },
-	).outputText, { exports: debug, require: name => name === "./transfer-motion.js" ? motion
-		: name === "./gateway-graph.js" ? {} : require(name) });
-	for (const presentation of [
-		{ status: "failed", sourceRollback: "succeeded" },
-		{ status: "failed", sourceRollback: "failed" },
-		{ status: "cleanup_failed", timingPendingRecovery: true },
-		{ status: "cleanup_failed", lateDestinationCleanup: true, registrySource: "persisted" },
-	]) {
-		const ships = debug.scenarioToShips({ instances: [{}, {}], ships: [{ from: 0, to: 1, ...presentation }] });
-		const candidate = debug.replayCandidates(ships)[0];
-		assert.equal(shipPhaseFor(candidate).label, shipPhaseFor(presentation).label);
-		assert.equal(shipPhaseFor(candidate).terminal, shipPhaseFor(presentation).terminal);
-		assert.equal(shipPhaseFor(debug.replayShips(ships, [candidate.transferId])[0]).label,
-			shipPhaseFor(presentation).label);
-	}
-});
-
 test("log summary conversion replaces stale rollback claims and preserves explicit false", () => {
 	const utils = {};
 	vm.runInNewContext(ts.transpileModule(

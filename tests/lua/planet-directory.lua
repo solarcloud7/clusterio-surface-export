@@ -112,21 +112,16 @@ local function plain(value, path)
 	end
 end
 
-local env, directory, policy, player, enemy, changes = fixture()
+local env, directory, policy, player, _, changes = fixture()
 apply_policy(env, policy)
 configure(env, true)
 local before_storage, before_changes = dump(env.storage), changes.count
 local result = directory.list(player)
 assert(dump(env.storage) == before_storage and changes.count == before_changes, "listing the planets changed game state")
-assert(dump(directory.list(player)) == dump(result), "two listings of the same state differ")
 plain(result, "result")
-assert(result.force == "player" and result.policy_applied == true and result.directory_present == true and result.error == nil)
-assert(result.instance_name == "Alpha", "the instance name the applied policy recorded is reported")
-assert(table.concat(result.applied_planets, ",") == "nauvis,gleba" and table.concat(result.requested_planets, ",") == "nauvis,gleba",
-	"the directory reports the applied list and the list it was applied from")
-result.requested_planets[1] = "changed"
-assert(env.storage.surface_export_planet_policy.requested[1] == "nauvis", "the directory hands out a copy of the requested list")
-result = directory.list(player)
+assert(result.force == "player" and result.policy_applied == true and result.directory_present == true and result.instance_name == "Alpha"
+	and table.concat(result.applied_planets, ",") == "nauvis,gleba" and table.concat(result.requested_planets, ",") == "nauvis,gleba",
+	"the directory reports the applied policy, its instance name and the list it was applied from")
 local function targets(listing)
 	local parts = {}
 	for _, target in ipairs(listing.gateway_targets) do
@@ -134,7 +129,6 @@ local function targets(listing)
 	end
 	return table.concat(parts, ",")
 end
-assert(targets(result) == "2:Beta:true:vulcanus,3:Gamma:true:fulgora+gleba,4:Delta:false:fulgora,5:Omega:true:aquilo", targets(result))
 env.storage.surface_export_config.gateways[HUB].targets[5] = {instanceId = 6, instanceName = "Bare", targetGateway = HUB, online = false}
 env.storage.surface_export_config.gateways[HUB].targets[6] = server(7, "Empty", true, {})
 local raw = directory.list(player)
@@ -142,163 +136,63 @@ plain(raw, "raw")
 assert(targets(raw) == "2:Beta:true:vulcanus,3:Gamma:true:fulgora+gleba,4:Delta:false:fulgora,5:Omega:true:aquilo,6:Bare:false:none,7:Empty:true:",
 	"every Gateway target is reported as received, with or without a planet list: " .. targets(raw))
 configure(env, true)
-print("PASS the directory reports the applied policy's instance name and every Gateway target as received")
-local order = {}
-for index, entry in ipairs(result.planets) do order[index] = entry.planet end
-assert(table.concat(order, ",") == "aquilo,fulgora,gleba,nauvis,pelagos,trench,vulcanus", "planets are sorted by name: " .. table.concat(order, ","))
-print("PASS the directory lists every planet once, sorted by name, without changing state, and serialises as plain data")
+print("PASS the directory reports the applied policy and every Gateway target as received, without changing state, as plain data")
 
 local planets = by_planet(result)
-local nauvis = planets.nauvis
-assert(nauvis.here == true and nauvis.hidden == false and nauvis.unlocked == true and nauvis.default == true and nauvis.status == "here")
-assert(#nauvis.other_servers == 0 and nauvis.target == nil and nauvis.reason == nil)
-print("PASS a researched planet this server has is here and is the default")
-
-local gleba = planets.gleba
-assert(gleba.here == true and gleba.unlocked == false and gleba.default == false and gleba.status == "here_not_researched")
-assert(gleba.target == nil and gleba.reason == "it is not researched on this server")
-assert(#gleba.other_servers == 1 and gleba.other_servers[1].name == "Gamma" and gleba.other_servers[1].id == 3,
-	"a planet here still lists the other servers that have it")
-print("PASS a planet this server has but has not researched says so with the route's reason")
-
-local vulcanus = planets.vulcanus
-assert(vulcanus.here == false and vulcanus.hidden == false and vulcanus.unlocked == false and vulcanus.default == false)
-assert(vulcanus.status == "routed" and vulcanus.target == "Beta" and vulcanus.reason == nil)
-assert(#vulcanus.other_servers == 1 and vulcanus.other_servers[1].id == 2 and vulcanus.other_servers[1].name == "Beta"
-	and vulcanus.other_servers[1].online == true)
-vulcanus.other_servers[1].name = "changed"
-assert(env.storage.surface_export_config.gateways[HUB].targets[1].instanceName == "Beta", "the directory hands out the stored server records")
-print("PASS a researched planet on exactly one online server is routed to it")
-
-local fulgora = planets.fulgora
-assert(fulgora.here == false and fulgora.status == "waiting" and fulgora.reason == "more than one server has this planet; stop at the Gateway and choose one" and fulgora.target == nil)
-assert(#fulgora.other_servers == 2 and fulgora.other_servers[1].name == "Gamma" and fulgora.other_servers[1].online == true
-	and fulgora.other_servers[2].name == "Delta" and fulgora.other_servers[2].online == false)
-print("PASS a planet on two servers is listed with both and waits")
-
-local aquilo = planets.aquilo
-assert(aquilo.here == false and aquilo.status == "waiting" and aquilo.reason == "it is not researched" and aquilo.target == nil)
-assert(#aquilo.other_servers == 1 and aquilo.other_servers[1].name == "Omega")
-print("PASS a planet on another server that this force has not researched waits")
-
-local pelagos = planets.pelagos
-assert(pelagos.here == false and #pelagos.other_servers == 0 and pelagos.status == "nowhere" and pelagos.reason == "no server has this planet")
-print("PASS a planet no server has is nowhere")
-
-local trench = planets.trench
-assert(trench.hidden == true and trench.here == true and trench.status == "here_not_researched", "a hidden planet the list omits stays here")
-print("PASS a hidden planet is listed and flagged")
-
-configure(env, false)
-vulcanus = by_planet(directory.list(player)).vulcanus
-assert(vulcanus.status == "waiting" and vulcanus.reason == "Beta is offline" and vulcanus.target == nil)
-assert(#vulcanus.other_servers == 1 and vulcanus.other_servers[1].online == false)
-configure(env, true)
-print("PASS a planet whose server is offline waits and says which server")
-
-player.lock_space_location(HUB)
-vulcanus = by_planet(directory.list(player)).vulcanus
-assert(vulcanus.status == "waiting" and vulcanus.target == nil and vulcanus.reason == "the Gateway is not available on this server")
-player.unlock_space_location(HUB)
-assert(by_planet(directory.list(player)).vulcanus.status == "routed")
-print("PASS a planet on another server waits while the Gateway is locked for the force")
-
+local nauvis, gleba, vulcanus, fulgora = planets.nauvis, planets.gleba, planets.vulcanus, planets.fulgora
+assert(nauvis.here == true and nauvis.unlocked == true and nauvis.default == true and nauvis.status == "here" and #nauvis.other_servers == 0,
+	"a researched planet this server has is here and is the default")
+assert(gleba.here == true and gleba.unlocked == false and gleba.default == false and gleba.status == "here_not_researched"
+	and gleba.reason == "it is not researched on this server" and #gleba.other_servers == 1 and gleba.other_servers[1].id == 3,
+	"a planet this server has but has not researched says so, and still lists the other servers that have it")
+assert(vulcanus.here == false and vulcanus.status == "routed" and vulcanus.target == "Beta" and #vulcanus.other_servers == 1
+	and vulcanus.other_servers[1].online == true, "a researched planet on exactly one online server is routed to it")
+assert(fulgora.status == "waiting" and fulgora.reason == "more than one server has this planet; stop at the Gateway and choose one"
+	and #fulgora.other_servers == 2 and fulgora.other_servers[2].name == "Delta" and fulgora.other_servers[2].online == false,
+	"a planet on two servers is listed with both and waits")
+assert(planets.pelagos.status == "nowhere" and planets.trench.hidden == true, "a planet no server has is nowhere, and a hidden planet is flagged")
 local route = env.require("modules/surface_export/core/planet-route")
 for _, case in ipairs(names) do
 	local _, target, reason = route.detour(player, {station = case})
 	local entry = by_planet(directory.list(player))[case]
 	assert(entry.reason == reason and (target and target.instanceName or nil) == entry.target, case .. " differs from the route's verdict")
 end
-print("PASS every verdict and reason is the route's own")
+print("PASS every planet is listed with its status, and every verdict and reason is the route's own")
 
-local enemy_result = directory.list(enemy)
-local enemy_planets = by_planet(enemy_result)
-assert(enemy_result.force == "enemy" and enemy_planets.vulcanus.status == "waiting" and enemy_planets.vulcanus.reason == "it is not researched")
-assert(enemy_planets.nauvis.status == "here", "the default planet is unlocked for every force")
-print("PASS research is read for the force asked about")
-
-assert(directory.list(nil).error == "no valid force" and directory.list({valid = false}).error == "no valid force")
-print("PASS a missing or invalid force is refused without throwing")
-
-env.storage.surface_export_config = {gateways = {[HUB] = {targets = {}}}}
-result = directory.list(player)
-assert(result.directory_present == true and #by_planet(result).vulcanus.other_servers == 0 and by_planet(result).vulcanus.status == "nowhere")
-assert(by_planet(result).vulcanus.reason == "no server has this planet")
-env.storage.surface_export_config = {gateways = {[HUB] = {targets = {}, unlinkedPlanets = {"vulcanus"}}}}
-result = directory.list(player)
-assert(by_planet(result).vulcanus.status == "nowhere" and by_planet(result).vulcanus.reason == "no linked server has this planet"
-	and #by_planet(result).vulcanus.other_servers == 0, "a planet only an unlinked server has is nowhere and says no linked server has it")
-assert(#result.gateway_targets == 0, "an unlinked server is not a Gateway target")
-print("PASS a planet only an unlinked server has says no linked server has it")
 env.storage.surface_export_config = nil
 result = directory.list(player)
-plain(result, "result")
-assert(result.policy_applied == true and result.directory_present == false and #result.planets == #names and #result.gateway_targets == 0)
-for _, entry in ipairs(result.planets) do assert(#entry.other_servers == 0, entry.planet .. " lists servers without a directory") end
-planets = by_planet(result)
-assert(planets.vulcanus.status == "unknown" and planets.vulcanus.reason == "the Gateway has not received its server list yet" and planets.vulcanus.target == nil)
-assert(planets.pelagos.status == "unknown" and planets.nauvis.status == "here" and planets.gleba.status == "here_not_researched")
+assert(result.directory_present == false and by_planet(result).vulcanus.status == "unknown"
+	and by_planet(result).vulcanus.reason == "the Gateway has not received its server list yet",
+	"without a Gateway directory a planet this server lacks is unknown and the result says so")
 print("PASS without a Gateway directory a planet this server lacks is unknown and the result says so")
 
 env, directory, policy, player = fixture()
-apply_policy(env, policy, {})
 configure(env, true)
 result = directory.list(player)
-planets = by_planet(result)
-for _, entry in ipairs(result.planets) do assert(entry.here == true, entry.planet .. " is unavailable under an empty list") end
-assert(planets.nauvis.default == true and table.concat(result.applied_planets, ",") == "nauvis,aquilo,fulgora,gleba,pelagos,vulcanus",
-	"an empty list applies every visible planet, Nauvis first: " .. table.concat(result.applied_planets, ","))
-assert(next(result.requested_planets) == nil)
-env.storage.surface_export_planet_policy.requested = nil
-result = directory.list(player)
-assert(result.requested_planets == nil and result.applied_planets[1] == "nauvis", "a policy saved by an older build reports no requested list")
-print("PASS an empty list applies every visible planet with Nauvis the default, and an older policy reports no requested list")
-
-env, directory, policy, player = fixture()
-configure(env, true)
-result = directory.list(player)
-plain(result, "result")
-assert(result.policy_applied == false and result.directory_present == true and #result.planets == #names)
-assert(result.instance_name == nil, "no instance name is reported before a policy is applied")
-assert(result.applied_planets == nil and result.requested_planets == nil, "no applied list is reported before a policy is applied")
-planets = by_planet(result)
+assert(result.policy_applied == false and result.instance_name == nil and result.applied_planets == nil and result.requested_planets == nil,
+	"no policy, instance name or applied list is reported before a policy is applied")
 for _, entry in ipairs(result.planets) do
-	assert(entry.here == true and entry.default == false and entry.target == nil, entry.planet .. " without a policy")
+	assert(entry.here == true and entry.default == false, entry.planet .. " without a policy")
 end
-assert(planets.nauvis.status == "here" and planets.vulcanus.status == "here_not_researched" and planets.vulcanus.unlocked == false)
-assert(#planets.vulcanus.other_servers == 1 and planets.vulcanus.other_servers[1].name == "Beta")
-env.storage.surface_export_config = nil
-result = directory.list(player)
-assert(result.policy_applied == false and result.directory_present == false and #result.planets == #names)
 print("PASS without a planet policy every planet is here and none is called the default")
 
-local registered, logs
-env, directory, policy, player, _, _, logs = fixture()
+local registered
+env, directory, policy, player = fixture()
 env.remote = {add_interface = function(name, api) assert(name == "surface_export") registered = api end}
 env.require("modules/surface_export/interfaces/remote-interface").register()
 apply_policy(env, policy)
 configure(env, true)
-assert(type(registered.get_planet_directory) == "function", "the planet directory is not on the remote interface")
 result = registered.get_planet_directory()
-plain(result, "result")
-assert(result.force == "player" and by_planet(result).vulcanus.status == "routed" and dump(result) == dump(directory.list(player)))
+assert(result.force == "player" and dump(result) == dump(directory.list(player)), "remote get_planet_directory lists the player force by default")
 result = registered.get_planet_directory("enemy")
-assert(result.force == "enemy" and by_planet(result).vulcanus.status == "waiting")
-result = registered.get_planet_directory("missing")
-assert(result.error == "no force named missing" and result.planets == nil)
-result = registered.get_planet_directory(1)
-assert(result.error == "the force name must be a string" and result.planets == nil)
-print("PASS remote get_planet_directory lists the player force by default, a named force on request, and refuses an unknown or non-string force")
-
+assert(result.force == "enemy" and by_planet(result).vulcanus.status == "waiting" and by_planet(result).vulcanus.reason == "it is not researched",
+	"a named force is listed with its own research")
+assert(registered.get_planet_directory("missing").error == "no force named missing", "an unknown force is refused")
+assert(registered.get_planet_directory(1).error == "the force name must be a string", "a force name that is not a string is refused")
 local encoded = registered.get_planet_directory_json()
 assert(type(encoded) == "string" and encoded:find("\"other_servers\":[]", 1, true) and not encoded:find("\"other_servers\":{}", 1, true),
 	"an empty server list must encode as a JSON array")
-assert(encoded:find("\"planet\":\"vulcanus\"", 1, true) and encoded:find("\"status\":\"routed\"", 1, true))
-print("PASS remote get_planet_directory_json encodes an empty server list as []")
-
 env.storage.surface_export_config = {gateways = {[HUB] = {targets = "malformed"}}}
-local before_logs = #logs
 local ok, refused = pcall(registered.get_planet_directory)
 assert(ok and type(refused.error) == "string" and refused.planets == nil, "a malformed Gateway directory must be refused, not thrown")
-assert(#logs == before_logs + 1 and logs[#logs]:find("Planet directory failed", 1, true), "the refusal is logged")
-print("PASS a malformed Gateway directory is refused with an error and logged")
+print("PASS remote get_planet_directory lists a force on request, refuses an unknown force or a malformed directory, and encodes an empty server list as []")

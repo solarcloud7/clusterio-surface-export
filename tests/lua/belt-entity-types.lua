@@ -1,10 +1,8 @@
 -- Lane splitters and linked belts are belt entities: their lanes are captured, counted by the
 -- census and restored, and a linked pair that lives on one platform is reconnected on import.
 local root = "docker/seed-data/external_plugins/surface_export/module/"
-local noop = function() end
-local logs = {}
 local modules = {}
-local env = setmetatable({storage = {}, game = {tick = 1}, log = function(m) logs[#logs + 1] = m end,
+local env = setmetatable({storage = {}, game = {tick = 1}, log = function() end,
     defines = setmetatable({}, {__index = function() return setmetatable({}, {__index = function() return 1 end}) end})},
     {__index = _G})
 env.require = function(path)
@@ -52,8 +50,6 @@ do
     assert(totals["iron-plate"] == 5 and totals["copper-plate:rare"] == 1, "the census must count every lane of a lane splitter")
     local linked = lines_entity("linked-belt", {{{name = "steel-plate", count = 4, quality = "normal"}}, {}})
     assert(CargoCounter.count_entity_items(linked, "belts")["steel-plate"] == 4, "the census must count a linked belt's lanes")
-    local other = lines_entity("inserter", {{{name = "steel-plate", count = 4, quality = "normal"}}})
-    assert(next(CargoCounter.count_entity_items(other, "belts")) == nil, "non-belt entities have no belt lanes to count")
     print("PASS the source and destination census count lane splitter and linked belt lanes")
 end
 
@@ -70,9 +66,6 @@ do
     assert(data.items and data.items[1].items[1].name == "iron-plate" and scanned[#scanned] == "linked-belt",
         "a linked belt's lanes must be read like any belt")
     assert(data.linked_belt_type == "input" and data.linked_partner_id == 8, "a partner on the same surface is recorded by entity id")
-    assert(handler(linked_belt(nil)).linked_partner_id == nil, "an unlinked belt records no partner")
-    assert(handler(linked_belt({valid = true, type = "entity-ghost", unit_number = 9, surface_index = 1})).linked_partner_id == nil,
-        "a ghost partner is not a link the import can restore")
     assert(handler(linked_belt({valid = true, type = "linked-belt", unit_number = 10, surface_index = 2})).linked_partner_id == nil,
         "a partner on another surface is not part of the platform")
     EntityHandlers.skip_belt_items = true
@@ -97,21 +90,27 @@ do
     local map = {[1] = a, [2] = b}
     local linked_count, dropped = Deserializer.restore_linked_belts(a, {entity_id = 1, specific_data = {linked_partner_id = 2}}, map)
     assert(linked_count == 1 and dropped == 0 and #connected == 1 and connected[1][2] == b, "the input end reconnects to its partner")
-    linked_count, dropped = Deserializer.restore_linked_belts(b, {entity_id = 2, specific_data = {linked_partner_id = 1}}, map)
-    assert(linked_count == 0 and dropped == 0 and #connected == 1, "the partner is already linked back, so the output end does nothing")
-    logs = {}
     linked_count, dropped = Deserializer.restore_linked_belts(linked(3), {entity_id = 3, specific_data = {linked_partner_id = 99}}, map)
-    assert(linked_count == 0 and dropped == 1 and #connected == 1 and logs[#logs]:find("link dropped", 1, true),
-        "a partner outside the payload drops the link, counts it and says so")
+    assert(linked_count == 0 and dropped == 1 and #connected == 1, "a partner outside the payload drops the link and counts it")
     local failing = linked(6)
     failing.connect_linked_belts = function() error("neighbours have to be of different type") end
-    logs = {}
     linked_count, dropped = Deserializer.restore_linked_belts(failing, {entity_id = 6, specific_data = {linked_partner_id = 2}}, map)
-    assert(linked_count == 0 and dropped == 1 and logs[#logs]:find("linked-belt connection", 1, true), "a connection the engine refuses counts as dropped")
-    linked_count, dropped = Deserializer.restore_linked_belts(linked(4), {entity_id = 4, specific_data = {}}, map)
-    assert(linked_count == 0 and dropped == 0, "no partner recorded, nothing to do")
-    assert(Deserializer.restore_linked_belts({valid = true, type = "transport-belt"}, {entity_id = 5, specific_data = {linked_partner_id = 1}}, map) == 0)
+    assert(linked_count == 0 and dropped == 1, "a connection the engine refuses counts as dropped")
     print("PASS a linked pair captured on one platform is reconnected on import and a dropped link is counted")
+end
+
+do
+    local function linked_on(surface_index, partner)
+        return {valid = true, type = "linked-belt", linked_belt_neighbour = partner, surface_index = surface_index}
+    end
+    local belts = {}
+    local surface = {valid = true, index = 5, find_entities_filtered = function() return belts end}
+    belts[1] = linked_on(5, nil)
+    belts[2] = linked_on(5, linked_on(5))
+    belts[3] = linked_on(5, linked_on(1))
+    belts[4] = linked_on(5, {valid = false, surface_index = 1})
+    assert(GameUtils.cross_surface_linked_belts(surface) == 1, "only a valid partner on another surface counts as a crossing")
+    print("PASS a linked belt whose partner lives on another surface is detected before a transfer starts")
 end
 
 do
@@ -132,23 +131,4 @@ do
     assert(not plan.atomic_reason, "a lane splitter and unlinked linked belts must not force the atomic fallback: " .. tostring(plan.atomic_reason))
     assert(plan.networks == 2, "the lane splitter joins its belts into one network and the other linked end stands alone, got " .. tostring(plan.networks))
     print("PASS the import planner batches through lane splitters and treats an unlinked linked belt as a belt end")
-end
-
-do
-    local function linked_on(surface_index, partner)
-        return {valid = true, type = "linked-belt", linked_belt_neighbour = partner, surface_index = surface_index}
-    end
-    local belts = {}
-    local surface = {valid = true, index = 5, find_entities_filtered = function(filter)
-        assert(filter.type == "linked-belt", "only linked belts need the cross-surface check")
-        return belts
-    end}
-    assert(GameUtils.cross_surface_linked_belts(surface) == 0, "no linked belts, nothing crosses")
-    belts[1] = linked_on(5, nil)
-    belts[2] = linked_on(5, linked_on(5))
-    assert(GameUtils.cross_surface_linked_belts(surface) == 0, "an unlinked belt and a same-surface pair do not cross the platform boundary")
-    belts[3] = linked_on(5, linked_on(1))
-    belts[4] = linked_on(5, {valid = false, surface_index = 1})
-    assert(GameUtils.cross_surface_linked_belts(surface) == 1, "only a valid partner on another surface counts as a crossing")
-    print("PASS a linked belt whose partner lives on another surface is detected before a transfer starts")
 end

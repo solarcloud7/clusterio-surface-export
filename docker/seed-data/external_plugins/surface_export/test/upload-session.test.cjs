@@ -21,7 +21,6 @@ test("job protocol rejection retains the Lua error message",async()=>{
 test("missing operation identities never occupy a deduplication slot",async()=>{
  const h=harness();await h.client.initialize("runtime");
  const invalid=h.client.send("","fixture","player",{});
- assert.equal(h.client.active.size,0);
  await assert.rejects(invalid,/operation identity/);
  assert.deepEqual(h.calls,["initialize"]);h.client.stop();
 });

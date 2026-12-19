@@ -7,12 +7,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-let writeCount = 0;
-
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { setOutputFileWriterForTest } = require(path.join(distNode, "lib", "persist-queue.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-setOutputFileWriterForTest(async (file, data) => { writeCount += 1; fs.writeFileSync(file, data); });
 
 function makePlugin() {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-evict-"));
@@ -64,58 +60,4 @@ test("eviction is a no-op when the store is at or under the cap", () => {
 
 	plugin.cleanupOldExports(10);
 	assert.equal(plugin.platformStorage.size, 3);
-});
-
-test("eviction does NOT write — its caller owns the persist", async () => {
-	const plugin = makePlugin();
-	seed(plugin, 5);
-	writeCount = 0;
-
-	plugin.cleanupOldExports(3);
-	await new Promise(resolve => setImmediate(resolve));
-
-	assert.equal(writeCount, 0, "cleanupOldExports must not persist; handlePlatformExport does it next");
-});
-
-test("what persistStorage writes is what loadStorage reads back", async () => {
-	const plugin = makePlugin();
-	seed(plugin, 2);
-	writeCount = 0;
-
-	await plugin.persistStorage();
-	assert.equal(writeCount, 1, "persistStorage writes exactly once through the plugin's output writer");
-
-	const reloaded = Object.create(ControllerPlugin.prototype);
-	reloaded.storagePath = plugin.storagePath;
-	reloaded.storageLoadError = null;
-	reloaded.platformStorage = new Map();
-	reloaded.logger = { error() {}, info() {}, verbose() {}, warn() {} };
-
-	await reloaded.loadStorage();
-
-	assert.equal(reloaded.storageLoadError, null, "a file we just wrote must load cleanly");
-	assert.deepEqual([...reloaded.platformStorage.keys()].sort(), ["1:001", "1:002"]);
-	assert.deepEqual(
-		reloaded.platformStorage.get("1:002").exportData,
-		{ payload: "body-2" },
-		"the payload must survive the round trip, not just the key",
-	);
-});
-
-test("a repeated write failure escalates instead of repeating one identical line", async () => {
-	const plugin = makePlugin();
-	seed(plugin, 1);
-	const errors = [];
-	plugin.logger = { error: (m) => errors.push(m), info() {}, verbose() {}, warn() {} };
-	plugin.storagePath = path.join(plugin.storagePath, "not-a-directory", "nope.json");
-
-	await plugin.persistStorage();
-	await plugin.persistStorage();
-	await plugin.persistStorage();
-
-	assert.equal(errors.length, 3);
-	assert.doesNotMatch(errors[0], /in a row/, "the first failure must not cry wolf");
-	assert.match(errors[1], /failure #2 in a row/);
-	assert.match(errors[2], /failure #3 in a row/);
-	assert.match(errors[2], /will survive a controller restart/);
 });

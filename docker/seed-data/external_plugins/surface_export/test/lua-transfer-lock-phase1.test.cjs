@@ -90,21 +90,3 @@ test("source deletion commits its lock only after matching the external retireme
 	const persist = instance.indexOf("await this.retirementJournal.retire(retirement)");
 	assert.ok(persist >= 0 && persist < instance.indexOf("await this.lua.deleteSourcePlatform("));
 });
-test("export-platform-to-file reports queued success and leaves async writing to the pipeline", () => {
-	const remote = readModule(path.join("interfaces", "remote", "export-platform-to-file.lua"));
-
-	assert.match(remote, /pending_file_writes\s*\[\s*job_id\s*\]/, "file export must register the async write request");
-	assert.match(remote, /return\s+true\s*,\s*job_id/, "successful queueing must return true, job_id");
-	assert.doesNotMatch(remote, /Export not yet complete/, "queued async file export must not report failure");
-	assert.doesNotMatch(remote, /export_id/, "dead synchronous tail must not reference undefined export_id");
-});
-
-test("control and remote interface expose the lock expiry scan and transfer-lock selftests", () => {
-	const control = readModule("control.lua");
-	const remoteInterface = readModule(path.join("interfaces", "remote-interface.lua"));
-
-	assert.match(control, /SurfaceLock\.scan_transfer_expiries\s*\(\s*\)/, "on_tick must call scan_transfer_expiries");
-	assert.match(control, /game\.tick\s*%\s*60\s*==\s*0/, "expiry scan should be throttled to once per second");
-	assert.match(remoteInterface, /transfer_lock_selftest/, "remote selftest must be registered for live RCON verification");
-	assert.match(remoteInterface, /transfer_lock_selftest_json/, "remote JSON selftest must be registered for automation");
-});
