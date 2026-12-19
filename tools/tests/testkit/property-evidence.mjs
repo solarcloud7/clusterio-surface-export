@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { REPO_ROOT } from "../../shared/seeded-instances.mjs";
-import { latestRun } from "../../shared/verification-run.mjs";
+import { latestRun, readRun } from "../../shared/verification-run.mjs";
 import { sourceIdentity } from "../../shared/verification-evidence.mjs";
 import requirements from "../../../tests/lab-gallery/requirements.json" with { type: "json" };
 
@@ -58,7 +58,7 @@ export function localEvidence(pin, runDirectory) {
 	if (!existsSync(dir)) return missing("No local Gallery run");
 	try {
 		const run = runDirectory
-			? JSON.parse(readFileSync(join(runDirectory, "verification.json"), "utf8"))
+			? readRun(runDirectory)
 			: latestRun(dir, r => r.checks?.some(c => c.name === "gallery"));
 		if (!run) return missing("No local Gallery run");
 		const check = run.checks.find(c => c.name === "gallery");

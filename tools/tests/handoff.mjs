@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
-import { latestRun } from "../shared/verification-run.mjs";
+import { latestRun, readRun } from "../shared/verification-run.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { redactDiagnostic } from "../shared/diagnostics.mjs";
 import { allRows, coverageOffline } from "./testkit/coverage.mjs";
@@ -97,7 +97,7 @@ export async function writeHandoff(options = { offline: true }) {
 	const notes = savedNotes(dir, options);
 	let run, full, historyError;
 	try {
-		run = options.dir ? JSON.parse(readFileSync(join(options.dir, "verification.json"))) : latestRun(dir);
+		run = options.dir ? readRun(options.dir) : latestRun(dir);
 	} catch (error) {
 		historyError = error.message;
 	}
