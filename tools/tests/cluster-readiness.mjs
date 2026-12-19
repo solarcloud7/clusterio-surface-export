@@ -15,11 +15,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CONTROLLER = "surface-export-controller";
-const CTL_CONFIG = "/clusterio/tokens/config-control.json";
 const RCON_TIMEOUT_MS = 20_000;
 
-import { developmentCluster } from "../shared/cluster-transport.mjs";
+import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS } from "../shared/cluster-transport.mjs";
 import { seededInstances } from "../shared/seeded-instances.mjs";
 const SEEDED = seededInstances();
 if (SEEDED.length !== 2 || SEEDED[0].hostNumber === SEEDED[1].hostNumber) {
@@ -103,7 +101,7 @@ export function readRecoveryRefusals(instances = INSTANCE_ROLES.map(r => r.insta
 		const role = INSTANCE_ROLES.find(r => r.instance === instance);
 		if (!role) continue;
 		try {
-			const raw = cluster.docker(["exec", `surface-export-host-${role.host}`, "sh", "-c", HOST_LOG_SCAN], { timeout: RCON_TIMEOUT_MS });
+			const raw = cluster.docker(["exec", HOSTS[role.host].container, "sh", "-c", HOST_LOG_SCAN], { timeout: RCON_TIMEOUT_MS });
 			refusals[instance] = { refusal: latestRecoveryRefusal(String(raw).split(/\r?\n/), cluster.instance(role.host)) };
 		} catch (error) {
 			refusals[instance] = { error: String(error.stderr || error.message || error).split("\n").find(Boolean)?.slice(0, 200) ?? String(error) };

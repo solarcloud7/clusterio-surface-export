@@ -1,5 +1,31 @@
 # Tests
 
+Run `npm run doctor` for a read-only check of prerequisites, engine versions,
+Gallery save hashes, local build freshness, container health and the loaded
+development modules. Use `-- --offline` to omit the daemon and server probes
+or `npm run --silent doctor -- --json` for structured output. Failures exit 1.
+Stale local output and missing build stamps are warnings because verification
+builds separately. An unstamped server cannot confirm the deployed commit.
+
+Run `npm run verify` from the root with Node 24. It checks the branch against the
+local `origin/main` (or `main`), including staged, unstaged and untracked files.
+Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compare
+with another branch, or `--all` for every group. Refresh the base before review.
+On an unchanged checkout it runs the repository tests and static checks.
+
+Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
+the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
+The full run includes the Node/Lua and POSIX checks in Linux. The native Node
+runner reports unavailable platform-specific tests as skipped. Static integrity
+checks skip live anchors. The command stops at the first failing group.
+
+Each run records its scope, source fingerprint and outcomes in
+`ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
+the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
+Use `-- --offline` to skip the running cluster and repeat `--issue "follow-up"`
+for open work. Keep credentials out of notes. The report is local and labels
+changed sources, partial runs and unavailable deployment evidence.
+
 | Directory or runner | Scope |
 |---|---|
 | `tests/integration/gallery-suite/` | Live Gallery regressions on the configured cluster; discover with `node tools/tests/run-integration-tests.mjs --list`. |
@@ -15,7 +41,23 @@ Lua 5.2 inside an isolated Docker container. Its elapsed time includes startup a
 is not Factorio profiling. Host-only test loaders are not evidence of availability
 inside Factorio's sandbox.
 
-The Gallery suite replaces both worlds with the saves in the
+Use `npm run gallery` for an isolated acceptance run. This is included in
+`npm run verify -- --all`. It builds into a fresh verification directory, uses
+the repository's gateway source and CI seed data, warms the shared headless
+engine cache if necessary, starts two private servers without published ports,
+links them, records `gallery.log` and removes its own project and volumes.
+It requires Docker Compose 2.24+ and network access on cache misses.
+Optional mods from local development are excluded.
+
+The physical chest check reads both worlds through Factorio. Two rare magazines
+have identical counts and different rounds remaining. The suite compares the
+occupied slots, item names, counts, qualities, rounds, armor grid, battery energy and shield charge before
+transfer, after arrival, after refusal and after returning home. Success requires a matching release receipt and source deletion.
+A refusal must leave the original source unlocked and the destination absent.
+This samples
+specific state. Machine activity can change the other ships' totals between runs.
+
+**Manual runner only.** The raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.
 The runner targets `surface-export-controller` and its two seeded hosts.
 On a fresh cluster, link **Dev One** and **Dev Two** on the Gateways page first.

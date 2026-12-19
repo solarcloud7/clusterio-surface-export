@@ -1,0 +1,134 @@
+// requires: isolated node and web output from verify, Docker Compose 2.24+ and pwsh
+// produces: a private two-host project for one run, a Gallery log and teardown on success or failure
+// does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseEnv } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
+import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
+import { createClusterTransport } from "../shared/cluster-transport.mjs";
+import { packMod } from "../surface-export/pack-gateway-mod.mjs";
+
+export function copySeedFiles(root, seed) {
+	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
+	const sources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z",
+		"--", "external_plugins/surface_export"], { cwd: root, encoding: "utf8" });
+	const deleted = new Set(execFileSync("git", ["ls-files", "--deleted", "-z"], { cwd: root, encoding: "utf8" }).split("\0"));
+	for (const file of (files + sources).split("\0").filter(Boolean)) {
+		if (deleted.has(file)) continue;
+		cpSync(join(root, file), join(seed, file), { preserveTimestamps: true });
+	}
+}
+
+function stage(seed, dir) {
+	const root = join(REPO_ROOT, "docker/seed-data");
+	copySeedFiles(root, seed);
+	cpSync(join(dir, "surface_export/dist"), join(seed, "external_plugins/surface_export/dist"),
+		{ recursive: true, preserveTimestamps: true });
+	const modsDir = join(seed, "mods");
+	mkdirSync(modsDir);
+	// CI seeds the checked-in gateway mod. Local optional mods change the physical fixture census.
+	const { folder, zip } = packMod(join(root, "mods-src/surfexp_gateways"));
+	writeFileSync(join(modsDir, folder + ".zip"), zip);
+}
+
+export function runningIds(rows, names) {
+	const ids = names.map(name => {
+		const matches = rows.filter(row => row.name === name && row.status === "running");
+		return matches.length === 1 ? matches[0].id : null;
+	});
+	if (rows.length !== 2 || ids.length !== 2 || !ids.every(Number.isSafeInteger) || ids[0] === ids[1]) return null;
+	return ids;
+}
+
+async function link(project, signal) {
+	const cluster = createClusterTransport({ controller: project + "-controller" });
+	const names = seededInstances().map(r => r.instance);
+	const deadline = Date.now() + 300_000;
+	let last;
+	do {
+		signal.throwIfAborted();
+		let ids;
+		try {
+			const rows = JSON.parse(cluster.ctl("instance", "list", "--output", "json"));
+			ids = runningIds(rows, names);
+			last = rows.map(row => row.name + " " + row.status).join(", ");
+		} catch (error) { last = error.message; }
+		if (ids) {
+			cluster.ctl("surface-export", "set-gateway-links", "link", ...ids.map(String));
+			console.log("Linked Gallery instances", ids);
+			return;
+		}
+		await sleep(2500, undefined, { signal });
+	} while (Date.now() < deadline);
+	throw new Error("Gallery servers did not start: " + last);
+}
+
+export async function runProject(compose, test, events = process) {
+	const stop = new AbortController();
+	const cancel = () => stop.abort(new Error("Gallery interrupted"));
+	events.on("SIGINT", cancel);
+	events.on("SIGTERM", cancel);
+	try {
+		compose("up", "-d", "--wait", "--wait-timeout", "300");
+		stop.signal.throwIfAborted();
+		await test(stop.signal);
+		stop.signal.throwIfAborted();
+	} finally {
+		try { compose("down", "--volumes", "--timeout", "15"); }
+		finally {
+			events.off("SIGINT", cancel);
+			events.off("SIGTERM", cancel);
+		}
+	}
+}
+
+function runSuite(env, dir, signal) {
+	const log = join(dir, "gallery.log");
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, ["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
+			{ cwd: REPO_ROOT, env: { ...env, CI: "true" }, signal, stdio: ["ignore", "pipe", "pipe"] });
+		child.on("error", reject);
+		for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
+			try {
+				appendFileSync(log, chunk);
+				process.stdout.write(chunk);
+			} catch (error) {
+				child.kill();
+				reject(error);
+			}
+		});
+		child.on("close", code => code === 0 ? resolve() : reject(new Error("Gallery failed. See " + log)));
+	});
+}
+
+export async function gallery(dir) {
+	const project = "sx-gallery-" + randomBytes(8).toString("hex");
+	const seed = mkdtempSync(join(dir, "seed-"));
+	const overlay = join(dir, "gallery.yml");
+	const config = parseEnv(readFileSync(join(REPO_ROOT, ".env.example"), "utf8"));
+	const env = { ...process.env, SX_GALLERY_PROJECT: project,
+		SX_MEASURE_IMAGE_TAG: config.CLUSTERIO_IMAGE_TAG, SX_MEASURE_MOD_PACK: config.DEFAULT_MOD_PACK,
+		SX_MEASURE_SEED_DATA: seed.replaceAll("\\", "/"),
+		SX_MEASURE_PLUGINS: join(seed, "external_plugins").replaceAll("\\", "/"),
+		SX_MEASURE_CONTROLLER_PORT: "8080" };
+	const compose = (...args) => execFileSync("docker", ["compose", "--env-file", ".env.example", "-p", project,
+		"-f", "tools/tests/measure-rig.compose.yml", "-f", overlay, ...args],
+		{ cwd: REPO_ROOT, env, stdio: "inherit", timeout: 480_000 });
+	console.log("Disposable project", project, "evidence in", dir);
+	writeFileSync(overlay, "services:\n" + ["controller", "host-1", "host-2"].map(service =>
+		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
+	try {
+		stage(seed, dir);
+		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
+			{ cwd: REPO_ROOT, stdio: "inherit", env });
+		await runProject(compose, async signal => {
+			await link(project, signal);
+			await runSuite(env, dir, signal);
+		});
+	} finally {
+		rmSync(seed, { recursive: true, force: true, maxRetries: 3 });
+	}
+}
