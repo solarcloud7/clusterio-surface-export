@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assessLane } from "../../tools/tests/testkit/property-evidence.mjs";
+import { assessProperties } from "../../tools/tests/testkit/property-evidence.mjs";
+import requirements from "../lab-gallery/requirements.json" with { type: "json" };
+
+function assessLane(...args) {
+	return assessProperties(...args)[0];
+}
 import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
@@ -14,7 +19,7 @@ const readings = ["source", "transfer", "refusal", "return"].map((stage, i) => (
 
 test("the report grants a pass only to the measured fixture on the matching checkout and pin", () => {
 	const evidence = assessLane(run, source, pin, readings);
-	const report = coverageOffline({ evidence });
+	const report = coverageOffline({ evidence: [evidence] });
 	assert.deepEqual(allRows(report).filter(r => r.verification === "passed").map(r => r.class + "." + r.attribute), [property]);
 	assert.match(renderChecklist(report), /pickup_from_left_lane.*mapped.*passed/);
 	assert.equal(assessLane(run, { sourceSha256: "edited" }, pin, readings).verification, "unknown");
@@ -22,6 +27,21 @@ test("the report grants a pass only to the measured fixture on the matching chec
 		...[{ value: null }, { engine: "other" }, { host: 2 }, { property: "other" }, { fixture: "other" }]
 			.map(change => readings.with(3, { ...readings[3], ...change }))]) {
 		assert.equal(assessLane(run, source, pin, bad).verification, "unknown");
+	}
+});
+
+test("interleaved fixtures retain independent results and the ordering within each fixture", () => {
+	const original = requirements.properties[0];
+	for (const other of [{ ...original, fixture: "alternate" }, { ...original, property: "LuaEntity.other" }]) {
+		const second = readings.map(r => ({ ...r, fixture: other.fixture, property: other.property }));
+		const mixed = readings.flatMap((r, i) => [r, second[i]]);
+		assert.deepEqual(assessProperties(run, source, pin, mixed, [original, other]).map(r => r.verification), ["passed", "passed"]);
+		for (const bad of [second.slice(1), second.toReversed(), [...second, second[3]]]) {
+			assert.deepEqual(assessProperties(run, source, pin, [...readings, ...bad], [original, other])
+				.map(r => r.verification), ["passed", "unknown"]);
+		}
+		assert.deepEqual(assessProperties(run, source, pin, [...readings, ...second.with(2, { ...second[2], value: true })],
+			[original, other]).map(r => r.verification), ["passed", "failed"]);
 	}
 });
 

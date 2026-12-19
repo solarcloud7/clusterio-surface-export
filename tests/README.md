@@ -20,7 +20,10 @@ changes to what the tests actually require, including rationale edits.
 On a PR, the separate **Owner decisions** job flags possible reductions.
 Only the repository owner can accept one by commenting
 `/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
-Make this a required check for automated merging. Local tests can still run.
+The check also flags changes to its own workflow and comparator. Configure
+a required status check and protect the workflow on GitHub for enforcement.
+Local tests can still run. Decisions recovered before the first merge are
+compared with their first committed version on the branch.
 
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.

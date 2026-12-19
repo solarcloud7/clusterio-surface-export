@@ -2,14 +2,26 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { chestProbe, validateChest } from "./item-roundtrip.mjs";
 
-const lane = "pickup_from_left_lane";
-export const leftLane = {
-	property: "LuaEntity." + lane,
-	fixture: "omnibus-burner-fuel",
-	entity: "burner-inserter",
-	rule: "An inserter with left-lane pickup disabled keeps it disabled after transfer, refusal and return.",
-};
-export const worlds = { source: 1, transfer: 2, refusal: 2, return: 1 };
+import requirements from "./requirements.json" with { type: "json" };
+
+const worlds = Object.fromEntries(requirements.checkpoints);
+
+function flagProbe(contract, fixture) {
+	const { name, property, entity, expected, rule } = contract;
+	assert.match(property, /^LuaEntity\.[a-z_]+$/);
+	assert.match(name, /^[a-zA-Z]\w*$/);
+	assert.equal(typeof expected, "boolean");
+	const field = property.split(".")[1];
+	return { name, property, entity, fixture, detail: rule,
+		probe: seed => `
+			local e=anchor()
+			${seed ? `assert(e.${field}==${!expected}, 'unexpected fixture default') e.${field}=${expected}` : ""}
+			return e.${field}`,
+		validate(value, _, seed) {
+			assert.equal(typeof value, "boolean", "unknown " + property);
+			if (seed) assert.equal(value, expected, "could not seed " + property);
+		} };
+}
 
 // One physical read per world for all probes. No serializer, payload, counters or plugin helpers.
 function measure(cluster, host, platform, probes, seed) {
@@ -49,17 +61,9 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 	const probes = [
 		{ name: "chest", entity: "steel-chest", fixture: fixture("omnibus-adversarial-inventory"),
 			probe: chestProbe, validate: validateChest, detail: "same slots, items, quality, counts, magazine rounds and armor equipment" },
-		{ name: "leftLane", entity: leftLane.entity, fixture: fixture(leftLane.fixture), detail: leftLane.rule,
-			property: leftLane.property,
-			probe: seed => `
-				local e=anchor()
-				${seed ? `assert(e.${lane}==true, 'expected left pickup enabled') e.${lane}=false` : ""}
-				return e.${lane}`,
-			validate(value, _, seed) {
-				assert.equal(typeof value, "boolean", "unknown left-lane pickup setting");
-				if (seed) assert.equal(value, false, "could not disable left-lane pickup");
-			} },
+		...requirements.properties.map(c => flagProbe(c, fixture(c.fixture))),
 	];
+	assert.equal(new Set(probes.map(p => p.name)).size, probes.length, "duplicate probe");
 	const observations = [];
 	const pending = Object.keys(worlds);
 	let before;
@@ -73,11 +77,13 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 			probe.validate(value, probe.fixture, seed);
 			if (probe.property && evidence) {
 				observations.push({ property: probe.property, fixture: probe.fixture.id, stage, host, engine: reply.engine, value });
-				writeFileSync(evidence, JSON.stringify(observations, null, 2) + "\n");
 			}
-			if (!seed) {
+		}
+		if (evidence) writeFileSync(evidence, JSON.stringify(observations, null, 2) + "\n");
+		if (!seed) {
+			for (const probe of probes) {
 				const name = stage + "." + probe.name;
-				assert.deepEqual(value, before[probe.name], name);
+				assert.deepEqual(reply[probe.name], before[probe.name], name);
 				step(name, true, probe.detail);
 			}
 		}

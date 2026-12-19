@@ -4,52 +4,63 @@ import { createHash } from "node:crypto";
 import { REPO_ROOT } from "../../shared/seeded-instances.mjs";
 import { latestRun } from "../../shared/verification-run.mjs";
 import { sourceIdentity } from "../../shared/verification-evidence.mjs";
-import { leftLane, worlds } from "../../../tests/lab-gallery/roundtrip.mjs";
+import requirements from "../../../tests/lab-gallery/requirements.json" with { type: "json" };
 
-function unknown(reason) {
-	return { verification: "unknown", reason };
-}
+const unknown = reason => ({ verification: "unknown", reason });
+const key = row => JSON.stringify([row?.property, row?.fixture]);
 
-// The observed values, not a green process exit or the presence of a mapping, decide this contract.
-export function assessLane(run, source, pin, observations) {
-	const check = run?.checks?.find(c => c.name === "gallery");
-	if (!check || !source?.sourceSha256 || run.source?.sourceSha256 !== source.sourceSha256) {
-		return unknown("No Gallery evidence for this checkout");
-	}
-	if (!["passed", "failed"].includes(run.status) || check.status !== run.status) {
-		return unknown("Gallery did not finish on a stable checkout");
-	}
-	const stages = Object.entries(worlds);
-	if (!Array.isArray(observations) || observations.length > stages.length) return unknown("Invalid observations");
-	for (const [i, row] of observations.entries()) {
+function compare(contract, rows, pin) {
+	const stages = requirements.checkpoints;
+	if (rows.length > stages.length) return unknown("Duplicate observations");
+	for (const [i, row] of rows.entries()) {
 		const [stage, host] = stages[i];
-		if (row?.property !== leftLane.property || row.fixture !== leftLane.fixture || row.stage !== stage ||
-			row.host !== host || row.engine !== pin || typeof row.value !== "boolean") {
+		if (row.stage !== stage || row.host !== host || row.engine !== pin || typeof row.value !== "boolean") {
 			return unknown("Missing or incompatible reading at " + stage);
 		}
-		if (row.value !== false) return i === 0 ? unknown("Source was not armed") :
-			{ verification: "failed", reason: "Left-lane pickup became enabled at " + stage };
+		if (row.value !== contract.expected) return i === 0 ? unknown("Source was not armed") :
+			{ verification: "failed", reason: `Changed from ${contract.expected} to ${row.value} at ${stage}` };
 	}
-	if (observations.length !== stages.length || check.status !== "passed") return unknown("Incomplete round trip");
-	return { verification: "passed", reason: "Disabled at source, arrival, refusal and return" };
+	if (rows.length !== stages.length) return unknown("Incomplete round trip");
+	return { verification: "passed", reason: `Kept ${contract.expected} at ${stages.map(([stage]) => stage).join(", ")}` };
 }
 
-export function localLaneEvidence(pin, runDirectory) {
+// Keep the relative order within each fixture. Other fixtures may share the same physical reads.
+export function compareProperties(pin, observations, contracts = requirements.properties) {
+	const groups = Map.groupBy(Array.isArray(observations) ? observations : [], key);
+	return contracts.map(c => ({ ...c, ...compare(c, groups.get(key(c)) ?? [], pin) }));
+}
+
+export function assessProperties(run, source, pin, observations, contracts = requirements.properties) {
+	const check = run?.checks?.find(c => c.name === "gallery");
+	const missing = reason => contracts.map(c => ({ ...c, ...unknown(reason) }));
+	if (!check || !source?.sourceSha256 || run.source?.sourceSha256 !== source.sourceSha256) {
+		return missing("No Gallery evidence for this checkout");
+	}
+	if (!["passed", "failed"].includes(run.status) || check.status !== run.status) {
+		return missing("Gallery did not finish on a stable checkout");
+	}
+	return compareProperties(pin, observations, contracts).map(result =>
+		check.status !== "passed" && result.verification === "passed"
+			? { ...result, ...unknown("Incomplete round trip") } : result);
+}
+
+export function localEvidence(pin, runDirectory) {
 	const dir = join(REPO_ROOT, "ci-artifacts");
-	if (!existsSync(dir)) return unknown("No local Gallery run");
+	const missing = reason => requirements.properties.map(c => ({ ...c, ...unknown(reason) }));
+	if (!existsSync(dir)) return missing("No local Gallery run");
 	try {
 		const run = runDirectory
 			? JSON.parse(readFileSync(join(runDirectory, "verification.json"), "utf8"))
 			: latestRun(dir, r => r.checks?.some(c => c.name === "gallery"));
-		if (!run) return unknown("No local Gallery run");
+		if (!run) return missing("No local Gallery run");
 		const check = run.checks.find(c => c.name === "gallery");
-		if (!check.observationSha256) return unknown("No recorded Gallery readings");
+		if (!check?.observationSha256) return missing("No recorded Gallery readings");
 		const bytes = readFileSync(join(runDirectory ?? join(dir, run.directory), "properties.json"));
 		if (createHash("sha256").update(bytes).digest("hex") !== check.observationSha256) {
-			return unknown("Gallery readings changed after the run");
+			return missing("Gallery readings changed after the run");
 		}
-		return assessLane(run, sourceIdentity(REPO_ROOT), pin, JSON.parse(bytes));
+		return assessProperties(run, sourceIdentity(REPO_ROOT), pin, JSON.parse(bytes));
 	} catch (error) {
-		return unknown("Could not load Gallery evidence (" + error.message + ")");
+		return missing("Could not load Gallery evidence (" + error.message + ")");
 	}
 }

@@ -38,7 +38,7 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 	assert.throws(() => run.check("return"), /stage/);
 	run.check("refusal");
 	delete run.reply.leftLane;
-	assert.throws(() => run.check("return"), /unknown left-lane/);
+	assert.throws(() => run.check("return"), /unknown LuaEntity.pickup_from_left_lane/);
 	assert.throws(run.complete, /missing world/);
 	assert.deepEqual(run.hosts, [1, 2, 2, 1]);
 });

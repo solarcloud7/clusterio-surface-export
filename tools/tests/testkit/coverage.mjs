@@ -4,15 +4,17 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
-import { leftLane } from "../../../tests/lab-gallery/roundtrip.mjs";
-import { localLaneEvidence } from "./property-evidence.mjs";
+import { localEvidence } from "./property-evidence.mjs";
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
+
+import { DISPOSITIONS, validateTriageEntries } from "./decisions.mjs";
+export { DISPOSITIONS, validateTriageEntries };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TRIAGE_PATH = path.join(here, "coverage-triage.json");
 
 export const DEFAULT_CLASSES = ["LuaEntity", "LuaItemStack", "LuaInventory", "LuaTrain", "LuaSpacePlatform"];
-export const DISPOSITIONS = ["track", "derived", "ignore"];
+
 
 const PROTOTYPE_PAIR = { LuaEntity: "LuaEntityPrototype", LuaItemStack: "LuaItemPrototype" };
 const ENTITIES_PER_CALL = 4;
@@ -57,24 +59,6 @@ export function writeTriageFile(entries) {
 	const temp = TRIAGE_PATH + "." + process.pid + ".tmp";
 	writeFileSync(temp, JSON.stringify({ entries }, null, "\t") + "\n");
 	renameSync(temp, TRIAGE_PATH);
-}
-
-export function validateTriageEntries(entries) {
-	const problems = [];
-	const seen = new Set();
-	for (const entry of entries) {
-		if (!entry || !/^Lua\w+$/.test(entry.class) || typeof entry.attribute !== "string" || !/^\w+$/.test(entry.attribute)
-			|| typeof entry.reason !== "string" || !entry.reason.trim()
-			|| !DISPOSITIONS.includes(entry.disposition)) {
-			problems.push(`${JSON.stringify(entry)} — every entry needs class, attribute, a disposition in `
-				+ `[${DISPOSITIONS.join(", ")}], and a non-empty reason`);
-			continue;
-		}
-		const key = `${entry.class}.${entry.attribute}`;
-		if (seen.has(key)) { problems.push(`"${key}" appears twice — one decision per attribute`); continue; }
-		seen.add(key);
-	}
-	return problems;
 }
 
 export function loadTriage() {
@@ -139,6 +123,7 @@ export function unmarkTriage({ class: className, attribute }) {
 export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage(), evidence, runDirectory } = {}) {
 	const index = loadIndex();
 	const flags = entityFlags();
+	const proofs = Map.groupBy(evidence ?? localEvidence(index.application_version, runDirectory), r => r.property);
 	const floor = JSON.parse(readFileSync(new URL("../../../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json", import.meta.url)));
 	const decisionByKey = new Map(triage.map(e => [`${e.class}.${e.attribute}`, e]));
 	const forceNames = new Set(Object.entries((index.classes || {}).LuaForce || {})
@@ -188,14 +173,15 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 				reason: decision ? decision.reason : null,
 				sample: null, types: null,
 			};
-			if (`${className}.${a.name}` === leftLane.property) {
-				const proof = row.api !== "review" && type === "inserter"
-					? evidence ?? localLaneEvidence(pin, runDirectory)
-					: { verification: "unknown", reason: "Review the API mapping" };
-				row.verification = proof.verification;
-				row.evidence = proof.reason;
-				row.contract = leftLane.rule;
-				row.fixture = leftLane.fixture;
+			const cases = proofs.get(className + "." + a.name);
+			if (cases) {
+				const matches = row.api !== "review" && cases.every(c => c.type === type);
+				row.verification = cases.some(c => c.verification === "failed") ? "failed" :
+					matches && cases.every(c => c.verification === "passed") ? "passed" : "unknown";
+				row.evidence = cases.map(c => c.fixture + " — " + c.reason).join(". ") +
+					(matches ? "" : ". Review the API mapping");
+				row.contract = [...new Set(cases.map(c => c.rule))].join(" ");
+				row.fixture = cases.map(c => c.fixture).join(", ");
 			}
 			if (a.subclasses === null) { universal.push(row); continue; }
 			const key = a.subclasses.join(", ");

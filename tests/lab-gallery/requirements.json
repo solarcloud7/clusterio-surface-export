@@ -1,0 +1,14 @@
+{
+	"checkpoints": [["source", 1], ["transfer", 2], ["refusal", 2], ["return", 1]],
+	"properties": [
+		{
+			"name": "leftLane",
+			"property": "LuaEntity.pickup_from_left_lane",
+			"fixture": "omnibus-burner-fuel",
+			"entity": "burner-inserter",
+			"type": "inserter",
+			"expected": false,
+			"rule": "An inserter with left-lane pickup disabled keeps it disabled after transfer, refusal and return."
+		}
+	]
+}

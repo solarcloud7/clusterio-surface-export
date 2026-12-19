@@ -46,6 +46,21 @@ test("compare with the fork point even after main moves, including a local reduc
 	assert.ok(removed.owner);
 });
 
+test("removing a fixture, changing its expectation or skipping refusal needs owner review", t => {
+	const { write, commit, review } = fixture(t);
+	const path = "tests/lab-gallery/requirements.json";
+	const contract = { property: "LuaEntity.a", fixture: "fixture", expected: false };
+	const data = { checkpoints: [["source", 1], ["refusal", 1]], properties: [contract] };
+	write(path, data);
+	commit();
+	assert.equal(review().owner, false);
+	for (const change of [{ properties: [] }, { properties: [{ ...contract, expected: true }] },
+		{ checkpoints: [["source", 1]] }]) {
+		write(path, { ...data, ...change });
+		assert.ok(review().owner);
+	}
+});
+
 test("unreadable decisions or missing history never masquerade as an empty comparison", t => {
 	const { root, commit, save, review } = fixture(t);
 	commit();
@@ -54,4 +69,27 @@ test("unreadable decisions or missing history never masquerade as an empty compa
 	assert.ok(review().owner);
 	save(null);
 	assert.ok(review().unavailable);
+});
+
+test("goals restored on the feature branch are protected before the first merge", t => {
+	const { save, commit, entries: [a, b], review, git } = fixture(t);
+	save([a]);
+	commit();
+	git("switch", "-qc", "recovery");
+	save([a, b]);
+	commit();
+	assert.equal(review().changed[0].kind, "restored");
+	assert.equal(review().owner, false);
+	save([a]);
+	assert.equal(review().owner, true);
+	save([a, { ...b, disposition: "ignore" }]);
+	assert.equal(review().owner, true);
+});
+
+test("the local plan flags the same changes to owner review as the pull request", t => {
+	const { commit, write, review } = fixture(t);
+	commit();
+	write(".github/workflows/scope.yml", {});
+	assert.equal(review().owner, true);
+	assert.deepEqual(review().safeguards, [".github/workflows/scope.yml"]);
 });
