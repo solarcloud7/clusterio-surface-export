@@ -190,11 +190,19 @@ package.preload["modules/surface_export/import_phases/furnace_progress"] = funct
   return dofile(root .. "import_phases/furnace_progress.lua")
 end
 local Active = dofile(root .. "import_phases/active_state_restoration.lua")
+local scanner = require("modules/surface_export/export_scanners/inventory-scanner")
+scanner.extract_all_inventories = function() return {} end
+scanner.extract_fluidboxes = function() return {} end
+require("modules/surface_export/utils/game-utils").QUALITY_NORMAL = "normal"
+local handlers = dofile(root .. "export_scanners/entity-handlers.lua")
 
 local function furnace(quality)
   storage, game = {}, { tick = 100 }
   prototypes.recipe = { steel = { ingredients = { { type = "item", name = "iron-plate", amount = 5 } } } }
-  local data = { entity_id = 1, specific_data = { recipe = "steel", recipe_quality = quality, crafting_progress = 0.75 } }
+  local source = { crafting_progress = 0.75, get_recipe = function()
+    return {name = "steel", ingredients = prototypes.recipe.steel.ingredients}, {name = quality or "normal"}
+  end }
+  local data = { entity_id = 1, specific_data = handlers.furnace(source) }
   local f = { valid = true, type = "furnace", name = "electric-furnace", position = { x = 3, y = 7 },
     active = false, crafting_progress = 0, count = 5, capacity = 100 }
   local input = {}
@@ -208,9 +216,71 @@ local function furnace(quality)
   function f.get_inventory(id) assert(id == defines.inventory.crafter_input) return input end
   function f.is_crafting() return f.started ~= nil end
   function f.get_recipe() return { name = f.started }, { name = f.started_quality or "normal" } end
-  function f.restore(active) Active.restore({ data }, { f }, { active }, "transfer") end
+  f.saved = data.specific_data
+  function f.restore(active, standalone)
+    local id = "transfer"
+    if standalone then id = nil end
+    Active.restore({ data }, { f }, { active }, id)
+  end
   return f
 end
+
+test("only an export with a running furnace needs an importer that restores consumed inputs", function()
+  local compat = dofile(root .. "utils/version-compat.lua")
+  local env = setmetatable({storage = {}}, {__index = _G})
+  local modules = {
+    ["utils/version-compat"] = compat,
+    ["utils/operation-timing"] = {stop = function() end},
+    ["export_scanners/entity-scanner"] = {is_exportable_entity = function() return true end,
+      serialize_entity = function(saved) return {specific_data = saved} end},
+    ["export_scanners/source-cargo-integrity"] = {record = function() end},
+    ["utils/game-utils"] = {BELT_ENTITY_TYPES = {}},
+    ["utils/util"] = {get_entity_category = function() return "furnace" end},
+  }
+  env.require = function(name) return modules[name:gsub("^modules/surface_export/", "")] or {} end
+  local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
+  local payload = {entities = {}, schema_version = "2.0.0"}
+  local job = {current_index = 0, total_entities = 2, export_data = payload, entities = {{}, furnace().saved}}
+  local function batch() return 1 end
+  local function quiet() return false end
+  assert(not pipeline.process_batch(job, batch, quiet))
+  assert(payload.schema_version == "2.0.0" and compat.check_payload_schema(payload))
+  assert(pipeline.process_batch(job, batch, quiet))
+  assert(payload.schema_version == "2.1.0" and compat.check_payload_schema(payload))
+  assert(not compat.check_payload_schema({schema_version = "unknown"}))
+end)
+
+test("a same-name recipe with different ingredients cannot create cargo after validation", function()
+  for _, change in ipairs({{amount = 10}, {name = "copper-plate"}, {type = "fluid"}}) do
+    local f = furnace()
+    f.count = 0
+    for key, value in pairs(change) do prototypes.recipe.steel.ingredients[1][key] = value end
+    assert(not pcall(f.restore, true), "changed recipe was accepted")
+    assert(f.count == 0 and not storage.pending_furnace_progress)
+  end
+end)
+
+test("legacy furnace data cannot authorize a transfer refund but remains readable as a standalone import", function()
+  local f = furnace()
+  f.saved.furnace_ingredients = nil
+  assert(not pcall(f.restore, false) and f.count == 5)
+  f.restore(true, true)
+  assert(f.count == 5 and not storage.pending_furnace_progress)
+end)
+
+test("a paused recovery loop cannot run down a held furnace's restart window", function()
+  local f = furnace()
+  f.restore(true)
+  storage.destination_holds = {transfer = {}}
+  Active.service_pending_progress()
+  game.tick = game.tick + 500
+  storage.destination_holds.transfer = nil
+  Active.service_pending_progress()
+  f.started = "steel"
+  game.tick = game.tick + 1
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.75)
+end)
 
 test("held furnace resumes a rare craft once after release and keeps its existing input", function()
   local f = furnace("rare")
@@ -254,6 +324,7 @@ test("inactive and timed-out furnaces keep the items, and a faster craft never l
   for _, active in ipairs({false, true}) do
     local f = furnace()
     f.restore(active)
+    Active.service_pending_progress()
     game.tick = 401
     Active.service_pending_progress()
     f.started = "steel"

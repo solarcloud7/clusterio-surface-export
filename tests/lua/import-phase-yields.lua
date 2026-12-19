@@ -112,8 +112,8 @@ local function scenario(options)
         restore_held_items_only = function() mark("held_items") end,
         restore = function(_, map)
             mark("activate")
-            if options.activationFailure then error("furnace input full") end
             map[1].disabled_by_script = false
+            if options.activationFailure then error("furnace input full") end
         end,
     }
     cache["import_phases/fluid_restoration"] = {restore = function()
@@ -151,7 +151,7 @@ local function scenario(options)
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
             verification = {item_counts = {}, fluid_counts = {}}}}
-    if options.evacuation then
+    if options.evacuation or (options.activationFailure and options.preserve) then
         cache["core/destination-hold"] = nil
         cache["utils/platform-identity"] = function() return "destination-uid" end
         cache["utils/surface-lock"] = {complete_cargo_pods = function()
@@ -245,7 +245,8 @@ local function scenario(options)
             print("PASS failed quarantine retains job references and stops completion replay")
             return
         end
-        assert(not job.completion_interrupted or options.evacuation, job.completion_interrupted and job.completion_interrupted.error)
+        assert(not job.completion_interrupted or options.evacuation or (options.activationFailure and options.preserve),
+            job.completion_interrupted and job.completion_interrupted.error)
         if not env.storage.async_jobs.test then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
         assert(job.target_platform.paused, "platform unpaused before verdict")
@@ -295,6 +296,11 @@ local function scenario(options)
         elseif options.debug and options.preserve then
             assert(#eventTicks("discard") == 0 and job.target_platform.valid)
             assert(result.validation.destinationPreserved and not env.storage.surface_export_config.preserve_failed_destination)
+            if options.activationFailure then
+                local holds = cache["core/destination-hold"]
+                assert(job.target_platform.paused and job.entity_map[1].disabled_by_script)
+                assert(holds.get("transfer").preparation_failed and not holds.go_live("transfer", job.job_id))
+            end
         else
             assert(#eventTicks("discard") == 1 and not job.target_platform.valid)
             before("black_box", "discard")
@@ -349,6 +355,7 @@ scenario({label = "belt failure", beltFailure = true})
 scenario({label = "belt orientation failure", orientationFailure = true})
 scenario({label = "hold failure", holdFailure = true})
 scenario({label = "furnace input full aborts destination preparation", activationFailure = true})
+scenario({label = "preserved failed furnace preparation stays inert", activationFailure = true, debug = true, preserve = true})
 scenario({label = "hold identity collision", holdFailure = true, foreignHold = true})
 scenario({label = "existing deferred job", legacyWait = true})
 for _, phase in ipairs({"inventory", "publish"}) do

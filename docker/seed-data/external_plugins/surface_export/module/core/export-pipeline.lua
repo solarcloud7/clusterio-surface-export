@@ -320,6 +320,10 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					maybe_inject_census_omission(entity_data)
 
 					table.insert(job.export_data.entities, entity_data)
+					-- An older importer would silently drop the consumed inputs of an active craft.
+					if entity_data.specific_data and entity_data.specific_data.furnace_ingredients then
+						job.export_data.schema_version = VersionCompat.FURNACE_SCHEMA_VERSION
+					end
 
 					local category = Util.get_entity_category(entity)
 					if GameUtils.BELT_ENTITY_TYPES[category] then

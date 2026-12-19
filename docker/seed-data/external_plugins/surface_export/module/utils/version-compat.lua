@@ -4,15 +4,14 @@ local NEWEST_KNOWN = "2.1"
 
 
 VersionCompat.PAYLOAD_SCHEMA_VERSION = "2.0.0"
+VersionCompat.FURNACE_SCHEMA_VERSION = "2.1.0"
 
 function VersionCompat.check_payload_schema(payload)
   local got = payload and payload.schema_version
-  if got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION then
+  if got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION then
     return false, string.format(
-      "Payload schema %s is not importable (this build requires schema %s — the fluid-segment " ..
-      "registry payload). Old exports must be re-exported by a current source; there is no " ..
-      "legacy translator by design.",
-      tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION)
+      "Cannot import payload schema %s. This build accepts %s and %s. Update both servers and export again.",
+      tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION)
   end
   return true, nil
 end

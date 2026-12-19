@@ -102,7 +102,7 @@ function EntityHandlers.handle_entity(entity, category)
   return nil
 end
 
-EntityHandlers["assembling-machine"] = function(entity)
+local function capture_craft(entity)
   local data = {
     inventories = InventoryScanner.extract_all_inventories(entity)
   }
@@ -122,6 +122,11 @@ EntityHandlers["assembling-machine"] = function(entity)
     data.crafting_progress = entity.crafting_progress
   end
 
+  return data, recipe
+end
+
+EntityHandlers["assembling-machine"] = function(entity)
+  local data = capture_craft(entity)
   local result_quality = GameUtils.safe_get(entity, "result_quality")
   if result_quality ~= nil then
     data.result_quality = type(result_quality) == "string" and result_quality or result_quality.name
@@ -131,25 +136,16 @@ EntityHandlers["assembling-machine"] = function(entity)
 end
 
 EntityHandlers["furnace"] = function(entity)
-  local data = {
-    inventories = InventoryScanner.extract_all_inventories(entity)
-  }
-
-  data.fluidboxes = InventoryScanner.extract_fluidboxes(entity)
-
-  local recipe, recipe_quality = entity.get_recipe()
-  if recipe then
-    data.recipe = recipe.name
+  local data, recipe = capture_craft(entity)
+  if recipe and (data.crafting_progress or 0) > 0 then
+    -- The items already consumed by the running craft are absent from the inventory.
+    data.furnace_ingredients = {}
+    for _, ingredient in pairs(recipe.ingredients) do
+      table.insert(data.furnace_ingredients, {
+        type = ingredient.type, name = ingredient.name, amount = ingredient.amount,
+      })
+    end
   end
-
-  if recipe_quality and recipe_quality.name ~= GameUtils.QUALITY_NORMAL then
-    data.recipe_quality = recipe_quality.name
-  end
-
-  if entity.crafting_progress then
-    data.crafting_progress = entity.crafting_progress
-  end
-
   return data
 end
 

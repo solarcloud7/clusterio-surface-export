@@ -25,6 +25,7 @@ end
 env.require = function(name)
     if name:find("core/gateway", 1, true) then return {evacuate_passengers = function()
         if evacuation == "throw" then error("injected evacuation failure") end
+        if evacuation == "missing" then return nil end
         return {success = evacuation == "success", failures = evacuation == "success" and 0 or 1}
     end} end
     if name:find("route-alerts", 1, true) then return {raise = function(p, kind, icon, reason) env.route_alert = {platform = p, kind = kind, icon = icon, reason = reason} end} end
@@ -48,7 +49,7 @@ assert(not holds.go_live("transfer"), "partial preparation activated")
 assert(not holds.discard("transfer"), "refused deletion reported success")
 assert(holds.get("transfer"), "refused deletion released the hold")
 deleteAccepted = true
-for _, mode in ipairs({"refused", "throw"}) do
+for _, mode in ipairs({"refused", "throw", "missing"}) do
     evacuation = mode
     local before = deleteCalls
     assert(not holds.discard("transfer"), "failed evacuation authorized destination deletion")
