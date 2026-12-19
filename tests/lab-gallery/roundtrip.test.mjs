@@ -10,17 +10,15 @@ import { faultEvidence, galleryEvidence } from "../../tools/tests/testkit/proper
 import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
+import { expectedState } from "./state-cases.mjs";
 import { galleryRoster } from "./roster.mjs";
+import requirements from "./requirements.json" with { type: "json" };
 
 // Test the observer against deliberately damaged readings. Only Gallery can test Factorio.
 function measuredSource(file = null, negative = false, change = () => {}) {
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	const { fingerprint: f, platformName } = manifest.fixtures.find(r => r.id === "omnibus-adversarial-inventory");
-	const item = (slot, name, count = 1) => ({ slot, name, quality: "normal", count });
-	const magazine = (slot, rounds) => ({ slot, name: "firearm-magazine", count: 1, quality: "rare", rounds });
-	const chest = [item(1, "power-armor-mk2"), item(2, "blueprint"), item(5, "blueprint-book"),
-		item(6, "deconstruction-planner"), item(7, "repair-pack"), item(8, "piercing-rounds-magazine"),
-		item(9, "spoilage", 10), magazine(47, 7), magazine(48, 3)];
+	const chest = structuredClone(requirements.sourceChest);
 	chest[0].grid = {
 		"0,0": { name: "battery-mk2-equipment", quality: f.battQuality, energy: f.battEnergy },
 		"1,0": { name: "energy-shield-mk2-equipment", quality: f.shieldQuality, shield: f.shieldValue, maxShield: f.shieldMax },
@@ -88,6 +86,16 @@ function control(file) {
 		} },
 	});
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
+	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
+		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
+	const sample = { engine: world.reply.engine, index: 8, tick: 800000, ms: 100, defaults, values: {
+		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
+		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,
+		use_transitional_requests: false, saved_request_from_buffers: true, saved_set_requests: true,
+	} };
+	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4 },
+		destination: { user: "player", tick: 690000 }, transferMs: 1234,
+		ownership: { source: 1, destination: 2, transfer: "specimen", index: 8, from: gone, to: live } });
 	world.reply.owner = { ...world.reply.owner, index: 4 };
 	world.check("transfer", { transfer: "a", index: 3, source: 1, destination: 2, from: gone, to: live });
 	world.check("refusal", { transfer: "b", index: 4, source: 2, destination: 1, from: { ...live, original: true, locked: false }, to: gone });
@@ -142,6 +150,22 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(null, /Missing/, "unknown");
 	await run(d => d.observations.pop(), /Incomplete/, "unknown");
 	await run(d => { delete d.initial; }, /starting worlds/, "unknown");
+	for (const damage of [d => { delete d.state; }, d => { delete d.state.armed.defaults.saved_set_requests; },
+		d => { d.state.before.values.loader_filter_mode.pop(); }, d => { d.state.after.values.book.pop(); },
+		d => { d.state.after.values.direction = 0; }, d => { delete d.state.after.values.mining_drill_filter_mode; },
+		d => { d.state.after.values.last_user = null; }
+	]) await run(damage, /state cases/, "unknown");
+	for (const damage of [d => { d.state.after.values.proxy_target_entity[0] = false; },
+		d => { d.state.after.values.direction = false; }, d => { d.state.after.values.tick_grown = 99999; },
+		d => { d.state.after.values.page_count++; }, d => { d.state.after.values.book_label = "reset"; },
+		d => { d.state.after.values.entity_logistics_enabled = true; }
+	]) await run(damage, /changed from/, "failed");
+	await run(d => {
+		d.measurements.length = 1;
+		d.observations = d.observations.filter(r => r.stage === "source");
+		delete d.itemLoss;
+		d.state.after.values.storage_filter[1] = "normal";
+	}, /storage_filter changed from/, "failed");
 	for (const damage of [d => { delete d.itemLoss; }, d => { d.itemLoss.after.count = 95; },
 		d => { d.itemLoss.result.validation_result.injectedItemLoss.removed = 0; },
 		d => { d.itemLoss.result.validation_result.failedStage = "entities"; },
@@ -153,6 +177,8 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");
 	await run(d => { d.observations[2].value = true; }, /Changed/, "failed");
 	await run(d => { d.measurements[3].chest.at(-2).rounds = 3; }, /Chest changed/, "failed");
+	await run(d => { d.measurements[1].chest[4].durability = 300; }, /Chest changed/, "failed");
+	await run(d => { d.measurements[1].chest[2].pages[0].layout[0].name = "inserter"; }, /Chest changed/, "failed");
 	await run(d => { for (const row of d.measurements) row.chest.splice(1, 1); }, /Incomplete chest/, "unknown");
 	for (const field of ["slot", "quality", "count"]) {
 		await run(d => { for (const row of d.measurements) delete row.chest[0][field]; }, /Incomplete chest/, "unknown");

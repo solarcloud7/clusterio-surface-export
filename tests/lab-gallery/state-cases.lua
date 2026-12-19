@@ -1,0 +1,162 @@
+-- Physical Gallery readings for aa7df42d/config-attrs. The same call measures
+-- both games. Only the creation call may change the temporary specimen.
+local name = "gallery-preservation"
+local p
+for _,candidate in pairs(game.forces.player.platforms) do
+    if candidate.name == name then assert(not p, "duplicate specimen"); p = candidate end
+end
+if create then
+    assert(not p, "existing specimen")
+    p = game.forces.player.create_space_platform{name=name,planet="nauvis",starter_pack="space-platform-starter-pack"}
+    p.apply_starter_pack()
+    local tiles = {}
+    for x=4,36 do for y=-1,20 do
+        tiles[#tiles+1]={name="space-platform-foundation",position={x,y}}
+    end end
+    p.surface.set_tiles(tiles)
+end
+assert(p and p.valid, "specimen missing")
+local function at(proto,x,y,params)
+    local pos = {x+8,y}
+    if create then
+        params = params or {}
+        params.name,params.position,params.force = proto,pos,"player"
+        return assert(p.surface.create_entity(params), "cannot place "..proto)
+    end
+    local matches = p.surface.find_entities_filtered{name=proto,position=pos,radius=1.1}
+    assert(#matches==1, "missing or ambiguous "..proto.." at "..x..","..y)
+    return matches[1]
+end
+local loader = at("turbo-loader",1.5,2,{direction=defines.direction.south})
+local short = at("loader-1x1",4.5,1.5)
+local chest = at("storage-chest",7.5,1.5)
+local valve = at("overflow-valve",10.5,1.5)
+local arm = at("bulk-inserter",13.5,1.5)
+local wall = at("stone-wall",16.5,1.5)
+local silo = at("rocket-silo",18.5,8.5)
+local plant = at("jellystem",1.5,16.5)
+local belt = at("linked-belt",4.5,16.5)
+local linked = at("linked-chest",7.5,16.5)
+local infinity = at("infinity-chest",10.5,16.5)
+local panel = at("display-panel",13.5,16.5)
+local speaker = at("programmable-speaker",16.5,16.5)
+local machine = at("assembling-machine-3",21.5,17.5)
+local corpse = at("character-corpse",25.5,1.5,{inventory_size=25})
+local box = at("steel-chest",25.5,4.5)
+local proxy = at("proxy-container",25.5,7.5)
+local empty = at("proxy-container",25.5,10.5)
+local inv = box.get_inventory(defines.inventory.chest)
+local packed,book = inv[1],inv[2]
+local defaults = {}
+local function toggle(entity,key)
+    local current=entity[key]
+    if current==nil and (key=="saved_request_from_buffers" or key=="saved_set_requests") then
+        defaults[key]="unset"
+    else
+        assert(type(current)=="boolean",key)
+        defaults[key]=current
+    end
+    entity[key] = not current
+end
+local function filter(item,n,m,trash)
+    return {sections={{index=1,filters={{index=1,value={type="item",name=item,quality="normal",comparator="="},min=n}},multiplier=m}},trash_not_requested=trash}
+end
+if create then
+    assert(corpse.get_inventory(defines.inventory.character_corpse).insert{name="iron-plate",count=123}==123)
+    loader.loader_filter_mode,short.loader_filter_mode="blacklist","blacklist"
+    chest.storage_filter={name="iron-plate",quality="rare"}
+    chest.last_user=game.players[1]
+    valve.valve_threshold_override=0.25
+    arm.pickup_from_left_lane,arm.pickup_from_right_lane=false,false
+    wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
+    wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
+    toggle(silo,"send_to_orbit_automatically")
+    toggle(silo,"use_transitional_requests")
+    plant.tick_grown=game.tick+400000
+    belt.linked_belt_type="output"
+    belt.direction=defines.direction.east
+    linked.link_id=4242
+    infinity.override_logistic_mode=defines.logistic_mode.buffer
+    infinity.saved_request_filters=filter("iron-plate",42,2,true)
+    infinity.saved_storage_filters=filter("copper-plate",7,3,false)
+    toggle(infinity,"saved_request_from_buffers")
+    toggle(infinity,"saved_set_requests")
+    panel.display_panel_icon={type="item",name="iron-plate"}
+    speaker.alert_parameters={show_alert=true,show_on_map=false,icon_signal_id={type="item",name="iron-plate"},alert_message="fixture-alert"}
+    machine.set_recipe("iron-gear-wheel")
+    machine.get_inventory(defines.inventory.crafter_output).insert{name="iron-gear-wheel",count=100000}
+    machine.crafting_progress=1
+    machine.result_quality="rare"
+    corpse.character_corpse_death_cause={"","fixture-death"}
+    corpse.character_corpse_tick_of_death=game.tick-deathAge
+    proxy.proxy_target_entity=box
+    proxy.proxy_target_inventory=defines.inventory.chest
+    packed.set_stack{name="spidertron",count=1}
+    packed.entity_color={r=1,g=0,b=0.5,a=1}
+    packed.entity_enable_logistics_while_moving=false
+    packed.entity_logistics_enabled=false
+    packed.entity_request_from_buffers=false
+    packed.entity_logistic_sections={sections={{index=1,multiplier=3},{index=2,multiplier=7}}}
+    book.set_stack{name="blueprint-book",count=1}
+    book.label="fixture-book"
+    local pages=book.get_inventory(defines.inventory.item_main)
+    for index,prototype in ipairs({"transport-belt","inserter"}) do
+        assert(pages.insert{name="blueprint",count=1}==1)
+        local page=pages[index]
+        page.label="page-"..index
+        page.set_blueprint_entities({{entity_number=1,name=prototype,position={0.5,0.5}}})
+    end
+    inv.set_bar(20)
+    inv[3].set_stack{name="deconstruction-planner",count=1}
+    inv[3].set_entity_filter(1,"steel-chest")
+end
+local function id(v)
+    if type(v)=="string" then return v end
+    return v.name
+end
+local function signal(v) return {v.type or "item",id(v.name),v.quality and id(v.quality) or "normal"} end
+local function requests(v)
+    local section=v.sections[1]
+    local f=section.filters[1]
+    return {v.trash_not_requested,#v.sections,section.multiplier,section.active,#section.filters,id(f.value.name),id(f.value.quality),f.min}
+end
+local function page(i)
+    local stack=book.get_inventory(defines.inventory.item_main)[i]
+    local rows=stack.get_blueprint_entities()
+    return {stack.label,#rows,rows[1].name,rows[1].position.x,rows[1].position.y}
+end
+local c=packed.entity_color
+local sections=packed.entity_logistic_sections.sections
+local alert=speaker.alert_parameters
+local target=proxy.proxy_target_entity
+local pages = book.get_inventory(defines.inventory.item_main)
+local loot = corpse.get_inventory(defines.inventory.character_corpse)
+local loaders,drills=0,0
+for _,proto in pairs(prototypes.entity) do
+    if (proto.type=="loader" or proto.type=="loader-1x1") and proto.loader_adjustable_belt_stack_size then loaders=loaders+1 end
+    if proto.type=="mining-drill" and proto.filter_count>0 then drills=drills+1 end
+end
+return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,values={
+    pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
+    loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode}, name_tag={wall.name_tag,loader.name_tag},
+    send_to_orbit_automatically=silo.send_to_orbit_automatically,use_transitional_requests=silo.use_transitional_requests,
+    override_logistic_mode=infinity.override_logistic_mode==defines.logistic_mode.buffer,
+    saved_request_from_buffers=infinity.saved_request_from_buffers,saved_set_requests=infinity.saved_set_requests,
+    storage_filter={id(chest.storage_filter.name),id(chest.storage_filter.quality)},
+    valve_threshold_override=valve.valve_threshold_override,result_quality=id(machine.result_quality),
+    display_panel_icon=signal(panel.display_panel_icon),
+    alert_parameters={alert.show_alert,alert.show_on_map,alert.alert_message,signal(alert.icon_signal_id)},
+    custom_status={wall.custom_status.diode==defines.entity_status_diode.yellow,wall.custom_status.label},
+    character_corpse_death_cause=corpse.character_corpse_death_cause,
+    saved_request_filters=requests(infinity.saved_request_filters),saved_storage_filters=requests(infinity.saved_storage_filters),
+    entity_color={c.r,c.g,c.b,c.a},entity_enable_logistics_while_moving=packed.entity_enable_logistics_while_moving,
+    entity_logistics_enabled=packed.entity_logistics_enabled,entity_request_from_buffers=packed.entity_request_from_buffers,
+    entity_logistic_sections={#sections,sections[1].index,sections[1].multiplier,sections[2].index,sections[2].multiplier},
+    linked_belt_type=belt.linked_belt_type,direction=belt.direction==defines.direction.east,link_id=linked.link_id,last_user=id(chest.last_user),
+    corpse_loot={#loot,loot.get_item_count("iron-plate")},book_label=book.label,page_count=pages.get_item_count(),
+    proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
+    proxy_target_inventory=proxy.proxy_target_inventory==defines.inventory.chest,
+    tick_grown=plant.tick_grown-game.tick,character_corpse_tick_of_death=game.tick-corpse.character_corpse_tick_of_death,
+    loader_belt_stack_size_override=loaders,mining_drill_filter_mode=drills,
+    book={page(1),page(2)},bar=inv.get_bar(),planner=inv[3].get_entity_filter(1)
+}}

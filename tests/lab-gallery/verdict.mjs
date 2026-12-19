@@ -4,6 +4,7 @@ import { rejectionCheckpoints } from "./roundtrip.mjs";
 import { settled } from "./transfer-ownership.mjs";
 import { validateChest } from "./item-roundtrip.mjs";
 import { assertItemLoss } from "./item-loss.mjs";
+import { checkState, StateMismatch } from "./state-cases.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { galleryRoster } from "./roster.mjs";
 import requirements from "./requirements.json" with { type: "json" };
@@ -118,6 +119,16 @@ export function galleryVerdict(data, pin, negative = false) {
 		transfers.add(proof.transfer);
 	}
 	if (failure) return { verification: "failed", reason: failure };
+	if (!negative && (data.state || rows.length === stages.length)) {
+		try {
+			checkState(data.state, pin);
+			assert.ok(!transfers.has(data.state.ownership.transfer) &&
+				data.state.ownership.transfer !== data.itemLoss?.ownership?.transfer, "Reused transfer");
+		} catch (error) {
+			if (error instanceof StateMismatch) return { verification: "failed", field: error.field, reason: error.message };
+			return unknown("Unconfirmed state cases — " + error.message);
+		}
+	}
 	if (rows.length !== stages.length) return unknown("Incomplete round trip");
 	if (negative) {
 		for (const { ownership: proof, original } of data.fault.attempts) {

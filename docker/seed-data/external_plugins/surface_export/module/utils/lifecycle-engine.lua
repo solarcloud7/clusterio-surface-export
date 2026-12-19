@@ -275,9 +275,10 @@ local CARGO_SUBJECTS = { "inventories", "belts", "held", "ground" }
 local function engine_item_count_mismatches(surface)
 	local engine_total, differing, first = 0, 0, nil
 	for _, entity in ipairs(surface.find_entities_filtered({})) do
-		-- intentional probe; failure expected on entity classes without an item count, read as 0
 		local ok, engine_count = pcall(function() return entity.get_item_count() end)
-		if not ok or type(engine_count) ~= "number" then engine_count = 0 end
+		if not ok or type(engine_count) ~= "number" then
+			return nil, "Unknown item count on " .. entity.name .. ": " .. tostring(engine_count)
+		end
 		local counter_count = 0
 		for _, subject in ipairs(CARGO_SUBJECTS) do
 			for _, count in pairs(CargoCounter.count_entity_items(entity, subject)) do

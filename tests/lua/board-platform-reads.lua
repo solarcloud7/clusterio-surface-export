@@ -102,6 +102,18 @@ do
 end
 
 do
+	local subject = fixture("declared-only", {})
+	subject.lifecycle.verify = {{check="physical_read", locator={self=true},
+		read="engine_item_count_mismatches", op="eq", expected=0}}
+	local entities = strip()
+	entities[1].get_item_count = function() error("interrupted read") end
+	local results = board({subject}, entities)
+	assert(results["declared-only"].verdict == "fail" and
+		tostring(results["declared-only"].detail):find("Unknown item count",1,true))
+	print("PASS an unreadable item count fails board readiness")
+end
+
+do
 	local entities = strip()
 	entities[3].disabled_by_script = true
 	local results = board({fixture("active-state-parity", COUNTS), fixture("declared-only", {})}, entities)

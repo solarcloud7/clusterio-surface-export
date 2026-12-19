@@ -4,6 +4,7 @@ import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { exerciseItemLoss } from "../../lab-gallery/item-loss.mjs";
+import { exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
@@ -100,6 +101,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 			: `local checks passed=${boardA.passed} transfer pending=${boardA.ready} skipped=${boardA.skipped}`);
 	assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
 	if (!negative) {
+		const state = await exerciseState(L, ids[2], initial[0].engine, world.recordState);
+		step("state", true, `one transfer ${state.transferMs} ms, batched reads ${state.before.ms} / ${state.after.ms} ms`);
 		const proof = await exerciseItemLoss(L, manifest, ids[2]);
 		world.recordItemLoss(proof);
 		step(proof.id, true, "Removed 5 destination plates, rejected at items, retained all 100 on unlocked source");

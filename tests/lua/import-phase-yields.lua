@@ -68,7 +68,7 @@ local function scenario(options)
     end}
     cache["core/deserializer"] = {
         create_entity = function() mark("beacon"); return {valid = true, type = "beacon"} end,
-        new_item_state_session = function() return {applied = 0, failed = 0, declined = 0} end,
+        new_item_state_session = function() return {applied = 0, failed = 0, declined = options.declined and 1 or 0} end,
         release_item_state_session = noop,
         restore_deferred_control_behavior = function() return 0 end,
         restore_inventories = function(entity)
@@ -296,8 +296,11 @@ local function scenario(options)
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
     end
-    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure then
+    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure then
         assert(result.validation.success == false)
+        if options.declined then
+            assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
+        end
         if options.flagFailure then
             assert(result.validation.mismatchDetails:find("pickup_from_left_lane"))
             assert(#eventTicks("hold") == 0 and #eventTicks("activate") == 0)
@@ -363,6 +366,7 @@ local function scenario(options)
 end
 
 scenario({label = "transfer"})
+scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})
 end

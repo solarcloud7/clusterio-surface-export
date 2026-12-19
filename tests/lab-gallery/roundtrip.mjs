@@ -70,6 +70,10 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	const observations = [];
 	const measurements = [];
 	let itemLoss;
+	let state;
+	function save(fault) {
+		if (evidence) writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault, itemLoss, state }, null, 2) + "\n");
+	}
 	const pending = Object.keys(worlds);
 	let before;
 	function check(stage, ownership, fault) {
@@ -86,7 +90,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 		}
 		if (evidence) {
 			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, owner: reply.owner, ownership });
-			writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault, itemLoss }, null, 2) + "\n");
+			save(fault);
 		}
 		if (!source) {
 			for (const probe of probes) {
@@ -101,7 +105,8 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	check("source");
 	return {
 		sourceIndex: before.owner.index,
-		recordItemLoss: proof => { itemLoss = proof; },
+		recordItemLoss: proof => { itemLoss = proof; save(); },
+		recordState: proof => { state = proof; save(); },
 		confirmSource() {
 			const measured = measure(cluster, worlds.source, platform, probes);
 			assert.deepEqual(measured, before, "source changed during checks");

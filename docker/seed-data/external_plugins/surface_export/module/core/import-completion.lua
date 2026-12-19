@@ -513,6 +513,14 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
+		if job.platform_data._standaloneImport ~= true and job.metrics then
+			local writes = { failed = job.metrics.inventory_state_failed, declined = job.metrics.inventory_state_declined }
+			result.exportStringWrites = writes
+			if success and ((writes.failed or 0) > 0 or (writes.declined or 0) > 0) then
+				success, result.success, result.failedStage = false, false, "items"
+				result.mismatchDetails = "An inventory export string could not be restored"
+			end
+		end
 		if success and job.platform_data._standaloneImport ~= true then
 			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
 				job.platform_data.verification.entity_flags)
