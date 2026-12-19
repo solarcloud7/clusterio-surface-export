@@ -1,25 +1,12 @@
-// coverage-ui — browser triage for the coverage checklist: click dispositions, one Save writes the ledger
-//
-// requires: the same inputs as coverage.mjs offline mode; a browser on this machine; network to
-//           lua-api.factorio.com ONCE per pin for the full attribute docs (cached in the OS temp
-//           dir; the page works without them, minus the info panels)
-// produces: a loopback HTTP server (127.0.0.1 only) serving the checklist as an interactive page —
-//           each row carries an (i) panel with the FULL upstream description and read/write type;
-//           Save POSTs the full decision set, which is validated by the SAME rules as the CLI
-//           (unknown attribute, bad disposition, empty reason, born-stale referenced attribute)
-//           and then written to coverage-triage.json
-// does not: bind beyond loopback, serve anything but the checklist, touch the cluster, commit the
-//           full docs anywhere (the vendored index keeps first sentences only), or write the
-//           ledger when any decision fails validation — a failed save writes nothing and reports
-//           every problem
-
+// Loopback editor. Each save patches only changed decisions against the revision displayed.
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-	DEFAULT_CLASSES, DISPOSITIONS, allRows, coverageOffline,
-	moduleIdentifiers, readTriageFile, validateTriageEntries, writeTriageFile,
+	DEFAULT_CLASSES, DISPOSITIONS, applyDecisions, coverageOffline,
+	loadTriage, writeTriageFile,
 } from "./coverage.mjs";
 
 function formatType(t) {
@@ -85,8 +72,13 @@ async function loadRichDocs(pin) {
 	return { source, byKey };
 }
 
+function revision(entries) {
+	return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+}
+
 function pageModel(classes, richDocs) {
-	const report = coverageOffline({ classes });
+	const triage = loadTriage();
+	const report = coverageOffline({ classes, triage });
 	const enrich = row => {
 		const rich = richDocs.byKey.get(`${row.definingClass}.${row.attribute}`);
 		return {
@@ -102,7 +94,7 @@ function pageModel(classes, richDocs) {
 		};
 	};
 	return {
-		pin: report.pin,
+		pin: report.pin, revision: revision(triage),
 		classes: report.classes,
 		dispositions: DISPOSITIONS,
 		docsSource: richDocs.source,
@@ -118,290 +110,172 @@ function pageModel(classes, richDocs) {
 	};
 }
 
+function dashboard(model) {
+	const byId = id => document.getElementById(id);
+	const rows = [];
+	const edits = new Map();
+	const storage = ["property-edits", model.pin, ...model.classes, model.revision].join("-");
+	const labels = { open: "Undecided", track: "Wanted", derived: "Derived", ignore: "Excluded" };
+	const save = byId("save");
+	const message = byId("message");
+	let draft = {};
+	try { draft = JSON.parse(localStorage.getItem(storage) || "{}"); }
+	catch { message.textContent = "Unable to load local drafts."; }
+
+	function add(parent, tag, text = "", style = "") {
+		const el = document.createElement(tag);
+		el.textContent = text;
+		el.className = style;
+		parent.append(el);
+		return el;
+	}
+
+	function refresh() {
+		const query = byId("query").value.toLowerCase().trim();
+		const filter = byId("status").value;
+		let visible = 0, wanted = 0;
+		for (const { el, row, select, key } of rows) {
+			const matches = !filter || select.value === filter ||
+				(filter === "review" && (row.original || row.api === "review")) ||
+				(filter === "mapped" && row.implementation !== "unknown");
+			el.hidden = !matches || ![key, row.doc, row.reason, ...row.warnings].join(" ").toLowerCase().includes(query);
+			if (!el.hidden) visible++;
+			if (select.value === "track") wanted++;
+		}
+		for (const section of document.querySelectorAll("section, article")) {
+			section.hidden = !section.querySelector(".row:not([hidden])");
+		}
+		byId("count").textContent = visible + " of " + rows.length + " shown · " + wanted + " wanted";
+		save.disabled = !edits.size;
+		save.textContent = edits.size ? "Save " + edits.size + " changes" : "Saved";
+	}
+
+	function editor(parent, row) {
+		const key = row.class + "." + row.attribute;
+		const el = add(parent, "div", "", "row");
+		const left = add(el, "div");
+		const title = add(left, row.docUrl ? "a" : "strong", row.attribute);
+		if (row.docUrl) { title.href = row.docUrl; title.target = "_blank"; }
+		add(left, "div", row.doc || "");
+		if (row.info) {
+			const info = add(left, "details");
+			add(info, "summary", "API details");
+			add(info, "div", row.info.type + " · " + row.info.definedOn);
+			add(info, "div", row.info.text);
+		}
+		for (const w of row.warnings) add(left, "div", w, "note");
+		if (row.original) add(left, "div", "Originally " + labels[row.original.disposition] +
+			" (" + row.original.revision + ") · " + row.original.reason, "note");
+		const controls = add(el, "div");
+		const label = add(controls, "label");
+		const wanted = add(label, "input");
+		wanted.type = "checkbox";
+		label.append(" Wanted");
+		const select = add(controls, "select");
+		select.setAttribute("aria-label", key + " decision");
+		for (const [value, name] of Object.entries(labels)) add(select, "option", name).value = value;
+		const reason = add(controls, "textarea");
+		reason.setAttribute("aria-label", key + " reason");
+		reason.placeholder = "Reason for decision";
+		const status = add(el, "div", "", "evidence");
+		add(status, "div", "Implementation · " + row.implementation);
+		add(status, "div", "Verification · " + row.verification, row.verification);
+		if (row.scope) add(status, "small", row.scope);
+		rows.push({ el, row, select, key });
+		const initial = row.disposition || "open";
+		select.value = draft[key]?.disposition ?? initial;
+		reason.value = draft[key]?.reason ?? row.reason ?? "";
+		function update() {
+			wanted.checked = select.value === "track";
+			reason.disabled = select.value === "open";
+			const text = reason.disabled ? "" : reason.value.trim();
+			if (select.value === initial && text === (row.reason || "")) edits.delete(key);
+			else edits.set(key, { class: row.class, attribute: row.attribute, disposition: select.value, reason: text });
+			el.dataset.choice = select.value;
+			el.classList.toggle("dirty", edits.has(key));
+		}
+		update();
+		function change() {
+			update();
+			try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(edits))); }
+			catch { message.textContent = "Local draft storage unavailable."; }
+			refresh();
+		}
+		select.onchange = () => {
+			if (select.value === initial) reason.value = row.reason || "";
+			else if (reason.value === row.reason) reason.value = "";
+			change();
+		};
+		wanted.onchange = () => {
+			select.value = wanted.checked ? "track" : (initial === "track" ? "open" : initial);
+			select.onchange();
+		};
+		reason.oninput = change;
+	}
+
+	for (const group of model.groups) {
+		const article = add(byId("list"), "article");
+		add(article, "h2", group.className + " · " + group.writable + " writable");
+		for (const part of group.sections) {
+			const section = add(article, "section");
+			add(section, "h3", part.title);
+			for (const row of part.rows) editor(section, row);
+		}
+	}
+	byId("query").oninput = byId("status").onchange = refresh;
+	refresh();
+	if (edits.size) message.textContent = "Recovered unsaved edits. Review them before saving.";
+	save.onclick = async () => {
+		byId("list").inert = true;
+		save.disabled = true;
+		try {
+			const response = await fetch("/save", {
+				method: "POST", headers: { "content-type": "application/json" },
+				body: JSON.stringify({ revision: model.revision, changes: Array.from(edits.values()) }),
+			});
+			const result = await response.json();
+			if (!result.ok) throw new Error(result.problems.join(" · "));
+			try { localStorage.removeItem(storage); } catch { /* Saving works without local storage. */ }
+			location.reload();
+		} catch (error) {
+			message.textContent = "Save failed. " + error.message;
+			byId("list").inert = false;
+			refresh();
+		}
+	};
+}
+
 function renderPage(model) {
 	const data = JSON.stringify(model).replace(/</g, "\\u003c");
 	return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Property coverage triage — Factorio ${model.pin}</title>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transfer support · Factorio ${model.pin}</title>
 <style>
-	body { font: 14px/1.5 system-ui, sans-serif; margin: 0; background: #16181d; color: #d8dbe2; }
-	a { color: #7ab7ff; }
-	code { background: #23262e; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
-	#bar { position: sticky; top: 0; background: #1d2026; border-bottom: 1px solid #30343d;
-		padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; z-index: 5; }
-	#bar input[type=text] { background: #23262e; color: inherit; border: 1px solid #3a3f4a;
-		border-radius: 6px; padding: 6px 10px; width: 260px; }
-	#counts span { margin-right: 10px; }
-	button { background: #2b5cab; color: #fff; border: 0; border-radius: 6px; padding: 7px 16px;
-		cursor: pointer; font-size: 14px; }
-	button:disabled { background: #3a3f4a; cursor: default; }
-	#banner { padding: 8px 16px; display: none; white-space: pre-wrap; }
-	#banner.ok { display: block; background: #1d3323; color: #9fdcae; }
-	#banner.bad { display: block; background: #3a2126; color: #f0a9b1; }
-	main { padding: 8px 16px 60px; max-width: 1100px; }
-	h2 { margin: 26px 0 4px; } h3 { margin: 18px 0 6px; color: #aeb4c0; }
-	.row { border: 1px solid #2a2e37; border-radius: 8px; padding: 8px 12px; margin: 6px 0;
-		background: #1a1d23; }
-	.row.decided-track { border-left: 4px solid #4f9ee8; }
-	.row.decided-derived { border-left: 4px solid #b98add; }
-	.row.decided-ignore { border-left: 4px solid #6e7686; opacity: .75; }
-	.row .doc { color: #aeb4c0; }
-	.row .warn { color: #e8c46f; font-size: 13px; margin-top: 2px; }
-	.controls { margin-top: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-	.controls .d { background: #23262e; border: 1px solid #3a3f4a; color: #d8dbe2; padding: 4px 12px; }
-	.controls .d.on-open { background: #3a3f4a; }
-	.controls .d.on-track { background: #2b5cab; }
-	.controls .d.on-derived { background: #6b3fa0; }
-	.controls .d.on-ignore { background: #4a4f5a; }
-	.controls input { background: #23262e; color: inherit; border: 1px solid #3a3f4a;
-		border-radius: 6px; padding: 5px 10px; flex: 1; min-width: 240px; }
-	button.i { background: #23262e; border: 1px solid #3a3f4a; color: #7ab7ff; border-radius: 50%;
-		width: 22px; height: 22px; padding: 0; font-style: italic; font-weight: 700; line-height: 1; }
-	.info { background: #12141a; border: 1px solid #2a2e37; border-radius: 6px; padding: 8px 12px;
-		margin-top: 6px; white-space: pre-wrap; color: #c2c8d2; font-size: 13px; }
-	.info .type { color: #8ecf9d; font-family: monospace; margin-bottom: 6px; }
-	.dirty { outline: 1px dashed #e8c46f; }
-	.hide { display: none; }
-</style>
-</head>
-<body>
-<div id="bar">
-	<strong>Coverage triage</strong>
-	<input id="filter" type="text" placeholder="filter rows (name, doc, warning)...">
-	<span id="counts"></span>
-	<button id="save" disabled>Save</button>
-</div>
-<div id="banner"></div>
-<main id="main"></main>
-<script>window.__MODEL__ = ${data};</script>
-<script>
-"use strict";
-(function () {
-	var model = window.__MODEL__;
-	var state = {};
-	var baseline = {};
-	var STORAGE_KEY = "testkit-coverage-dirty-v1";
-	var main = document.getElementById("main");
-	var banner = document.getElementById("banner");
-	var saveButton = document.getElementById("save");
-	var filterBox = document.getElementById("filter");
-
-	function key(row) { return row.class + "." + row.attribute; }
-
-	function persistDirty() {
-		try {
-			var dirty = {};
-			var any = false;
-			Object.keys(state).forEach(function (k) {
-				if (isDirty(k)) { dirty[k] = state[k]; any = true; }
-			});
-			if (any) {
-				localStorage.setItem(STORAGE_KEY,
-					JSON.stringify({ pin: model.pin, state: dirty }));
-			} else {
-				localStorage.removeItem(STORAGE_KEY);
-			}
-		} catch (error) {
-			console.warn("coverage ui: could not persist unsaved decisions to localStorage:", error);
-		}
-	}
-
-	function restoreFromStorage() {
-		var restored = 0;
-		var dropped = 0;
-		try {
-			var raw = localStorage.getItem(STORAGE_KEY);
-			if (!raw) return { restored: 0, dropped: 0 };
-			var stored = JSON.parse(raw);
-			if (!stored || stored.pin !== model.pin || !stored.state) {
-				localStorage.removeItem(STORAGE_KEY);
-				return { restored: 0, dropped: 0 };
-			}
-			Object.keys(stored.state).forEach(function (k) {
-				var v = stored.state[k];
-				if (!state[k] || !v || typeof v.disposition !== "string") { dropped += 1; return; }
-				if (baseline[k] === v.disposition + "\u0000" + (v.reason || "")) return;
-				state[k] = { disposition: v.disposition, reason: v.reason || "" };
-				restored += 1;
-			});
-		} catch (error) {
-			console.warn("coverage ui: stored unsaved decisions were unreadable and were discarded:", error);
-			try { localStorage.removeItem(STORAGE_KEY); } catch (removeError) {
-				console.warn("coverage ui: could not clear localStorage:", removeError);
-			}
-		}
-		return { restored: restored, dropped: dropped };
-	}
-	function esc(text) {
-		var div = document.createElement("div");
-		div.textContent = text == null ? "" : String(text);
-		return div.innerHTML;
-	}
-
-	model.groups.forEach(function (group) { group.sections.forEach(function (section) {
-		section.rows.forEach(function (row) {
-			var value = { disposition: row.disposition || "open", reason: row.reason || "" };
-			state[key(row)] = { disposition: value.disposition, reason: value.reason };
-			baseline[key(row)] = value.disposition + "\\u0000" + value.reason;
-		});
-	}); });
-
-	function isDirty(k) {
-		var v = state[k];
-		return baseline[k] !== (v.disposition + "\\u0000" + v.reason);
-	}
-	function anyDirty() { return Object.keys(state).some(isDirty); }
-
-	function refreshCounts() {
-		var counts = { open: 0, track: 0, derived: 0, ignore: 0 };
-		Object.keys(state).forEach(function (k) { counts[state[k].disposition] += 1; });
-		document.getElementById("counts").innerHTML =
-			"<span>OPEN " + counts.open + "</span><span>track " + counts.track +
-			"</span><span>derived " + counts.derived + "</span><span>ignore " + counts.ignore + "</span>";
-		saveButton.disabled = !anyDirty();
-	}
-
-	function render() {
-		var html = "";
-		model.groups.forEach(function (group) {
-			html += "<h2>" + esc(group.className) + " <small>(" + group.writable + " RW attributes)</small></h2>";
-			group.sections.forEach(function (section) {
-				html += "<h3>" + esc(section.title) + "</h3>";
-				section.rows.forEach(function (row) {
-					var k = key(row);
-					html += '<div class="row" data-key="' + esc(k) + '" data-text="' +
-						esc((row.attribute + " " + (row.doc || "") + " " + row.warnings.join(" ")).toLowerCase()) + '">';
-					html += "<div><code>" + esc(row.attribute) + "</code> ";
-					if (row.doc) html += '<span class="doc">' + esc(row.doc) + "</span> ";
-					html += '<a href="' + esc(row.docUrl) + '" target="_blank">docs</a> ';
-					if (row.info) html += '<button type="button" class="i" title="full upstream doc">i</button>';
-					html += "</div>";
-					if (row.info) {
-						html += '<div class="info hide"><div class="type">' + esc(row.info.type) +
-							"   (defined on " + esc(row.info.definedOn) + ")</div>" + esc(row.info.text) + "</div>";
-					}
-					row.warnings.forEach(function (w) { html += '<div class="warn">&#9888; ' + esc(w) + "</div>"; });
-					html += '<div class="controls">';
-					["open"].concat(model.dispositions).forEach(function (d) {
-						html += '<button type="button" class="d" data-d="' + d + '">' + d + "</button>";
-					});
-					html += '<input type="text" placeholder="reason (required for a decision)" value="' +
-						esc(state[k].reason) + '">';
-					html += "</div></div>";
-				});
-			});
-		});
-		main.innerHTML = html;
-		Array.prototype.forEach.call(main.querySelectorAll(".row"), wireRow);
-		refreshAll();
-	}
-
-	function wireRow(rowEl) {
-		var k = rowEl.getAttribute("data-key");
-		var infoButton = rowEl.querySelector("button.i");
-		if (infoButton) {
-			infoButton.addEventListener("click", function () {
-				var panel = rowEl.querySelector(".info");
-				panel.className = panel.className.indexOf("hide") !== -1 ? "info" : "info hide";
-			});
-		}
-		Array.prototype.forEach.call(rowEl.querySelectorAll("button.d"), function (button) {
-			button.addEventListener("click", function () {
-				state[k].disposition = button.getAttribute("data-d");
-				refreshRow(rowEl);
-				refreshCounts();
-				persistDirty();
-			});
-		});
-		rowEl.querySelector("input").addEventListener("input", function (event) {
-			state[k].reason = event.target.value;
-			refreshRow(rowEl);
-			refreshCounts();
-			persistDirty();
-		});
-	}
-
-	function refreshRow(rowEl) {
-		var k = rowEl.getAttribute("data-key");
-		var v = state[k];
-		rowEl.className = "row" + (v.disposition !== "open" ? " decided-" + v.disposition : "");
-		if (isDirty(k)) rowEl.className += " dirty";
-		Array.prototype.forEach.call(rowEl.querySelectorAll("button.d"), function (button) {
-			var d = button.getAttribute("data-d");
-			button.className = "d" + (v.disposition === d ? " on-" + d : "");
-		});
-	}
-
-	function refreshAll() {
-		Array.prototype.forEach.call(main.querySelectorAll(".row"), refreshRow);
-		refreshCounts();
-	}
-
-	filterBox.addEventListener("input", function () {
-		var needle = filterBox.value.toLowerCase();
-		Array.prototype.forEach.call(main.querySelectorAll(".row"), function (rowEl) {
-			var hit = !needle || rowEl.getAttribute("data-text").indexOf(needle) !== -1;
-			rowEl.className = rowEl.className.replace(" hide", "");
-			if (!hit) rowEl.className += " hide";
-		});
-	});
-
-	saveButton.addEventListener("click", function () {
-		var decisions = [];
-		Object.keys(state).forEach(function (k) {
-			var v = state[k];
-			if (v.disposition === "open") return;
-			var dot = k.indexOf(".");
-			decisions.push({ class: k.slice(0, dot), attribute: k.slice(dot + 1),
-				disposition: v.disposition, reason: v.reason });
-		});
-		saveButton.disabled = true;
-		fetch("/save", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ classes: model.classes, decisions: decisions }),
-		}).then(function (response) { return response.json(); }).then(function (result) {
-			if (result.ok) {
-				banner.className = "ok";
-				banner.textContent = "Saved: " + result.entries + " decision(s) in coverage-triage.json" +
-					(result.fallbacks ? " (" + result.fallbacks + " with the batch fallback reason — " +
-						"add per-row notes whenever a decision has context worth keeping)" : "");
-				Object.keys(state).forEach(function (k) {
-					var v = state[k];
-					baseline[k] = v.disposition + "\\u0000" + v.reason;
-				});
-				persistDirty();
-				refreshAll();
-			} else {
-				banner.className = "bad";
-				banner.textContent = "NOT saved — fix these and save again:\\n" + result.problems.join("\\n");
-				saveButton.disabled = false;
-			}
-		}).catch(function (error) {
-			banner.className = "bad";
-			banner.textContent = "Save failed: " + error;
-			saveButton.disabled = false;
-		});
-	});
-
-	var recovered = restoreFromStorage();
-	render();
-	persistDirty();
-	if (recovered.restored > 0 || recovered.dropped > 0) {
-		banner.className = "ok";
-		banner.textContent = (recovered.restored > 0
-			? "Restored " + recovered.restored + " unsaved decision(s) from this browser — press Save to keep them."
-			: "") +
-			(recovered.dropped > 0
-				? " " + recovered.dropped + " stored decision(s) no longer match any row and were dropped."
-				: "");
-	}
-})();
-</script>
-</body>
-</html>`;
+	body { margin:0 auto; max-width:1300px; background:#12171e; color:#d6dfe8; font:14px/1.5 system-ui; color-scheme:dark }
+	main,header { padding:12px 20px }
+	header { position:sticky; top:0; background:#19212c; border-bottom:1px solid #394757; z-index:1 }
+	nav { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+	input,button,select,textarea { font:inherit; border:1px solid #405063; border-radius:5px; padding:6px; background:#101721; color:inherit }
+	input[type=search] { flex:1 } button { background:#2568b5; padding:6px 16px } button:disabled { background:#283448 }
+	textarea { display:block; margin-top:6px; box-sizing:border-box; width:100%; resize:vertical }
+	textarea:disabled { display:none } label { margin-right:12px } a,summary { color:#8fc9ff } a { font:600 14px monospace }
+	h2 { margin-bottom:0 } h3 { color:#a9b7c9; font-size:14px }
+	.row:not([hidden]) { display:grid; grid-template-columns:minmax(0, 1fr) 300px 248px; gap:16px; background:#1b232e; margin:4px 0;
+		border-left:3px solid #394757; padding:12px; overflow-wrap:anywhere }
+	.row[data-choice=track] { border-color:#6baeff } .row[data-choice=derived] { border-color:#b596ed }
+	.dirty { outline:1px dashed #ffd38b } .note,#message { color:#f3c982 } .evidence { color:#b8c7d9 }
+	.passed { color:#83e2bb } .failed { color:#ff9696 } #count { font-size:13px }
+	@media(max-width:930px){ .row:not([hidden]) {grid-template-columns:1fr} }
+</style></head><body>
+<header><nav><strong>Transfer support · ${model.pin}</strong>
+<input id="query" type="search" aria-label="Search" placeholder="Search property, class or reason">
+<select id="status" aria-label="Filter"><option value="">All decisions</option><option value="track">Wanted</option>
+<option value="open">Undecided</option><option value="derived">Derived</option><option value="ignore">Excluded</option>
+<option value="review">Changed decisions or API</option><option value="mapped">Mapped properties</option></select>
+<span id="count"></span><button id="save" disabled>Saved</button></nav><div id="message" role="status"></div></header>
+<main><div id="list"></div></main>
+<script>(${dashboard.toString()})(${data});</script></body></html>`;
 }
 
 function readBody(req) {
@@ -418,9 +292,9 @@ function readBody(req) {
 	});
 }
 
-export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199 } = {}) {
+export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199, offline = false } = {}) {
 	const pin = coverageOffline({ classes }).pin;
-	const richDocs = await loadRichDocs(pin);
+	const richDocs = offline ? { source: "offline", byKey: new Map() } : await loadRichDocs(pin);
 	console.log(`coverage ui: full upstream docs ${richDocs.source} (${richDocs.byKey.size} attributes)`);
 	const server = http.createServer(async (req, res) => {
 		try {
@@ -430,32 +304,20 @@ export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199 } =
 				return;
 			}
 			if (req.method === "POST" && req.url === "/save") {
-				const body = JSON.parse(await readBody(req));
-				const decisions = Array.isArray(body.decisions) ? body.decisions : [];
-				const scope = new Set(Array.isArray(body.classes) ? body.classes : classes);
-				const kept = readTriageFile().filter(e => !scope.has(e.class));
-				const fallbackReason = `batch triage in the UI — no per-row note (owner, ${
-					new Date().toISOString().slice(0, 10)})`;
-				let fallbacks = 0;
-				const next = [...kept, ...decisions.map(d => {
-					const typed = typeof d.reason === "string" ? d.reason.trim() : "";
-					if (!typed) fallbacks += 1;
-					return {
-						class: d.class, attribute: d.attribute, disposition: d.disposition,
-						reason: typed || fallbackReason,
-					};
-				})];
-				const { identifiers } = moduleIdentifiers();
-				const problems = validateTriageEntries(next, identifiers);
-				if (problems.length) {
-					res.writeHead(400, { "content-type": "application/json" });
-					res.end(JSON.stringify({ ok: false, problems }));
-					return;
+				res.setHeader("content-type", "application/json");
+				try {
+					if (req.headers["content-type"] !== "application/json" ||
+						req.headers.origin !== "http://127.0.0.1:" + server.address().port) throw new Error("Use the local editor");
+					const body = JSON.parse(await readBody(req));
+					const current = loadTriage();
+					if (revision(current) !== body.revision) throw new Error("The ledger changed. Reload before editing.");
+					const next = applyDecisions(current, body.changes, classes);
+					writeTriageFile(next);
+					res.end(JSON.stringify({ ok: true, entries: next.length }));
+				} catch (error) {
+					res.statusCode = 400;
+					res.end(JSON.stringify({ ok: false, problems: [error.message] }));
 				}
-				writeTriageFile(next);
-				console.log(`coverage ui: saved ${next.length} entries (${fallbacks} with the batch fallback reason)`);
-				res.writeHead(200, { "content-type": "application/json" });
-				res.end(JSON.stringify({ ok: true, entries: next.length, fallbacks }));
 				return;
 			}
 			res.writeHead(404, { "content-type": "text/plain" });

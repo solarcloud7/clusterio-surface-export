@@ -538,31 +538,259 @@
 			"class": "LuaEntity",
 			"attribute": "repair_state",
 			"disposition": "ignore",
-			"reason": "owner ruling 2026-08-14: character-only live mid-action state {repairing, position}, documented on the LuaControl base shared by LuaPlayer and character entities (https://lua-api.factorio.com/2.1.11/classes/LuaControl.html#repair_state). Characters never transfer - EntityScanner.is_exportable_entity rejects type == \"character\" and Gateway.evacuate_passengers teleports them to Nauvis at the sole source-delete chokepoint - so the carrier is structurally absent from every payload. Measured 2.1.11: the read throws \"Entity is not character.\" on all 39 entity types present on both standing fixtures."
+			"reason": "owner ruling 2026-08-14: character-only live mid-action state {repairing, position}, documented on the LuaControl base shared by LuaPlayer and character entities (https://lua-api.factorio.com/2.1.11/classes/LuaControl.html#repair_state). Characters never transfer - EntityScanner.is_exportable_entity rejects type == \"character\" and Gateway.evacuate_passengers teleports them to Nauvis at the sole source-delete chokepoint - so the carrier is structurally absent from every payload. Measured 2.1.11: the read throws \"Entity is not character.\" on all 39 entity types present on both standing fixtures.",
+			"original": {
+				"revision": "74b004c3",
+				"disposition": "track",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
 		},
 		{
 			"class": "LuaEntity",
 			"attribute": "corpse_expires",
 			"disposition": "ignore",
-			"reason": "CorpsePrototype.expires defaults true, time_before_removed defaults 120 s and remove_on_entity_placement defaults true (https://lua-api.factorio.com/2.1.11/prototypes/CorpsePrototype.html) - a corpse is a self-deleting decorative remnant by documented default, not built state. Its subclass gate is its own (\"Entity is not corpse.\", distinct from \"Entity is not character-corpse.\" measured at 2.1.11), so the shipped character-corpse pair does not cover it, and zero corpse entities exist on either standing fixture."
+			"reason": "CorpsePrototype.expires defaults true, time_before_removed defaults 120 s and remove_on_entity_placement defaults true (https://lua-api.factorio.com/2.1.11/prototypes/CorpsePrototype.html) - a corpse is a self-deleting decorative remnant by documented default, not built state. Its subclass gate is its own (\"Entity is not corpse.\", distinct from \"Entity is not character-corpse.\" measured at 2.1.11), so the shipped character-corpse pair does not cover it, and zero corpse entities exist on either standing fixture.",
+			"original": {
+				"revision": "74b004c3",
+				"disposition": "track",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
 		},
 		{
 			"class": "LuaEntity",
 			"attribute": "combat_robot_owner",
 			"disposition": "ignore",
-			"reason": "CombatRobotPrototype.time_to_live is a mandatory field (https://lua-api.factorio.com/2.1.11/prototypes/CombatRobotPrototype.html#time_to_live) - the robot is temporary by design - and combat_robot_owner is optional with nil legal (https://lua-api.factorio.com/2.1.11/classes/LuaEntity.html#combat_robot_owner). The referent is a character, which never enters a payload (export scan excludes it, the source-delete chokepoint evacuates it), so the reference is unresolvable by construction and the only reachable destination value is nil."
+			"reason": "CombatRobotPrototype.time_to_live is a mandatory field (https://lua-api.factorio.com/2.1.11/prototypes/CombatRobotPrototype.html#time_to_live) - the robot is temporary by design - and combat_robot_owner is optional with nil legal (https://lua-api.factorio.com/2.1.11/classes/LuaEntity.html#combat_robot_owner). The referent is a character, which never enters a payload (export scan excludes it, the source-delete chokepoint evacuates it), so the reference is unresolvable by construction and the only reachable destination value is nil.",
+			"original": {
+				"revision": "74b004c3",
+				"disposition": "track",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
 		},
 		{
 			"class": "LuaTrain",
 			"attribute": "manual_mode",
 			"disposition": "ignore",
-			"reason": "Corrected 2026-08-16; the prior reason was wrong on both its premise and its mechanism. Premise: script placement DOES create a subject — measured at 2.1.11 on a throwaway platform (gravity 0, pressure 0, planet nil), surface.create_entity placed straight-rails and a cargo-wagon, entity.train then resolved on the wagon, and train.manual_mode read true. Mechanism: sweeping surface.can_place_entity with build_check_type.manual over all 4350 non-empty-space tiles of lab-transfer-fixture-v1 returned 0 placeable for straight-rail, cargo-wagon and locomotive (surface_conditions gravity >= 1, rail additionally pressure <= 300000) but ALSO 0 for infinity-cargo-wagon, whose surface_conditions are EMPTY — so surface_conditions alone does not account for the block on rolling stock; cause not isolated. Positive controls in the same sweep: gate 592/4350, solar-panel 23/4350, so the probe discriminates. ignore therefore accepts a loss only a script rig can produce: no player or bot route places rolling stock on a platform, so no production platform carries a train. Note the train handler is NOT dormant once a rig does place a wagon — EntityHandlers[\"train\"] captures inventories, orientation, color, enable_logistics_while_moving, copy_color_from_train_stop and any equipment grid; manual_mode simply appears nowhere in module/."
+			"reason": "Corrected 2026-08-16; the prior reason was wrong on both its premise and its mechanism. Premise: script placement DOES create a subject — measured at 2.1.11 on a throwaway platform (gravity 0, pressure 0, planet nil), surface.create_entity placed straight-rails and a cargo-wagon, entity.train then resolved on the wagon, and train.manual_mode read true. Mechanism: sweeping surface.can_place_entity with build_check_type.manual over all 4350 non-empty-space tiles of lab-transfer-fixture-v1 returned 0 placeable for straight-rail, cargo-wagon and locomotive (surface_conditions gravity >= 1, rail additionally pressure <= 300000) but ALSO 0 for infinity-cargo-wagon, whose surface_conditions are EMPTY — so surface_conditions alone does not account for the block on rolling stock; cause not isolated. Positive controls in the same sweep: gate 592/4350, solar-panel 23/4350, so the probe discriminates. ignore therefore accepts a loss only a script rig can produce: no player or bot route places rolling stock on a platform, so no production platform carries a train. Note the train handler is NOT dormant once a rig does place a wagon — EntityHandlers[\"train\"] captures inventories, orientation, color, enable_logistics_while_moving, copy_color_from_train_stop and any equipment grid; manual_mode simply appears nowhere in module/.",
+			"original": {
+				"revision": "74b004c3",
+				"disposition": "track",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
 		},
 		{
 			"class": "LuaEntity",
 			"attribute": "pickup_target",
 			"disposition": "derived",
-			"reason": "Documented as a tie-breaker among entities at the same point (https://lua-api.factorio.com/2.1.11/classes/LuaEntity.html#pickup_target) - the destination re-derives it from pickup_position, which is itself derived from the direction create_entity already restores. Measured over all 187 inserters on lab-transfer-fixture-v1 at 2.1.11: 175 have a pickup_target whose bounding box covers that inserter own pickup_position, 12 read nil, 0 disagree; and no module code ever assigns it."
+			"reason": "Documented as a tie-breaker among entities at the same point (https://lua-api.factorio.com/2.1.11/classes/LuaEntity.html#pickup_target) - the destination re-derives it from pickup_position, which is itself derived from the direction create_entity already restores. Measured over all 187 inserters on lab-transfer-fixture-v1 at 2.1.11: 175 have a pickup_target whose bounding box covers that inserter own pickup_position, 12 read nil, 0 disagree; and no module code ever assigns it.",
+			"original": {
+				"revision": "74b004c3",
+				"disposition": "track",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "space_connection",
+			"disposition": "derived",
+			"reason": "Destination travel state is set by the import, not the payload: import-pipeline.lua:222 writes space_location = park_target at platform creation and import-completion.lua re-parks and verifies. Measured 2.1.11: both live platforms read space_connection = nil, speed = 0 while parked, which is the only state a transfer starts from. distance, speed and space_location are all RW and a space_connection write resets distance to 0.5 (https://lua-api.factorio.com/2.1.11/classes/LuaSpacePlatform.html#space_connection), so resume-in-transit stays feasible later as a feature, needing those three together rather than this attribute alone.",
+			"original": {
+				"revision": "74b004c3",
+				"disposition": "track",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "custom_status",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "name_tag",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "storage_filter",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "character_corpse_death_cause",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "character_corpse_tick_of_death",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "result_quality",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "display_panel_icon",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "last_user",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "override_logistic_mode",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "saved_request_filters",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "saved_request_from_buffers",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "saved_set_requests",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "saved_storage_filters",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "pickup_from_left_lane",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "pickup_from_right_lane",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "linked_belt_type",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "link_id",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "loader_belt_stack_size_override",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "loader_filter_mode",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "mining_drill_filter_mode",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "tick_grown",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "alert_parameters",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "proxy_target_entity",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "proxy_target_inventory",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "send_to_orbit_automatically",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "use_transitional_requests",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "valve_threshold_override",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_color",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_enable_logistics_while_moving",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_logistic_sections",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_logistics_enabled",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_request_from_buffers",
+			"disposition": "track",
+			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
 		}
 	]
 }

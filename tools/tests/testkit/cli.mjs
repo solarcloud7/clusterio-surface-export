@@ -218,7 +218,7 @@ async function cmdCoverage() {
 		const { startTriageUi } = await import("./coverage-ui.mjs");
 		const { DEFAULT_CLASSES } = await import("./coverage.mjs");
 		const classes = valueOf("--class") ? valueOf("--class").split(",").map(s => s.trim()) : DEFAULT_CLASSES;
-		await startTriageUi({ classes, port: Number(valueOf("--port") ?? 3199) });
+		await startTriageUi({ classes, offline: flag("--offline"), port: Number(valueOf("--port") ?? 3199) });
 		return new Promise(() => {});
 	}
 	if (rest[0] === "mark" || rest[0] === "unmark") {
