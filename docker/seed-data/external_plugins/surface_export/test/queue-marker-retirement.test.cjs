@@ -186,9 +186,16 @@ test("a marker left listed by an earlier version leaves the list for good at the
 	const detail = [{ transferId: canonical, savedAt: 100, events: [],
 		transferInfo: { transferId: canonical, status: "completed", queuedRequestId: marker, startedAt: 50 } }];
 
-	assert.deepEqual(await listedAfterStart(dir, detail), [[canonical, "completed"]]);
-	// A later start, after the details have aged out.
-	assert.deepEqual(await listedAfterStart(dir), [[canonical, "completed"]]);
+	const stale = { transferId: marker, savedAt: 60, events: [], summary: {},
+		transferInfo: { transferId: marker, operationType: "transfer", status: "preparing",
+			sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 5, sourceExportId: "148_demo-hauler", startedAt: 50 } };
+	assert.deepEqual(await listedAfterStart(dir, [...detail, stale]), [[canonical, "completed"]]);
+
+	// The ledger advanced, but the detail store still contains the pre-handoff checkpoint.
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([stale]));
+	const { plugin } = await restart(t, dir);
+	assert.equal(plugin.activeTransfers.size, 0, "the stale checkpoint cannot reserve either instance");
+	assert.deepEqual(ids(plugin), [canonical]);
 });
 
 test("only a marker that a canonical record names leaves the list", async t => {

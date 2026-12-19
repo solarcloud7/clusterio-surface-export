@@ -94,16 +94,19 @@ for (const reply of [undefined, {success: false, error: "rejected"}, new Error("
 	});
 }
 
-test("once the controller is shutting down, a status change pushes no gateway config and logs no failure", async t => {
+test("shutdown stops an in-flight gateway broadcast and subsequent status changes", async t => {
 	const {plugin, sends, warnings} = await fixture(t);
 	plugin.startingInstances = new Set();
-	// What a host that is being disconnected answers.
-	plugin.controller.sendTo = async (target, message) => { sends.push({target, message}); throw new Error("Session Closed"); };
-	await plugin.onShutdown();
+	plugin.controller.sendTo = async target => {
+		sends.push(target.instanceId);
+		await plugin.onShutdown();
+		throw new Error("Session Closed");
+	};
 	sends.length = 0;
 	warnings.length = 0;
+	await plugin.gatewayConfig.pushGatewayConfigToAllSources();
 	await plugin.onInstanceStatusChanged({id: 2, status: "unknown"});
-	assert.deepEqual(sends, [], "nothing is sent to a host that is being disconnected");
+	assert.deepEqual(sends, [1], "the broadcast stops at the host being disconnected");
 	assert.deepEqual(warnings, []);
 });
 

@@ -215,9 +215,8 @@ export function retiredQueueMarkers(rows: AuditRow[]): Set<string> {
 	return new Set(rows.filter(row => isQueueRetirement(row.transferId, row.supersededBy)).map(row => row.transferId));
 }
 
-export function foldAuditRows(rows: AuditRow[]): Map<string, AuditRow> {
+export function foldAuditRows(rows: AuditRow[], retired = retiredQueueMarkers(rows)): Map<string, AuditRow> {
 	const folded = new Map<string, AuditRow>();
-	const retired = retiredQueueMarkers(rows);
 	for (const row of rows) {
 		// The marker's work continued under the canonical ID, which has its own rows.
 		if (retired.has(row.transferId)) {
@@ -236,9 +235,8 @@ export function foldAuditRows(rows: AuditRow[]): Map<string, AuditRow> {
 	return folded;
 }
 
-export function countRevisions(rows: AuditRow[]): Map<string, number> {
+export function countRevisions(rows: AuditRow[], retired = retiredQueueMarkers(rows)): Map<string, number> {
 	const counts = new Map<string, number>();
-	const retired = retiredQueueMarkers(rows);
 	for (const row of rows) {
 		if (row.rowKind !== "terminal" || retired.has(row.transferId)) {
 			continue;

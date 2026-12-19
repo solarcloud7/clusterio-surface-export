@@ -51,7 +51,7 @@ export default function SettingsTab({ active, state }: { active: boolean; state?
 	}
 
 	useEffect(() => {
-		if (!active || !canRead) return;
+		if (!active || !canRead || dirty) return;
 		let cancelled = false;
 		setBusy(true);
 		setError(null);

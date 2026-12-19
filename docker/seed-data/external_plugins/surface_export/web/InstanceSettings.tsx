@@ -31,7 +31,10 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState("");
-	const instanceId = chosen !== null && instances.some(instance => instance.instanceId === chosen) ? chosen : instances[0]?.instanceId ?? null;
+	const selected = instances.find(instance => instance.instanceId === chosen);
+	const instanceId = dirty ? loadedFor : selected?.instanceId ?? instances[0]?.instanceId ?? null;
+	const missing = dirty && !selected;
+	const editable = canWrite && !busy && !missing && loadedFor === instanceId;
 	const debugOn = Form.useWatch("surface_export.debug_mode", form) === true;
 
 	function acceptConfig(id: number, next: Config<Values>) {
@@ -40,6 +43,7 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 			if (next.canAccess(setting.name, ConfigAccess.read)) values[setting.name] = next.get(setting.name);
 		}
 		setConfig(next);
+		setChosen(id);
 		setLoadedFor(id);
 		setSaved(values);
 		form.setFieldsValue(values);
@@ -51,7 +55,8 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 	}
 
 	useEffect(() => {
-		if (!active || !canRead || instanceId === null) return;
+		// Only refresh clean forms on activation or a change of instance.
+		if (!active || !canRead || dirty || instanceId === null) return;
 		let cancelled = false;
 		setBusy(true);
 		setError(null);
@@ -64,7 +69,7 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 	}, [control, active, canRead, instanceId]);
 
 	async function save(values: Values) {
-		if (!canWrite || !config || busy || instanceId === null || loadedFor !== instanceId) return;
+		if (!editable || !config || instanceId === null) return;
 		const changes: Record<string, string> = {};
 		for (const setting of INSTANCE_SETTINGS) {
 			if (!config.canAccess(setting.name, ConfigAccess.write) || values[setting.name] === saved[setting.name]) continue;
@@ -97,11 +102,12 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 				options={instances.map(instance => ({ value: instance.instanceId, label: instance.instanceName }))} />}
 		</header>
 		{!canRead ? <Alert type="info" message="Instance settings require permission to view instance configuration." />
-			: !instances.length ? <Alert type="info" message="No instances yet." /> : <>
+			: !instances.length && !dirty ? <Alert type="info" message="No instances yet." /> : <>
+				{missing && <Alert type="warning" message={`Instance ${loadedFor} is unavailable. Wait for it to return or discard your changes.`} />}
 				{error && <Alert type="error" showIcon message={error} />}
 				{!canWrite && <Alert type="info" message="Read only. Saving requires permission to update instance configuration." />}
 				{busy && !config && <Spin aria-label="Loading instance settings" />}
-				{config && definitions && <Form form={form} layout="vertical" requiredMark={false} onFinish={save} disabled={busy || !canWrite || loadedFor !== instanceId}
+				{config && definitions && <Form form={form} layout="vertical" requiredMark={false} onFinish={save} disabled={!editable}
 					onValuesChange={(_, values: Values) => { setDirty(INSTANCE_SETTINGS.some(setting => values[setting.name] !== saved[setting.name])); setNotice(""); }}>
 					<div className="se-settings-editor">
 						{groups.map(group => {
@@ -116,7 +122,7 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 									const def = definitions[setting.name];
 									const id = `se-instance-setting-${setting.name}`;
 									const hint = def?.description || "";
-									const locked = busy || !canWrite || loadedFor !== instanceId || !config.canAccess(setting.name, ConfigAccess.write);
+									const locked = !editable || !config.canAccess(setting.name, ConfigAccess.write);
 									return <div className="se-setting-row" key={setting.name}>
 										<div className="se-setting-copy">
 											<div className="se-setting-title">
@@ -166,7 +172,7 @@ export default function InstanceSettings({ active, instances }: { active: boolea
 						</span>
 						{canWrite && <div className="se-settings-buttons">
 							<Button disabled={!dirty || busy} onClick={() => { form.setFieldsValue(saved); setDirty(false); setError(null); setNotice(""); }}>Discard changes</Button>
-							<Button htmlType="submit" type="primary" loading={busy} disabled={!dirty || !canWrite || loadedFor !== instanceId}>Save changes</Button>
+							<Button htmlType="submit" type="primary" loading={busy} disabled={!dirty || !editable}>Save changes</Button>
 						</div>}
 					</div>
 				</Form>}

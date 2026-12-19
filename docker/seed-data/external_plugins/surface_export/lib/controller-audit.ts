@@ -1,5 +1,7 @@
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
-import { appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, isQueueRetirement, loadAuditLedger } from "./audit-ledger.js";
+import {
+	appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, isQueueRetirement, loadAuditLedger, retiredQueueMarkers,
+} from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
 import { getErrorMessage } from "../helpers.js";
 import type { IControllerPlugin } from "../messages.js";
@@ -8,6 +10,7 @@ type ControllerAuditState = Pick<IControllerPlugin,
 	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs">;
 
 export async function loadControllerAudit(state: ControllerAuditState) {
+	let retired = new Set<string>();
 	try {
 		let { rows, skipped } = await loadAuditLedger(state.auditLedgerPath);
 		if (!rows.length && state.persistedTransactionLogs.length) {
@@ -19,8 +22,9 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 				+ `(${drop.reason}). Every other row was loaded.`,
 			);
 		}
-		state.auditIndex = foldAuditRows(rows);
-		state.auditRevisions = countRevisions(rows);
+		retired = retiredQueueMarkers(rows);
+		state.auditIndex = foldAuditRows(rows, retired);
+		state.auditRevisions = countRevisions(rows, retired);
 		state.logger.info(
 			`Audit ledger: ${state.auditIndex.size} transfer(s) from ${rows.length} row(s)`
 			+ (skipped.length ? `, ${skipped.length} unreadable line(s) skipped` : ""),
@@ -40,8 +44,15 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 	// Ledgers written before markers were retired at the handoff: the retained canonical record
 	// names its marker. Recorded in the ledger once, so it holds after that record ages out.
 	for (const entry of state.persistedTransactionLogs) {
-		await retireQueueAuditRow(state, entry.transferInfo?.queuedRequestId, entry.transferId);
+		const marker = entry.transferInfo?.queuedRequestId;
+		if (marker && isQueueRetirement(marker, entry.transferId)) {
+			retired.add(marker);
+			await retireQueueAuditRow(state, marker, entry.transferId);
+		}
 	}
+	// A failed detail write can leave an older checkpoint on disk even after the queue has drained.
+	// Do this before recovery uses those details to reserve the source and destination again.
+	state.persistedTransactionLogs = state.persistedTransactionLogs.filter(entry => !retired.has(entry.transferId));
 }
 
 /**

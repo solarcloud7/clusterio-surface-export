@@ -144,6 +144,7 @@ export class GatewayConfig {
 				{ instanceId: sourceInstanceId },
 				new messages.PushGatewayConfigRequest(this.configFor(sourceInstanceId)),
 			)) as { success?: boolean; error?: string } | undefined;
+			if (this.stopped) return null;
 			if (!response?.success) {
 				const reason = response?.error || "the instance rejected the gateway config";
 				this.logger.error(`Instance ${sourceInstanceId} did not apply the gateway config: ${reason}`);
@@ -151,6 +152,7 @@ export class GatewayConfig {
 			}
 			return null;
 		} catch (err: unknown) {
+			if (this.stopped) return null;
 			const reason = getErrorMessage(err);
 			this.logger.error(`Failed to push gateway config to instance ${sourceInstanceId}: ${reason}`);
 			return reason;
@@ -161,7 +163,9 @@ export class GatewayConfig {
 		const results = new Map<number, string | null>();
 		if (this.stopped) return results;
 		for (const inst of this.liveInstances()) {
-			results.set(inst.id, await this.pushGatewayConfigToInstance(inst.id));
+			const error = await this.pushGatewayConfigToInstance(inst.id);
+			if (this.stopped) break;
+			results.set(inst.id, error);
 		}
 		return results;
 	}
