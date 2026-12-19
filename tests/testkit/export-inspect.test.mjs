@@ -131,6 +131,30 @@ test("inspect distinguishes unknown anchors, absent paths, name hints and observ
 	for (const args of [["platform"], ["--typo"], ["--from-file", file]]) assert.equal(cliStatus(args), 2);
 });
 
+test("live checks inspect the requested platform and reject incomplete or conflicting selections before export", () => {
+	const kit = new URL("../../tools/tests/testkit/", import.meta.url);
+	const script = `
+		import { testkit } from "${kit}index.mjs";
+		import { inspectPayloadObject } from "${kit}export-inspect.mjs";
+		testkit.exportInspect = async ({ platform }) => {
+			console.log("exporting", platform);
+			return inspectPayloadObject({ platform_name: platform, entities: [] });
+		};
+		await import("${kit}cli.mjs");`;
+	const check = (...args) => spawnSync(process.execPath, ["--input-type=module", "-e", script, "cli", "check", ...args], { encoding: "utf8" });
+	for (const args of [["--platform=fixture-without-anchors"], ["--platform", "fixture-without-anchors"]]) {
+		const result = check("--live", ...args);
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stdout, /exporting fixture-without-anchors/);
+		assert.match(result.stdout, /No anchors to check/);
+	}
+	for (const args of [["--platform", "fixture-without-anchors"], ["--live", "--platform"], ["--live", "--platform=a", "--platform=b"]]) {
+		const result = check(...args);
+		assert.equal(result.status, 2, result.stderr);
+		assert.doesNotMatch(result.stdout, /exporting/);
+	}
+});
+
 test("a present field never reports as survivable", () => {
 	const result = inspector.field({ entity: "heat-pipe", x: 43, y: -13 }, "specific_data.temperature");
 	assert.equal(result.inPayload, true);

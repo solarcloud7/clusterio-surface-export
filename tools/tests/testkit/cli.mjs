@@ -19,13 +19,19 @@ const valueOf = name => { const i = rest.indexOf(name); return i === -1 ? null :
 function fail(message, code = 2) { console.error(message); process.exit(code); }
 
 async function cmdCheck() {
+	const { values } = parseArgs({ args: rest, options: {
+		live: { type: "boolean" }, platform: { type: "string", multiple: true },
+	} });
+	if (values.platform && (!values.live || values.platform.length !== 1 || !values.platform[0].trim())) {
+		fail("usage: check [--live [--platform <name>]]");
+	}
 	const staticResult = testkit.referentialIntegrity({ mode: "static" });
 	console.log(testkit.formatFindings(staticResult));
 	console.log(`  (static checks run: ${staticResult.checked.join(", ")})`);
 
 	let anchorResult = null;
-	if (flag("--live")) {
-		const platform = valueOf("--platform") || "lab-omnibus-state-v1";
+	if (values.live) {
+		const platform = values.platform?.[0] ?? "lab-omnibus-state-v1";
 		console.log(`\nlive anchor check against ${platform} ...`);
 		const inspector = await testkit.exportInspect({ platform });
 		anchorResult = testkit.referentialIntegrity({ mode: "anchors", inspector, platformName: platform });
