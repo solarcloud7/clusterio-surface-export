@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
 import { localEvidence } from "./property-evidence.mjs";
+import { inventoryTable, preservationInventory } from "../../../tests/lab-gallery/preservation.mjs";
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
 import { DISPOSITIONS, validateTriageEntries } from "./decisions.mjs";
@@ -340,6 +341,7 @@ export function renderChecklist(report) {
 		lines.push(`**${row.class}.${row.attribute}** · ${row.fixture}`, "", row.contract, "",
 			`**${row.verification}** — ${row.evidence}`, "");
 	}
+	lines.push(...inventoryTable(preservationInventory(allRows(report))));
 	lines.push("## Property decisions", "", "| Lua API | Decision | Implementation | Verification |",
 		"|---|---|---|---|");
 	for (const row of allRows(report)) {
