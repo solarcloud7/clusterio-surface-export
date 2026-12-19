@@ -60,7 +60,6 @@ local teleport_roster_update = require("modules/surface_export/interfaces/remote
 local route_alert_remote = require("modules/surface_export/interfaces/remote/route-alert")
 local route_transfer_failed = require("modules/surface_export/interfaces/remote/route-transfer-failed")
 local get_planet_directory = require("modules/surface_export/interfaces/remote/get-planet-directory")
-local configure_community = require("modules/surface_export/interfaces/remote/configure-community")
 local announce_player_travel = require("modules/surface_export/interfaces/gui/teleport-gui").announce_arrival
 
 test_runner.run_tests = Base.debug_wrap("run_tests", test_runner.run_tests)
@@ -123,7 +122,6 @@ function RemoteInterface.register()
     route_alert_remote = route_alert_remote,
     route_transfer_failed = route_transfer_failed,
     get_planet_directory = get_planet_directory,
-    configure_community = configure_community,
     announce_player_travel = announce_player_travel,
     selection_lab_drive = selection_lab_drive,
     selection_lab_drive_json = Base.json_wrap(selection_lab_drive),

@@ -1301,7 +1301,6 @@ export interface GatewayConfigPayload {
 	gateways: ResolvedGateway[];
 	activeGatewayNames?: string[];
 	passengerCarry?: PassengerCarry;
-	discordInvite?: string;
 }
 
 export class GetGatewayConfigRequest {
@@ -1329,7 +1328,7 @@ export class GetGatewayConfigRequest {
 	toJSON() { return { instanceId: this.instanceId, planets: this.planets }; }
 
 	static Response = {
-		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } }, required: ["gateways"] } as JsonSchema,
+		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA }, required: ["gateways"] } as JsonSchema,
 		fromJSON(json: unknown) {
 			return json as GatewayConfigPayload;
 		},
@@ -1478,7 +1477,7 @@ export class PushGatewayConfigRequest {
 	static dst = "instance" as const;
 	static jsonSchema: JsonSchema = {
 		type: "object",
-		properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA, discordInvite: { type: "string" } },
+		properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA },
 		required: ["gateways"],
 		additionalProperties: false,
 	};
@@ -1486,19 +1485,17 @@ export class PushGatewayConfigRequest {
 	gateways: ResolvedGateway[];
 	activeGatewayNames?: string[];
 	passengerCarry?: PassengerCarry;
-	discordInvite?: string;
 
 	constructor(json: GatewayConfigPayload) {
 		this.gateways = json.gateways;
 		this.activeGatewayNames = json.activeGatewayNames;
 		this.passengerCarry = json.passengerCarry;
-		this.discordInvite = json.discordInvite;
 	}
 
 	static fromJSON(json: GatewayConfigPayload) {
 		return new PushGatewayConfigRequest(json);
 	}
-	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, passengerCarry: this.passengerCarry, discordInvite: this.discordInvite }; }
+	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, passengerCarry: this.passengerCarry }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,

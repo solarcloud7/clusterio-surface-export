@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: Docker with the development controller container (its /clusterio/seed-data/mods holds the mod ZIPs to upload); a desired-state file such as tools/clusterio/desired/vm.json; for a remote cluster, its entry in tools/clusterio/remote-clusters.local.json; when the desired file sets gatewayLinks, the surface_export plugin's `surface-export gateways` and `set-gateway-links` commands
 // produces: `plan`: the exact clusterioctl commands that bring stored mods, the desired mod pack (also as the controller's default mod pack unless the desired file sets `defaultModPack: false` or names `controller.default_mod_pack_id` itself), and controller, host and instance config to the desired state, including the rename of an existing instance that a desired entry names by `instanceId`, and the gateway links (`gatewayLinks`, a list of instance-name pairs, is the complete set: a pair the controller has that is not listed is unlinked), with blocked items and the instances that need a restart; `apply --yes`: runs them in order, stops at the first failure, re-plans after success, and reports configuration convergence separately from runtime (restart pending, or restarted and running)
-// does not: accept a desired file that still sets serverDestinations, the removed surfexp-gateway-instances or surfexp-gateway-layout setting, or the removed surface_export.gateway_mode controller field (it is blocked), replace a stored mod version, delete stored mods, other mod packs or instances, create instances or rename one whose desired entry carries no `instanceId`, remove settings, set empty values, restart instances unless --restart is given (and then only running ones), read back what the running games loaded, or authorize a change on a shared cluster
+// does not: accept a desired file that still sets serverDestinations, the removed surfexp-gateway-instances or surfexp-gateway-layout setting, the removed surface_export.gateway_mode or surface_export.discord_invite controller field, or the removed surface_export.max_concurrent_jobs or surface_export.max_export_cache_size instance field (it is blocked), replace a stored mod version, delete stored mods, other mod packs or instances, create instances or rename one whose desired entry carries no `instanceId`, remove settings, set empty values, restart instances unless --restart is given (and then only running ones), read back what the running games loaded, or authorize a change on a shared cluster
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -110,6 +110,9 @@ function emptyValueError(where, field, value) {
 export const REMOVED_DESTINATIONS_SETTING = "surfexp-gateway-instances";
 export const REMOVED_LAYOUT_SETTING = "surfexp-gateway-layout";
 export const REMOVED_GATEWAY_MODE_FIELD = "surface_export.gateway_mode";
+export const REMOVED_DISCORD_INVITE_FIELD = "surface_export.discord_invite";
+export const REMOVED_JOBS_PER_TICK_FIELD = "surface_export.max_concurrent_jobs";
+export const REMOVED_EXPORT_CACHE_FIELD = "surface_export.max_export_cache_size";
 
 function configValue(value) {
 	return typeof value === "string" ? value : JSON.stringify(value);
@@ -126,6 +129,7 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 	if (want?.settings?.startup?.[REMOVED_DESTINATIONS_SETTING] !== undefined) errors.push(`the gateway mod no longer has the ${REMOVED_DESTINATIONS_SETTING} setting; remove it from modPack.settings.startup`);
 	if (want?.settings?.startup?.[REMOVED_LAYOUT_SETTING] !== undefined) errors.push(`the gateway mod no longer has the ${REMOVED_LAYOUT_SETTING} setting: there is one gateway layout; remove it from modPack.settings.startup`);
 	if (desired.controller?.[REMOVED_GATEWAY_MODE_FIELD] !== undefined) errors.push(`${REMOVED_GATEWAY_MODE_FIELD} is no longer a controller setting: there is one gateway layout; remove it from controller`);
+	if (desired.controller?.[REMOVED_DISCORD_INVITE_FIELD] !== undefined) errors.push(`${REMOVED_DISCORD_INVITE_FIELD} is no longer a controller setting: the plugin prints no Discord invite; remove it from controller`);
 
 	const modSpecs = [];
 	for (const [name, version] of Object.entries(want?.mods || {})) {
@@ -179,7 +183,7 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 	}
 
 	for (const [field, value] of Object.entries(desired.controller || {})) {
-		if (field === REMOVED_GATEWAY_MODE_FIELD) continue;
+		if (field === REMOVED_GATEWAY_MODE_FIELD || field === REMOVED_DISCORD_INVITE_FIELD) continue;
 		if (JSON.stringify(live.controller[field]) !== JSON.stringify(value)) {
 			const empty = emptyValueError("controller", field, value);
 			if (empty) { errors.push(empty); continue; }
@@ -214,6 +218,14 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 		}
 		for (const [field, value] of Object.entries(fields)) {
 			if (field === INSTANCE_ID_FIELD) continue;
+			if (field === REMOVED_JOBS_PER_TICK_FIELD) {
+				errors.push(`${REMOVED_JOBS_PER_TICK_FIELD} is no longer an instance setting: an instance advances one job per tick; remove it from instance ${instance}`);
+				continue;
+			}
+			if (field === REMOVED_EXPORT_CACHE_FIELD) {
+				errors.push(`${REMOVED_EXPORT_CACHE_FIELD} is no longer an instance setting: an instance keeps 10 exports in its save; remove it from instance ${instance}`);
+				continue;
+			}
 			if (JSON.stringify(config[field]) !== JSON.stringify(value)) {
 				const empty = emptyValueError(instance, field, value);
 				if (empty) { errors.push(empty); continue; }

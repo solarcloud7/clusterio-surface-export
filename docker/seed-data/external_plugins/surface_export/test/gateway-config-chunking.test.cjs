@@ -315,7 +315,7 @@ test("background recovery visits all 500 identities before finish and reports a 
 });
 
 test("debug configuration requires an applied Lua acknowledgement", async () => {
-	const cfg = {batchSize: 10, maxConcurrentJobs: 1, showProgress: false, debugMode: true, maxExportCacheSize: 5};
+	const cfg = {batchSize: 10, showProgress: false, debugMode: true};
 	for (const reply of ["", "script error", "null", "{}", '{"configured":false,"debugMode":true}', '{"configured":true,"debugMode":false}']) {
 		const lua = new LuaInterface({sendRcon: async () => reply});
 		await assert.rejects(lua.configure(cfg));

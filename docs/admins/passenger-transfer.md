@@ -108,8 +108,8 @@ instances with the gateway configuration and apply to the next transfer.
 
 | Setting | Title | Default | Carries |
 |---|---|---|---|
-| `surface_export.passenger_carry_armor` | Armor carry over? | `true` | The worn armor, including its equipment grid. |
-| `surface_export.passenger_carry_inventory` | Inventory carry over? | `false` | The main inventory, weapons, ammunition and logistic trash. |
+| `surface_export.passenger_carry_armor` | Transfer player armor | `true` | The worn armor, including its equipment grid. |
+| `surface_export.passenger_carry_inventory` | Transfer player inventory | `false` | The main inventory, weapons, ammunition and logistic trash. |
 
 Only those stacks are removed from the parked character; everything else stays on
 it. Each stack is recorded with its quality, grid, spoilage and other item

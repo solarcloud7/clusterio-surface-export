@@ -47,11 +47,6 @@ export class GatewayConfig {
 		};
 	}
 
-	discordInvite(): string {
-		const value = (this.controller.config as { get(key: string): unknown }).get("surface_export.discord_invite");
-		return typeof value === "string" ? value.trim() : "";
-	}
-
 	private targetAddress(instanceId: number): string {
 		const inst = this.controller.instances.get(instanceId);
 		if (!inst || inst.isDeleted) return "";
@@ -127,7 +122,6 @@ export class GatewayConfig {
 			gateways: this.resolveGateways(sourceInstanceId),
 			activeGatewayNames: [...messages.ONE_GATE_NAMES],
 			passengerCarry: this.passengerCarry(),
-			discordInvite: this.discordInvite(),
 		};
 	}
 

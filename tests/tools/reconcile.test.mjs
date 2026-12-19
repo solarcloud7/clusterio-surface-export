@@ -300,9 +300,19 @@ test("the removed gateway layout setting and controller gateway mode are refused
 	const mode = planChanges({ ...structuredClone(desired), controller: { "surface_export.gateway_mode": "one_gate" } }, live(), { modFile });
 	assert.match(mode.errors.join("; "), /surface_export\.gateway_mode is no longer a controller setting/);
 	assert.equal(mode.actions.some(action => action.argv.includes("surface_export.gateway_mode")), false);
+	const invite = planChanges({ ...structuredClone(desired), controller: { "surface_export.discord_invite": "https://discord.gg/example" } }, live(), { modFile });
+	assert.match(invite.errors.join("; "), /surface_export\.discord_invite is no longer a controller setting/);
+	assert.equal(invite.actions.some(action => action.argv.includes("surface_export.discord_invite")), false);
+	const jobs = planChanges({ ...structuredClone(desired), instances: { fact1: { "surface_export.max_concurrent_jobs": 2 } } }, live(), { modFile });
+	assert.match(jobs.errors.join("; "), /surface_export\.max_concurrent_jobs is no longer an instance setting/);
+	assert.equal(jobs.actions.some(action => action.argv.includes("surface_export.max_concurrent_jobs")), false);
+	const kept = planChanges({ ...structuredClone(desired), instances: { fact1: { "surface_export.max_export_cache_size": 5 } } }, live(), { modFile });
+	assert.match(kept.errors.join("; "), /surface_export\.max_export_cache_size is no longer an instance setting/);
+	assert.equal(kept.actions.some(action => action.argv.includes("surface_export.max_export_cache_size")), false);
 	const stale = live();
 	stale.packDetails[7].settings.startup["surfexp-gateway-layout"] = "multi";
 	stale.controller["surface_export.gateway_mode"] = "multi";
+	stale.controller["surface_export.discord_invite"] = "https://discord.gg/example";
 	assert.deepEqual(planChanges(structuredClone(desired), stale, { modFile }).errors, [],
 		"values left on the live cluster by an older version are ignored, not a reason to block the plan");
 });

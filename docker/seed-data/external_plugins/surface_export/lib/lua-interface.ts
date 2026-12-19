@@ -4,6 +4,7 @@ import { escapeString } from "@clusterio/lib";
 import type { ExportData, PassengerCarry, PassengerManifestEntry } from "../messages.js";
 import { UploadSessions, type UploadReceipt } from "./upload-session.js";
 import { appliedPlanetList } from "../shared/planets.js";
+import { BELT_BUDGET_MAX, EXPORTS_KEPT_IN_SAVE } from "../shared/instance-settings.js";
 import {
 	chunkify,
 	GATEWAY_CONFIG_SINGLE_LIMIT, GATEWAY_CONFIG_CHUNK_SIZE,
@@ -20,7 +21,6 @@ interface ChunkLogger {
 
 export interface LuaConfigure {
 	batchSize: number;
-	maxConcurrentJobs: number;
 	showProgress: boolean;
 	debugMode: boolean;
 	debugDestinationSnapshot?: boolean;
@@ -29,7 +29,6 @@ export interface LuaConfigure {
 	beltBatchSize?: number;
 	beltCaptureBudget?: number;
 	beltTrace?: boolean;
-	maxExportCacheSize: number;
 }
 
 export class LuaInterface {
@@ -42,16 +41,16 @@ export class LuaInterface {
  }
 
 	async configure(cfg: LuaConfigure): Promise<void> {
-		if (!Number.isInteger(cfg.batchSize) || cfg.batchSize < 1 || !Number.isInteger(cfg.maxConcurrentJobs) || cfg.maxConcurrentJobs < 1) {
-			throw new Error("Lua batch size and shared job budget must be positive integers");
+		if (!Number.isInteger(cfg.batchSize) || cfg.batchSize < 1) {
+			throw new Error("Lua batch size must be a positive integer");
 		}
 		this.sectionedCodec = cfg.sectionedCodec === true;
 		const beltBudget = cfg.beltBatchSize ?? 500;
-		if (!Number.isInteger(beltBudget) || beltBudget < 1 || beltBudget > 1_000_000) {
+		if (!Number.isInteger(beltBudget) || beltBudget < 1 || beltBudget > BELT_BUDGET_MAX) {
 			throw new Error("belt_batch_size must be an integer from 1 to 1000000");
 		}
 		const captureBudget = cfg.beltCaptureBudget ?? 100;
-		if (!Number.isInteger(captureBudget) || captureBudget < 1 || captureBudget > 1_000_000) {
+		if (!Number.isInteger(captureBudget) || captureBudget < 1 || captureBudget > BELT_BUDGET_MAX) {
 			throw new Error("belt_capture_budget must be an integer from 1 to 1000000");
 		}
 		const script = `/sc ` +
@@ -59,12 +58,11 @@ export class LuaInterface {
 			`remote.call("surface_export", "configure", {` +
 			`batch_size=${cfg.batchSize}, ` +
 			`belt_batch_size=${beltBudget}, belt_capture_budget=${captureBudget}, belt_trace=${cfg.beltTrace === true}, ` +
-			`max_concurrent_jobs=${cfg.maxConcurrentJobs}, ` +
 			`show_progress=${cfg.showProgress}, ` +
 			`debug_mode=${cfg.debugMode}, ` +
 			`debug_destination_snapshot=${cfg.debugDestinationSnapshot === true}, ` +
 			`profile_batches=${cfg.profileBatches === true}, sectioned_codec=${this.sectionedCodec}, ` +
-			`max_export_cache_size=${cfg.maxExportCacheSize}` +
+			`max_export_cache_size=${EXPORTS_KEPT_IN_SAVE}` +
 			`}); rcon.print(helpers.table_to_json({configured=storage.surface_export_configuration_received == true, debugMode=storage.surface_export_config.debug_mode == true})) ` +
 			`end`;
 		const response = JSON.parse((await this.host.sendRcon(script)).trim());
@@ -104,20 +102,6 @@ export class LuaInterface {
 		this.logger.info(`Gateway config pushed in ${chunks.length} chunk(s): `
 			+ `${expectedGateways} gateway(s), ${expectedBytes} bytes`);
 		return { gateways: expectedGateways };
-	}
-
-	async configureCommunity(discordInvite: string): Promise<void> {
-		const raw = String(await this.host.sendRcon(`/sc if remote.interfaces["surface_export"] and remote.interfaces["surface_export"]["configure_community"] then `
-			+ `rcon.print(helpers.table_to_json(remote.call("surface_export", "configure_community", "${escapeString(discordInvite)}"))) end`) || "").trim();
-		let response: { success?: unknown; discord_invite?: unknown };
-		try {
-			response = JSON.parse(raw) as { success?: unknown; discord_invite?: unknown };
-		} catch (err: unknown) {
-			throw new Error(`Community configuration returned a non-JSON reply "${raw.slice(0, 200)}" (${getErrorMessage(err)})`);
-		}
-		if (response?.success !== true || response.discord_invite !== discordInvite.trim()) {
-			throw new Error(`Community configuration was not applied: ${raw.slice(0, 200)}`);
-		}
 	}
 
 	async configurePassengerCarry(carry: PassengerCarry): Promise<void> {

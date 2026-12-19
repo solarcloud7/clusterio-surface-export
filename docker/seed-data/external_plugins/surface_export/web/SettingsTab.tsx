@@ -1,12 +1,12 @@
 import { useContext, useEffect, useState } from "react";
-import { Alert, Button, Form, InputNumber, Select, Spin, Switch, Typography } from "antd";
-import { CheckCircleOutlined, ClockCircleOutlined, DatabaseOutlined, RightOutlined, SettingOutlined, TeamOutlined } from "@ant-design/icons";
+import { Alert, Button, Form, InputNumber, Select, Spin, Switch, Tooltip, Typography } from "antd";
+import { CheckCircleOutlined, ClockCircleOutlined, DatabaseOutlined, InfoCircleOutlined, RightOutlined, TeamOutlined } from "@ant-design/icons";
 import { ControlContext, useAccount } from "@clusterio/web_ui";
 import { Config, ConfigAccess, ControllerConfig, ControllerConfigGetRequest, ControllerConfigSetRequest } from "@clusterio/lib";
 import { getErrorMessage } from "./utils.js";
 import "./settings.css";
 import type { SurfaceExportState } from "./view-models.js";
-import { hasDebugInstance } from "./gateway/debug-mode.js";
+import InstanceSettings from "./InstanceSettings.js";
 
 const fields = [
 	{ name: "surface_export.platform_source_of_truth", label: "Platform source of truth", group: "recovery", unit: "", help: "Choose how to handle platforms restored by loading an older save. Active and unresolved transfers remain protected, and a copy that another server still holds is quarantined, in both modes.", applies: "Takes effect when each instance restarts.", min: 0 },
@@ -18,16 +18,9 @@ const fields = [
 ];
 
 const groups = [
-	{ id: "records", title: "Transfer records", description: "Choose what stays available after a transfer.", icon: <DatabaseOutlined /> },
-	{ id: "recovery", title: "Transfer recovery", description: "Choose how saves and unfinished transfers are handled.", icon: <ClockCircleOutlined /> },
-	{ id: "passengers", title: "Gateway passengers", description: "Choose what players take with them when their platform transfers.", icon: <TeamOutlined /> },
-];
-
-const instanceSettings = [
-	{ title: "Batch sizes", debugOnly: false, help: "Control how much entity and belt work runs per batch. Each captured belt lane group is restored and checked together, so a large group can exceed the limit." },
-	{ title: "Belt trace", debugOnly: false, help: "Record belt item positions after a successful restore. Failed restores keep this evidence even when tracing is off." },
-	{ title: "Batch profiling", debugOnly: false, help: "Save individual timings for up to 2,000 batches per job. Stage totals are always recorded." },
-	{ title: "Full destination snapshots", debugOnly: true, help: "Save a full platform snapshot after successful validation. Requires debug mode and adds a scan that can pause the game. Transfer logs and failure diagnostics remain available when this is off." },
+	{ id: "records", title: "Transfer records", icon: <DatabaseOutlined /> },
+	{ id: "recovery", title: "Transfer recovery", icon: <ClockCircleOutlined /> },
+	{ id: "passengers", title: "Gateway passengers", icon: <TeamOutlined /> },
 ];
 
 type Values = Record<string, ReturnType<ControllerConfig["get"]>>;
@@ -93,11 +86,10 @@ export default function SettingsTab({ active, state }: { active: boolean; state?
 	}
 
 	return <section className="se-settings" aria-label="Surface Export settings">
-		<header className="se-settings-header"><Typography.Title level={3}>Settings</Typography.Title>
-			<Typography.Paragraph>Manage transfer records, recovery limits and gateway passengers across this cluster.</Typography.Paragraph>
-		</header>
+		<header className="se-settings-header"><Typography.Title level={3}>Settings</Typography.Title></header>
 		<div className="se-settings-layout">
-			<section className="se-settings-controller" aria-label="Controller settings">
+			<section className="se-settings-controller" aria-labelledby="se-settings-cluster-title">
+				<header className="se-settings-instances-header"><Typography.Title level={4} id="se-settings-cluster-title">Cluster settings</Typography.Title></header>
 				{!canRead ? <Alert type="info" message="Controller settings require permission to view controller configuration." /> : <>
 					{error && <Alert type="error" showIcon message={error} />}
 					{!canWrite && <Alert type="info" message="Read only. Saving requires permission to update controller configuration." />}
@@ -111,21 +103,29 @@ export default function SettingsTab({ active, state }: { active: boolean; state?
 								return <section className="se-settings-group" key={group.id} aria-labelledby={`se-settings-${group.id}`}>
 									<header className="se-settings-group-header">
 										<span className="se-settings-group-icon" aria-hidden="true">{group.icon}</span>
-										<div><Typography.Title level={4} id={`se-settings-${group.id}`}>{group.title}</Typography.Title>
-											<p>{group.description}</p></div>
+										<Typography.Title level={4} id={`se-settings-${group.id}`}>{group.title}</Typography.Title>
 									</header>
 									{visibleFields.map(field => {
 										const def = config.constructor.fieldDefinitions[field.name];
 										const id = `se-setting-${field.name}`;
 										return <div className="se-setting-row" key={field.name}>
 											<div className="se-setting-copy">
-												<label htmlFor={id}>{field.label || def.title || field.name}</label>
-												<p id={`${id}-help`}>{field.help}</p>
-												<span className="se-setting-applies" id={`${id}-applies`}>{field.applies}</span>
+												<div className="se-setting-title">
+													<label htmlFor={id}>{field.label || def.title || field.name}</label>
+													<Tooltip trigger={["hover", "focus"]} title={<>{field.help}<br />{field.applies}</>}>
+														<InfoCircleOutlined className="se-setting-hint" tabIndex={0} aria-label="About this setting" />
+													</Tooltip>
+												</div>
+												{/* What the mark shows, kept in the page for a screen reader: the field is described by both. */}
+												<p className="se-visually-hidden" id={`${id}-help`}>{field.help}</p>
+												<span className="se-visually-hidden" id={`${id}-applies`}>{field.applies}</span>
 												{field.name === "surface_export.platform_source_of_truth" && <>
+													<details className="se-setting-modes">
+														<summary><RightOutlined aria-hidden="true" />What each mode does</summary>
 													<p><strong>Save game:</strong> Accept a restored platform with a warning only when the server recorded as holding its current copy confirms the copy is gone. Example: reload yesterday’s save on both servers to recover a destroyed platform. A copy that another server still holds, or that cannot be checked, stays quarantined.</p>
 													<p><strong>Plugin history:</strong> Protect restored copies that already transferred away. Example: roll back one instance while keeping the platform that arrived elsewhere.</p>
-													{instances.map(instance => <p key={instance.instanceId}>{instance.instanceName}: {instance.status !== "running" || !instance.connected || !instance.recovery?.mode
+													</details>
+													{instances.map(instance => <p className="se-setting-status" key={instance.instanceId}>{instance.instanceName}: {instance.status !== "running" || !instance.connected || !instance.recovery?.mode
 														? "applied mode unverified" : `${instance.recovery.mode === "save_game" ? "Save game" : "Plugin history"} applied${instance.recovery.mode !== saved[field.name] ? " · restart required" : ""}${instance.recovery.state !== "ready" ? " · recovery not ready" : ""}`}</p>)}
 												</>}
 											</div>
@@ -160,18 +160,7 @@ export default function SettingsTab({ active, state }: { active: boolean; state?
 					</Form>}
 				</>}
 			</section>
-			<aside className="se-settings-instance" aria-label="Instance settings">
-				<Typography.Title level={4}>Instance tuning</Typography.Title>
-				<p>Batch sizes and diagnostics are set separately on each instance.</p>
-				<Button href="/instances" icon={<SettingOutlined />}>Open instances</Button>
-				<div className="se-settings-reference">
-					{instanceSettings.filter(setting => !setting.debugOnly || hasDebugInstance(state?.tree)).map(setting => <details key={setting.title}>
-						<summary>{setting.title}<RightOutlined aria-hidden="true" /></summary>
-						<p>{setting.help}</p>
-					</details>)}
-				</div>
-				<p className="se-settings-restart"><ClockCircleOutlined aria-hidden="true" /> Restart the instance after changing its settings.</p>
-			</aside>
+			<InstanceSettings active={active} instances={instances} />
 		</div>
 	</section>;
 }

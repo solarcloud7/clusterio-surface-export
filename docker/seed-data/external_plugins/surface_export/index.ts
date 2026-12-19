@@ -57,84 +57,79 @@ export const plugin = {
 			description: "Comma-separated installed planet names, such as gleba,aquilo. The first is the home planet for player arrivals and platform imports without a destination; it must have a safe arrival position near 0,0. Every other planet is unavailable, including planets from mods added later. Empty makes every planet available with Nauvis the home planet. Applies on instance restart. Existing surfaces and schedules remain; ships already arriving can unload and leave.",
 			type: "string", initialValue: "",
 		},
-		[`${PLUGIN_NAME}.max_export_cache_size`]: {
-			description:
-				"Export cache size: how many completed platform exports each instance keeps in its save. " +
-				"Older exports beyond this count are discarded when a new export completes; a discarded " +
-				"export can no longer be re-downloaded or re-sent and must be re-exported from the platform. " +
-				"An export belonging to a transfer that is still in flight is never discarded, whatever " +
-				"this is set to. Exports made for download are NOT covered by that: the platform is " +
-				"unlocked as soon as the export completes, so a download waiting to be fetched is " +
-				"subject to this limit like any other. Set it generously if you export large platforms " +
-				"for download while transfers are running. " +
-				"Each retained export costs roughly the compressed size of that platform, so a high value " +
-				"grows the save file. Values below max_concurrent_jobs + 1 are raised to it as a sanity floor.",
-			type: "number",
-			initialValue: 10,
-		},
 		[`${PLUGIN_NAME}.batch_size`]: {
-			description: "Maximum entities processed per job batch. Several jobs may run in one tick; this does not limit time spent in other stages.",
+			title: "Entities per batch",
+			description: "Maximum entities processed per job batch. This does not limit time spent in other stages.",
 			type: "number",
 			initialValue: 50,
 			optional: true,
 		},
-		[`${PLUGIN_NAME}.max_concurrent_jobs`]: {
-			description: "Maximum import and export jobs advanced in one tick, combined. Runnable jobs take turns. Keep this at 1 to avoid stacking job steps in the same tick.",
-			type: "number",
-			initialValue: 1,
-			optional: true,
-		},
 		[`${PLUGIN_NAME}.belt_batch_size`]: {
+			title: "Belt items restored per batch",
 			description: "Target stacks or belt lines restored per batch. Each captured lane group is restored and checked together, so a large group may exceed this target.",
 			type: "number", initialValue: 500,
 		},
 		[`${PLUGIN_NAME}.belt_capture_budget`]: {
+			title: "Belts captured per step",
 			description: "Belts whose cargo a transfer reads and clears per callback on the source. The remaining drifted items are swept in one callback afterwards. Clones and file exports capture every belt in one callback regardless.",
 			type: "number", initialValue: 100,
 		},
 		[`${PLUGIN_NAME}.belt_trace`]: {
-			description: "Record belt item positions after successful restoration. Failed restores retain this evidence even when tracing is off.",
+			title: "Diagnostics: record belt item positions",
+			description: "For investigating items that arrive in the wrong place on a belt. Also records where every belt item sits after a "
+				+ "restore that succeeded. A restore that fails keeps this evidence whether this is on or off. Leave off otherwise.",
 			type: "boolean", initialValue: false,
 		},
 		[`${PLUGIN_NAME}.show_progress`]: {
+			title: "Show progress in game",
 			description: "Show in-game progress notifications for batched imports and exports.",
 			type: "boolean",
 			initialValue: true,
 			optional: true,
 		},
-		[`${PLUGIN_NAME}.sectioned_codec`]: { description: "Experimental: encode and decode transfer payload sections across ticks. Leave off outside acceptance tests until rollout is verified.", type: "boolean", initialValue: false },
-		[`${PLUGIN_NAME}.profile_batches`]: { description: "Save timings for up to 2,000 batches per job. Stage totals are always recorded.", type: "boolean", initialValue: false },
+		[`${PLUGIN_NAME}.sectioned_codec`]: {
+			title: "Experimental: pack transfer data over several ticks",
+			description: "Experimental. Encodes and decodes the sections of a transfer payload across game ticks instead of in one. "
+				+ "Leave off outside acceptance tests until rollout is verified.",
+			type: "boolean", initialValue: false,
+		},
+		[`${PLUGIN_NAME}.profile_batches`]: {
+			title: "Diagnostics: time each batch",
+			description: "For investigating a slow transfer. Saves how long each batch took, for up to 2,000 batches per job. "
+				+ "Stage totals are recorded whether this is on or off. Leave off otherwise.",
+			type: "boolean", initialValue: false,
+		},
 		[`${PLUGIN_NAME}.debug_mode`]: {
+			title: "Debug mode",
 			description: "Enable debug mode - exports JSON comparison files for transfer validation",
 			type: "boolean",
 			initialValue: true,
 			optional: true,
 		},
 		[`${PLUGIN_NAME}.debug_destination_snapshot`]: {
-			title: "Capture full destination snapshots",
-			description: "Save a full platform snapshot after successful validation. Requires debug mode and adds a scan that can pause the game. Transfer logs and failure diagnostics remain available when this is off.",
+			title: "Diagnostics: full destination snapshot",
+			description: "For comparing a platform with what arrived. Saves a full snapshot of the platform on the destination after validation succeeds. "
+				+ "Requires debug mode and adds a scan that can pause the game. Transfer logs and failure diagnostics remain available when this is off.",
 			type: "boolean", initialValue: false,
 		},
 	},
 	controllerConfigFields: {
-		[`${PLUGIN_NAME}.max_inflight_transfers_per_instance`]: { description: "Experimental: admitted transfers per instance (1–4). Default 1 retains serial transfers. Lua jobs share the instance tick budget; recovery blocks new admissions.", type: "number", initialValue: 1 },
+		[`${PLUGIN_NAME}.max_inflight_transfers_per_instance`]: {
+			title: "Max in-flight transfers per instance",
+			description: "Transfers one instance takes part in at the same time, as source or destination (1–4). 1 runs them one after another. "
+				+ "Lua jobs share the instance tick budget; recovery blocks new admissions.",
+			type: "number",
+			initialValue: 2,
+		},
 		[`${PLUGIN_NAME}.passenger_carry_armor`]: {
-			title: "Armor carry over?",
+			title: "Transfer player armor",
 			description: "Players aboard a platform that transfers through a gateway take their equipped armor with them. "
 				+ "Applies to the next transfer.",
 			type: "boolean",
 			initialValue: true,
 		},
-		[`${PLUGIN_NAME}.discord_invite`]: {
-			title: "Discord invite link",
-			description: "Community Discord invite printed in chat to each player who joins a server. "
-				+ "Leave empty to print nothing.",
-			type: "string",
-			optional: true,
-			initialValue: null,
-		},
 		[`${PLUGIN_NAME}.passenger_carry_inventory`]: {
-			title: "Inventory carry over?",
+			title: "Transfer player inventory",
 			description: "Players aboard a platform that transfers through a gateway take their main inventory, weapons, ammunition "
 				+ "and logistic trash with them. Applies to the next transfer.",
 			type: "boolean",

@@ -364,12 +364,10 @@ export class InstancePlugin {
 	async sendConfigurationToLua() {
 		try {
 			const batchSize = this.cfg<number>("surface_export.batch_size");
-			const maxConcurrentJobs = this.cfg<number>("surface_export.max_concurrent_jobs");
 			const showProgress = this.cfg<boolean>("surface_export.show_progress");
 			const debugMode = this.cfg<boolean>("surface_export.debug_mode");
-			const maxExportCacheSize = this.cfg<number>("surface_export.max_export_cache_size");
 
-			await this.lua.configure({ batchSize, maxConcurrentJobs, showProgress, debugMode, maxExportCacheSize,
+			await this.lua.configure({ batchSize, showProgress, debugMode,
 				beltBatchSize: this.cfg<number>("surface_export.belt_batch_size"),
 				beltCaptureBudget: this.cfg<number>("surface_export.belt_capture_budget"),
 				beltTrace: this.cfg<boolean>("surface_export.belt_trace"),
@@ -377,14 +375,14 @@ export class InstancePlugin {
 				sectionedCodec: this.cfg<boolean>("surface_export.sectioned_codec"),
 				profileBatches: this.cfg<boolean>("surface_export.profile_batches") });
 			this.appliedDebugMode = debugMode === true;
-			this.logger.info(`Configuration sent to Lua: batch_size=${batchSize}, max_concurrent_jobs=${maxConcurrentJobs}, show_progress=${showProgress}, debug_mode=${debugMode}, max_export_cache_size=${maxExportCacheSize}`);
+			this.logger.info(`Configuration sent to Lua: batch_size=${batchSize}, show_progress=${showProgress}, debug_mode=${debugMode}`);
 		} catch (err: unknown) {
 			this.logger.warn(`Failed to send configuration to Lua: ${getErrorMessage(err)}`);
 		}
 	}
 
 
-	private async applyGatewaysToLua({ gateways, activeGatewayNames, passengerCarry, discordInvite }: messages.GatewayConfigPayload): Promise<{ gateways: number }> {
+	private async applyGatewaysToLua({ gateways, activeGatewayNames, passengerCarry }: messages.GatewayConfigPayload): Promise<{ gateways: number }> {
 		const keyed: Record<string, { targets: messages.ResolvedGatewayTarget[]; unlinkedPlanets?: string[] }> = {};
 		for (const g of gateways || []) {
 			keyed[g.gatewayName] = g.unlinkedPlanets ? { targets: g.targets || [], unlinkedPlanets: g.unlinkedPlanets } : { targets: g.targets || [] };
@@ -395,9 +393,6 @@ export class InstancePlugin {
 		);
 		if (passengerCarry) {
 			await this.lua.configurePassengerCarry(passengerCarry);
-		}
-		if (typeof discordInvite === "string") {
-			await this.lua.configureCommunity(discordInvite);
 		}
 		return applied;
 	}
@@ -1260,10 +1255,6 @@ export class InstancePlugin {
 		const scriptCommandsEnabled = this.i.config.get("factorio.enable_script_commands");
 		if (!scriptCommandsEnabled) {
 			throw new Error("Surface Export requires factorio.enable_script_commands to be enabled");
-		}
-		const cacheLimit = this.cfg("surface_export.max_export_cache_size");
-		if (typeof cacheLimit !== "number" || !Number.isSafeInteger(cacheLimit) || cacheLimit < 1) {
-			throw new Error("surface_export.max_export_cache_size must be a positive safe integer");
 		}
 	}
 }

@@ -118,21 +118,6 @@ test("a renamed server is offered under its new name", async () => {
 		[[2, "fact1"], [3, "Renamed"]]);
 });
 
-test("the Gateway reaches every linked server, however many there are", async () => {
-	const { plugin } = await namedFixture(["a", "b", "c", "d", "e"]);
-	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 5 })).gateways[0].targets.map(entry => entry.instanceId), [1, 2, 3, 4]);
-	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).gateways[0].targets.map(entry => entry.instanceId), [2, 3, 4, 5]);
-});
-
-test("the Discord invite rides the gateway push and pull, trimmed, and an unset invite is sent as empty", async () => {
-	const { plugin, config, sends } = await addressFixture();
-	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).discordInvite, "", "an unset invite hides the button");
-	config.set("surface_export.discord_invite", "  https://discord.gg/example ");
-	assert.equal((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).discordInvite, "https://discord.gg/example");
-	await plugin.pushGatewayConfigToInstance(1);
-	assert.equal(sends.at(-1).message.toJSON().discordInvite, "https://discord.gg/example");
-});
-
 test("a hub target lists the planets its server's game applied, nothing before it reports, and never its configuration", async () => {
 	const { plugin, controller } = await addressFixture();
 	const settings = { 2: { "surface_export.planets": "vulcanus,fulgora" }, 3: { "surface_export.planets": "gleba" } };

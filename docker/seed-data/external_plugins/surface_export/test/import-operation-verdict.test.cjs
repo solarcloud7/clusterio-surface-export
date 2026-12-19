@@ -11,14 +11,12 @@ const { createOperationRecord } = require(path.join(distNode, "lib", "operation-
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const messages = require(path.join(distNode, "messages.js"));
 
-test("invalid export cache limits are rejected before instance configuration reaches Lua", () => {
+test("an instance with script commands turned off is refused; the removed export cache limit is not read", () => {
 	const plugin = Object.create(InstancePlugin.prototype);
+	plugin.cfg = () => { throw new Error("no plugin setting is read to validate an instance"); };
+	plugin.instance = { config: { get: () => false } };
+	assert.throws(() => plugin.validateInstanceConfiguration(), /enable_script_commands/);
 	plugin.instance = { config: { get: () => true } };
-	for (const limit of [0, -1, 10.5, NaN, Infinity, "10", Number.MAX_SAFE_INTEGER + 1]) {
-		plugin.cfg = () => limit;
-		assert.throws(() => plugin.validateInstanceConfiguration(), /positive safe integer/);
-	}
-	plugin.cfg = () => 10;
 	assert.doesNotThrow(() => plugin.validateInstanceConfiguration());
 });
 

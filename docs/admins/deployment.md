@@ -224,8 +224,8 @@ the rollback on a copy first.
 
 ## Discord bridge
 
-The Discord invite printed to joining players is the controller setting
-`surface_export.discord_invite` (see [configuration](configuration.md)). Relaying
+Surface Export has no Discord settings: it neither relays chat nor prints an invite
+to joining players. Relaying
 chat to Discord used the separate `@hornwitser/discord_bridge` Clusterio plugin,
 which is not part of this repository. Its last release, 0.2.5, is not a Clusterio
 2.0 plugin: a 2.0 controller throws at startup while it is registered, and a 2.0
