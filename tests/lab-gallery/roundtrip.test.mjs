@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 import { recordChecks } from "../../tools/shared/verification-run.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
-import { faultEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
+import { faultEvidence, galleryEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
+import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
 import { galleryRoster } from "./roster.mjs";
@@ -181,4 +182,45 @@ test("the handoff rechecks both controls and never inherits an older fault pass 
 	const short = mkdtempSync(join(root, "verify-"));
 	await recordChecks(short, ["lint"], { lint() {} }, source, () => source);
 	assert.equal(check().verification, "unknown");
+});
+
+test("the dashboard distinguishes measured ownership and refusal from edits to copies of the readings", async t => {
+	const artifacts = mkdtempSync(join(tmpdir(), "transfer-dashboard-"));
+	t.after(() => rmSync(artifacts, { recursive: true, force: true }));
+	const dir = mkdtempSync(join(artifacts, "verify-"));
+	const file = join(dir, "properties.json"), broken = join(dir, "negative", "properties.json");
+	const current = { head: "revision", sourceSha256: "checkout" };
+	const pin = loadIndex().application_version;
+	const read = () => galleryEvidence(pin, { artifacts, current });
+	await recordChecks(dir, ["gallery", "negative"], {
+		gallery() { control(file); },
+		negative() { mkdirSync(join(dir, "negative")); fault(broken); },
+	}, current, () => current);
+	const saved = read();
+	const { round, fault: rejected, swap, missing } = transferEvidence(saved, pin);
+	assert.deepEqual(round.points.map(p => [p.stage, p.host, p.platform, p.pickup]), [
+		["source", 1, 3, false], ["transfer", 2, 4, false], ["refusal", 2, 4, false], ["return", 1, 4, false],
+	]);
+	assert.equal(round.matching.length, 9);
+	assert.deepEqual(rejected.points.map(p => [p.stage, p.host, p.pickup]), [
+		["source", 1, false], ["rejected", 2, true], ["refusal", 1, false],
+	]);
+	assert.equal(rejected.points[1].rounds, undefined);
+	assert.equal(swap.verification, "failed");
+	assert.deepEqual(swap.points.map(p => p.rounds), [[7, 3], [3, 7]]);
+	assert.deepEqual(swap.matching, [1, 2, 5, 6, 7, 8, 9]);
+	assert.equal(missing.verification, "unknown");
+	assert.equal(missing.points[1].pickup, null);
+	assert.deepEqual(saved, read(), "the examples must leave both the original data and the saved verdicts alone");
+	assert.equal(read().control.verification, "passed");
+	assert.equal(read().fault.verification, "passed");
+	assert.equal(galleryEvidence(pin, { artifacts, current: { sourceSha256: "changed" } }).control.data, undefined);
+	writeFileSync(broken, "{}");
+	assert.equal(read().fault.verification, "unknown");
+	assert.equal(read().control.verification, "passed");
+	writeFileSync(file, "{}");
+	const changed = read();
+	assert.equal(changed.properties[0].verification, "unknown");
+	assert.equal(transferEvidence(changed, pin).round.points, undefined);
+	assert.equal(transferEvidence(changed, pin).swap, undefined);
 });
