@@ -1,4 +1,5 @@
 import { docker, instancePath, lua } from "../../../tests/lab-gallery/batch-lifecycle.mjs";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 
@@ -17,7 +18,7 @@ function dig(object, path) {
 	const keys = path.split(".");
 	let cursor = object;
 	for (let i = 0; i < keys.length; i++) {
-		if (cursor === null || typeof cursor !== "object" || !Object.hasOwn(cursor, keys[i])) {
+		if (cursor === null || typeof cursor !== "object" || !Object.prototype.propertyIsEnumerable.call(cursor, keys[i])) {
 			const availableKeys = (cursor && typeof cursor === "object") ? Object.keys(cursor) : [];
 			const leaf = keys.at(-1);
 			const hints = [];
@@ -144,10 +145,8 @@ export async function exportInspect({ platform, host = 1, force = "player", keep
 	timeoutMs = 120_000 }) {
 	if (!platform) throw new Error("exportInspect needs { platform }");
 	const index = resolvePlatformIndex(host, platform, force);
-	const filename = `testkit_inspect_${String(platform).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+	const filename = `testkit_inspect_${randomUUID()}`;
 	const artifact = instancePath(host, `script-output/${filename}`);
-
-	docker(["exec", `surface-export-host-${host}`, "rm", "-f", artifact]);
 
 	const exported = lua(host, `return {success=remote.call('surface_export','export_platform_to_file',` +
 		`${index},${JSON.stringify(force)},'${filename}')}`);
@@ -162,7 +161,9 @@ export async function exportInspect({ platform, host = 1, force = "player", keep
 	if (!keepArtifact) {
 		docker(["exec", `surface-export-host-${host}`, "rm", "-f", artifact]);
 	}
-	return new PayloadInspector(decodePayload(raw), { bytes: raw.length, artifact: keepArtifact ? artifact : null });
+	const payload = decodePayload(raw);
+	if (payload?.platform_name !== platform) throw new Error(`Cannot confirm the exported platform is ${platform}`);
+	return new PayloadInspector(payload, { bytes: raw.length, artifact: keepArtifact ? artifact : null });
 }
 
 export function inspectPayloadFile(path) {

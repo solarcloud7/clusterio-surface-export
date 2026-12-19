@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { inspectPayloadObject, resolvePlatformIndex } from "../../tools/tests/testkit/export-inspect.mjs";
+import { referentialIntegrityAnchors } from "../../tools/tests/testkit/referential-integrity.mjs";
 
 const PAYLOAD = {
 	platform_name: "fixture", schema_version: "2.0.0", factorio_version: "2.1.11",
@@ -75,6 +76,27 @@ test("an unreadable entity or position cannot establish an absent field or an em
 	assert.equal(reader.field({ entity: "twin", x: 0, y: 0 }, "enabled").inPayload, null);
 	assert.equal(inspector.field({ entity: "heat-pipe", x: NaN, y: 0 }, "missing").inPayload, null);
 	assert.equal(inspector.field({ entity: "heat-pipe", x: 43, y: -13 }, "constructor").inPayload, false);
+	const query = { entity: "infinity-pipe", x: 40.5, y: 46.5 };
+	assert.equal(inspector.field(query, "specific_data.fluidboxes.length").inPayload, false);
+	assert.equal(inspector.field(query, "specific_data.fluidboxes.0.name").value, "fusion-plasma");
+});
+
+test("a platform can pass only when its own anchors were actually checked", t => {
+	const root = mkdtempSync(join(tmpdir(), "anchors-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const dir = join(root, "tests", "lab-gallery");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "manifest.json"), JSON.stringify({ fixtures: [
+		{ id: "hot", platformName: "fixture", anchors: [{ entity: "heat-pipe", x: 43, y: -13 }] },
+		{ id: "empty", platformName: "anchorless", anchors: [] },
+	] }));
+	const check = (platformName, observed) => referentialIntegrityAnchors(
+		inspectPayloadObject({ ...PAYLOAD, platform_name: observed }), { root, platformName });
+	assert.deepEqual(check("fixture", "fixture"), { ok: true, checkedAnchors: 1, findings: [] });
+	for (const result of [check("fixture", "wrong"), check("fixture", undefined), check("anchorless", "anchorless")]) {
+		assert.equal(result.ok, false);
+		assert.equal(result.checkedAnchors, 0);
+	}
 });
 
 test("a failed platform read is distinguishable from no match and a name collision", () => {
@@ -103,6 +125,10 @@ test("inspect distinguishes unknown anchors, absent paths, name hints and observ
 		assert.match(stdout, expected);
 		assert.match(stdout, /Restoration is untested/);
 	}
+	const cliStatus = args => spawnSync(process.execPath, [cli, "inspect", "--from-file", file, ...args]).status;
+	assert.equal(cliStatus(["--field=beacon@40.5,26.5:missing"]), 1);
+	assert.equal(cliStatus(["--field=beacon@40.5,26.5:name", "--field=beacon@40.5,26.5:missing"]), 2);
+	for (const args of [["platform"], ["--typo"], ["--from-file", file]]) assert.equal(cliStatus(args), 2);
 });
 
 test("a present field never reports as survivable", () => {

@@ -103,10 +103,17 @@ export function referentialIntegrityStatic({ root = rootPath() } = {}) {
 
 export function referentialIntegrityAnchors(inspector, { root = rootPath(), platformName } = {}) {
 	const manifest = JSON.parse(readFileSync(join(root, "tests", "lab-gallery", "manifest.json"), "utf8"));
+	const observed = inspector.summary().platform;
+	const target = platformName ?? observed;
+	if (!target || observed !== target) {
+		return { ok: false, checkedAnchors: 0, findings: [
+			{ check: "platform", subject: target ?? "unknown", detail: "Cannot confirm the payload belongs to this platform" },
+		] };
+	}
 	const findings = [];
 	let checkedAnchors = 0;
 	for (const fixture of manifest.fixtures) {
-		if (platformName && fixture.platformName !== platformName) continue;
+		if (fixture.platformName !== target) continue;
 		for (const anchor of fixture.anchors || []) {
 			checkedAnchors++;
 			const hit = inspector.resolveAnchor(anchor);
@@ -119,6 +126,7 @@ export function referentialIntegrityAnchors(inspector, { root = rootPath(), plat
 			}
 		}
 	}
+	if (!checkedAnchors) findings.push({ check: "anchor", subject: target, detail: "No anchors to check on this platform" });
 	return { ok: findings.length === 0, findings, checkedAnchors };
 }
 

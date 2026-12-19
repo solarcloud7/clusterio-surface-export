@@ -3,6 +3,7 @@
 // produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; live inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
 // does not: prove that a field present in an export payload survives restoration, show skipped anchor checks as passed (check without --live still exits 0 with them skipped), or choose between several matching debug dumps without --newest
 import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { testkit } from "./index.mjs";
 import { probeProperty } from "./live-probe.mjs";
 import { explainBlackBoxFile, formatExplanation } from "./blackbox-explain.mjs";
@@ -39,17 +40,18 @@ async function cmdCheck() {
 }
 
 async function cmdInspect() {
-	const fromFile = valueOf("--from-file");
-	const platform = rest[0];
-	if (flag("--from-file") ? !fromFile || fromFile.startsWith("--") || platform !== "--from-file"
-		: !platform || platform.startsWith("--")) {
+	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+		"from-file": { type: "string", multiple: true }, field: { type: "string", multiple: true },
+	} });
+	const files = values["from-file"] ?? [], fields = values.field ?? [];
+	if (files.length + positionals.length !== 1 || !(files[0] ?? positionals[0]) || fields.length > 1) {
 		fail("usage: inspect <platform> | --from-file <export.json> [--field name@x,y:dotted.path]");
 	}
-	const query = valueOf("--field")?.match(/^([^@]+)@(-?[\d.]+),(-?[\d.]+):([^\s.]+(?:\.[^\s.]+)*)$/);
-	if (flag("--field") && (!query || !Number.isFinite(Number(query[2])) || !Number.isFinite(Number(query[3])))) {
+	const query = fields[0]?.match(/^([^@]+)@(-?[\d.]+),(-?[\d.]+):([^\s.]+(?:\.[^\s.]+)*)$/);
+	if (fields.length && (!query || !Number.isFinite(Number(query[2])) || !Number.isFinite(Number(query[3])))) {
 		fail("--field must look like storage-tank@10.5,14.5:specific_data.fluidboxes");
 	}
-	const inspector = fromFile ? testkit.inspectPayloadFile(fromFile) : await testkit.exportInspect({ platform });
+	const inspector = files.length ? testkit.inspectPayloadFile(files[0]) : await testkit.exportInspect({ platform: positionals[0] });
 	console.log(JSON.stringify(inspector.summary(), null, 2));
 	if (!query) {
 		console.log("\nRecord types");
