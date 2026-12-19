@@ -22,9 +22,9 @@ function assessGallery(dir, check) {
 	}
 }
 
-export async function recordChecks(dir, plan, tasks, source, identify = () => sourceIdentity(REPO_ROOT)) {
+export async function recordChecks(dir, plan, tasks, source, identify = () => sourceIdentity(REPO_ROOT), full = false) {
 	const run = {
-		started: new Date().toISOString(), directory: basename(dir), source,
+		started: new Date().toISOString(), directory: basename(dir), source, full,
 		status: "incomplete", checks: plan.map(name => ({ name, status: "pending" })),
 	};
 	for (const check of run.checks) {

@@ -34,9 +34,12 @@ checks skip live anchors. The command stops at the first failing group.
 Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
 the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
-Use `-- --offline` to skip the running cluster and repeat `--issue "follow-up"`
-for open work. Keep credentials out of notes. The report is local and labels
-changed sources, partial runs and unavailable deployment evidence.
+Local verification refreshes this offline after success or failure. Use
+`npm run handoff -- --offline` to refresh it manually without a cluster probe.
+Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.
+These redacted local notes survive refreshes until replaced or cleared with
+`--clear`. Keep credentials out of notes. A focused run remains distinct from
+the last full run. Check the checkout match before relying on earlier results.
 
 | Directory or runner | Scope |
 |---|---|

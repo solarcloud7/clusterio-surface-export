@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { recordChecks, latestRun } from "../../tools/shared/verification-run.mjs";
-import { handoff } from "../../tools/tests/handoff.mjs";
+import { withHandoff } from "../../tools/tests/verify.mjs";
+import { handoff, savedNotes } from "../../tools/tests/handoff.mjs";
 
 const source = { head: "abc123", sourceSha256: "one", dirty: true };
 const offline = { offline: true, checks: [] };
@@ -59,4 +60,36 @@ test("a handoff without a run includes observed builds and recovery guidance wit
 	assert.match(report, /No verification run/);
 	assert.match(report, /Dev One unstamped/);
 	assert.match(report, /recovery\.md/);
+});
+
+test("a short run leaves the last full result dated and separate from current findings", t => {
+	const { root } = workspace(t);
+	savedNotes(root, { issue: ["retry token=private"], objective: "Check rollback" });
+	const notes = savedNotes(root, {});
+	assert.doesNotMatch(JSON.stringify(notes), /private/);
+	const full = { full: true, started: "earlier", status: "passed", directory: "verify-full", source };
+	const focused = { directory: "verify-part", started: "now", status: "incomplete", source, checks: [{ name: "lint", status: "running" }] };
+	const current = { ...source, sourceSha256: "different" };
+	const render = () => handoff(current, focused, offline, notes.issues, {
+		full, objective: notes.objective, generated: "fixed", review: { changed: [], base: "base" },
+		report: { pin: "fixture", byClass: [{ universal: [
+			{ disposition: "track", verification: "unknown" }, { disposition: "ignore", verification: "unknown" },
+		], subclassSections: [] }] },
+	});
+	assert.equal(render(), render());
+	assert.match(render(), /lint — running/);
+	assert.match(render(), /verify-full.*earlier.*passed.*stale/);
+	assert.match(render(), /1 wanted.*1 unknown/);
+	assert.match(render(), /Check rollback/);
+	assert.doesNotMatch(render(), /private/);
+	assert.deepEqual(savedNotes(root, { clear: true }), {});
+});
+
+test("refresh after either outcome and retain the primary failure if the report also fails", async () => {
+	const calls = [];
+	const verify = () => { calls.push("verify"); throw new Error("transfer rejected"); };
+	const refresh = () => { calls.push("refresh"); throw new Error("disk full"); };
+	await assert.rejects(withHandoff(verify, refresh), /transfer rejected/);
+	await assert.rejects(withHandoff(() => calls.push("passed"), refresh), /disk full/);
+	assert.deepEqual(calls, ["verify", "refresh", "passed", "refresh"]);
 });

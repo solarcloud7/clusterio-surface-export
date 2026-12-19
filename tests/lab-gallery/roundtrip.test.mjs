@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 import { recordChecks } from "../../tools/shared/verification-run.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
+import { faultEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
 
@@ -49,10 +50,7 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 	assert.deepEqual(run.hosts, [1, 2, 2, 1]);
 });
 
-test("Gallery requires the complete physical round trip even when the runner returns success", async t => {
-	const root = mkdtempSync(join(tmpdir(), "gallery-record-"));
-	t.after(() => rmSync(root, { recursive: true, force: true }));
-	const file = join(root, "sample.json");
+function control(file) {
 	const world = measuredSource(file);
 	const gone = { success: true, original: false, platform: -1, live: -1, held: false };
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
@@ -62,6 +60,24 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	world.check("return", { transfer: "c", index: 4, source: 2, destination: 1, from: gone, to: live });
 	world.complete();
 	assert.deepEqual(world.hosts, [1, 2, 2, 1]);
+}
+
+function fault(file) {
+	const world = measuredSource(file, true);
+	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
+		from: { success: true, platform: 3, original: true, locked: false },
+		to: { success: true, platform: -1, live: -1, held: false } };
+	world.check("refusal", ownership, {
+		count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
+	});
+	world.complete();
+}
+
+test("Gallery requires the complete physical round trip even when the runner returns success", async t => {
+	const root = mkdtempSync(join(tmpdir(), "gallery-record-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const file = join(root, "sample.json");
+	control(file);
 	const source = { head: "revision", sourceSha256: "checkout" };
 	const run = async (alter, pattern, verdict) => {
 		const dir = mkdtempSync(join(root, "verify-"));
@@ -97,14 +113,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	const dir = mkdtempSync(join(tmpdir(), "gallery-negative-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const file = join(dir, "properties.json");
-	const world = measuredSource(file, true);
-	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
-		from: { success: true, platform: 3, original: true, locked: false },
-		to: { success: true, platform: -1, live: -1, held: false } };
-	world.check("refusal", ownership, {
-		count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
-	});
-	world.complete();
+	fault(file);
 	const data = JSON.parse(readFileSync(file));
 	const pin = loadIndex().application_version;
 	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
@@ -116,4 +125,31 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		corrupt(bad);
 		assert.notEqual(galleryVerdict(bad, pin, true).verification, "passed");
 	}
+});
+
+test("the handoff rechecks both controls and never inherits an older fault pass after a failure", async t => {
+	const root = mkdtempSync(join(tmpdir(), "fault-proof-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const dir = mkdtempSync(join(root, "verify-"));
+	const source = { head: "revision", sourceSha256: "checkout" };
+	const check = () => faultEvidence(root, source, loadIndex().application_version);
+	const file = join(dir, "negative", "properties.json");
+	await recordChecks(dir, ["gallery", "negative"], {
+		gallery: () => control(join(dir, "properties.json")),
+		negative() { mkdirSync(join(dir, "negative")); fault(file); },
+	}, source, () => source);
+	assert.equal(check().verification, "passed");
+	const saved = readFileSync(file);
+	writeFileSync(file, "{}");
+	assert.equal(check().verification, "unknown");
+	rmSync(file);
+	assert.equal(check().verification, "unknown");
+	writeFileSync(file, saved);
+	const next = mkdtempSync(join(root, "verify-"));
+	await assert.rejects(recordChecks(next, ["gallery", "negative"], {
+		gallery: () => control(join(next, "properties.json")), negative() { throw new Error("bad restoration"); },
+	}, source, () => source), /bad restoration/);
+	const short = mkdtempSync(join(root, "verify-"));
+	await recordChecks(short, ["lint"], { lint() {} }, source, () => source);
+	assert.equal(check().verification, "unknown");
 });
