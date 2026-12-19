@@ -29,7 +29,9 @@ export function selectChecks(files, all = false) {
 	const touches = pattern => files.some(file => pattern.test(file));
 	const full = all || touches(/^(\.github\/workflows\/|tools\/tests\/verify\.mjs|package(-lock)?\.json$)/);
 	const pause = full || touches(/^plugins\/cluster_pause\//);
-	const crossRuntime = touches(/^tests\/(tools\/(lineage-seams|lineage-carry|probe-transfer|check-cluster-drift|transaction-log-tools)|lab-gallery\/clone-fixture)\./)
+	// These tools generate Lua or shell commands that the native Node suite may skip.
+	const crossRuntime = touches(/^tests\/tools\/(lineage-seams|lineage-carry|probe-transfer|check-cluster-drift|transaction-log-tools)\./)
+		|| touches(/^tests\/lab-gallery\/|^tools\/surface-export\//)
 		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1|clusterio\/check-cluster-drift\.mjs)$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
