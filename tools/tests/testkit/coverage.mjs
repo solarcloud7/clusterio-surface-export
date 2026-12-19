@@ -4,6 +4,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
+import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TRIAGE_PATH = path.join(here, "coverage-triage.json");
@@ -135,6 +136,8 @@ export function unmarkTriage({ class: className, attribute }) {
 
 export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage() } = {}) {
 	const index = loadIndex();
+	const flags = entityFlags();
+	const floor = JSON.parse(readFileSync(new URL("../../../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json", import.meta.url)));
 	const decisionByKey = new Map(triage.map(e => [`${e.class}.${e.attribute}`, e]));
 	const forceNames = new Set(Object.entries((index.classes || {}).LuaForce || {})
 		.filter(([, d]) => d.kind === "attribute").map(([n]) => n));
@@ -157,17 +160,21 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 		const universal = [];
 		for (const a of [...found.attributes, ...retired]) {
 			const decision = decisionByKey.get(`${className}.${a.name}`);
+			const type = className === "LuaEntity" && flags.get(a.name);
+			const drift = type ? flagDrift(new Map([[a.name, type]]), index, floor) : [];
 			const row = {
 				class: className,
 				attribute: a.name,
 				doc: a.doc,
 				definingClass: a.definingClass,
 				docUrl: a.retired ? null : `https://lua-api.factorio.com/${pin}/classes/${a.definingClass}.html#${a.name}`,
-				api: a.retired ? "review" : "writable",
+				api: a.retired || drift.length ? "review" : "writable",
 				original: decision?.original ?? null,
-				implementation: "unknown",
+				implementation: type ? "mapped" : "unknown",
+				scope: type ? `${type} · specific_data.${a.name}` : null,
 				verification: "unknown",
 				warnings: [
+					...drift,
 					...(a.retired ? ["No matching read/write attribute at this pin. Decision retained for review."] : []),
 					...(forceNames.has(a.name)
 						? ["same name on LuaForce — force/research-scoped; an entity-level write rides on or fights the force value"] : []),
