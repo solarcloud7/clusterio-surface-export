@@ -20,8 +20,10 @@ changes to what the tests actually require, including rationale edits.
 On a PR, the separate **Owner decisions** job flags possible reductions.
 Only the repository owner can accept one by commenting
 `/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
-The check also flags changes to its own workflow and comparator. Configure
-a required status check and protect the workflow on GitHub for enforcement.
+The check flags changes to its own workflow and comparator. It covers the
+starting stacks, removing a board fixture, accepting a destination failure,
+skipping a fixture or paste field, and reducing a detailed audit to totals.
+The required GitHub check on `main` enforces these decisions.
 Local tests can still run. Decisions recovered before the first merge are
 compared with their first committed version on the branch.
 

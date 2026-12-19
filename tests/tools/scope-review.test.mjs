@@ -77,6 +77,27 @@ test("a new chest contract is visible and a removed or changed stack requires th
 	}
 });
 
+test("removing a board fixture or newly allowing a skip, omitted field or failure needs the owner", t => {
+	const { write, commit, review } = fixture(t);
+	const save = fixtures => write("tests/lab-gallery/manifest.json", { fixtures });
+	const chest = { id: "chest", pasteExclude: ["old"], note: "original" };
+	save([chest]);
+	commit();
+	for (const patch of [{ runnerExcluded: "flaky" }, { destinationGap: "lost a stack" },
+		{ pasteExclude: ["old", "battEnergy"] }, { auditAggregateOnly: true }]) {
+		save([{ ...chest, ...patch }]);
+		assert.deepEqual(review().changed.map(c => [c.key, c.owner]), [["chest", true]]);
+	}
+	save([]);
+	assert.equal(review().owner, true);
+	save([{ ...chest, note: "documentation only" }]);
+	assert.deepEqual(review().changed, []);
+	save([{ id: "chest" }]);
+	assert.equal(review().owner, false);
+	save([chest, chest]);
+	assert.ok(review().unavailable);
+});
+
 test("unreadable decisions or missing history never masquerade as an empty comparison", t => {
 	const { root, commit, save, review } = fixture(t);
 	commit();

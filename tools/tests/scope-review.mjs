@@ -51,6 +51,39 @@ function compareRequirements(root, base, changed) {
 	}
 }
 
+// Track the board decisions that can make a missing check or a failure acceptable.
+function compareFixtures(root, base, changed) {
+	const file = "tests/lab-gallery/manifest.json";
+	const tracked = git(root, "ls-tree", "--name-only", base, "--", file);
+	if (!tracked && !existsSync(join(root, file))) return;
+	const fixtures = text => {
+		const rows = new Map();
+		for (const f of JSON.parse(text).fixtures) {
+			if (!f.id || rows.has(f.id)) throw new Error("Missing or duplicate fixture id");
+			const excluded = f.pasteExclude ?? [];
+			if (!Array.isArray(excluded) || !excluded.every(k => typeof k === "string")) throw new Error("Invalid paste exclusions");
+			const rules = { pasteExclude: [...new Set(excluded)].sort() };
+			for (const key of ["runnerExcluded", "destinationGap", "auditAggregateOnly"]) {
+				const value = f[key];
+				if (value === undefined || value === false) continue;
+				if (value !== true && !(typeof value === "string" && value.trim())) throw new Error("Invalid fixture waiver");
+				rules[key] = value;
+			}
+			rows.set(f.id, rules);
+		}
+		return rows;
+	};
+	const before = tracked ? fixtures(git(root, "show", base + ":" + file)) : new Map();
+	const after = fixtures(readFileSync(join(root, file), "utf8"));
+	for (const key of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+		const prior = before.get(key), next = after.get(key);
+		if (isDeepStrictEqual(prior, next)) continue;
+		const owner = !next || next.pasteExclude.some(field => !prior?.pasteExclude.includes(field)) ||
+			["runnerExcluded", "destinationGap", "auditAggregateOnly"].some(rule => next[rule] && !prior?.[rule]);
+		changed.push({ key, kind: "fixture", before: prior ?? null, after: next ?? null, owner });
+	}
+}
+
 export function scopeReview(root, ref) {
 	try {
 		const base = comparisonBase(root, ref);
@@ -74,6 +107,7 @@ export function scopeReview(root, ref) {
 				...(restored ? { recoveredAt: first } : {}) });
 		}
 		compareRequirements(root, base, changed);
+		compareFixtures(root, base, changed);
 		const paths = [...new Set([git(root, "diff", "--name-only", "--no-renames", "-z", base),
 			git(root, "ls-files", "--others", "--exclude-standard", "-z")].flatMap(s => s.split("\0")))].sort();
 		const api = paths.filter(p => /factorio-api(-floor)?-index\.json$/.test(p));
