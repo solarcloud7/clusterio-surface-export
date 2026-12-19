@@ -98,6 +98,31 @@ test("removing a board fixture or newly allowing a skip, omitted field or failur
 	assert.ok(review().unavailable);
 });
 
+test("the board cannot silently redirect a reading, remove an assertion or stop performing the action", t => {
+	const { write, commit, review } = fixture(t);
+	const save = f => write("tests/lab-gallery/manifest.json", { fixtures: [f] });
+	const anchor = { entity: "burner-inserter", x: 15, y: 1 };
+	const fuel = { check: "physical_read", read: "property", path: "burner.currently_burning.name.name", op: "eq", expected: "solid-fuel" };
+	const count = { check: "physical_read", read: "item_count", item: "coal", op: "between", expected: [0, 10] };
+	const fixtureData = { id: "burner", padKind: "pad", platformName: "state", anchors: [anchor],
+		fingerprint: { active: false, coal: 10 }, lifecycle: { act: "copy-paste", verify: [fuel, count] } };
+	save(fixtureData);
+	commit();
+	for (const patch of [
+		{ platformName: "different" }, { anchors: [{ ...anchor, x: 5 }, anchor] },
+		{ fingerprint: { coal: 10 } }, { fingerprint: { active: true, coal: 10 } },
+		{ lifecycle: { verify: [count] } }, { lifecycle: { verify: [{ ...fuel, expected: "coal" }, count] } },
+		{ lifecycle: { ...fixtureData.lifecycle, act: [] } }, { lifecycle: { ...fixtureData.lifecycle, expect: "gate-failure" } },
+		{ lifecycle: { verify: [fuel, count, { check: "fingerprint", enabled: false }] } },
+	]) {
+		save({ ...fixtureData, ...patch });
+		assert.equal(review().owner, true, JSON.stringify(patch));
+	}
+	save({ ...fixtureData, fingerprint: { ...fixtureData.fingerprint, remaining: 2000000 },
+		lifecycle: { verify: [count, fuel, { ...count, item: "wood" }] } });
+	assert.equal(review().owner, false);
+});
+
 test("unreadable decisions or missing history never masquerade as an empty comparison", t => {
 	const { root, commit, save, review } = fixture(t);
 	commit();
