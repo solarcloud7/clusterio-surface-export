@@ -36,6 +36,7 @@ function makeHarness() {
 		platformTree: { resolveInstanceName: (id) => `instance-${id}` },
 		activeTransfers,
 		recordTransferStarted: async () => {},
+		retireQueueAuditRow: async () => {},
 		txLogger: {
 			...require("./timing-harness.cjs").makeTimingHarness(),
 			logTransactionEvent: (_id, type, _message, _data, atMs) => { events.push({ type, atMs: atMs ?? null }); },

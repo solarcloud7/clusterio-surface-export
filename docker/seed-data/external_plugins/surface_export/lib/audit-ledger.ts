@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import { enqueueWrite } from "./persist-queue.js";
+import { parseCanonicalTransferId } from "../shared/utils.js";
 import type { AuditRow, AuditRowKind } from "../shared/dto.js";
 
 export type { AuditRow, AuditRowKind } from "../shared/dto.js";
@@ -203,9 +204,25 @@ async function readLedgerFile(ledgerPath: string): Promise<LedgerLoadResult> {
 	return result;
 }
 
+// A queue marker is the request:<uuid> record a queued transfer carries until its source job
+// gives it a canonical ID. Only such a marker can be retired, and only in favour of a canonical ID.
+export function isQueueRetirement(queueId: unknown, canonicalId: unknown): boolean {
+	return typeof queueId === "string" && queueId.startsWith("request:")
+		&& typeof canonicalId === "string" && Boolean(parseCanonicalTransferId(canonicalId));
+}
+
+export function retiredQueueMarkers(rows: AuditRow[]): Set<string> {
+	return new Set(rows.filter(row => isQueueRetirement(row.transferId, row.supersededBy)).map(row => row.transferId));
+}
+
 export function foldAuditRows(rows: AuditRow[]): Map<string, AuditRow> {
 	const folded = new Map<string, AuditRow>();
+	const retired = retiredQueueMarkers(rows);
 	for (const row of rows) {
+		// The marker's work continued under the canonical ID, which has its own rows.
+		if (retired.has(row.transferId)) {
+			continue;
+		}
 		const existing = folded.get(row.transferId);
 		if (!existing) {
 			folded.set(row.transferId, row);
@@ -221,8 +238,9 @@ export function foldAuditRows(rows: AuditRow[]): Map<string, AuditRow> {
 
 export function countRevisions(rows: AuditRow[]): Map<string, number> {
 	const counts = new Map<string, number>();
+	const retired = retiredQueueMarkers(rows);
 	for (const row of rows) {
-		if (row.rowKind !== "terminal") {
+		if (row.rowKind !== "terminal" || retired.has(row.transferId)) {
 			continue;
 		}
 		counts.set(row.transferId, (counts.get(row.transferId) ?? 0) + 1);

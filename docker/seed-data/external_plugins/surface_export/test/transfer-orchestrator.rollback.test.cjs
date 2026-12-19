@@ -50,6 +50,7 @@ function makeHarness(importSendResult, sourceSendResult = () => ({ success: true
 		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: (id) => `instance-${id}` },
 		activeTransfers,
 		recordTransferStarted: async () => { calls.startRows = (calls.startRows || 0) + 1; },
+		retireQueueAuditRow: async (queueId, canonicalId) => { calls.retired = [...(calls.retired || []), [queueId, canonicalId]]; },
 		txLogger: {
 			...require("./timing-harness.cjs").makeTimingHarness(),
 			logTransactionEvent: (_id, type) => { calls.events.push(type); },
@@ -812,10 +813,13 @@ test("definite import rejection keeps source cleanup observable through restart"
 		const operation = onlyTransfer(h.activeTransfers);
 		assert.equal(entry.operation, operation); assert.equal(operation.transferId, "1:rejected");
 		assert.equal(operation.status, "preparing"); assert.equal(operation.timingPendingRecovery, true);
+		assert.equal(h.calls.importSends, 1, "the import was dispatched and refused; nothing earlier stopped the transfer");
+		assert.deepEqual(h.calls.retired, [[id, "1:rejected"]]);
 		h.orch.stop();
 		const restored = makeHarness(() => {throw Error("must not replay");}); t.after(() => restored.orch.stop());
 		restored.plugin.persistedTransactionLogs = [];
 		await restored.orch.requestQueue.init(file);
+		assert.deepEqual(restored.calls.retired, [[id, "1:rejected"]], "the journaled handoff is completed at startup");
 		const pending = onlyTransfer(restored.activeTransfers);
 		assert.equal(pending.timingPendingRecovery, true);
 		restored.orch.observationDue.set(pending.transferId, 0);

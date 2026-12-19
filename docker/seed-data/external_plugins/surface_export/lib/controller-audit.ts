@@ -1,5 +1,5 @@
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
-import { appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, loadAuditLedger } from "./audit-ledger.js";
+import { appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, isQueueRetirement, loadAuditLedger } from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
 import { getErrorMessage } from "../helpers.js";
 import type { IControllerPlugin } from "../messages.js";
@@ -35,6 +35,34 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 			+ "and the controller restarts. New transfers are still recorded. NOTE: the most likely "
 			+ "cause is not a read at all — migrateAuditLedger WRITES inside this same block, and "
 			+ "loadAuditLedger already tolerates a missing file and damaged lines on its own.",
+		);
+	}
+	// Ledgers written before markers were retired at the handoff: the retained canonical record
+	// names its marker. Recorded in the ledger once, so it holds after that record ages out.
+	for (const entry of state.persistedTransactionLogs) {
+		await retireQueueAuditRow(state, entry.transferInfo?.queuedRequestId, entry.transferId);
+	}
+}
+
+/**
+ * A queued transfer is recorded under a request:<uuid> marker until its source job gives it a
+ * canonical ID. From then on the canonical ID owns every record, and the marker must not be
+ * listed as a second transfer in progress. Never throws: the transfer does not depend on it.
+ */
+export async function retireQueueAuditRow(state: ControllerAuditState, queueId: string | null | undefined, canonicalId: string) {
+	if (!queueId || !isQueueRetirement(queueId, canonicalId)) return;
+	const marker = state.auditIndex.get(queueId);
+	if (!marker) return;
+	state.auditIndex.delete(queueId);
+	state.auditRevisions.delete(queueId);
+	try {
+		await appendAuditRow(state.auditLedgerPath, { ...marker, savedAt: Date.now(), supersededBy: canonicalId });
+	} catch (err: unknown) {
+		state.logger.error(
+			`Audit ledger: failed to record that queued request ${queueId} continued as ${canonicalId} `
+			+ `(${getErrorMessage(err)}). The transfer itself is unaffected. The request is no longer listed, `
+			+ "but a controller restart will list it as in progress again unless that start can write "
+			+ `${state.auditLedgerPath} while the detail record of ${canonicalId} is still retained.`,
 		);
 	}
 }

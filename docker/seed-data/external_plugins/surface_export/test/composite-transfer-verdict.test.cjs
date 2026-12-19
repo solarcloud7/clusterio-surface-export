@@ -140,6 +140,7 @@ function makeTransferHarness() {
 		logger: { error() {}, warn() {}, info() {}, verbose() {} },
 		activeTransfers,
 		recordTransferStarted: async () => { calls.startRows = (calls.startRows || 0) + 1; },
+		retireQueueAuditRow: async (queueId, canonicalId) => { calls.retired = [...(calls.retired || []), [queueId, canonicalId]]; },
 		txLogger: {
 			...require("./timing-harness.cjs").makeTimingHarness(),
 			logTransactionEvent: noop,

@@ -157,6 +157,8 @@ export interface AuditRow {
 	eventCount: number;
 	error: string | null;
 	errorTruncated?: boolean;
+	/** Set only on the last row of a queue marker (request:<uuid>): the canonical transfer it became. */
+	supersededBy?: string;
 }
 
 

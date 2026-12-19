@@ -69,6 +69,11 @@ export class TransferOrchestrator {
 		this.requestQueue = new TransferRequestQueue({
 			run: entry => this.runQueuedRequest(entry),
 			interrupted: async entry => {
+				if (entry.operation.transferId !== entry.id) {
+					// The handoff to the canonical ID was journaled; a crash may have cut off what follows it.
+					this.plugin.persistedTransactionLogs = this.plugin.persistedTransactionLogs.filter(log => log.transferId !== entry.id);
+					await this.plugin.retireQueueAuditRow(entry.id, entry.operation.transferId);
+				}
 				const retained = this.plugin.persistedTransactionLogs.find(log => log.transferId === entry.operation.transferId);
 				if (retained && isAdmissionSettled(retained.transferInfo)) return;
 				if (this.plugin.pendingTransfers?.get(entry.operation.transferId)?.rollbackPending) return;
@@ -512,6 +517,12 @@ export class TransferOrchestrator {
 		}
 		this.plugin.activeTransfers.set(transferId, operation);
 		if (queuedEvents) this.plugin.transactionLogs.set(transferId, queuedEvents);
+		if (queued) {
+			// The marker's records are this transfer's now. The detail store is written at once, so a
+			// restart cannot find the marker's record on disk and restore it as a second operation.
+			await this.txLogger.persistTransactionLog(transferId, false);
+			await this.plugin.retireQueueAuditRow(queued.id, transferId);
+		}
 
 		const transfer = this.plugin.activeTransfers.get(transferId);
 		if (!transfer) {

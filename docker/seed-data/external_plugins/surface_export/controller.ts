@@ -23,7 +23,7 @@ import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
 import { canonicalizeStoredExport, loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
-import { loadControllerAudit, migrateControllerAudit, recordControllerAuditRow } from "./lib/controller-audit.js";
+import { loadControllerAudit, migrateControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
@@ -1246,6 +1246,10 @@ export class ControllerPlugin {
 
 	async recordAuditRow(row: AuditRow) {
 		return recordControllerAuditRow(this, row);
+	}
+
+	async retireQueueAuditRow(queueId: string, canonicalId: string) {
+		return retireQueueAuditRow(this, queueId, canonicalId);
 	}
 
 	async recordTransferStarted(transfer: ActiveTransfer) {

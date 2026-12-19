@@ -1,0 +1,207 @@
+"use strict";
+
+// Invariant: a queue marker (request:<uuid>) that handed off to a canonical transfer is
+// never listed as its own operation in progress: not after the handoff, not after a
+// controller restart, and not once the detail store has forgotten the canonical record.
+// A queue marker with no canonical record naming it stays listed, and so does every
+// canonical transfer. Each test asserts what the dashboard is given, nothing below it.
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+
+const distNode = path.join(__dirname, "..", "dist", "node");
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+const audit = require(path.join(distNode, "lib", "controller-audit.js"));
+const { buildAuditRow } = require(path.join(distNode, "lib", "audit-ledger.js"));
+const messages = require(path.join(distNode, "messages.js"));
+const { LineageRegistry, withLineage, presenceOf } = require("./lineage-harness.cjs");
+
+const noop = () => {};
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+async function tempDir(t) {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-queue-marker-"));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	return dir;
+}
+
+function auditState(dir, details = []) {
+	return { auditLedgerPath: path.join(dir, "audit.jsonl"), logger: { info: noop, warn: noop, error: noop, verbose: noop },
+		auditIndex: new Map(), auditRevisions: new Map(), persistedTransactionLogs: details };
+}
+
+// What the dashboard is given by a controller that started over this ledger and these detail records.
+async function listedAfterStart(dir, details = []) {
+	const state = auditState(dir, details);
+	await audit.loadControllerAudit(state);
+	const plugin = { ...state, activeTransfers: new Map(), transactionLogs: new Map(),
+		platformStorage: new Map(), platformTree: { resolveInstanceName: id => `instance-${id}` },
+		controller: { config: { get: () => undefined } } };
+	return new TransactionLogger(plugin).getTransferSummaries(500).map(summary => [summary.transferId, summary.status]);
+}
+
+const ids = plugin => plugin.txLogger.getTransferSummaries(500).map(summary => summary.transferId);
+const writeLedger = (dir, rows) => fs.writeFile(path.join(dir, "audit.jsonl"), rows.map(line => `${JSON.stringify(line)}\n`).join(""));
+
+function row(transferId, rowKind, status, extra = {}) {
+	return buildAuditRow({ transferId, rowKind, savedAt: extra.savedAt ?? 100, eventCount: 1, lastEventAt: 100,
+		info: { status, platformName: "hauler", sourceInstanceId: 1, targetInstanceId: 2, startedAt: 50, ...extra } });
+}
+
+function makeHarness(dir) {
+	const stored = new Map();
+	const plugin = {
+		...auditState(dir),
+		gatewayConfig: { transferRefusal: () => null },
+		persistPendingTransfer: noop, persistPendingTransfers: async () => {}, removePendingTransfer: noop,
+		pendingTransfers: new Map(),
+		isInstanceOnline: () => true, autoPauseRefusal: async () => null,
+		persistStorage: async () => {},
+		lineageRegistry: new LineageRegistry(), lineagePresence: presenceOf(),
+		platformStorage: stored,
+		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`,
+			resolveInstanceName: id => `instance-${id}`, resolveTargetInstance: id => ({ id }) },
+		activeTransfers: new Map(), transactionLogs: new Map(),
+		transactionLogPath: path.join(dir, "logs.json"), transactionLogLoadError: null,
+		subscriptions: { emitTransferUpdate: noop, emitLogUpdate: noop, queueTreeBroadcast: noop },
+		controller: {
+			instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])),
+			config: { get: () => undefined },
+			sendTo: async (_dst, msg) => {
+				if (msg.constructor.name === "ExportPlatformRequest") {
+					stored.set("1:job-7", { exportId: "1:job-7", sourceExportId: "job-7", instanceId: 1, platformName: "hauler",
+						platformIndex: 5, size: 10, exportMetrics: null, exportData: withLineage({ platform: { force: "player" } }) });
+					return { success: true, exportId: "job-7" };
+				}
+				if (msg.constructor.name === "ImportPlatformRequest") return { success: true, jobId: "import-1", epoch: "runtime" };
+				return { success: true };
+			},
+		},
+	};
+	plugin.txLogger = new TransactionLogger(plugin);
+	plugin.recordAuditRow = auditRow => audit.recordControllerAuditRow(plugin, auditRow);
+	plugin.recordTransferStarted = transfer => plugin.recordAuditRow(buildAuditRow({ transferId: transfer.transferId, rowKind: "start",
+		savedAt: Date.now(), eventCount: 0, lastEventAt: null, info: plugin.txLogger.buildTransferInfo(transfer) }));
+	plugin.retireQueueAuditRow = (queueId, canonicalId) => audit.retireQueueAuditRow(plugin, queueId, canonicalId);
+	const orch = new TransferOrchestrator(plugin, messages);
+	return { plugin, orch };
+}
+
+async function runQueuedTransfer(t, dir) {
+	const h = makeHarness(dir);
+	t.after(() => {
+		h.orch.stop();
+		for (const transfer of h.plugin.activeTransfers.values()) clearTimeout(transfer.validationTimeout);
+	});
+	await h.orch.requestQueue.init(path.join(dir, "queue.json"));
+	const admitted = await h.orch.handleStartPlatformTransferRequest({ sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 });
+	assert.equal(admitted.success, true);
+	const queueId = admitted.transferId;
+	assert.match(queueId, /^request:/);
+	for (let i = 0; i < 200 && !h.plugin.activeTransfers.has("1:job-7"); i++) {
+		await h.orch.requestQueue.pump(); await flush();
+		await new Promise(resolve => setTimeout(resolve, 10));
+	}
+	for (let i = 0; i < 200 && h.plugin.activeTransfers.get("1:job-7")?.status !== "awaiting_validation"; i++) {
+		await new Promise(resolve => setTimeout(resolve, 10));
+	}
+	assert.equal(h.plugin.activeTransfers.get("1:job-7")?.status, "awaiting_validation");
+	assert.equal(h.plugin.activeTransfers.get("1:job-7").queuedRequestId, queueId);
+	return { ...h, queueId };
+}
+
+// Starts a controller's stores over what is on disk, in the order controller.ts init() does.
+async function restart(t, dir) {
+	const h = makeHarness(dir);
+	t.after(() => {
+		h.orch.stop();
+		for (const transfer of h.plugin.activeTransfers.values()) clearTimeout(transfer.validationTimeout);
+	});
+	await h.plugin.txLogger.loadTransactionLogs();
+	await audit.loadControllerAudit(h.plugin);
+	await h.orch.requestQueue.init(path.join(dir, "queue.json"));
+	assert.equal(h.orch.requestQueue.admissionError, undefined);
+	h.orch.restoreImportObservations();
+	return h;
+}
+
+test("a queued transfer is listed once, under its canonical ID, at the handoff and after a restart", async t => {
+	const dir = await tempDir(t);
+	const { plugin } = await runQueuedTransfer(t, dir);
+	assert.deepEqual(ids(plugin), ["1:job-7"]);
+
+	const restarted = await restart(t, dir);
+	assert.deepEqual([...restarted.plugin.activeTransfers.keys()], ["1:job-7"]);
+	assert.deepEqual(ids(restarted.plugin), ["1:job-7"]);
+
+	// The same, once the detail store no longer holds the transfer.
+	assert.deepEqual((await listedAfterStart(dir)).map(([id]) => id), ["1:job-7"]);
+});
+
+test("a handoff cut off by a crash after it was journaled is completed at startup", async t => {
+	const dir = await tempDir(t);
+	const marker = "request:cut-off", canonical = "1:job-7";
+	// What the disk holds when the controller dies right after the queue journal named the canonical ID:
+	// the marker's ledger row and detail record from the source-job checkpoint, and nothing canonical.
+	await writeLedger(dir, [row(marker, "terminal", "preparing")]);
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId: marker, savedAt: 100, events: [],
+		summary: {}, transferInfo: { transferId: marker, operationType: "transfer", status: "preparing", sourceInstanceId: 1,
+			targetInstanceId: 2, platformIndex: 5, sourceExportId: "job-7", startedAt: 50 } }]));
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({ v: 2, handoffs: [], entries: [{ id: marker,
+		request: { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 },
+		operation: { transferId: canonical, queuedRequestId: marker, operationType: "transfer", status: "transporting",
+			sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 5, platformName: "hauler", forceName: "player",
+			sourceExportId: "job-7", exportId: canonical, startedAt: 50 } }] }));
+
+	const { plugin } = await restart(t, dir);
+	assert.deepEqual([...plugin.activeTransfers.keys()], [canonical]);
+	assert.deepEqual(ids(plugin), [canonical]);
+});
+
+test("a request that failed before any handoff stays listed as failed through a restart", async t => {
+	const dir = await tempDir(t);
+	const marker = "request:failed-early";
+	const info = { transferId: marker, operationType: "transfer", status: "failed", error: "Export failed", sourceInstanceId: 1,
+		targetInstanceId: 2, platformIndex: 5, startedAt: 50, failedAt: 60 };
+	await writeLedger(dir, [row(marker, "terminal", "failed", { failedAt: 60 })]);
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId: marker, savedAt: 100, events: [], summary: {}, transferInfo: info }]));
+	// Still in the journal: the queue had not yet dropped the settled entry when the controller stopped.
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({ v: 2, handoffs: [], entries: [{ id: marker,
+		request: { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 }, operation: info }] }));
+
+	const { plugin } = await restart(t, dir);
+	assert.equal(plugin.activeTransfers.size, 0, "a settled request is not revived");
+	assert.deepEqual(plugin.txLogger.getTransferSummaries(500).map(summary => [summary.transferId, summary.status]), [[marker, "failed"]]);
+});
+
+test("a marker left listed by an earlier version leaves the list for good at the first start that still has the transfer's details", async t => {
+	const dir = await tempDir(t);
+	const marker = "request:e81cbfa1", canonical = "1:148_demo-hauler";
+	await writeLedger(dir, [row(marker, "terminal", "preparing"), row(canonical, "start", "transporting"),
+		row(canonical, "terminal", "completed", { completedAt: 90 })]);
+	const detail = [{ transferId: canonical, savedAt: 100, events: [],
+		transferInfo: { transferId: canonical, status: "completed", queuedRequestId: marker, startedAt: 50 } }];
+
+	assert.deepEqual(await listedAfterStart(dir, detail), [[canonical, "completed"]]);
+	// A later start, after the details have aged out.
+	assert.deepEqual(await listedAfterStart(dir), [[canonical, "completed"]]);
+});
+
+test("only a marker that a canonical record names leaves the list", async t => {
+	const dir = await tempDir(t);
+	const interrupted = "request:interrupted", canonical = "1:job-1";
+	// A ledger row claiming a canonical transfer was superseded removes nothing: the canonical ID
+	// is what refuses a second import of the same export.
+	await writeLedger(dir, [row(interrupted, "terminal", "preparing", { timingPendingRecovery: true }),
+		row(canonical, "terminal", "completed"),
+		{ ...row(canonical, "terminal", "completed"), supersededBy: "1:job-2" }]);
+	// No record names the interrupted request as the one it came from.
+	const detail = [{ transferId: canonical, savedAt: 100, events: [],
+		transferInfo: { transferId: canonical, status: "completed", queuedRequestId: "request:another" } }];
+
+	assert.deepEqual((await listedAfterStart(dir, detail)).sort(), [[canonical, "completed"], [interrupted, "preparing"]]);
+});

@@ -2068,6 +2068,7 @@ export interface IControllerPlugin {
 	auditIndex: Map<string, AuditRow>;
 	auditRevisions: Map<string, number>;
 	recordAuditRow(row: AuditRow): Promise<void>;
+	retireQueueAuditRow(queueId: string, canonicalId: string): Promise<void>;
 	recordTransferStarted(transfer: ActiveTransfer): Promise<void>;
 	transactionLogLoadError: string | null;
 	lastTreeForceName: string;
@@ -2085,7 +2086,8 @@ export interface IControllerPlugin {
 		buildTransferInfo(transfer: ActiveTransfer): Record<string, unknown>;
 		buildDetailedTransferSummary(transferId: string, transfer: ActiveTransfer, lastEventAt: number | null): Record<string, unknown>;
 		getLastEventTimestamp(transferId: string): number | null;
-		persistTransactionLog(transferId: string): Promise<void>;
+		/** `profile` false writes the detail store only: no audit row and no timing span. */
+		persistTransactionLog(transferId: string, profile?: boolean): Promise<void>;
 		archiveRecycledTransferId(transferId: string, startedAt: number | null | undefined): Promise<void>;
 		startPhase(transferId: string, phaseName: string): void;
 		endPhase(transferId: string, phaseName: string): number;
