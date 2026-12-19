@@ -387,6 +387,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			fluid_counts = copy_counts(job.platform_data.verification.fluid_counts),
 			tiles = job.tiles_to_place,
 		}
+		local injected_item_loss
 		do
 			local _cfg2 = storage.surface_export_config
 			if _cfg2 and _cfg2.debug_mode and _cfg2.test_force_item_loss and _cfg2.test_force_item_loss > 0 then
@@ -430,6 +431,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 						end
 					end
 				end
+				injected_item_loss = { name = best and best.name, removed = removed }
 				log(string.format("[TEST HOOK] Forced item loss: removed %d %s (quality=%s) from destination (requested %d)",
 					removed, best and best.name or "?", best and best.quality or "?", n_want))
 			end
@@ -482,6 +484,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			{ strict = true, segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
 		)
 
+		if injected_item_loss then result.injectedItemLoss = injected_item_loss end
 		local _cfg = storage.surface_export_config
 		if _cfg and _cfg.debug_mode and _cfg.test_force_validation_failure then
 			_cfg.test_force_validation_failure = nil

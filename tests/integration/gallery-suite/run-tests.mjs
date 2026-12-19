@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
+import { exerciseItemLoss } from "../../lab-gallery/item-loss.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
@@ -44,13 +45,14 @@ function adjudicateBoard(board, manifest, onlyPlatforms) {
 	const byId = new Map(manifest.fixtures.map(f => [f.id, f]));
 	const seen = new Set();
 	for (const result of board.results || []) {
+		if (seen.has(result.id)) problems.push(`Duplicate result for ${result.id}`);
 		seen.add(result.id);
 		const fixture = byId.get(result.id);
 		if (!fixture) { problems.push(`${result.id}: on the board but absent from the manifest`); continue; }
 		const inScope = !onlyPlatforms || onlyPlatforms.has(subjectPlatform(fixture));
 		const knownGap = onlyPlatforms && inScope && fixture.destinationGap;
 		const expected = fixture.runnerExcluded ? "skipped"
-			: knownGap ? "fail" : (inScope ? "pass" : "missing");
+			: knownGap ? "fail" : !inScope ? "missing" : fixture.lifecycle?.act === "transfer" ? "ready" : "pass";
 		if (result.verdict !== expected) {
 			problems.push(`${result.id}: ${result.verdict} (expected ${expected})` +
 				(knownGap ? ` — KNOWN GAP NOW ${result.verdict.toUpperCase()}: ${fixture.destinationGap} ` +
@@ -90,8 +92,13 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const verdictA = adjudicateBoard(boardA, manifest);
 	step("board.host1", verdictA.problems.length === 0,
 		verdictA.problems.length ? verdictA.problems.join(" | ")
-			: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
+			: `local checks passed=${boardA.passed} transfer pending=${boardA.ready} skipped=${boardA.skipped}`);
 	assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
+	if (!negative) {
+		const proof = await exerciseItemLoss(L, manifest, ids[2]);
+		world.recordItemLoss(proof);
+		step(proof.id, true, "Removed 5 destination plates, rejected at items, retained all 100 on unlocked source");
+	}
 	world.confirmSource();
 	if (negative) {
 		const fixture = manifest.fixtures.find(f => f.id === "omnibus-burner-fuel");
@@ -152,7 +159,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const verdictC = adjudicateBoard(boardC, manifest, transferred);
 	step("board.host2.transferred", verdictC.problems.length === 0,
 		verdictC.problems.length ? verdictC.problems.join(" | ")
-			: `every rostered fixture adjudicated: passed=${boardC.passed} skipped=${boardC.skipped}` +
+			: `local checks passed=${boardC.passed} transfer pending=${boardC.ready} skipped=${boardC.skipped}` +
 				`, out-of-scope (must be missing): ${outOfScope.join(", ") || "none"}`);
 	for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
 

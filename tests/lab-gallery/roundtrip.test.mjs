@@ -78,6 +78,15 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 function control(file) {
 	const world = measuredSource(file);
 	const gone = { success: true, original: false, platform: -1, live: -1, held: false };
+	world.recordItemLoss({
+		id: "gate-item-loss", before: { index: 7, count: 100 }, after: { index: 7, count: 100 },
+		ownership: { transfer: "loss", index: 7, source: 1, destination: 2, to: gone,
+			from: { success: true, platform: 7, original: true, locked: false } },
+		result: { validation_success: false, validation_result: {
+			measurementAvailable: true, failedStage: "items", injectedItemLoss: { name: "iron-plate", removed: 5 },
+			totalItemLoss: 5, itemLossByType: { "iron-plate": { expected: 100, actual: 95, loss: 5 } },
+		} },
+	});
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
 	world.reply.owner = { ...world.reply.owner, index: 4 };
 	world.check("transfer", { transfer: "a", index: 3, source: 1, destination: 2, from: gone, to: live });
@@ -122,6 +131,12 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(null, /Missing/, "unknown");
 	await run(d => d.observations.pop(), /Incomplete/, "unknown");
 	await run(d => { delete d.initial; }, /starting worlds/, "unknown");
+	for (const damage of [d => { delete d.itemLoss; }, d => { d.itemLoss.after.count = 95; },
+		d => { d.itemLoss.result.validation_result.injectedItemLoss.removed = 0; },
+		d => { d.itemLoss.result.validation_result.failedStage = "entities"; },
+		d => { delete d.itemLoss.result.validation_result.measurementAvailable; },
+		d => { d.itemLoss.ownership.transfer = "a"; }, d => { d.itemLoss.ownership.to.live = 4; },
+		d => { d.itemLoss.ownership.from.locked = true; }]) await run(damage, /gate-item-loss/, "unknown");
 	await run(d => { d.initial[1].platforms = 1; }, /starting worlds/, "unknown");
 	await run(d => { d.initial[1].engine = "2.1.10"; }, /starting worlds/, "unknown");
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { rejectionCheckpoints } from "./roundtrip.mjs";
 import { settled } from "./transfer-ownership.mjs";
 import { validateChest } from "./item-roundtrip.mjs";
+import { assertItemLoss } from "./item-loss.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { galleryRoster } from "./roster.mjs";
 import requirements from "./requirements.json" with { type: "json" };
@@ -106,6 +107,12 @@ export function galleryVerdict(data, pin, negative = false) {
 	}
 	if (failure) return { verification: "failed", reason: failure };
 	if (rows.length !== stages.length) return unknown("Incomplete round trip");
+	if (!negative) {
+		try {
+			assertItemLoss(manifest, data.itemLoss);
+			assert.ok(!transfers.has(data.itemLoss.ownership.transfer), "Reused transfer");
+		} catch (error) { return unknown("Unconfirmed gate-item-loss — " + error.message); }
+	}
 	return { verification: "passed", reason: negative ? "Broken restoration refused and source preserved" :
 		"Properties, chest and ownership confirmed across all checkpoints" };
 }

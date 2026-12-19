@@ -69,6 +69,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	assert.equal(new Set(probes.map(p => p.name)).size, probes.length, "duplicate probe");
 	const observations = [];
 	const measurements = [];
+	let itemLoss;
 	const pending = Object.keys(worlds);
 	let before;
 	function check(stage, ownership, fault) {
@@ -85,7 +86,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 		}
 		if (evidence) {
 			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, owner: reply.owner, ownership });
-			writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault }, null, 2) + "\n");
+			writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault, itemLoss }, null, 2) + "\n");
 		}
 		if (!source) {
 			for (const probe of probes) {
@@ -100,6 +101,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	check("source");
 	return {
 		sourceIndex: before.owner.index,
+		recordItemLoss: proof => { itemLoss = proof; },
 		confirmSource: () => assert.deepEqual(measure(cluster, worlds.source, platform, probes), before,
 			"source changed during board checks"),
 		check,
