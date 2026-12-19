@@ -39,7 +39,6 @@ export function selectChecks(files, all = false) {
 	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
 	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
-	const restoration = touches(/\/(deserializer|entity-flags)\.lua$|^tests\/(lab-gallery\/(requirements|verdict|roundtrip|transfer-ownership|item-roundtrip)\.|integration\/gallery-suite\/)|^tools\/(tests\/(disposable-gallery|testkit\/property-evidence)|shared\/verification-run)\.mjs$/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
@@ -49,8 +48,8 @@ export function selectChecks(files, all = false) {
 		...(surface ? ["plugin", "web"] : []),
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
-		...(integration ? ["gallery"] : []),
-		...(all || (integration && restoration) ? ["negative"] : []),
+		// Callers can disable rejection even if the property mapping is unchanged.
+		...(integration ? ["gallery", "negative"] : []),
 	];
 }
 

@@ -73,8 +73,9 @@ setting exactly as loaded. If a starting condition is missing, the batch stops
 before transferring. Each scenario starts a new pair. The source board runs
 between two readings of the same fixture and must leave it unchanged.
 
-For restoration or evidence changes run `npm run gallery -- --negative` or
-`npm run verify -- --all`. After a passing control, a second private pair
+When `npm run verify` selects Gallery, it runs the same two scenarios as CI.
+Use `npm run gallery -- --negative` to run just that pair of scenarios.
+After a passing control, a second private pair
 uses the same build with a fault in its temporary Lua copy. It must enable
 the disabled setting exactly once on the destination and zero times on the
 source, reject that mismatch, preserve the original

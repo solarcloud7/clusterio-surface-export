@@ -54,8 +54,11 @@ test("a tool change runs its contracts without requiring a game, while full chec
 });
 
 test("the restoration gate and its observer require the real control before the broken case", () => {
-	for (const path of ["docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
-		"tests/lab-gallery/requirements.json", "tests/lab-gallery/verdict.mjs", "tools/tests/testkit/property-evidence.mjs"]) {
+	const module = "docker/seed-data/external_plugins/surface_export/module/";
+	for (const path of [module + "core/deserializer.lua", module + "core/import-pipeline.lua",
+		module + "core/import-completion.lua", module + "export_scanners/source-cargo-integrity.lua",
+		"tests/lab-gallery/requirements.json", "tests/lab-gallery/verdict.mjs", "tools/tests/testkit/property-evidence.mjs",
+		"tools/tests/ci-gallery.mjs", ".github/workflows/ci.yml"]) {
 		assert.deepEqual(selectChecks([path]).slice(-2), ["gallery", "negative"]);
 	}
 });

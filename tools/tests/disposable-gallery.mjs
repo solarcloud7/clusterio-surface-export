@@ -22,10 +22,10 @@ export function copySeedFiles(root, seed) {
 	}
 }
 
-function stage(seed, dir) {
+function stage(seed, dist) {
 	const root = join(REPO_ROOT, "docker/seed-data");
 	copySeedFiles(root, seed);
-	cpSync(join(dir, "surface_export/dist"), join(seed, "external_plugins/surface_export/dist"),
+	cpSync(dist, join(seed, "external_plugins/surface_export/dist"),
 		{ recursive: true, preserveTimestamps: true });
 	const modsDir = join(seed, "mods");
 	mkdirSync(modsDir);
@@ -121,7 +121,7 @@ export function breakRestoration(lua) {
   end`);
 }
 
-export async function gallery(buildDir, negative = false) {
+export async function gallery(buildDir, negative = false, dist = join(buildDir, "surface_export/dist")) {
 	const dir = negative ? join(buildDir, "negative") : buildDir;
 	if (negative) mkdirSync(dir);
 	const project = "sx-gallery-" + randomBytes(8).toString("hex");
@@ -140,7 +140,7 @@ export async function gallery(buildDir, negative = false) {
 	writeFileSync(overlay, "services:\n" + ["controller", "host-1", "host-2"].map(service =>
 		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
 	try {
-		stage(seed, buildDir);
+		stage(seed, dist);
 		if (negative) {
 			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
 			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));

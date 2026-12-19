@@ -136,16 +136,8 @@ jobs:
   # Integration Tests — spin up the full Docker cluster and run the suite
   # ===========================================================================
   integration-tests:
-    name: ${{ matrix.suite == 'gallery' && 'Gallery save tests' || 'Integration Tests' }}
+    name: Gallery save tests
     runs-on: ubuntu-latest
-    # Legacy golden saves predate recovery identities. Give them their own fresh journal,
-    # rather than loading them after another suite has retired source platforms.
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [gallery]
-    # 25, not 15: the suite outgrew 15 min when belt-corner-recovery (+2 min) landed — a job timeout
-    # surfaces as conclusion "cancelled" with zero failing steps, which reads as a mystery cancellation.
     timeout-minutes: 25
 
     steps:
@@ -372,81 +364,25 @@ jobs:
           $CTL surface-export set-gateway-links link $ids
           $CTL surface-export gateways
 
-      # The repo-root package.json, which the plugin's `npm ci` above does not cover. The canvas
-      # suites need a REAL browser — jsdom returns zeros from getBoundingClientRect, which is the
-      # geometry they assert on.
       - name: Install repo-root test dependencies
         timeout-minutes: 10
         run: |
           NPM_FLAGS="--fetch-retries=5 --fetch-timeout=120000 --fetch-retry-maxtimeout=60000"
           npm ci $NPM_FLAGS || { echo "::warning::root npm ci stalled/failed once — retrying"; npm ci $NPM_FLAGS; }
 
-      - name: Resolve the pinned Playwright version
-        id: playwright-version
-        run: |
-          v=$(node -p "require('./package-lock.json').packages['node_modules/playwright']?.version ?? ''")
-          test -n "$v" || { echo "::error::could not resolve playwright's version from package-lock.json — an unkeyed browser cache would serve a stale browser after a version bump"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" >> "$GITHUB_ENV"
-          echo "SE_PLAYWRIGHT_INSTALL_ERROR=$RUNNER_TEMP/playwright-install-error.log" >> "$GITHUB_ENV"
-          echo "Playwright version: $v"
-
-      - name: Restore cached Playwright browsers
-        id: playwright-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium
-
-      - name: Install Playwright chromium
-        id: playwright-install
-        timeout-minutes: 10
-        run: |
-          set -o pipefail
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            CMD="npx playwright install-deps chromium"
-          else
-            CMD="npx playwright install --with-deps chromium"
-          fi
-          LOG="$RUNNER_TEMP/playwright-install.log"
-          if $CMD 2>&1 | tee "$LOG"; then
-            INSTALLED=true
-          else
-            INSTALLED=false
-            echo "::warning::Playwright browser install failed ($CMD) — the browser suites will SKIP, which fails this job; every other integration suite still runs"
-            {
-              grep -m1 -E "Error|error:" "$LOG" || echo "$CMD failed, with no Error line in its output"
-              echo "command: $CMD"
-              tail -n 15 "$LOG"
-            } > "$SE_PLAYWRIGHT_INSTALL_ERROR"
-          fi
-          echo "installed=$INSTALLED" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true' && steps.playwright-install.outputs.installed == 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium
-
-      # One auto-discovering runner over tests/integration/*/run-tests.{ps1,mjs}: the dir set is the
-      # single source of truth, so adding a test dir wires it in here with no step to maintain.
-      - name: Run integration suite
-        run: |
-          if [ "${{ matrix.suite }}" = gallery ]; then
-            node tools/tests/ci-gallery.mjs
-          else
-            node tools/tests/run-integration-tests.mjs --skip '^gallery-suite$'
-          fi
+      - name: Run Gallery control and isolated rejection test
+        run: node tools/tests/ci-gallery.mjs
 
       - name: Upload Gallery measurements and verdict
-        if: always() && matrix.suite == 'gallery'
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: gallery-evidence
           path: |
             ci-artifacts/verify-*/verification.json
             ci-artifacts/verify-*/properties.json
+            ci-artifacts/verify-*/negative/properties.json
+            ci-artifacts/verify-*/negative/gallery.log
             ci-artifacts/verify-*/support.md
 
       # if: always() — the one-of-each sweep's per-type report (stagedOnFixture, maxDrift, per-row
@@ -456,7 +392,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: instrument-reports${{ matrix.suite == 'gallery' && '-gallery' || '' }}
+          name: instrument-reports-gallery
           path: ci-artifacts/*.json
           retention-days: 14
           if-no-files-found: ignore
@@ -465,7 +401,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ui-captures${{ matrix.suite == 'gallery' && '-gallery' || '' }}
+          name: ui-captures-gallery
           path: ci-artifacts/ui-captures/
           retention-days: 14
           if-no-files-found: ignore
@@ -579,7 +515,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: failing-repro${{ matrix.suite == 'gallery' && '-gallery' || '' }}
+          name: failing-repro-gallery
           path: ci-artifacts/
           retention-days: 5
           if-no-files-found: warn
