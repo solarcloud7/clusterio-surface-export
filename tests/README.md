@@ -15,10 +15,5 @@ Lua 5.2 inside an isolated Docker container. Its elapsed time includes startup a
 is not Factorio profiling. Host-only test loaders are not evidence of availability
 inside Factorio's sandbox.
 
-Paths under `ci-artifacts/` refer to ignored local evidence and may be absent in a
-fresh checkout. A missing artifact is unavailable evidence, not a passed test.
-
-The Gallery suite reloads worlds. Read its setup and cleanup; do not run it blindly
-against valuable saves. The older standing labs are available in Git history at
-`labs-archive-2026-07-19`; their historical assertions must be checked before reuse
-on a new engine.
+The Gallery suite replaces both worlds with the saves in the
+[manifest](lab-gallery/manifest.json). Run it on disposable instances only.

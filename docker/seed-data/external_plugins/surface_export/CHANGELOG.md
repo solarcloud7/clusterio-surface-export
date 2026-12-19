@@ -17,7 +17,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
   list showed it beside the finished transfer. An entry left by an earlier version is removed from the
   list the first time the controller starts with this version, as long as the finished transfer is
   still among those whose details are kept (`surface_export.transaction_log_detail_entries`, 100 by
-  default); an older one stays listed. No transfer was affected.
+  default). Once retired, a stale checkpoint can no longer reserve either server on restart.
+- Unsaved cluster and instance settings survive a switch to another dashboard tab. If the
+  selected instance goes offline or disappears from the list, its edits stay with that instance.
 - Stopping the controller no longer logs "Failed to push gateway config" and "Gateway status refresh
   ... failed: Session Closed" for an instance whose host is being disconnected. Instances get their
   gateway config when the controller is back, as before.

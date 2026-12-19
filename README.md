@@ -24,8 +24,8 @@ Docker cluster is a development environment.
 - [Configure the plugin](docs/admins/configuration.md)
 - [Back up and recover worlds](docs/admins/recovery.md)
 
-The [documentation index](docs/README.md) also covers queues, batching, validation,
-timing and recovery records for technical readers.
+The [documentation index](docs/README.md) also links to commands, permissions,
+passenger transfers and cluster pause.
 
 ## What it does
 
@@ -65,7 +65,7 @@ and their matching journals before intervention.
 | [Plugin](docker/seed-data/external_plugins/surface_export/) | Controller, instance bridge, CLI, web UI and Lua module |
 | [Gateway mod](docker/seed-data/mods-src/surfexp_gateways/) | Factorio prototypes and graphics |
 | [Tools](tools/) | Build, deployment, diagnostics and test helpers |
-| [Tests](tests/) | Regressions, fixtures and retained experiments |
+| [Tests](tests/) | Regression tests and Gallery fixtures |
 | [Documentation](docs/README.md) | Human guides by task and audience |
 
 Use [Issues](https://github.com/solarcloud7/clusterio-surface-export/issues/new/choose)
