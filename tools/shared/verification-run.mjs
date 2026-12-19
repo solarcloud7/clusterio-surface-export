@@ -5,6 +5,7 @@ import { REPO_ROOT } from "./seeded-instances.mjs";
 import { sourceIdentity } from "./verification-evidence.mjs";
 
 import requirements from "../../tests/lab-gallery/requirements.json" with { type: "json" };
+import { rejectionCheckpoints } from "../../tests/lab-gallery/roundtrip.mjs";
 import { galleryVerdict } from "../../tests/lab-gallery/verdict.mjs";
 import { loadIndex } from "../tests/testkit/api-oracle.mjs";
 
@@ -12,7 +13,7 @@ function assessGallery(dir, check) {
 	try {
 		const bytes = readFileSync(join(dir, "properties.json"));
 		check.observationSha256 = createHash("sha256").update(bytes).digest("hex");
-		return galleryVerdict(JSON.parse(bytes), check.engine);
+		return galleryVerdict(JSON.parse(bytes), check.engine, check.name === "negative");
 	} catch (error) {
 		if (error.code === "ENOENT" || error instanceof SyntaxError) {
 			return { verification: "unknown", reason: "Missing or unreadable Gallery measurements" };
@@ -26,10 +27,10 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 		started: new Date().toISOString(), directory: basename(dir), source,
 		status: "incomplete", checks: plan.map(name => ({ name, status: "pending" })),
 	};
-	const gallery = run.checks.find(c => c.name === "gallery");
-	if (gallery) {
-		gallery.required = requirements;
-		gallery.engine = loadIndex().application_version;
+	for (const check of run.checks) {
+		if (!["gallery", "negative"].includes(check.name)) continue;
+		check.required = check.name === "negative" ? { ...requirements, checkpoints: rejectionCheckpoints } : requirements;
+		check.engine = loadIndex().application_version;
 	}
 	const save = () => {
 		const path = join(dir, "verification.json");
@@ -40,19 +41,26 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 		check.status = "running";
 		save();
 		const start = Date.now();
+		const folder = check.name === "negative" ? join(dir, "negative") : dir;
 		try {
-			if (check === gallery && existsSync(join(dir, "properties.json"))) throw new Error("Gallery needs a fresh directory");
+			if (check.name === "negative" && !run.checks.some(c => c.name === "gallery" && c.status === "passed")) {
+				throw new Error("The negative case needs a passing control");
+			}
+			if (check.required && existsSync(join(folder, "properties.json"))) throw new Error("Gallery needs a fresh directory");
 			try {
 				await tasks[check.name]();
 			} catch (error) {
-				if (check === gallery) {
-					try { check.evidence = assessGallery(dir, check); }
-					catch { check.evidence = { verification: "unknown", reason: "Evidence could not be evaluated" }; }
+				if (check.required) {
+					try { check.evidence = assessGallery(folder, check); }
+					catch (problem) {
+						console.error("Gallery evidence unavailable", problem.message);
+						check.evidence = { verification: "unknown", reason: "Evidence could not be evaluated" };
+					}
 				}
 				throw error;
 			}
-			if (check === gallery) {
-				check.evidence = assessGallery(dir, check);
+			if (check.required) {
+				check.evidence = assessGallery(folder, check);
 				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
 			}
 			check.status = "passed";
@@ -62,10 +70,13 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 			throw error;
 		} finally {
 			check.elapsedMs = Date.now() - start;
-			if (check === gallery && check.status === "failed") {
+			if (check.required && check.status === "failed") {
 				try {
 					if (identify().sourceSha256 !== source.sourceSha256) run.status = "source changed";
-				} catch { run.status = "source unknown"; }
+				} catch (error) {
+					console.error("Could not confirm source", error.message);
+					run.status = "source unknown";
+				}
 			}
 			save();
 		}

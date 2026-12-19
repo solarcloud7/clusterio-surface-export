@@ -38,6 +38,7 @@ export function selectChecks(files, all = false) {
 	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
 	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const restoration = touches(/\/(deserializer|entity-flags)\.lua$|^tests\/(lab-gallery\/(requirements|verdict|roundtrip|transfer-ownership|item-roundtrip)\.|integration\/gallery-suite\/)|^tools\/(tests\/(disposable-gallery|testkit\/property-evidence)|shared\/verification-run)\.mjs$/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
@@ -48,6 +49,7 @@ export function selectChecks(files, all = false) {
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
 		...(integration ? ["gallery"] : []),
+		...(all || (integration && restoration) ? ["negative"] : []),
 	];
 }
 
@@ -72,6 +74,7 @@ function checks(dir) {
 			build("test", dir, "cluster_pause");
 		},
 		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
+		negative: async () => (await import("./disposable-gallery.mjs")).gallery(dir, true),
 		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
@@ -97,13 +100,15 @@ export async function executePlan(dir, source, plan, tasks) {
 
 async function main() {
 	const { values } = parseArgs({ options: {
-		gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
+		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
+	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
 	const source = values.plan ? null : sourceIdentity(REPO_ROOT);
 	const files = values.all || values.gallery ? [] : changes(REPO_ROOT, values.base);
 	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, values.all);
+	if (values.negative) plan.push("negative");
 	const review = scopeReview(REPO_ROOT, values.base);
 	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });

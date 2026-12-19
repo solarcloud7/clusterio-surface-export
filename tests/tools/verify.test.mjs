@@ -52,3 +52,10 @@ test("a tool change runs its contracts without requiring a game, while full chec
 	const full = selectChecks([], true);
 	for (const name of ["repository", "plugin", "web", "pause", "lua"]) assert.ok(full.includes(name));
 });
+
+test("the restoration gate and its observer require the real control before the broken case", () => {
+	for (const path of ["docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua",
+		"tests/lab-gallery/requirements.json", "tests/lab-gallery/verdict.mjs", "tools/tests/testkit/property-evidence.mjs"]) {
+		assert.deepEqual(selectChecks([path]).slice(-2), ["gallery", "negative"]);
+	}
+});

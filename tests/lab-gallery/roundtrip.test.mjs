@@ -6,14 +6,15 @@ import { join } from "node:path";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 import { recordChecks } from "../../tools/shared/verification-run.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
+import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
 
 // Test the observer against deliberately damaged readings. Only Gallery can test Factorio.
-function measuredSource(file = null) {
+function measuredSource(file = null, negative = false) {
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	const { fingerprint: f, platformName } = manifest.fixtures.find(r => r.id === "omnibus-adversarial-inventory");
 	const magazine = (slot, rounds) => ({ slot, name: "firearm-magazine", count: 1, quality: "rare", rounds });
-	const reply = { success: true, engine: loadIndex().application_version, leftLane: false,
+	const reply = { success: true, owner: { index: 3, hidden: false, surfaceHidden: false }, engine: loadIndex().application_version, leftLane: false,
 		chest: [
 			{ slot: 1, name: "power-armor-mk2", quality: "normal", count: 1, grid: {
 				"0,0": { name: "battery-mk2-equipment", quality: f.battQuality, energy: f.battEnergy },
@@ -23,7 +24,7 @@ function measuredSource(file = null) {
 		] };
 	const hosts = [];
 	const cluster = { lua(host) { hosts.push(host); return reply; } };
-	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, file) };
+	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, file, negative) };
 }
 
 test("equal totals cannot hide swapped magazine rounds or a reset inserter setting", () => {
@@ -55,6 +56,7 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	const world = measuredSource(file);
 	const gone = { success: true, original: false, platform: -1, live: -1, held: false };
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
+	world.reply.owner = { ...world.reply.owner, index: 4 };
 	world.check("transfer", { transfer: "a", index: 3, source: 1, destination: 2, from: gone, to: live });
 	world.check("refusal", { transfer: "b", index: 4, source: 2, destination: 1, from: { ...live, original: true, locked: false }, to: gone });
 	world.check("return", { transfer: "c", index: 4, source: 2, destination: 1, from: gone, to: live });
@@ -81,7 +83,37 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");
 	await run(d => { d.observations[1].value = true; }, /Changed/, "failed");
 	await run(d => { d.measurements[3].chest[1].rounds = 3; }, /Chest changed/, "failed");
+	for (const field of ["slot", "quality", "count"]) {
+		await run(d => { for (const row of d.measurements) delete row.chest[0][field]; }, /Incomplete chest/, "unknown");
+	}
+	await run(d => { d.measurements[2].owner.hidden = true; }, /visibility/, "failed");
+	await run(d => { d.measurements[2].ownership.from.original = false; }, /ownership/, "unknown");
 	await run(d => { delete d.measurements[2].ownership; }, /ownership/, "unknown");
 	await run(d => { d.measurements[2].ownership.from.locked = true; }, /ownership/, "unknown");
 	await run(d => { d.measurements[3].ownership.to.live = -1; }, /ownership/, "unknown");
+});
+
+test("a negative run requires an executed fault, the specific mismatch and intact source ownership", t => {
+	const dir = mkdtempSync(join(tmpdir(), "gallery-negative-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "properties.json");
+	const world = measuredSource(file, true);
+	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
+		from: { success: true, platform: 3, original: true, locked: false },
+		to: { success: true, platform: -1, live: -1, held: false } };
+	world.check("refusal", ownership, {
+		count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
+	});
+	world.complete();
+	const data = JSON.parse(readFileSync(file));
+	const pin = loadIndex().application_version;
+	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
+	assert.equal(galleryVerdict(data, pin).verification, "unknown");
+	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { d.fault.mismatch = "forced refusal"; }, d => { d.measurements[1].ownership.to.platform = 7; },
+		d => { d.measurements[1].ownership.to.live = 7; }, d => { d.observations[1].value = true; }]) {
+		const bad = structuredClone(data);
+		corrupt(bad);
+		assert.notEqual(galleryVerdict(bad, pin, true).verification, "passed");
+	}
 });

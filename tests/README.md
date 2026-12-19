@@ -61,6 +61,13 @@ links them, records `gallery.log` and removes its own project and volumes.
 It requires Docker Compose 2.24+ and network access on cache misses.
 Optional mods from local development are excluded.
 
+For restoration or evidence changes run `npm run gallery -- --negative` or
+`npm run verify -- --all`. After a passing control, a second private pair
+uses the same build with a fault in its temporary Lua copy. It must enable
+the disabled setting exactly once, reject that mismatch, preserve the original
+and discard the copy. Its readings and log live under `negative/` in the run
+directory. They can only prove refusal.
+
 The physical chest check reads both worlds through Factorio. Two rare magazines
 have identical counts and different rounds remaining. The suite compares the
 occupied slots, item names, counts, qualities, rounds, armor grid, battery energy and shield charge before

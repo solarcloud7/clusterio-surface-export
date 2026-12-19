@@ -1,6 +1,7 @@
 // Pad boards, real transfer and rollback.
 import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
+import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
@@ -88,7 +89,102 @@ function platformIndex(host, name) {
 	return r.index;
 }
 
+async function exerciseTransfers(manifest, platformName, ships, ids) {
+	const negative = process.env.SX_GALLERY_SCENARIO === "broken-restore";
+	const world = observeRoundTrip(L, manifest, platformName, step, process.env.SX_GALLERY_EVIDENCE, negative);
+	const index = platformIndex(1, platformName);
+	const marker = L.dropMarker(2, "gallery-transfer");
+	L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
+	const { result } = await L.waitForImportResult(2, marker);
+	if (negative) {
+		const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
+		const marker = L.lua(2, "return {success=true,count=storage.sx_gallery_fault_count}");
+		assert.equal(marker.success, true);
+		const fault = { count: marker.count, mismatch: result.validation_result?.mismatchDetails };
+		world.check("refusal", ownership, fault);
+		world.complete();
+		assertRejection(fault);
+		step("refusal.brokenRestore", true, fault.mismatch);
+		return;
+	}
+	step("transfer.gate", result.validation_success === true,
+		`validation_success=${result.validation_success}` +
+		(result.validation_result && result.validation_result.mismatchDetails
+			? ` — ${result.validation_result.mismatchDetails}` : ""));
+	const arrival = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result });
+	step("transfer.sourceDeleted", true,
+		"two-phase commit removes the source on success");
+
+	world.check("transfer", arrival);
+
+	for (const [n, ship] of ships.entries()) {
+		const shipIndex = platformIndex(1, ship);
+		const shipMarker = L.dropMarker(2, `ship-transfer-${n + 1}`);
+		const started = Date.now();
+		L.rcon(1, `/transfer-platform ${shipIndex} ${ids[2]}`);
+		const { result: arrived } = await L.waitForImportResult(2, shipMarker);
+		const v = arrived.validation_result || {};
+		step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
+			`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
+			`items ${v.totalActualItems}/${v.totalExpectedItems} (loss ${v.totalItemLoss}), ` +
+			`fluids ${v.totalActualFluids}/${v.totalExpectedFluids}, entities ${v.entityCount}, ` +
+			`${Math.round((Date.now() - started) / 1000)} s` +
+			(v.mismatchDetails ? ` — ${v.mismatchDetails}` : ""));
+		await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: arrived });
+		step(`transfer.ship.${n + 1}.sourceDeleted`, true,
+			`${ship} is gone from the source after a passed transfer`);
+	}
+
+	const transferred = new Set([platformName, ...ships]);
+	const boardC = runBoard(2);
+	const outOfScope = manifest.fixtures.filter(f => !transferred.has(subjectPlatform(f))).map(f => f.id);
+	const verdictC = adjudicateBoard(boardC, manifest, transferred);
+	step("board.host2.transferred", verdictC.problems.length === 0,
+		verdictC.problems.length ? verdictC.problems.join(" | ")
+			: `every rostered fixture adjudicated: passed=${boardC.passed} skipped=${boardC.skipped}` +
+				`, out-of-scope (must be missing): ${outOfScope.join(", ") || "none"}`);
+	for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
+
+	const backIndex = platformIndex(2, platformName);
+	const armed = L.lua(1, `remote.call('surface_export','configure',{test_force_validation_failure=true});` +
+		`return {success=true}`);
+	let rollback;
+	if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
+	try {
+		const marker2 = L.dropMarker(1, "refusal-transfer");
+		L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
+		const { result: refusal } = await L.waitForImportResult(1, marker2);
+		step("refusal.verdict", refusal.validation_success === false
+			&& refusal.validation_result && refusal.validation_result.testForcedFailure === true,
+			`validation_success=${refusal.validation_success}`);
+		rollback = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName,
+			result: refusal, rollback: true });
+		step("refusal.sourcePreserved", true,
+			"fail => revert keeps the source platform");
+		step("refusal.destDiscarded", true,
+			"the refused destination copy is discarded after black-box banking");
+	} finally {
+		L.lua(1, `if storage.surface_export_config then ` +
+			`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
+	}
+
+	world.check("refusal", rollback);
+	if (!failed) {
+		const marker3 = L.dropMarker(1, "return-transfer");
+		L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
+		const { result: returned } = await L.waitForImportResult(1, marker3);
+		step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
+		const home = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
+		step("return.sourceDeleted", true);
+		world.check("return", home);
+		world.complete();
+	}
+}
+
 async function main() {
+	if (process.env.SX_GALLERY_SCENARIO === "broken-restore") {
+		assert.match(process.env.SX_GALLERY_PROJECT ?? "", /^sx-gallery-[a-f0-9]{16}$/, "Requires a private Gallery project");
+	}
 	const manifest = loadGalleryManifest(repoRootUrl);
 	validateGalleryManifest(manifest);
 	const liveEngine = L.lua(1, "return {success=true, base=script.active_mods.base}").base;
@@ -131,83 +227,7 @@ async function main() {
 			verdictA.problems.length ? verdictA.problems.join(" | ")
 				: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
 
-		const world = observeRoundTrip(L, manifest, platformName, step);
-		const index = platformIndex(1, platformName);
-		const marker = L.dropMarker(2, "gallery-transfer");
-		L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
-		const { result } = await L.waitForImportResult(2, marker);
-		step("transfer.gate", result.validation_success === true,
-			`validation_success=${result.validation_success}` +
-			(result.validation_result && result.validation_result.mismatchDetails
-				? ` — ${result.validation_result.mismatchDetails}` : ""));
-		const arrival = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result });
-		step("transfer.sourceDeleted", true,
-			"two-phase commit removes the source on success");
-
-		world.check("transfer", arrival);
-
-		for (const [n, ship] of ships.entries()) {
-			const shipIndex = platformIndex(1, ship);
-			const shipMarker = L.dropMarker(2, `ship-transfer-${n + 1}`);
-			const started = Date.now();
-			L.rcon(1, `/transfer-platform ${shipIndex} ${ids[2]}`);
-			const { result: arrived } = await L.waitForImportResult(2, shipMarker);
-			const v = arrived.validation_result || {};
-			step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
-				`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
-				`items ${v.totalActualItems}/${v.totalExpectedItems} (loss ${v.totalItemLoss}), ` +
-				`fluids ${v.totalActualFluids}/${v.totalExpectedFluids}, entities ${v.entityCount}, ` +
-				`${Math.round((Date.now() - started) / 1000)} s` +
-				(v.mismatchDetails ? ` — ${v.mismatchDetails}` : ""));
-			await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: arrived });
-			step(`transfer.ship.${n + 1}.sourceDeleted`, true,
-				`${ship} is gone from the source after a passed transfer`);
-		}
-
-		const transferred = new Set([platformName, ...ships]);
-		const boardC = runBoard(2);
-		const outOfScope = manifest.fixtures.filter(f => !transferred.has(subjectPlatform(f))).map(f => f.id);
-		const verdictC = adjudicateBoard(boardC, manifest, transferred);
-		step("board.host2.transferred", verdictC.problems.length === 0,
-			verdictC.problems.length ? verdictC.problems.join(" | ")
-				: `every rostered fixture adjudicated: passed=${boardC.passed} skipped=${boardC.skipped}` +
-					`, out-of-scope (must be missing): ${outOfScope.join(", ") || "none"}`);
-		for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
-
-		const backIndex = platformIndex(2, platformName);
-		const armed = L.lua(1, `remote.call('surface_export','configure',{test_force_validation_failure=true});` +
-			`return {success=true}`);
-		let rollback;
-		if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
-		try {
-			const marker2 = L.dropMarker(1, "refusal-transfer");
-			L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
-			const { result: refusal } = await L.waitForImportResult(1, marker2);
-			step("refusal.verdict", refusal.validation_success === false
-				&& refusal.validation_result && refusal.validation_result.testForcedFailure === true,
-				`validation_success=${refusal.validation_success}`);
-			rollback = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName,
-				result: refusal, rollback: true });
-			step("refusal.sourcePreserved", true,
-				"fail => revert keeps the source platform");
-			step("refusal.destDiscarded", true,
-				"the refused destination copy is discarded after black-box banking");
-		} finally {
-			L.lua(1, `if storage.surface_export_config then ` +
-				`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
-		}
-
-		world.check("refusal", rollback);
-		if (!failed) {
-			const marker3 = L.dropMarker(1, "return-transfer");
-			L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
-			const { result: returned } = await L.waitForImportResult(1, marker3);
-			step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
-			const home = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
-			step("return.sourceDeleted", true);
-			world.check("return", home);
-			world.complete();
-		}
+		await exerciseTransfers(manifest, platformName, ships, ids);
 	} finally {
 		await L.restoreLivePair(results, boundaryErrors);
 	}

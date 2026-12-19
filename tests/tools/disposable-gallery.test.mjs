@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copySeedFiles, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
+import { breakRestoration, copySeedFiles, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
 
 test("staging respects added and deleted plugin files without copying unrelated services", t => {
 	const root = mkdtempSync(join(tmpdir(), "sx-stage-"));
@@ -78,4 +78,14 @@ test("the Gallery child targets its private controller and hosts and refuses the
 	const project = "sx-gallery-1234567890abcdef";
 	assert.deepEqual(JSON.parse(probe(project).stdout), ["controller", "host-1", "host-2"].map(n => project + "-" + n));
 	assert.notEqual(probe("surface-export").status, 0);
+});
+
+test("the isolated fault preserves restoration and cannot be applied twice or to an ambiguous site", () => {
+	const call = "  apply_simple_restore_rules(entity, data)";
+	const body = "local function restore(entity, data)\n" + call + "\nend";
+	const changed = breakRestoration(body);
+	assert.ok(changed.startsWith(body.slice(0, -3)), "restore must still run before the injected fault");
+	assert.throws(() => breakRestoration(changed));
+	assert.throws(() => breakRestoration(""));
+	assert.throws(() => breakRestoration(body + "\n" + body));
 });

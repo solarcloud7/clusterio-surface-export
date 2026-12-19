@@ -4,7 +4,7 @@ import { chestProbe, validateChest } from "./item-roundtrip.mjs";
 
 import requirements from "./requirements.json" with { type: "json" };
 
-const worlds = Object.fromEntries(requirements.checkpoints);
+export const rejectionCheckpoints = [["source", 1], ["refusal", 1]];
 
 function flagProbe(contract, fixture) {
 	const { name, property, entity, expected, rule } = contract;
@@ -42,21 +42,23 @@ function measure(cluster, host, platform, probes, seed) {
 		end)()`;
 	});
 	const reply = cluster.lua(host, `
-		local surface
+		local surface,owner
 		for _,p in pairs(game.forces.player.platforms) do
 			if p.valid and p.name=="${platform}" then
 				assert(not surface, "duplicate platform")
 				surface=p.surface
+				owner={index=p.index,hidden=p.hidden,surfaceHidden=p.force.get_surface_hidden(surface)}
 			end
 		end
 		assert(surface,"missing platform")
-		return {success=true,engine=script.active_mods.base,${reads.join(",")}}`.replace(/\s+/g, " "));
+		return {success=true,engine=script.active_mods.base,owner=owner,${reads.join(",")}}`.replace(/\s+/g, " "));
 	assert.equal(reply.success, true, reply.error);
 	assert.match(reply.engine, /^\d+\.\d+\.\d+$/);
 	return reply;
 }
 
-export function observeRoundTrip(cluster, manifest, platform, step, evidence = process.env.SX_GALLERY_EVIDENCE) {
+export function observeRoundTrip(cluster, manifest, platform, step, evidence = process.env.SX_GALLERY_EVIDENCE, negative = false) {
+	const worlds = Object.fromEntries(negative ? rejectionCheckpoints : requirements.checkpoints);
 	const fixture = id => manifest.fixtures.find(f => f.id === id);
 	const probes = [
 		{ name: "chest", entity: "steel-chest", fixture: fixture("omnibus-adversarial-inventory"),
@@ -68,7 +70,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 	const measurements = [];
 	const pending = Object.keys(worlds);
 	let before;
-	function check(stage, ownership) {
+	function check(stage, ownership, fault) {
 		assert.equal(stage, pending[0], "unexpected measurement stage");
 		const host = worlds[stage];
 		const seed = stage === "source";
@@ -81,8 +83,8 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 			}
 		}
 		if (evidence) {
-			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, ownership });
-			writeFileSync(evidence, JSON.stringify({ observations, measurements }, null, 2) + "\n");
+			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, owner: reply.owner, ownership });
+			writeFileSync(evidence, JSON.stringify({ observations, measurements, fault }, null, 2) + "\n");
 		}
 		if (!seed) {
 			for (const probe of probes) {
