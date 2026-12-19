@@ -26,7 +26,7 @@
 [CmdletBinding()]
 param(
 	[Parameter(Mandatory)]
-	[ValidateSet("up", "probe", "down", "run", "status")]
+	[ValidateSet("up", "probe", "down", "run", "status", "cache")]
 	[string]$Action,
 
 	[string]$PluginPath,
@@ -663,6 +663,10 @@ function Show-RigStatus {
 Assert-SwitchScope
 
 switch ($Action) {
+	"cache" {
+		if (-not $env:SX_MEASURE_IMAGE_TAG) { $env:SX_MEASURE_IMAGE_TAG = (Get-EnvFileValue -Key "CLUSTERIO_IMAGE_TAG").Value }
+		Initialize-FactorioCache -Versions (Get-SeededFactorioVersions)
+	}
 	"up" { Invoke-RigUp }
 	"probe" { Invoke-RigProbe }
 	"down" { Invoke-RigDown }

@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { loadGalleryManifest, validateGalleryManifest } from "./manifest.mjs";
+import { CONTROLLER, CTL_CONFIG } from "../../tools/shared/cluster-transport.mjs";
 
 const instanceArg = process.argv.indexOf("--instance");
 const GALLERY_INSTANCE = instanceArg !== -1 ? process.argv[instanceArg + 1] : "surface-export-lab-gallery";
 if (!GALLERY_INSTANCE) throw new Error("--instance needs a value");
-const CONTROLLER = "surface-export-controller";
-const CTL_CONFIG = "/clusterio/tokens/config-control.json";
 
 const SINGLE_LIMIT = 3_000;
 const CHUNK_SIZE = 40_000;

@@ -7,9 +7,16 @@ import { execFileSync } from "node:child_process";
 import { createInstanceResolver, INSTANCE_DIRS_SCRIPT } from "./cluster-instances.mjs";
 import { seededHosts } from "./seeded-instances.mjs";
 
-export const CONTROLLER = "surface-export-controller";
+const project = process.env.SX_GALLERY_PROJECT;
+if (project !== undefined && !/^sx-gallery-[a-f0-9]{16}$/.test(project)) {
+	throw new Error("Invalid disposable Gallery project");
+}
+export const CONTROLLER = (project ?? "surface-export") + "-controller";
 export const CTL_CONFIG = "/clusterio/tokens/config-control.json";
 export const HOSTS = seededHosts();
+if (project) {
+	for (const host of Object.values(HOSTS)) host.container = project + "-host-" + host.hostNumber;
+}
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const lastLine = value => String(value).split(/\r?\n/).map(line => line.trim()).filter(Boolean).at(-1) || "";
 

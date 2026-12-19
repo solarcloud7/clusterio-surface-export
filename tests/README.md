@@ -27,7 +27,21 @@ Lua 5.2 inside an isolated Docker container. Its elapsed time includes startup a
 is not Factorio profiling. Host-only test loaders are not evidence of availability
 inside Factorio's sandbox.
 
-The Gallery suite replaces both worlds with the saves in the
+Use `npm run gallery` for an isolated acceptance run. This is included in
+`npm run verify -- --all`. It builds into a fresh verification directory, uses
+the repository's gateway source and CI seed data, warms the shared headless
+engine cache if necessary, starts two private servers without published ports,
+links them, records `gallery.log` and removes its own project and volumes.
+It requires Docker Compose 2.24+ and network access on cache misses.
+Optional mods from local development are excluded.
+
+The physical chest check reads both worlds through Factorio. Two rare magazines
+have identical counts and different rounds remaining. The suite compares the
+occupied slots, item names, counts, qualities, rounds and armor grid before
+transfer, after arrival, after refusal and after returning home. This samples
+specific state. Machine activity can change the other ships' totals between runs.
+
+**Manual runner only.** The raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.
 The runner targets `surface-export-controller` and its two seeded hosts.
 On a fresh cluster, link **Dev One** and **Dev Two** on the Gateways page first.

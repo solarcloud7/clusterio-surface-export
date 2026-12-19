@@ -1,5 +1,8 @@
 // Pad boards, real transfer and rollback.
+import assert from "node:assert/strict";
+import { readChest } from "../../lab-gallery/item-roundtrip.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -134,6 +137,12 @@ async function main() {
 			verdictA.problems.length ? verdictA.problems.join(" | ")
 				: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
 
+		const fixture = manifest.fixtures.find(f => f.id === "omnibus-adversarial-inventory");
+		const before = readChest(L, 1, fixture, true);
+		function checkChest(host, name) {
+			assert.deepEqual(readChest(L, host, fixture), before, name);
+			step(name, true, "same slots, items, quality, counts, magazine rounds and armor equipment");
+		}
 		const index = platformIndex(1, platformName);
 		const marker = L.dropMarker(2, "gallery-transfer");
 		L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
@@ -144,6 +153,8 @@ async function main() {
 				? ` — ${result.validation_result.mismatchDetails}` : ""));
 		step("transfer.sourceDeleted", !platformPresent(1, platformName),
 			"two-phase commit removes the source on success");
+
+		checkChest(2, "transfer.chest");
 
 		for (const [n, ship] of ships.entries()) {
 			const shipIndex = platformIndex(1, ship);
@@ -192,6 +203,15 @@ async function main() {
 				`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
 		}
 
+		checkChest(2, "refusal.chest");
+		if (!failed) {
+			const marker3 = L.dropMarker(1, "return-transfer");
+			L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
+			const { result: returned } = await L.waitForImportResult(1, marker3);
+			step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
+			step("return.sourceDeleted", !platformPresent(2, platformName));
+			checkChest(1, "return.chest");
+		}
 	} finally {
 		await L.restoreLivePair(results, boundaryErrors);
 	}
@@ -202,6 +222,7 @@ async function main() {
 	process.exitCode = failed === 0 ? 0 : 1;
 }
 
+const project = process.env.SX_GALLERY_PROJECT;
 withWorkflowLock(async () => {
 try { await main(); } catch (error) {
 	console.error(error.stack || error.message);
@@ -210,4 +231,4 @@ try { await main(); } catch (error) {
 	for (const err of boundaryErrors) console.error(err);
 	process.exitCode = 1;
 }
-});
+}, project ? join(repoRoot, "ci-artifacts", project + ".lock") : undefined);

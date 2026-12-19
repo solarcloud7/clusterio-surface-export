@@ -28,7 +28,8 @@ export function selectChecks(files, all = false) {
 	const full = all || touches(/^(\.github\/workflows\/|tools\/tests\/verify\.mjs|package(-lock)?\.json$)/);
 	const pause = full || touches(/^plugins\/cluster_pause\//);
 	const lua = full || pause || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
-	const surface = full || lua || files.some(file => file.startsWith(plugin + "/"));
+	const integration = full || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
 		"integrity",
@@ -37,6 +38,7 @@ export function selectChecks(files, all = false) {
 		...(surface ? ["plugin", "web"] : []),
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
+		...(integration ? ["gallery"] : []),
 	];
 }
 
@@ -60,18 +62,20 @@ function checks(dir) {
 			build("lint", dir, "cluster_pause");
 			build("test", dir, "cluster_pause");
 		},
+		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
 		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
 }
 
-function main() {
+async function main() {
 	const { values } = parseArgs({ options: {
-		all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
+		gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
-	const files = values.all ? [] : changes(REPO_ROOT, values.base);
-	const plan = selectChecks(files, values.all);
+	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
+	const files = values.all || values.gallery ? [] : changes(REPO_ROOT, values.base);
+	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, values.all);
 	if (values.plan) return console.log(JSON.stringify({ files, plan }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
 	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
@@ -79,12 +83,12 @@ function main() {
 	console.log("Selected checks:", plan.join(", "));
 	for (const check of plan) {
 		console.log("\nRunning", check);
-		tasks[check]();
+		await tasks[check]();
 	}
 	console.log("Completed:", plan.join(", "));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	try { main(); }
+	try { await main(); }
 	catch (error) { console.error(error.message); process.exitCode = 1; }
 }
