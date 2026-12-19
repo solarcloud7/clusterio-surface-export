@@ -131,7 +131,7 @@ async function main() {
 			verdictA.problems.length ? verdictA.problems.join(" | ")
 				: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
 
-		const checkWorld = observeRoundTrip(L, manifest, platformName, step);
+		const world = observeRoundTrip(L, manifest, platformName, step);
 		const index = platformIndex(1, platformName);
 		const marker = L.dropMarker(2, "gallery-transfer");
 		L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
@@ -144,7 +144,7 @@ async function main() {
 		step("transfer.sourceDeleted", true,
 			"two-phase commit removes the source on success");
 
-		checkWorld("transfer");
+		world.check("transfer");
 
 		for (const [n, ship] of ships.entries()) {
 			const shipIndex = platformIndex(1, ship);
@@ -196,7 +196,7 @@ async function main() {
 				`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
 		}
 
-		checkWorld("refusal");
+		world.check("refusal");
 		if (!failed) {
 			const marker3 = L.dropMarker(1, "return-transfer");
 			L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
@@ -204,7 +204,8 @@ async function main() {
 			step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
 			await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
 			step("return.sourceDeleted", true);
-			checkWorld("return");
+			world.check("return");
+			world.complete();
 		}
 	} finally {
 		await L.restoreLivePair(results, boundaryErrors);

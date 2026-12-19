@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { allRows, applyDecisions, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { allRows, applyDecisions, coverageOffline, loadTriage, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 
 const cli = fileURLToPath(new URL("../../tools/tests/testkit/cli.mjs", import.meta.url));
 
@@ -44,8 +44,12 @@ test("offline coverage produces a usable checklist from the checked-in API and t
 	const report = JSON.parse(readFileSync(json, "utf8"));
 	assert.equal(report.mode, "offline");
 	const checklist = readFileSync(md, "utf8");
-	for (const name of ["LuaEntity", "LuaSpacePlatform"]) {
-		assert.ok(report.byClass.some(c => c.className === name && c.writable > 0), name);
-		assert.ok(checklist.includes(name), name);
+	const rows = allRows(report);
+	for (const decision of loadTriage().filter(d => report.classes.includes(d.class))) {
+		const key = decision.class + "." + decision.attribute;
+		const matches = rows.filter(row => row.class + "." + row.attribute === key);
+		assert.equal(matches.length, 1, key);
+		assert.equal(matches[0].disposition, decision.disposition, key);
+		assert.ok(checklist.includes(key), key);
 	}
 });

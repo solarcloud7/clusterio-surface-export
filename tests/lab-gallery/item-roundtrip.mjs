@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 // Distinct rounds in two otherwise identical stacks expose swaps that preserve every aggregate.
 export function chestProbe(seed) {
 	return `
-		local inv=anchor("steel-chest").get_inventory(defines.inventory.chest)
+		local inv=anchor().get_inventory(defines.inventory.chest)
 		if ${seed ? "true" : "false"} then
 			for i,ammo in ipairs({3,7}) do
 				local s=inv[#inv-i+1]
@@ -37,7 +37,7 @@ export function chestProbe(seed) {
 export function validateChest(rows, fixture, seed) {
 	assert.ok(Array.isArray(rows) && rows.length, "empty fixture chest");
 	if (seed) {
-		const grid = Object.values(rows.find(r => r.grid)?.grid ?? {});
+		const grid = Object.values(rows.find(r => r.name === "power-armor-mk2")?.grid ?? {});
 		const f = fixture.fingerprint;
 		assert.ok(grid.some(e => e.name === "battery-mk2-equipment" && e.quality === f.battQuality &&
 			e.energy === f.battEnergy), "expected charged battery");

@@ -9,7 +9,7 @@ test("repinning cannot silently move a required inserter flag to another subclas
 	const required = "pickup_from_left_lane";
 	assert.equal(flags.get(required), "inserter");
 	assert.deepEqual(flagDrift(flags, current), []);
-	for (const change of [{ write: false }, { read: false }, { subclasses: ["Loader"] }]) {
+	for (const change of [{ write: false }, { read: false }, { subclasses: ["Loader"] }, { subclasses: "NotAnInserter" }]) {
 		const next = structuredClone(current);
 		next.application_version = "test-pin";
 		Object.assign(next.classes.LuaEntity[required], change);

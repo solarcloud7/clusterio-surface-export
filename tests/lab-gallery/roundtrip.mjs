@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { chestProbe, validateChest } from "./item-roundtrip.mjs";
 
+const lane = "pickup_from_left_lane";
 export const leftLane = {
-	property: "LuaEntity.pickup_from_left_lane",
+	property: "LuaEntity." + lane,
 	fixture: "omnibus-burner-fuel",
 	entity: "burner-inserter",
 	rule: "An inserter with left-lane pickup disabled keeps it disabled after transfer, refusal and return.",
@@ -18,7 +19,8 @@ function measure(cluster, host, platform, probes, seed) {
 		const { x, y } = fixture.anchors.find(a => a.entity === entity);
 		assert.ok(Number.isFinite(x) && Number.isFinite(y));
 		return `${name}=(function()
-			local function anchor(name)
+			local function anchor()
+				local name="${entity}"
 				local x,y=${x},${y}
 				local found=surface.find_entities_filtered{name=name,area={{x-0.6,y-0.6},{x+0.6,y+0.6}}}
 				assert(#found==1, "expected one "..name..", found "..#found)
@@ -50,17 +52,19 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 		{ name: "leftLane", entity: leftLane.entity, fixture: fixture(leftLane.fixture), detail: leftLane.rule,
 			property: leftLane.property,
 			probe: seed => `
-				local e=anchor("burner-inserter")
-				${seed ? "assert(e.pickup_from_left_lane==true, 'expected left pickup enabled') e.pickup_from_left_lane=false" : ""}
-				return e.pickup_from_left_lane`,
+				local e=anchor()
+				${seed ? `assert(e.${lane}==true, 'expected left pickup enabled') e.${lane}=false` : ""}
+				return e.${lane}`,
 			validate(value, _, seed) {
 				assert.equal(typeof value, "boolean", "unknown left-lane pickup setting");
 				if (seed) assert.equal(value, false, "could not disable left-lane pickup");
 			} },
 	];
 	const observations = [];
+	const pending = Object.keys(worlds);
 	let before;
 	function check(stage) {
+		assert.equal(stage, pending[0], "unexpected measurement stage");
 		const host = worlds[stage];
 		const seed = stage === "source";
 		const reply = measure(cluster, host, platform, probes, seed);
@@ -77,8 +81,9 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 				step(name, true, probe.detail);
 			}
 		}
-		if (seed) before = reply;
+		if (seed) before = structuredClone(reply);
+		pending.shift();
 	}
 	check("source");
-	return check;
+	return { check, complete: () => assert.deepEqual(pending, [], "missing world measurements") };
 }

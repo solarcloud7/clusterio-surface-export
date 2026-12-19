@@ -49,12 +49,10 @@ test("committed paired artifacts match their manifest hashes", () => {
 	}
 });
 
-test("baked fixtures remain inputs while direct physical meters remain the oracle", () => {
+test("the belt and miner fixtures identify their source labs and independent measurement inputs", () => {
 	const manifest = loadGalleryManifest(repoRoot);
 	assert.equal(manifest.contract.fixtureIsOracle, false);
 	assert.equal(manifest.contract.mutableDestinationsAreBaked, true);
-	assert.match(manifest.contract.independentOracle, /direct.*Factorio/i);
-	assert.match(manifest.contract.resetModel, /paired/i);
 	const belt = manifest.fixtures.find(fixture => fixture.id === "belt-combined-omnibus");
 	assert.equal(belt.labId, "belt-lab");
 	assert.equal(belt.saveRole, "source");

@@ -26,7 +26,7 @@ export function flagDrift(flags, ...indexes) {
 		for (const index of indexes) {
 			const field = index.classes.LuaEntity?.[name];
 			if (field?.kind !== "attribute" || field.read !== true || field.write !== true
-				|| !field.subclasses?.includes(subclass)) {
+				|| !Array.isArray(field.subclasses) || !field.subclasses.includes(subclass)) {
 				failures.push(`LuaEntity.${name} requires read/write on ${subclass} at ${index.application_version}`);
 			}
 		}
