@@ -24,9 +24,10 @@ local function scenario(side, fault)
     local modules = {
         ["utils/operation-timing"] = timing,
 		["core/source-recovery"] = {platform_uid = function() return "fixture:3" end, export_job_id = function(counter, name) return string.format("%03d_%s_test-epoch", counter, name) end},
-        ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return 0 end,
+        ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return fault == "crossing" and 1 or 0 end,
             delete_platform = function() called("delete"); deleted = true; return true end},
-        ["utils/surface-lock"] = {get_lock_data = function() return nil end,DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000,
+        ["core/source-belt-cargo"] = {describe = function() return "other job" end},
+        ["utils/surface-lock"] = {get_lock_data = function() return fault == "held" and {cleared_belts = {}} or nil end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000,
             lock_platform = function() called("lock"); return true end,
             unlock_platform = function() called("unlock"); return true end},
         ["utils/platform-schedule"] = {
@@ -60,6 +61,18 @@ local function scenario(side, fault)
         local rejected, reason = pipeline.queue(3, "player", "test", 2, nil, nil, nil, "stale-copy")
         assert(not rejected and reason:find("identity",1,true) and #calls==0,
             "stale selection reached source preparation")
+        if fault == "held" or fault == "crossing" then
+            local refused, why = pipeline.queue(3, "player", "test", 2, nil, nil, nil, "fixture:3")
+            assert(not refused and why:find("belt", 1, true) and #calls == 0, "unsafe transfer froze the source")
+            assert(next(env.storage.async_jobs) == nil)
+            local export = pipeline.queue(3, "player", "test", nil, nil, nil, nil, "fixture:3")
+            if fault == "held" then
+                assert(not export and #calls == 0, "exported a platform whose cargo was held elsewhere")
+            else
+                assert(export and env.storage.async_jobs[export], "a linked belt blocked a non-destructive export")
+            end
+            return
+        end
         id, err = pipeline.queue(3, "player", "test", 2, "surfexp_gateway_hub", nil, nil, "fixture:3", "vulcanus")
     else id, err = pipeline.queue({_transferId = "operation", platform = {schedule = schedule},
         verification = {item_counts = {}, fluid_counts = {}}, entities = {}}, "destination", "player", "test") end
@@ -80,7 +93,51 @@ local function scenario(side, fault)
     end
 end
 scenario("export")
+scenario("export", "crossing")
+scenario("export", "held")
 scenario("import")
 scenario("export", "schedule_capture")
 scenario("import", "platform_creation")
 print("PASS export identity refusals, route stop in the payload, hidden destination and handled-failure cleanup")
+
+-- A source measurement failure must reach neither export storage nor a successful completion event.
+do
+    local job = {job_id = "mismatch", platform_index = 3, platform_name = "ship", force_name = "player",
+        destination_instance_id = 2, surface = {valid = true}, export_data = {entities = {}}, census = {}}
+    local storage = {async_jobs = {mismatch = job}, async_job_results = {}, surface_export_config = {debug_mode = false}}
+    local unlocks, completions, diagnostic = {}, {}, nil
+    local function empty() return {} end
+    local modules = {
+        ["utils/operation-timing"] = {start = noop, stop = noop, fail = noop, finish = noop,
+            scope = function(_, _, fn, ...) return fn(...) end},
+        ["utils/phase-profiler"] = {start = noop, discard = noop},
+        ["export_scanners/entity-scanner"] = {scan_items_on_ground = empty},
+        ["export_scanners/fluid-registry"] = {list = empty},
+        ["validators/verification"] = {count_all_items = empty, count_fluid_segments = empty},
+        ["export_scanners/source-cargo-integrity"] = {verdict = function()
+            return {ok = false, mismatches = {{name = "iron", delta = -1}}}
+        end},
+        ["utils/debug-export"] = {is_enabled = function() return false end,
+            write_failure_black_box = function(_, bundle) diagnostic = bundle; return "diagnostic.json" end},
+        ["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, id)
+            unlocks[#unlocks + 1] = {index, id}
+            return true
+        end},
+        ["core/job-results"] = {prune = noop},
+        ["utils/game-utils"] = {pcall_warn = function(_, fn) fn() end},
+        ["modules/clusterio/api"] = {send_json = function(event, payload)
+            if event == "surface_export_complete" then completions[#completions + 1] = payload end
+        end},
+    }
+    local env = setmetatable({storage = storage, game = {tick = 100, forces = {}, print = noop}, log = noop,
+        table_size = function(t) assert(next(t) == nil); return 0 end,
+        require = function(path) return modules[path:gsub("^modules/surface_export/", "")] or {} end}, {__index = _G})
+    local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
+    pipeline.complete(job)
+    assert(diagnostic and diagnostic.reason == "source_census_mismatch" and diagnostic.mismatch_count == 1)
+    assert(#unlocks == 1 and unlocks[1][1] == 3 and unlocks[1][2] == "mismatch")
+    assert(not storage.async_jobs.mismatch and storage.async_job_results.mismatch.failed)
+    assert(next(storage.platform_exports or {}) == nil)
+    assert(#completions == 1 and completions[1].census_failure and completions[1].failure_black_box == "diagnostic.json")
+    print("PASS a census mismatch preserves the source and emits only failure evidence with debug disabled")
+end

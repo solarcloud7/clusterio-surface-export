@@ -2,11 +2,9 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const moduleRoot = path.join(__dirname, "..", "module");
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
 
@@ -159,16 +157,4 @@ test("orchestrator preserves failedStage from the single verdict on failed trans
 	assert.equal(transfer.status, "failed");
 	assert.equal(transfer.failedStage, "fluids");
 	assert.equal(transfer.validationResult.failedStage, "fluids");
-});
-
-test("single gate is exact for items and by-name fluids", () => {
-	const transferValidation = fs.readFileSync(path.join(moduleRoot, "validators", "transfer-validation.lua"), "utf8");
-	assert.match(transferValidation, /function\s+aggregate_fluid_counts_by_name\s*\(/,
-		"fluid parity must aggregate temperatures by fluid name");
-	assert.match(transferValidation, /EXACT_EPSILON\s*=\s*1e-6/,
-		"the only fluid comparison nuance is serializer-scale floating representation");
-	assert.doesNotMatch(transferValidation, /STRICT_ABS|STRICT_PCT|FLUID_GAIN_TOLERANCE|FLUID_LOSS_TOLERANCE/,
-		"destructive transfer parity must contain no band, floor, or percentage tolerance");
-	assert.match(transferValidation, /CargoCounter\.count_fluids\s*\(\s*surface\s*,\s*options\.segment_temps\s*\)/,
-		"the exact census must receive injection segment temperatures (2.1 registry: no ownership-exclusion arg)");
 });

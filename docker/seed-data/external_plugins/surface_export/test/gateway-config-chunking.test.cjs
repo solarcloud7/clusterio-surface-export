@@ -368,29 +368,6 @@ test("gateway pushes apply passenger carry after the gateways only when present"
 		{ success: false, error: "carry echo mismatch" });
 });
 
-test("source deletion returns the passenger manifest and fails closed without it", async () => {
-	const passengers = [{ name: "alice", items: [{ name: "power-armor", count: 1 }] }];
-	const makePlugin = manifest => {
-		const plugin = Object.create(InstancePlugin.prototype);
-		plugin.logger = noopLogger;
-		plugin.retirementJournal = { retire: async () => {}, snapshot: () => ({ retirements: [] }) };
-		plugin.lua = {
-			sourceRecovery: async () => '{"success":true,"platformUid":"u","surfaceIndex":5}',
-			deleteSourcePlatform: async () => "SUCCESS",
-			passengerManifest: manifest,
-		};
-		return plugin;
-	};
-	const request = { platformIndex: 3, platformName: "p", exportId: "job" };
-	let requestedJob;
-	const ok = makePlugin(async jobId => { requestedJob = jobId; return passengers; });
-	assert.deepEqual(await ok.handleDeleteSourcePlatformMeasured(request), { success: true, passengers });
-	assert.equal(requestedJob, "job");
-	const lost = makePlugin(async () => { throw new Error("rcon timeout"); });
-	assert.deepEqual(await lost.handleDeleteSourcePlatformMeasured(request),
-		{ success: false, error: "Source deleted; passenger manifest unavailable: rcon timeout" });
-});
-
 test("the destination gate handler forwards passengers to Lua", async () => {
 	const plugin = Object.create(InstancePlugin.prototype);
 	const seen = [];

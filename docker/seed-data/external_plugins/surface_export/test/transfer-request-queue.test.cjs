@@ -194,113 +194,98 @@ test("queued markers stay at the source in both directions, without suggesting v
 	assert.equal(forward.markers[0].count, 2); assert.equal(forward.markers[0].distance, 0);
 	assert.equal(reverse.markers[0].distance, 1); assert.equal(reverse.markers[0].label, "queued");
 });
-test("duplicate admission returns the same request, competing destinations are refused", async t => {
-	const noop = () => {};
-	const plugin = { gatewayConfig: { transferRefusal: () => null }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
-		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
-		controller: { instances: new Map([1, 2, 3].map(id => [id, { id, isDeleted: false }])) },
-		isInstanceOnline: () => true, autoPauseRefusal: async () => null, platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}` },
-		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {} } };
-	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
-	let sends = 0; orchestrator.handleStartPlatformTransferRequestMeasured = async () => { sends++; return { success: true }; };
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	const [first, duplicate] = await Promise.all([orchestrator.handleStartPlatformTransferRequest(request), orchestrator.handleStartPlatformTransferRequest(request)]);
-	assert.equal(first.success, true); assert.equal(duplicate.transferId, first.transferId);
-	assert.equal(orchestrator.requestQueue.entries.size, 1); assert.equal(plugin.activeTransfers.size, 1);
-	const operation = plugin.activeTransfers.get(first.transferId);
-	assert.equal((await orchestrator.handleStartPlatformTransferRequest({ ...request, targetInstanceId: 3 })).success, false);
-	await orchestrator.requestQueue.pump(); await flush(); assert.equal(sends, 1);
-	assert.equal(plugin.activeTransfers.get(first.transferId), operation, "Replay must not replace the active record");
-});
+const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
 
-test("rejection before queue admission retains observation without running export", async t => {
-	const rejected = [], warnings = [];
+function admission(t) {
+	const noop = () => {};
+	const paused = new Set(), sent = [], updates = [], rejected = [], warnings = [];
+	const route = { linked: true, online: true };
 	const plugin = {
-		gatewayConfig: { transferRefusal: () => null },
-		logger: { warn: value => warnings.push(value), error: () => {} },
-		controller: { instances: new Map([1, 2].map(id => [id, { id }])) },
-		isInstanceOnline: () => false,
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(),
-			rejectObservation: async (...args) => rejected.push(args) },
+		gatewayConfig: { transferRefusal: (source, target) => route.linked ? null : `Instance ${source} is not linked to ${target}.` },
+		logger: { info: noop, warn: value => warnings.push(value), error: noop },
+		activeTransfers: new Map(), transactionLogs: new Map(), persistedTransactionLogs: [],
+		platformStorage: new Map(), pendingTransfers: new Map(),
+		controller: {
+			instances: new Map([1, 2, 3].map(id => [id, { id }])),
+			async sendTo(target, message) {
+				sent.push({ target, message });
+				return { success: false, error: "Source declined the export" };
+			},
+		},
+		isInstanceOnline: () => route.online,
+		autoPauseRefusal: async (id, role) => paused.has(id) ? `${role} instance-${id} has auto-pause on` : null,
+		platformTree: {
+			resolvePlatformUid: async (_id, index) => `fixture:${index}`,
+			resolveInstanceName: id => `instance-${id}`,
+			resolveTargetInstance: id => ({ id, instance: {} }),
+		},
+		subscriptions: {
+			emitTransferUpdate: ({ transferId, status, error }) => updates.push({ transferId, status, error }),
+			queueTreeBroadcast: noop,
+		},
+		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop,
+			persistTransactionLog: async () => {}, rejectObservation: async (...args) => rejected.push(args) },
 	};
 	const orchestrator = new TransferOrchestrator(plugin, messages);
-	t.after(() => orchestrator.requestQueue.stop());
-	orchestrator.handleStartPlatformTransferRequestMeasured = async () => assert.fail("Rejected request must not export");
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	const result = await orchestrator.handleStartPlatformTransferRequest(request);
+	t.after(() => orchestrator.stop());
+	return { paused, sent, updates, rejected, warnings, route, txLogger: plugin.txLogger,
+		start: (changes = {}) => orchestrator.handleStartPlatformTransferRequest({ ...request, ...changes }),
+		run: async () => { await orchestrator.requestQueue.pump(); await flush(); },
+	};
+}
+
+test("duplicate admissions share one source export and a competing destination cannot redirect it", async t => {
+	const { start, run, sent, updates } = admission(t);
+	const [first, duplicate] = await Promise.all([start(), start()]);
+	assert.ok(first.success && duplicate.success && first.transferId);
+	assert.equal(duplicate.transferId, first.transferId);
+	const competing = await start({ targetInstanceId: 3 });
+	assert.equal(competing.success, false);
+	assert.match(competing.error, /another destination/);
+	await run();
+	assert.equal(sent.length, 1);
+	const [{ target, message }] = sent;
+	assert.deepEqual(target, { instanceId: 1 });
+	assert.ok(message instanceof messages.ExportPlatformRequest);
+	assert.equal(message.operationId, first.transferId);
+	assert.equal(message.targetInstanceId, 2);
+	assert.equal(message.platformUid, "fixture:5");
+	assert.equal(updates.at(-1).error, "Source declined the export");
+});
+
+test("offline admission records the rejection and stays closed if profiling fails", async t => {
+	const { route, start, run, sent, txLogger, rejected, warnings } = admission(t);
+	route.online = false;
+	const result = await start();
 	assert.equal(result.success, false);
 	assert.equal(rejected.length, 1);
 	assert.match(rejected[0][0], /^request:/);
 	assert.deepEqual(rejected[0][1], request);
 	assert.equal(rejected[0][2], result.error);
-	assert.equal(orchestrator.requestQueue.entries.size, 0);
-	plugin.txLogger.rejectObservation = async () => { throw new Error("Telemetry unavailable"); };
-	assert.equal((await orchestrator.handleStartPlatformTransferRequest(request)).success, false);
+	txLogger.rejectObservation = async () => { throw new Error("Telemetry unavailable"); };
+	assert.equal((await start()).success, false);
 	assert.match(warnings[0], /Telemetry unavailable/);
+	await run();
+	assert.deepEqual(sent, []);
 });
 
-test("an auto-paused source or destination is refused before queue admission, and again before export", async t => {
-	const noop = () => {};
-	const autoPaused = new Set(), sent = [];
-	const plugin = { gatewayConfig: { transferRefusal: () => null }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
-		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
-		controller: { instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])),
-			sendTo: async (_target, message) => { sent.push(message.constructor.name); return { success: false, error: "not reached" }; } },
-		isInstanceOnline: () => true,
-		autoPauseRefusal: async (id, role) => (autoPaused.has(id) ? `${role} instance-${id} has auto-pause on` : null),
-		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}`,
-			resolveTargetInstance: id => ({ id, instance: {} }) },
-		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {},
-			rejectObservation: async () => {} } };
-	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	for (const [paused, role] of [[1, "source"], [2, "destination"]]) {
-		autoPaused.clear(); autoPaused.add(paused);
-		const result = await orchestrator.handleStartPlatformTransferRequest(request);
-		assert.equal(result.success, false);
-		assert.match(result.error, new RegExp(`${role} instance-${paused} has auto-pause on`));
-		assert.match(result.error, /Nothing was locked or exported/);
-		assert.equal(orchestrator.requestQueue.entries.size, 0);
-		assert.equal(plugin.activeTransfers.size, 0);
-	}
-	for (const [paused, role] of [[1, "source"], [2, "destination"]]) {
-		autoPaused.clear(); autoPaused.add(paused);
-		const result = await orchestrator.handleStartPlatformTransferRequestMeasured(request, `request:${role}`);
-		assert.equal(result.success, false);
-		assert.match(result.error, new RegExp(`${role} instance-${paused} has auto-pause on`));
-	}
-	assert.deepEqual(sent, [], "no export request reaches an instance while either end is auto-paused");
-});
-
-test("a request to an unlinked server is refused before queue admission and a linked one is admitted", async t => {
-	const noop = () => {};
-	let linked = false;
-	const routes = [];
-	const plugin = { gatewayConfig: { transferRefusal: (source, target) => {
-		routes.push([source, target]);
-		return linked ? null : `instance-${source} (instance ${source}) is not linked to instance-${target} (instance ${target}).`;
-	} }, logger: { info: noop, warn: noop, error: noop }, activeTransfers: new Map(), transactionLogs: new Map(),
-		persistedTransactionLogs: [], platformStorage: new Map(), pendingTransfers: new Map(),
-		controller: { instances: new Map([1, 2].map(id => [id, { id, isDeleted: false }])) },
-		isInstanceOnline: () => true, autoPauseRefusal: async () => null,
-		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: id => `instance-${id}` },
-		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
-		txLogger: { ...require("./timing-harness.cjs").makeTimingHarness(), logTransactionEvent: noop, persistTransactionLog: async () => {},
-			rejectObservation: async () => {} } };
-	const orchestrator = new TransferOrchestrator(plugin, messages); t.after(() => orchestrator.requestQueue.stop());
-	let sends = 0; orchestrator.handleStartPlatformTransferRequestMeasured = async () => { sends++; return { success: true }; };
-	const request = { sourceInstanceId: 1, sourcePlatformIndex: 5, targetInstanceId: 2 };
-	const refused = await orchestrator.handleStartPlatformTransferRequest(request);
-	assert.equal(refused.success, false);
-	assert.match(refused.error, /instance-1 \(instance 1\) is not linked to instance-2 \(instance 2\)\. Nothing was locked or exported\./);
-	assert.deepEqual(routes, [[1, 2]]);
-	assert.equal(orchestrator.requestQueue.entries.size, 0);
-	assert.equal(plugin.activeTransfers.size, 0);
-	linked = true;
-	const admitted = await orchestrator.handleStartPlatformTransferRequest(request);
-	assert.equal(admitted.success, true);
-	await orchestrator.requestQueue.pump(); await flush();
-	assert.equal(sends, 1);
-});
+for (const [condition, block, reason] of [
+	["source auto-pause", f => f.paused.add(1), /source instance-1 has auto-pause on/],
+	["destination auto-pause", f => f.paused.add(2), /destination instance-2 has auto-pause on/],
+	["gateway unlink", f => { f.route.linked = false; }, /Instance 1 is not linked to 2/],
+]) {
+	test(`${condition} blocks new requests and stops already queued exports`, async t => {
+		const fixture = admission(t);
+		const queued = await fixture.start();
+		assert.equal(queued.success, true);
+		block(fixture);
+		const refused = await fixture.start({ sourcePlatformIndex: 6 });
+		assert.equal(refused.success, false);
+		assert.match(refused.error, reason);
+		await fixture.run();
+		assert.deepEqual(fixture.sent, []);
+		const final = fixture.updates.findLast(update => update.transferId === queued.transferId);
+		assert.equal(final.status, "failed");
+		assert.match(final.error, reason);
+	});
+}

@@ -152,6 +152,78 @@ do
 end
 
 do
+    local env, force, add = world()
+    env.require = function(name)
+        if name:find("platform-identity", 1, true) then return function(p) return "copy:" .. p.index end end
+        if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
+        if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+        if name:find("platform-schedule", 1, true) then
+            return {capture = function() return {} end, apply = function() return true end}
+        end
+        return {ACTIVATABLE_ENTITY_TYPES = {}}
+    end
+    local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
+    local function protect(index, options)
+        local platform = add(index, index * 10)
+        platform.hidden = false
+        platform.surface.find_entities_filtered = function() return {} end
+        assert(locks.lock_platform(platform, force, options))
+        assert(platform.hidden)
+        return platform
+    end
+    local manual = protect(1)
+    assert(not locks.lock_platform(manual, force, {kind = "transfer", job_id = "other"}))
+    local transfer = protect(2, {kind = "transfer", expires_tick = 2})
+    local claim = {kind = "transfer", job_id = "ship"}
+    assert(locks.lock_platform(transfer, force, claim), "first job could not claim the transfer lock")
+    assert(locks.lock_platform(transfer, force, claim), "retry lost its own transfer lock")
+    assert(not locks.lock_platform(transfer, force, {kind = "transfer", job_id = "other"}), "competing job stole the lock")
+    local orphan = protect(3, {kind = "export", job_id = "gone"})
+    local active = protect(4, {kind = "export", job_id = "live", expires_tick = 2})
+    local legacy = protect(5, {kind = "export", job_id = "legacy"})
+    env.storage.locked_platforms[5].locked_tick = nil
+    env.storage.async_jobs = {live = {}}
+    env.game.tick = 36000
+    locks.scan_transfer_expiries()
+    assert(orphan.hidden and active.hidden and transfer.hidden, "a protected platform was released early")
+    env.game.tick = 36001
+    locks.scan_transfer_expiries()
+    assert(not orphan.hidden and locks.get_lock_data(3) == nil, "orphaned export did not expire after ten minutes")
+    assert(active.hidden and transfer.hidden and legacy.hidden and manual.hidden, "expiry released a protected copy")
+    assert(locks.get_source_transfer_lock_state("ship", 2, transfer.name, force.name).state == "pre_commit")
+    assert(locks.commit_source_transfer_lock(2, "ship"))
+    assert(not locks.unlock_platform(2, transfer.name, nil, nil, "ship"))
+    env.storage.async_jobs.live = nil
+    locks.scan_transfer_expiries()
+    assert(not active.hidden and transfer.hidden and manual.hidden and legacy.hidden)
+    assert(locks.get_source_transfer_lock_state("ship", 2, transfer.name, force.name).state == "committed")
+    print("PASS expiry releases only orphaned exports and protects both phases of a transfer")
+
+    local resume, activated = nil, {}
+    local modules = {
+        ["modules/surface_export/utils/surface-lock"] = locks,
+        ["modules/surface_export/interfaces/commands/base"] = {
+            admin_command = function(name, _, handler) if name == "resume-platform" then resume = handler end end,
+            find_platform = function(owner, param) return owner.platforms[tonumber(param)] end,
+        },
+        ["modules/surface_export/core/async-processor"] = {
+            activate_platform = function(surface) activated[#activated + 1] = surface.index; return 1 end,
+        },
+    }
+    env.require = function(name) return assert(modules[name], name) end
+    assert(loadfile(root .. "interfaces/commands/resume-platform.lua", "t", env))()
+    local destination, free = add(6, 60), add(7, 70)
+    env.storage.destination_holds = {ship = {platform_index = destination.index, surface_index = destination.surface.index}}
+    for _, platform in ipairs({transfer, destination, free}) do
+        platform.paused = true
+        resume({}, {force = force, param = tostring(platform.index), print = noop})
+    end
+    assert(transfer.paused and destination.paused and not free.paused)
+    assert(#activated == 1 and activated[1] == free.surface.index, "resume activated a protected copy")
+    print("PASS resume respects committed source locks and held destinations")
+end
+
+do
     local platform = {valid = true, index = 3, surface = {valid = true, index = 8}, hub = {valid = true, unit_number = 16}, hidden = true}
     local force = {platforms = {[3] = platform}, set_surface_hidden = noop}
     local env = setmetatable({storage = {source_recovery_ready = true, locked_platforms = {},

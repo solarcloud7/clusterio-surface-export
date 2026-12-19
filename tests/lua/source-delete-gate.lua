@@ -70,11 +70,11 @@ for _, scenario in ipairs({{"throw", "success"}, {"false", "success"}, {"success
     env.require = function(name) return assert(modules[name:gsub("^modules/surface_export/", "")], name) end
     local remove = assert(loadfile(root .. "interfaces/remote/delete-platform-for-transfer.lua", "t", env))()
     assert(remove(3, "fixture", "player", nil):sub(1, 6) == "ERROR:")
-    assert(deleteCalls == 0, "unidentified deletion reached the engine")
+    assert(not committed and deleteCalls == 0, "unidentified deletion committed the lock or reached the engine")
     assert(remove(3, "fixture", "player", "job", nil):sub(1, 6) == "ERROR:")
-    assert(deleteCalls == 0, "missing retirement identity reached the engine")
+    assert(not committed and deleteCalls == 0, "missing retirement identity committed the lock or reached the engine")
     assert(remove(3, "fixture", "player", "job", "other-uid"):sub(1, 6) == "ERROR:")
-    assert(deleteCalls == 0, "mismatched retirement identity reached the engine")
+    assert(not committed and deleteCalls == 0, "mismatched retirement identity committed the lock or reached the engine")
     local result = remove(3, "fixture", "player", "job", "uid")
     if evacuation ~= "success" then
         assert(result:sub(1, 6) == "ERROR:" and deleteCalls == 0,
