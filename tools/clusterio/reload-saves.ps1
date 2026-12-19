@@ -79,5 +79,6 @@ foreach ($instance in $instances) {
         throw "$($instance.Name): expected Lua build $moduleBuildId was not loaded. Existing saves and backups are retained."
     }
 }
-Write-Host 'Verified Lua build, surface/platform census and player positions after preserving reload.'
+Assert-ModuleBuildStamp -ModuleDir $modulePath -BuildId $moduleBuildId
+Write-Host 'Verified reported Lua IDs, module files, surface/platform census and player positions after preserving reload.'
 }

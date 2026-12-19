@@ -18,14 +18,13 @@ function fixture(t) {
 	copy("tools/shared/instance-identity.ps1");
 	copy("tools/clusterio/reload-saves.ps1");
 	copy("tools/shared/cluster-utils.ps1", "tools/shared/cluster-utils.real.ps1");
-	copy("tools/shared/version-utils.ps1", "tools/shared/version-utils.real.ps1");
+	copy("tools/shared/version-utils.ps1");
+	copy("tools/shared/module-build.mjs");
 	put("tools/shared/cluster-utils.ps1", `. "$PSScriptRoot/cluster-utils.real.ps1"
 function Assert-DevelopmentClusterCheckout {}
 function Sync-ControllerWebBundle { $global:calls.Add(@('sync-web')) }
 `);
-	put("tools/shared/version-utils.ps1", `. "$PSScriptRoot/version-utils.real.ps1"
-function Update-ModuleBuildStamp { return ('a' * 32) }
-`);
+	put("docker/seed-data/external_plugins/surface_export/module/control.lua", "return true");
 	put("tools/shared/workflow-lock.ps1", "function Invoke-WorkflowLock { param([scriptblock]$Action) & $Action }");
 	put("docker/seed-data/external_plugins/surface_export/module/module.json", '{"version":"1.0.0"}');
 	return dir;
@@ -43,7 +42,7 @@ const GUARD_LOG = [
 ].join("\n");
 const INIT ="[error] Error sending request:\nError: Expected state running,stopping but state is init\n    at FactorioServer._check (file:///clusterio/node_modules/@clusterio/host/dist/node/src/server.js:726:19)";
 
-function run(dir, { stopIgnored = false, probes = {} } = {}) {
+function run(dir, { stopIgnored = false, probes = {}, editDuringReload = false } = {}) {
 	const command = `
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
@@ -73,7 +72,10 @@ function docker {
   $queue = $global:probes[$Matches[1]]
   $reply = if ($queue -and $queue.Count) { $queue[0] } else { @{ exit = 0; out = $env:SE_LOADED } }
   if ($queue -and $queue.Count -gt 1) { $queue.RemoveAt(0) }
-  $global:LASTEXITCODE = [int]$reply.exit; return $reply.out
+  $module = 'docker/seed-data/external_plugins/surface_export/module'
+  $build = [regex]::Match((Get-Content "$module/local-build.lua" -Raw), '[a-f0-9]{32}').Value
+  if ($env:SE_EDIT_DURING_RELOAD -eq '1') { Set-Content "$module/control.lua" 'return false' }
+  $global:LASTEXITCODE = [int]$reply.exit; return $reply.out.Replace(('a' * 32), $build)
  }
  if ($j -match 'send-rcon') { return '' }
 }
@@ -86,6 +88,7 @@ try { & $env:RS_SCRIPT *>&1 | ForEach-Object { $global:output.Add("$_") } } catc
 `;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", command], { cwd: dir, encoding: "utf8", timeout: 60_000,
 		env: { ...process.env, RS_SCRIPT: join(dir, "tools/clusterio/reload-saves.ps1"), SE_STOP_IGNORED: stopIgnored ? "1" : "0",
+			SE_EDIT_DURING_RELOAD: editDuringReload ? "1" : "0",
 			SE_LOADED: LOADED, SE_GUARD_LOG: GUARD_LOG, SE_PROBES: JSON.stringify(Object.fromEntries(Object.entries(probes).map(([host, replies]) => [IDS[host], replies]))) } });
 	assert.equal(result.status, 0, result.stderr);
 	return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
@@ -117,6 +120,12 @@ test("a stop that never completes fails the reload before any host restart", { s
 });
 
 const probesOf = (calls, id) => joined(calls).filter(c => c.includes(`send-rcon ${id} /sc local i=remote.interfaces`));
+test("a mid-reload Lua edit invalidates the deployment even when both games answer with its ID", { skip }, t => {
+	const result = run(fixture(t), { editDuringReload: true });
+	for (const id of Object.values(IDS)) assert.equal(probesOf(result.calls, id).length, 1);
+	assert.match(result.error || "", /Cannot verify the deployment stamp/);
+});
+
 const reply = (exit, out) => ({ exit, out });
 
 test("the build probe retries an instance whose server is still starting, then checks its build", { skip }, t => {
@@ -180,7 +189,7 @@ for (const [label, out] of [
 ]) {
 	test(`a probe that answers with ${label} fails at once without a retry`, { skip }, t => {
 		const result = run(fixture(t), { probes: { 1: [reply(0, out)] } });
-		assert.match(result.error || "", /^Dev One: expected Lua build a{32} was not loaded/);
+		assert.match(result.error || "", /^Dev One: expected Lua build [a-f0-9]{32} was not loaded/);
 		assert.equal(probesOf(result.calls, IDS[1]).length, 1);
 	});
 }

@@ -112,7 +112,8 @@ if (Test-Path $ModuleJsonPath) {
 
 Update-PackageLockVersion -LockPath (Join-Path $WorkspaceRoot "docker/seed-data/external_plugins/surface_export/package-lock.json") -NewVersion $NewVersion
 Update-ModuleVersionStamp -ModuleDir (Join-Path $WorkspaceRoot "docker/seed-data/external_plugins/surface_export/module") -NewVersion $NewVersion
-$ModuleBuildId = Update-ModuleBuildStamp -ModuleDir (Join-Path $WorkspaceRoot "docker/seed-data/external_plugins/surface_export/module")
+$ModuleDir = Split-Path -Parent $ModuleJsonPath
+$ModuleBuildId = Update-ModuleBuildStamp -ModuleDir $ModuleDir
 Write-Host "✓ Version updated" -ForegroundColor Green
 Write-Host ""
 
@@ -374,6 +375,7 @@ node "$PSScriptRoot/../tests/cluster-readiness.mjs" --runtime
 if ($LASTEXITCODE -ne 0) {
     throw "Startup source recovery is not ready after the reset; exports would fail with 'Startup recovery is not ready'. Do not trust this deploy."
 }
+Assert-ModuleBuildStamp -ModuleDir $ModuleDir -BuildId $ModuleBuildId
 Write-Host "  ✓ Source recovery ready on every instance" -ForegroundColor Green
 Write-Host ""
 Write-Host "=== Patch and Reset Complete ===" -ForegroundColor Cyan

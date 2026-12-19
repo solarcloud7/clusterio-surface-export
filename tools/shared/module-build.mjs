@@ -1,5 +1,5 @@
 // requires: a development module directory with module.json and Lua sources.
-// produces: with --stamp, a local build ID unique to this deployment and its module files.
+// produces: with --stamp, a fresh local deployment ID. With --check, the ID if the files still match.
 // does not: edit tracked sources, load the game or check which ID it reports.
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -45,6 +45,12 @@ export function expectedModuleBuild(dir) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	if (process.argv[2] !== "--stamp" || !process.argv[3]) throw new Error("Usage: module-build.mjs --stamp <module-dir>");
-	console.log(stampModule(process.argv[3]));
+	const [, , mode, dir] = process.argv;
+	if (!dir || !["--stamp", "--check"].includes(mode)) throw new Error("Usage: module-build.mjs --stamp|--check <module-dir>");
+	if (mode === "--stamp") console.log(stampModule(dir));
+	else {
+		const { buildId, sourceChanged } = expectedModuleBuild(dir);
+		if (sourceChanged) throw new Error("The module files changed during deployment");
+		console.log(buildId);
+	}
 }

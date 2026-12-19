@@ -389,6 +389,7 @@ node "$PSScriptRoot/../tests/cluster-readiness.mjs" --runtime
 if ($LASTEXITCODE -ne 0) {
     throw "Startup source recovery is not ready; exports would fail with 'Startup recovery is not ready'. The cluster is NOT deployed."
 }
+Assert-ModuleBuildStamp -ModuleDir (Join-Path $PluginPath "module") -BuildId $ModuleBuildId
 Write-Host "  OK - source recovery ready" -ForegroundColor Green
 
 Write-Host ""
