@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { chestProbe, validateChest } from "./item-roundtrip.mjs";
+import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
 import requirements from "./requirements.json" with { type: "json" };
 
@@ -50,11 +51,14 @@ function measure(cluster, host, platform, probes) {
 		assert(surface,"missing platform")
 		return {success=true,engine=script.active_mods.base,owner=owner,${reads.join(",")}}`.replace(/\s+/g, " "));
 	assert.equal(reply.success, true, reply.error);
-	assert.match(reply.engine, /^\d+\.\d+\.\d+$/);
+	assert.equal(reply.engine, loadIndex().application_version, "world reading differs from the API pin");
+	assert.ok(Number.isSafeInteger(reply.owner?.index) && reply.owner.index > 0, "missing platform identity");
+	assert.equal(typeof reply.owner.hidden, "boolean", "missing platform visibility");
+	assert.equal(typeof reply.owner.surfaceHidden, "boolean", "missing surface visibility");
 	return reply;
 }
 
-export function observeRoundTrip(cluster, manifest, platform, step, evidence = process.env.SX_GALLERY_EVIDENCE, negative = false) {
+export function observeRoundTrip(cluster, manifest, platform, step, { initial, evidence = process.env.SX_GALLERY_EVIDENCE, negative = false }) {
 	const worlds = Object.fromEntries(negative ? rejectionCheckpoints : requirements.checkpoints);
 	const fixture = id => manifest.fixtures.find(f => f.id === id);
 	const probes = [
@@ -81,7 +85,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 		}
 		if (evidence) {
 			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, owner: reply.owner, ownership });
-			writeFileSync(evidence, JSON.stringify({ observations, measurements, fault }, null, 2) + "\n");
+			writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault }, null, 2) + "\n");
 		}
 		if (!source) {
 			for (const probe of probes) {
@@ -94,5 +98,11 @@ export function observeRoundTrip(cluster, manifest, platform, step, evidence = p
 		pending.shift();
 	}
 	check("source");
-	return { check, complete: () => assert.deepEqual(pending, [], "missing world measurements") };
+	return {
+		sourceIndex: before.owner.index,
+		confirmSource: () => assert.deepEqual(measure(cluster, worlds.source, platform, probes), before,
+			"source changed during board checks"),
+		check,
+		complete: () => assert.deepEqual(pending, [], "missing world measurements"),
+	};
 }

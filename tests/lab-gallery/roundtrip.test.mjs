@@ -9,13 +9,17 @@ import { loadGalleryManifest } from "./manifest.mjs";
 import { faultEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
-import requirements from "./requirements.json" with { type: "json" };
+import { galleryRoster } from "./roster.mjs";
 
 // Test the observer against deliberately damaged readings. Only Gallery can test Factorio.
 function measuredSource(file = null, negative = false, change = () => {}) {
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	const { fingerprint: f, platformName } = manifest.fixtures.find(r => r.id === "omnibus-adversarial-inventory");
-	const chest = structuredClone(requirements.sourceChest);
+	const item = (slot, name, count = 1) => ({ slot, name, quality: "normal", count });
+	const magazine = (slot, rounds) => ({ slot, name: "firearm-magazine", count: 1, quality: "rare", rounds });
+	const chest = [item(1, "power-armor-mk2"), item(2, "blueprint"), item(5, "blueprint-book"),
+		item(6, "deconstruction-planner"), item(7, "repair-pack"), item(8, "piercing-rounds-magazine"),
+		item(9, "spoilage", 10), magazine(47, 7), magazine(48, 3)];
 	chest[0].grid = {
 		"0,0": { name: "battery-mk2-equipment", quality: f.battQuality, energy: f.battEnergy },
 		"1,0": { name: "energy-shield-mk2-equipment", quality: f.shieldQuality, shield: f.shieldValue, maxShield: f.shieldMax },
@@ -25,11 +29,18 @@ function measuredSource(file = null, negative = false, change = () => {}) {
 	change(reply);
 	const hosts = [];
 	const cluster = { lua(host) { hosts.push(host); return reply; } };
-	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, file, negative) };
+	const initial = [1, 2].map(host => ({ host, engine: reply.engine, roster: galleryRoster(manifest).hash, platforms: host === 1 ? 4 : 0 }));
+	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, { initial, evidence: file, negative }) };
 }
 
 test("the original world must already contain the disabled setting and all the expected stacks", () => {
 	const start = change => measuredSource(null, false, change);
+	assert.equal(start().sourceIndex, 3);
+	assert.throws(() => start(r => { delete r.owner; }), /platform identity/);
+	assert.throws(() => start(r => { r.owner.index = 0; }), /platform identity/);
+	assert.throws(() => start(r => { delete r.owner.hidden; }), /visibility/);
+	assert.throws(() => start(r => { delete r.owner.surfaceHidden; }), /visibility/);
+	assert.throws(() => start(r => { r.engine = "2.1.10"; }), /API pin/);
 	assert.throws(() => start(r => { r.leftLane = true; }), /starting value/);
 	assert.throws(() => start(r => { delete r.leftLane; }), /unknown LuaEntity/);
 	assert.throws(() => start(r => { r.chest.at(-2).slot = 46; }), /starting chest/);
@@ -38,6 +49,10 @@ test("the original world must already contain the disabled setting and all the e
 });
 
 test("equal totals cannot hide swapped magazine rounds or a reset inserter setting", () => {
+	const board = measuredSource();
+	board.confirmSource();
+	board.reply.leftLane = true;
+	assert.throws(() => board.confirmSource(), /source changed/);
 	const swap = measuredSource();
 	swap.reply.chest.at(-2).rounds = 3;
 	swap.reply.chest.at(-1).rounds = 7;
@@ -77,7 +92,7 @@ function fault(file) {
 		from: { success: true, platform: 3, original: true, locked: false },
 		to: { success: true, platform: -1, live: -1, held: false } };
 	world.check("refusal", ownership, {
-		count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
+		sourceCount: 0, count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
 	});
 	world.complete();
 }
@@ -105,6 +120,9 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(() => {}, null, "passed");
 	await run(null, /Missing/, "unknown");
 	await run(d => d.observations.pop(), /Incomplete/, "unknown");
+	await run(d => { delete d.initial; }, /starting worlds/, "unknown");
+	await run(d => { d.initial[1].platforms = 1; }, /starting worlds/, "unknown");
+	await run(d => { d.initial[1].engine = "2.1.10"; }, /starting worlds/, "unknown");
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");
 	await run(d => { d.observations[1].value = true; }, /Changed/, "failed");
 	await run(d => { d.measurements[3].chest.at(-2).rounds = 3; }, /Chest changed/, "failed");
@@ -129,6 +147,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
 	assert.equal(galleryVerdict(data, pin).verification, "unknown");
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { delete d.fault.sourceCount; }, d => { d.fault.sourceCount = 1; },
 		d => { d.fault.mismatch = "forced refusal"; }, d => { d.measurements[1].ownership.to.platform = 7; },
 		d => { d.measurements[1].ownership.to.live = 7; }, d => { d.observations[1].value = true; }]) {
 		const bad = structuredClone(data);

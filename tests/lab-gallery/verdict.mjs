@@ -4,6 +4,7 @@ import { rejectionCheckpoints } from "./roundtrip.mjs";
 import { settled } from "./transfer-ownership.mjs";
 import { validateChest } from "./item-roundtrip.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
+import { galleryRoster } from "./roster.mjs";
 import requirements from "./requirements.json" with { type: "json" };
 
 const unknown = reason => ({ verification: "unknown", reason });
@@ -30,6 +31,7 @@ export function compareProperties(pin, observations, contracts = requirements.pr
 }
 
 export function assertRejection(fault) {
+	assert.equal(fault?.sourceCount, 0, "Unexpected or unmeasured source fault");
 	assert.equal(fault?.count, 1, "Expected one executed fault");
 	assert.match(fault.mismatch, /^LuaEntity\.pickup_from_left_lane on burner-inserter #\d+ differs: payload=false live=true$/);
 }
@@ -49,6 +51,12 @@ export function galleryVerdict(data, pin, negative = false) {
 		return unknown("Missing Gallery checkpoints");
 	}
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
+	const hash = galleryRoster(manifest).hash;
+	if (!Array.isArray(data.initial) || data.initial.length !== 2 || data.initial.some((r, i) =>
+		r?.host !== i + 1 || r.engine !== pin || r.roster !== hash || !Number.isSafeInteger(r.platforms)
+		|| (i === 0 ? r.platforms <= 0 : r.platforms !== 0))) {
+		return unknown("Missing or incompatible starting worlds");
+	}
 	const chest = manifest.fixtures.find(f => f.id === "omnibus-adversarial-inventory");
 	const transfers = new Set();
 	for (const [i, [stage, host]] of stages.entries()) {

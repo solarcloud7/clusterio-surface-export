@@ -5,7 +5,7 @@ import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
-import { verifyRosters } from "../../lab-gallery/roster.mjs";
+import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
 import { loadGalleryManifest, validateGalleryManifest, verifySaveFiles } from "../../lab-gallery/manifest.mjs";
@@ -68,25 +68,50 @@ function adjudicateBoard(board, manifest, onlyPlatforms) {
 }
 
 function platformIndex(host, name) {
-	const r = L.lua(host, `for _,p in pairs(game.forces.player.platforms) do ` +
-		`if p.valid and p.name=='${name}' then return {success=true,index=p.index} end end ` +
-		`return {success=false,error='platform not found: ${name}'}`);
-	if (!r.success) throw new Error(`host ${host}: ${r.error}`);
+	const r = L.lua(host, `local index for _,p in pairs(game.forces.player.platforms) do ` +
+		`if p.valid and p.name=='${name}' then assert(not index,"duplicate platform") index=p.index end end ` +
+		`return {success=true,index=index}`);
+	assert.ok(r.success === true && Number.isSafeInteger(r.index) && r.index > 0, `host ${host}: missing or ambiguous ${name}`);
 	return r.index;
 }
 
-async function exerciseTransfers(manifest, platformName, ships, ids) {
+async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const negative = process.env.SX_GALLERY_SCENARIO === "broken-restore";
-	const world = observeRoundTrip(L, manifest, platformName, step, process.env.SX_GALLERY_EVIDENCE, negative);
-	const index = platformIndex(1, platformName);
+	const world = observeRoundTrip(L, manifest, platformName, step, { initial, negative });
+	const index = world.sourceIndex;
+	if (negative) {
+		for (const host of [1, 2]) {
+			const counter = L.lua(host, "assert(storage.sx_gallery_target==nil and storage.sx_gallery_fault_count==nil) "
+				+ "storage.sx_gallery_fault_count=0 return {success=true}");
+			assert.equal(counter.success, true, counter.error);
+		}
+	}
+	const boardA = runBoard(1);
+	const verdictA = adjudicateBoard(boardA, manifest);
+	step("board.host1", verdictA.problems.length === 0,
+		verdictA.problems.length ? verdictA.problems.join(" | ")
+			: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
+	assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
+	world.confirmSource();
+	if (negative) {
+		const fixture = manifest.fixtures.find(f => f.id === "omnibus-burner-fuel");
+		const { x, y } = fixture.anchors.find(a => a.entity === "burner-inserter");
+		assert.ok(Number.isFinite(x) && Number.isFinite(y));
+		const armed = L.lua(2, `assert(not storage.sx_gallery_target and storage.sx_gallery_fault_count==0)
+			storage.sx_gallery_target={x=${x},y=${y}} return {success=true}`.replace(/\s+/g, " "));
+		assert.equal(armed.success, true, armed.error);
+	}
 	const marker = L.dropMarker(2, "gallery-transfer");
 	L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
 	const { result } = await L.waitForImportResult(2, marker);
 	if (negative) {
 		const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
-		const marker = L.lua(2, "return {success=true,count=storage.sx_gallery_fault_count}");
-		assert.equal(marker.success, true);
-		const fault = { count: marker.count, mismatch: result.validation_result?.mismatchDetails };
+		const executions = host => {
+			const r = L.lua(host, "return {success=true,count=storage.sx_gallery_fault_count}");
+			assert.equal(r.success, true, r.error);
+			return r.count;
+		};
+		const fault = { sourceCount: executions(1), count: executions(2), mismatch: result.validation_result?.mismatchDetails };
 		world.check("refusal", ownership, fault);
 		world.complete();
 		assertRejection(fault);
@@ -157,7 +182,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids) {
 	world.check("refusal", rollback);
 	if (!failed) {
 		const marker3 = L.dropMarker(1, "return-transfer");
-		L.rcon(2, `/transfer-platform ${platformIndex(2, platformName)} ${ids[1]}`);
+		assert.equal(platformIndex(2, platformName), backIndex, "refused platform identity changed");
+		L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
 		const { result: returned } = await L.waitForImportResult(1, marker3);
 		step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
 		const home = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
@@ -173,11 +199,6 @@ async function main() {
 	}
 	const manifest = loadGalleryManifest(repoRootUrl);
 	validateGalleryManifest(manifest);
-	const liveEngine = L.lua(1, "return {success=true, base=script.active_mods.base}").base;
-	if (liveEngine !== manifest.engineVersion) {
-		console.log(`WARN: golden saves banked at ${manifest.engineVersion}, running engine ${liveEngine} — loaded by forward migration; `
-			+ "re-bank per docker/seed-data/lab-saves/README.md to re-measure at this pin");
-	}
 	const platformName = "lab-omnibus-state-v1";
 	const ships = ["test-v3", "The COMMON man 2.5"];
 
@@ -204,16 +225,13 @@ async function main() {
 			if (collision.fatal) throw new Error(collision.message);
 		}
 
-		step("starting roster", true, verifyRosters(L, manifest));
+		const initial = verifyStartingWorlds(L, manifest);
+		step("starting worlds", true, `${manifest.fixtures.length} fixtures on both hosts, empty destination, engine ${initial[0].engine}`);
+		if (initial[0].engine !== manifest.engineVersion) {
+			console.log(`Saves migrated from ${manifest.engineVersion}. Verify the new engine before re-banking.`);
+		}
 
-		const boardA = runBoard(1);
-		const verdictA = adjudicateBoard(boardA, manifest);
-		step("board.host1", verdictA.problems.length === 0,
-			verdictA.problems.length ? verdictA.problems.join(" | ")
-				: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
-		assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
-
-		await exerciseTransfers(manifest, platformName, ships, ids);
+		await exerciseTransfers(manifest, platformName, ships, ids, initial);
 	} finally {
 		await L.restoreLivePair(results, boundaryErrors);
 	}
