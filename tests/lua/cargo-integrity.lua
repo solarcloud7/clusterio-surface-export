@@ -25,6 +25,35 @@ local scanner=loadmod('export_scanners/inventory-scanner')
 local counter=loadmod('validators/cargo-counter')
 local verification=loadmod('validators/verification')
 local accumulator=loadmod('export_scanners/source-cargo-integrity')
+do
+ local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
+  get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false}
+ local function census(value)
+  local state=accumulator.new({segments={}})
+  accumulator.record(state,inserter,{entity_id=7,name=inserter.name,type=inserter.type,
+   specific_data={pickup_from_left_lane=value}})
+  return accumulator.verdict(state),state.entity_flags
+ end
+ local verified,readings=census(false)
+ assert(verified.ok and readings.entity_7.pickup_from_left_lane==false)
+ local flags=loadmod('validators/entity-flags')
+ local record={entity_id=7,type='inserter',specific_data={pickup_from_left_lane=false}}
+ assert(not flags.check_destination({record},{[7]=inserter},readings))
+ assert(flags.check_destination({},{},readings), 'missing destination record passed')
+ assert(flags.check_destination({record,record},{[7]=inserter},readings), 'duplicate destination passed')
+ local compat=dofile(root..'utils/version-compat.lua')
+ assert(not compat.check_payload_schema({schema_version='2.2.0',verification={}}))
+ assert(compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags=readings}}))
+ local omitted=census(nil)
+ assert(not omitted.ok and not omitted.measurementAvailable and omitted.flagError:find('pickup_from_left_lane'))
+ local flipped=census(true)
+ assert(not flipped.ok and flipped.measurementAvailable and flipped.flagError:find('differs'))
+ inserter.pickup_from_left_lane=nil
+ setmetatable(inserter,{__index=function(_,key)if key=='pickup_from_left_lane'then error('injected read error')end end})
+ local unreadable=census(false)
+ assert(not unreadable.ok and not unreadable.measurementAvailable and unreadable.flagError:find('injected read error'))
+ print('PASS source refuses omitted, flipped or unreadable inserter state even with no cargo')
+end
 local validation=loadmod('validators/transfer-validation')
 local entity={valid=true,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
 local inventory={{valid_for_read=true,prototype={type='item'},name='iron-plate',count=10,quality={name='normal'}}}

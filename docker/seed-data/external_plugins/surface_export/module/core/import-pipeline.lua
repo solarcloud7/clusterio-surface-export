@@ -21,6 +21,26 @@ local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
 local SectionCodec = require("modules/surface_export/utils/section-codec")
 local ImportPipeline = {}
 
+-- Only publish a refusal when no destination was created or cleanup was confirmed.
+local function finish_setup_failure(job, reason)
+	storage.async_jobs[job.job_id] = nil
+	storage.async_job_results = storage.async_job_results or {}
+	local validation = {success = false, failedStage = "setup", mismatchDetails = reason}
+	local completion = {job_id = job.job_id, platform_name = job.platform_name, success = false,
+		failed_stage = "setup", error = reason, validation = validation,
+		operation_id = job.operation_id, transfer_id = job.transfer_id, source_instance_id = job.source_instance_id}
+	storage.async_job_results[job.job_id] = {status = "failed", complete = true, type = "import",
+		job_id = job.job_id, platform_name = job.platform_name, error = reason,
+		operation_id = job.operation_id, transfer_id = job.transfer_id, validation = validation, completion = completion}
+	JobResults.prune(25)
+	PhaseProfiler.discard(job.job_id)
+	Timing.finish(job.job_id, "failed")
+	log("[Import] Setup failed before import for " .. job.job_id)
+	if clusterio_api and clusterio_api.send_json then
+		clusterio_api.send_json("surface_export_import_complete", completion)
+	end
+end
+
 function ImportPipeline.process_setup_cleanup(job)
 	local cleanup = job.setup_cleanup
 	local startup_lock = SurfaceLock.get_lock_data(cleanup.platform_index)
@@ -67,22 +87,7 @@ function ImportPipeline.process_setup_cleanup(job)
 			and SurfaceLock.get_lock_data(cleanup.platform_index) == startup_lock then
 			storage.locked_platforms[cleanup.platform_index] = nil
 		end
-		storage.async_jobs[job.job_id] = nil
-		storage.async_job_results = storage.async_job_results or {}
-		local validation = {success = false, failedStage = "setup", mismatchDetails = cleanup.error}
-		local completion = {job_id = job.job_id, platform_name = job.platform_name, success = false,
-			failed_stage = "setup", error = cleanup.error, validation = validation,
-			operation_id = job.operation_id, transfer_id = job.transfer_id, source_instance_id = job.source_instance_id}
-		storage.async_job_results[job.job_id] = {status = "failed", complete = true, type = "import",
-			job_id = job.job_id, platform_name = job.platform_name, error = cleanup.error,
-			operation_id = job.operation_id, transfer_id = job.transfer_id, validation = validation, completion = completion}
-		JobResults.prune(25)
-		PhaseProfiler.discard(job.job_id)
-		Timing.finish(job.job_id, "failed")
-		log("[Import] Failed setup cleaned up for " .. job.job_id)
-		if clusterio_api and clusterio_api.send_json then
-			clusterio_api.send_json("surface_export_import_complete", completion)
-		end
+		finish_setup_failure(job, cleanup.error)
 		return true
 	end
 	cleanup.last_error = tostring(ok and "Destination deletion refused" or removed)
@@ -200,7 +205,12 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	local schema_ok, schema_err = VersionCompat.check_payload_schema(platform_data)
 	if not schema_ok then
 		log("[Import Queue] REFUSED payload: " .. tostring(schema_err))
-		Timing.finish(job_id, "failed")
+		if pending_job then
+			-- The sectional upload was already accepted. Its sender needs the final verdict.
+			finish_setup_failure(pending_job, schema_err)
+		else
+			Timing.finish(job_id, "failed")
+		end
 		return nil, schema_err
 	end
 
@@ -596,7 +606,7 @@ function ImportPipeline.process_setup(job)
 		return
 	end
 	local id, err = ImportPipeline.queue(job.decoded_data, job.platform_name, job.force_name, job.requester, job.receive_timing, job)
-	if not job.setup_cleanup then assert(id, err) end
+	if storage.async_jobs[job.job_id] == job and not job.setup_cleanup then assert(id, err) end
 end
 
 function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)

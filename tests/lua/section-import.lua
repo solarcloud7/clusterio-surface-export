@@ -51,6 +51,20 @@ modules['utils/version-compat'] = nil -- pipeline retains its original stub; ove
 stub.parse = function() return {bucket='test'} end
 stub.runtime_bucket = function() return 'test' end
 stub.migrate = function(value) captured=value;return value end
+-- A complete, decoded upload can be refused before creating a destination.
+-- Its sender must receive a terminal failure. The interrupted decode above stays protected.
+stub.check_payload_schema = dofile(root.."utils/version-compat.lua").check_payload_schema
+decoded.schema={version=1,seq=1,key="schema_version",value="2.2.0"}
+local refused=pipeline.queue({section_codec=1,section_count=1,sections={"schema"},_transferId="1:new",
+  _sourceInstanceId=1},"bad schema","player","RCON")
+local pending=env.storage.async_jobs[refused]
+pipeline.process_setup(pending)
+pipeline.process_setup(pending)
+assert(not env.storage.async_jobs[refused])
+local verdict=env.storage.async_job_results[refused].completion
+assert(verdict.transfer_id=="1:new" and verdict.success==false and verdict.error:find("Missing source entity settings"))
+assert(env.storage.async_jobs[bad].completion_interrupted)
+print("PASS missing source witness after section admission reports a refusal without releasing interrupted jobs")
 stub.check_payload_schema = function() return true end
 stub.validate_transfer_payload = function() return true end
 stub.json_to_table_compat = function(raw) return decoded[raw] end

@@ -421,11 +421,32 @@ local function prepare_completion(job, staged_belts)
 		item_counts = item_counts,
 		fluid_counts = fluid_counts,
 	}
+	-- An older destination can acknowledge cargo without checking the inserter setting.
+	if job.destination_instance_id and next(job.census.entity_flags or {}) then
+		job.export_data.verification.entity_flags = job.census.entity_flags
+		job.export_data.schema_version = VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
+	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)
+	if job.census_verdict.flagError then
+		log("[Export] Required entity state could not be confirmed: " .. job.census_verdict.flagError)
+	end
 	ExportPipeline.run_blueprint_diff(job)
 	ExportPipeline.report_property_findings(job)
-	if job.destination_instance_id then
+	if job.purpose == "resolution" and not job.census_verdict.ok then
+		-- The resolution owner will abandon the delete and restore the prior lock.
+		storage.async_job_results[job.job_id] = {
+			operation_id = job.operation_id, type = "export", job_id = job.job_id,
+			status = "failed", complete = true, failed = true,
+			error = job.census_verdict.flagError or "source_census_mismatch",
+		}
+		JobResults.prune(25)
+		PhaseProfiler.discard(job.job_id)
+		Timing.fail(job.job_id, "verification_census")
+		Timing.finish(job.job_id, "failed")
+		storage.async_jobs[job.job_id] = nil
+		return
+	elseif job.destination_instance_id then
 		if not job.census_verdict.ok then
 			ExportPipeline.abort_transfer_on_census_mismatch(job)
 			return
@@ -675,7 +696,12 @@ end
 
 function ExportPipeline.complete(job, batch_size)
 	if job.completion_stage == nil then
-		if belts_staggered(job) then
+		if job.destination_instance_id and job.census.flag_error then
+			-- Refuse before staggered capture clears any live transport lines.
+			job.census_verdict = SourceCargoIntegrity.verdict(job.census)
+			log("[Export] Required entity state could not be confirmed: " .. job.census.flag_error)
+			ExportPipeline.abort_transfer_on_census_mismatch(job)
+		elseif belts_staggered(job) then
 			Timing.start(job.job_id, "belt_capture")
 			local ok, err = pcall(SourceBeltCargo.begin, job)
 			Timing.stop(job.job_id, "belt_capture")
@@ -833,6 +859,7 @@ function ExportPipeline.abort_transfer_on_census_mismatch(job)
 		mismatches = verdict.mismatches,
 		measurementAvailable = verdict.measurementAvailable,
 		measurementErrors = verdict.measurementErrors,
+		flagError = verdict.flagError,
 		totals = verdict.totals,
 	}
 	Timing.start(job.job_id, "failure_diagnostics")
@@ -840,8 +867,8 @@ function ExportPipeline.abort_transfer_on_census_mismatch(job)
 	Timing.stop(job.job_id, "failure_diagnostics")
 
 	GameUtils.pcall_warn("[Transfer] Abort notice failed", function()
-		game.print(string.format("Platform '%s' aborted transfer: source cargo mismatched or could not be measured.",
-			job.platform_name), {1, 0.3, 0})
+		game.print(string.format("Platform '%s' aborted transfer: %s", job.platform_name,
+			verdict.flagError or "source cargo mismatched or could not be measured."), {1, 0.3, 0})
 	end)
 
 	Timing.start(job.job_id, "source_unlock")
@@ -887,7 +914,7 @@ function ExportPipeline.abort_transfer_on_census_mismatch(job)
 		type = "export",
 		job_id = job.job_id,
 		platform_name = job.platform_name,
-		error = "source_census_mismatch",
+		error = verdict.flagError or "source_census_mismatch",
 		census_mismatch_count = mismatch_count,
 		requester = job.requester,
 	}

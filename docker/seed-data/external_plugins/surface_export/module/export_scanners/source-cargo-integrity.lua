@@ -1,4 +1,5 @@
 local CargoCounter = require("modules/surface_export/validators/cargo-counter")
+local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local Verification = require("modules/surface_export/validators/verification")
 local Util = require("modules/surface_export/utils/util")
 
@@ -90,6 +91,15 @@ function SourceCargoIntegrity.record(acc, entity, entity_data, fluid_state, repe
     -- Old saved jobs may not have this field. Once a read fails the job cannot pass.
     acc.measurement_errors = acc.measurement_errors or {}
     local errors = acc.measurement_errors
+    acc.entity_flags = acc.entity_flags or {}
+    local detail, unknown = EntityFlags.capture_source(entity, entity_data, acc.entity_flags)
+    if detail then
+        acc.flag_error = acc.flag_error or detail
+        if unknown then
+            acc.measurement_failed = true
+            if #errors < 20 then table.insert(errors, detail) end
+        end
+    end
     local items_ok, phys_items = pcall(CargoCounter.count_entity_items, entity)
     if not items_ok then
         acc.measurement_failed = true
@@ -140,12 +150,13 @@ function SourceCargoIntegrity.verdict(acc)
 
     local items_exact = next(item_delta) == nil
     local fluids_exact = next(fluid_delta) == nil
-    local ok = not acc.measurement_failed and (#acc.mismatches == 0) and items_exact and fluids_exact
+    local ok = not acc.measurement_failed and not acc.flag_error and (#acc.mismatches == 0) and items_exact and fluids_exact
 
     return {
         ok = ok,
         measurementAvailable = not acc.measurement_failed,
         measurementErrors = acc.measurement_errors,
+        flagError = acc.flag_error,
         mismatches = acc.mismatches,
         property_findings = acc.property_findings,
         totals = {

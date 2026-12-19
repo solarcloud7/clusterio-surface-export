@@ -122,6 +122,7 @@ local env = setmetatable({
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) fn() end} end
 	if name:find("inventory-scanner", 1, true) then return {} end
+	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
 	if name:find("connection_restoration", 1, true) then return {} end
 	error(name)
 end

@@ -1,6 +1,7 @@
 local ConnectionRestoration = require("modules/surface_export/import_phases/connection_restoration")
 local Util = require("modules/surface_export/utils/util")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
+local EntityFlags = require("modules/surface_export/core/entity-flags")
 
 local Deserializer = {}
 
@@ -180,7 +181,6 @@ local SIMPLE_RESTORE_RULES = {
   { field = "spoil_priority", prop = "inserter_spoil_priority", safecall = true },
   { field = "filter", prop = "splitter_filter", safecall = true,
     types = { ["splitter"] = true, ["lane-splitter"] = true } },
-  { field = "pickup_from_left_lane", present = true, safecall = true, types = { ["inserter"] = true } },
   { field = "pickup_from_right_lane", present = true, safecall = true, types = { ["inserter"] = true } },
   { field = "loader_filter_mode", safecall = true, types = { ["loader"] = true, ["loader-1x1"] = true } },
   { field = "loader_belt_stack_size_override", safecall = true,
@@ -211,6 +211,12 @@ local SIMPLE_RESTORE_RULES = {
   { field = "automatic_targeting_parameters", prop = "vehicle_automatic_targeting_parameters",
     present = true, safecall = true, types = { ["spider-vehicle"] = true } },
 }
+
+for field, entity_type in pairs(EntityFlags) do
+  SIMPLE_RESTORE_RULES[#SIMPLE_RESTORE_RULES + 1] = {
+    field = field, present = true, safecall = true, types = { [entity_type] = true },
+  }
+end
 
 local function apply_simple_restore_rules(entity, data)
   for _, rule in ipairs(SIMPLE_RESTORE_RULES) do

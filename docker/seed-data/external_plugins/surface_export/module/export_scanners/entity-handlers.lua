@@ -1,6 +1,7 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local EntityFlags = require("modules/surface_export/core/entity-flags")
 
 local EntityHandlers = {}
 
@@ -42,6 +43,12 @@ function EntityHandlers.extract_entity_burner(entity)
 end
 
 function EntityHandlers.extract_common_state(entity, data)
+  for field, entity_type in pairs(EntityFlags) do
+    if entity.type == entity_type then
+      data[field] = GameUtils.safe_get(entity, field)
+    end
+  end
+
   if entity.burner then
     data.burner = EntityHandlers.extract_entity_burner(entity)
   end
@@ -268,11 +275,6 @@ EntityHandlers["inserter"] = function(entity)
 
   if entity.inserter_filter_mode then
     data.filter_mode = entity.inserter_filter_mode
-  end
-
-  local pickup_from_left_lane = GameUtils.safe_get(entity, "pickup_from_left_lane")
-  if pickup_from_left_lane ~= nil then
-    data.pickup_from_left_lane = pickup_from_left_lane
   end
 
   local pickup_from_right_lane = GameUtils.safe_get(entity, "pickup_from_right_lane")

@@ -10,6 +10,7 @@ local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
 local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
+local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
@@ -504,6 +505,21 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
+		if success and job.platform_data._standaloneImport ~= true then
+			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
+				job.platform_data.verification.entity_flags)
+			if detail then
+				success = false
+				result.success = false
+				result.failedStage = "entities"
+				result.mismatchDetails = detail
+				if unknown then
+					result.measurementAvailable = false
+					result.measurementErrors = {detail}
+				end
+				log("[Import] Required entity state could not be confirmed: " .. detail)
+			end
+		end
 		if (job.metrics and job.metrics.belt_anomalies or 0) > 0 then
 			success = false
 			result = result or {}
