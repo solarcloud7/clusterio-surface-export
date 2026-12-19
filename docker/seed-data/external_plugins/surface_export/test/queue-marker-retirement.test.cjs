@@ -222,6 +222,87 @@ async function expectFreshExport(plugin, orch, dir, request) {
 	assert.deepEqual(sent.map(msg => msg.operationId), [next.transferId], "only the new export is dispatched");
 }
 
+test("a journaled handoff retires a leftover marker detail even when its audit row was lost", async t => {
+	const dir = await tempDir(t), id = "request:missing-row", transferId = "1:job-7";
+	const request = { sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 5 };
+	const operation = { transferId, operationType: "transfer", status: "transporting", startedAt: 50,
+		sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 5, sourceExportId: "job-7" };
+	await writeLedger(dir, [row(transferId, "terminal", "completed", {completedAt: 90})]);
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId: id, savedAt: 60, events: [],
+		transferInfo: { ...operation, transferId: id, status: "preparing" } }]));
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({v: 2, handoffs: [[transferId, {destination: 2}]],
+		entries: [{ id, request, operation }] }));
+	(await restart(t, dir)).orch.stop();
+	const {plugin, orch} = await restart(t, dir);
+	assert.deepEqual(ids(plugin), [transferId]);
+	await expectFreshExport(plugin, orch, dir, request);
+});
+
+test("the compact ledger cannot shorten the detail error from the same checkpoint", async t => {
+	const dir = await tempDir(t), transferId = "1:job-7";
+	const error = "failure details ".repeat(50);
+	await writeLedger(dir, [row(transferId, "terminal", "failed", {error})]);
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId, savedAt: 100, events: [],
+		transferInfo: {transferId, status: "failed", startedAt: 50, error}, summary: {status: "failed", error} }]));
+	const {plugin} = await restart(t, dir);
+	const detail = await ControllerPlugin.prototype.readTransactionLog.call(plugin, { transferId });
+	assert.equal(detail.transferInfo.error, error);
+	assert.equal(detail.summary.error, error);
+});
+
+test("a newer cleanup warning replaces a prior failure in both history views without losing events", async t => {
+	const dir = await tempDir(t), transferId = "1:job-7";
+	const events = [{eventType: "transfer_failed", message: "rollback"}];
+	await writeLedger(dir, [row(transferId, "terminal", "cleanup_failed", {error: "Late destination copy"})]);
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId, savedAt: 60, events,
+		transferInfo: {transferId, status: "failed", startedAt: 50}, summary: {status: "failed"} }]));
+	const {plugin} = await restart(t, dir);
+	assert.equal(plugin.txLogger.getTransferSummaries()[0].status, "cleanup_failed");
+	const detail = await ControllerPlugin.prototype.readTransactionLog.call(plugin, { transferId });
+	assert.equal(detail.transferInfo.status, "cleanup_failed");
+	assert.equal(detail.summary.error, "Late destination copy");
+	assert.deepEqual(detail.events, events);
+});
+
+test("a cancelled direct handoff recovers from the source alone after restart", async t => {
+	const dir = await tempDir(t), transferId = "1:job-7";
+	const operation = { transferId, operationType: "transfer", status: "transporting", startedAt: 50,
+		sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 5, sourceExportId: "job-7" };
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId, savedAt: 60, events: [], transferInfo: operation }]));
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({v: 2, entries: [],
+		handoffs: [[transferId, {destination: 2, cancelledBy: transferId}]]}));
+	let now = 0;
+	t.mock.method(require("node:perf_hooks").performance, "now", () => now);
+	const {plugin, orch} = await restart(t, dir);
+	const actions = [];
+	plugin.controller.sendTo = async (target, msg) => {
+		if (msg instanceof messages.JobsStatusRequest) {
+			actions.push(["observe", target.instanceId, msg.jobs[0].jobId]);
+			return {version: 1, epoch: "boot", observedTick: 30, jobs: [{jobId: "job-7", state: "completed"}]};
+		}
+		actions.push([msg.constructor.name, target.instanceId, msg.operationId]);
+		return {success: true};
+	};
+	await orch.observeJobs();
+	now += 3600000;
+	await orch.observeJobs();
+	assert.deepEqual(actions, [["observe", 1, "job-7"], ["UnlockSourcePlatformRequest", 1, transferId]]);
+	assert.equal(plugin.txLogger.getTransferSummaries()[0].status, "failed");
+});
+
+test("queue-only failure remains in the audit ledger if the detail store is damaged", async t => {
+	const dir = await tempDir(t), id = "request:rejected";
+	const request = {sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 5};
+	const operation = { transferId: id, operationType: "transfer", sourceInstanceId: 1, targetInstanceId: 2,
+		platformIndex: 5, startedAt: 50, failedAt: 60, status: "failed", error: "Export refused" };
+	await fs.writeFile(path.join(dir, "logs.json"), "{}");
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({v: 2, handoffs: [], entries: [{id, request, operation}]}));
+	(await restart(t, dir)).orch.stop();
+	const {plugin} = await restart(t, dir);
+	assert.deepEqual(plugin.txLogger.getTransferSummaries().map(r => [r.status, r.error]), [["failed", "Export refused"]]);
+	assert.equal(await fs.readFile(path.join(dir, "logs.json"), "utf8"), "{}");
+});
+
 test("a failure recorded only in the queue survives restart and releases the route", async t => {
 	const dir = await tempDir(t), id = "request:rejected";
 	const request = { sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 5 };

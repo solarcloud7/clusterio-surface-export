@@ -267,12 +267,21 @@ test("lost export reply is found after two restarts and source cleanup retries w
 	assert.deepEqual(third.orch.requestQueue.handoffs.get("1:lost-export"), {destination: 2, cancelledBy: id});
 });
 
+async function journalWithWriter(t, queue, write) {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const file = path.join(require("node:os").tmpdir(), `se-${require("node:crypto").randomUUID()}.json`);
+	t.after(() => setOutputFileWriterForTest(null));
+	setOutputFileWriterForTest(async () => {});
+	await queue.init(file);
+	setOutputFileWriterForTest(write);
+}
+
 test("failed cancellation persistence cannot unlock on a subsequent poll", async t => {
 	const h = makeHarness(() => {throw Error("must not import");}); t.after(() => h.orch.stop());
 	const row = {transferId: "request:cancel", operationType: "transfer", sourceInstanceId: 1, targetInstanceId: 2,
 		platformIndex: 3, sourceExportId: "source", status: "preparing", timingPendingRecovery: true};
 	h.activeTransfers.set(row.transferId, row); h.orch.interruptedSources.add(row.transferId);
-	h.orch.requestQueue.persist = async () => {throw Error("disk full");};
+	await journalWithWriter(t, h.orch.requestQueue, async () => {throw Error("disk full");});
 	await assert.rejects(h.orch.reconcileInterruptedSource(row), /could not be persisted/);
 	await h.orch.reconcileInterruptedSource(row);
 	assert.equal(h.calls.unlockRouteTaken, 0); assert.equal(h.calls.importSends, 0);
@@ -856,8 +865,8 @@ test("concurrent observation cannot unlock before cancellation persistence succe
 		const id = "1:cancel-write", operation = {transferId: id, operationType: "transfer", sourceInstanceId: 1,
 			targetInstanceId: 2, platformIndex: 3, sourceExportId: "cancel-write", status: "transporting"};
 		h.activeTransfers.set(id, operation); h.orch.requestQueue.handoffs.set(id, {destination: 2});
-		let release;
-		h.orch.requestQueue.persist = () => new Promise((resolve, reject) => {release = () => fail ? reject(Error("disk full")) : resolve();});
+		const barrier = Promise.withResolvers();
+		await journalWithWriter(t, h.orch.requestQueue, () => barrier.promise);
 		const rejected = h.orch.handleImportFailure(id, "admission rejected", 1);
 		const handled = rejected.catch(error => error);
 		await new Promise(resolve => setImmediate(resolve));
@@ -865,7 +874,8 @@ test("concurrent observation cannot unlock before cancellation persistence succe
 		h.orch.observer.poll = async () => ({version: 1, epoch: "runtime", jobs: [{jobId: "cancel-write", state: "completed"}]});
 		const observation = h.orch.observeJobs().catch(error => error);
 		await new Promise(resolve => setImmediate(resolve)); assert.equal(h.calls.unlockRouteTaken, 0);
-		release(); await handled; await observation;
+		if (fail) barrier.reject(Error("disk full")); else barrier.resolve();
+		await handled; await observation;
 		assert.equal(h.calls.unlockRouteTaken, fail ? 0 : 1);
 		if (fail) {await h.orch.reconcileInterruptedSource(operation); assert.equal(h.calls.unlockRouteTaken, 0);}
 	}
@@ -1594,6 +1604,33 @@ function failedPrior(overrides = {}) {
 }
 
 const destructiveSends = h => h.sends.filter(s => s === "gate:go_live" || s === "gate:discard" || s === "DeleteSourcePlatformRequest");
+
+for (const discardFailed of [false, true]) {
+	test(`restart after unlock recovers offline and remembers a ${discardFailed ? "failed" : "successful"} destination discard`, async t => {
+		const h = rollbackHarness();
+		t.after(() => h.orch.stop());
+		const {transferId} = await h.orch.transferPlatform("1:export_1", 2);
+		let durable = structuredClone(h.plugin.pendingTransfers.get(transferId));
+		let atUnlock;
+		h.plugin.persistPendingTransfers = async () => { durable = structuredClone(h.plugin.pendingTransfers.get(transferId)); };
+		h.orch.tryUnlockSource = async () => { atUnlock = structuredClone(durable); return null; };
+		await h.orch.handleTransferValidation({ transferId, success: false, validation: {
+			itemCountMatch: false, fluidCountMatch: true, mismatchDetails: "item mismatch",
+			...(discardFailed ? {cleanup_failed: true, cleanup_error: "destination still exists"} : {}),
+		} });
+		assert.equal(h.calls.pendingRemoved, transferId);
+		const boot = rollbackHarness({lockState: () => ({state: "unlocked"})});
+		t.after(() => boot.orch.stop());
+		boot.plugin.pendingTransfers.set(transferId, atUnlock);
+		boot.calls.offlineInstances = new Set([2]);
+		await boot.orch.recoverPendingTransfers();
+		assert.deepEqual(boot.sends, ["GetSourceTransferLockStateRequest"]);
+		assert.equal(boot.calls.pendingRemoved, transferId);
+		const recovered = onlyTransfer(boot.activeTransfers);
+		assert.equal(recovered.status, discardFailed ? "cleanup_failed" : "failed");
+		assert.match(recovered.error, discardFailed ? /destination still exists/ : /item mismatch/);
+	});
+}
 
 test("a refused source unlock marks the intent; recovery retries the unlock with backoff and never asks the destination", async t => {
 	const h = rollbackHarness();

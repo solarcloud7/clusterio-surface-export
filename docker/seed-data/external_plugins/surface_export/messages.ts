@@ -2024,6 +2024,8 @@ export interface PendingTransferIntent {
 	lineage?: string | null;
 	lineageGeneration?: number | null;
 	rollbackPending?: boolean;
+	rollbackValidation?: Pick<ValidationResult, "itemCountMatch" | "fluidCountMatch" | "failedStage" | "mismatchDetails"
+		| "cleanup_failed" | "cleanup_error" | "destinationPreserved">;
 }
 
 export interface IControllerPlugin {

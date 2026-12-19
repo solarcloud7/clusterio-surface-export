@@ -69,6 +69,74 @@ test("a failed admission cannot run or reappear when the scheduler and another w
 	assert.deepEqual(restored, ["2"]);
 });
 
+for (const action of ["claim", "cancel"]) {
+	test(`a failed handoff ${action} cannot leak into an overlapping journal write`, async t => {
+		const { setOutputFileWriterForTest, enqueueWrite } = require("../dist/node/lib/persist-queue");
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-handoff-order-"));
+		const file = path.join(dir, "queue.json");
+		const recovered = [];
+		const create = () => new TransferRequestQueue({ run: assert.fail, busyInstances: () => [3, 4],
+			interrupted: async item => { recovered.push(item.id); }, error: assert.fail });
+		const queue = create(), restarted = create();
+		t.after(async () => {
+			queue.stop();
+			restarted.stop();
+			setOutputFileWriterForTest(null);
+			await fs.rm(dir, {recursive: true, force: true});
+		});
+		await queue.init(file);
+		if (action === "cancel") await queue.claimHandoff("1:job", 2);
+		const barrier = Promise.withResolvers();
+		const held = enqueueWrite(file, () => barrier.promise);
+		let writes = 0;
+		setOutputFileWriterForTest(async (target, data) => {
+			if (++writes === 2) throw Error("handoff write failed");
+			await fs.writeFile(target, data);
+		});
+		const before = queue.add(entry("1", 3, 4));
+		const change = action === "claim" ? queue.claimHandoff("1:job", 2) : queue.cancelHandoff("1:job", 2, "1:job");
+		const rejected = assert.rejects(change, /handoff write failed/);
+		const after = queue.persist().catch(() => {});
+		barrier.resolve();
+		await Promise.all([held, before, rejected, after]);
+		queue.stop();
+		setOutputFileWriterForTest(null);
+		await restarted.init(file);
+		assert.deepEqual(recovered, ["1"]);
+		if (action === "claim") await restarted.claimHandoff("1:job", 2, "request:cleanup");
+		else assert.deepEqual(restarted.handoffs.get("1:job"), {destination: 2});
+	});
+}
+
+test("shutdown during dispatch preparation leaves the entire unsent batch queued for restart", async t => {
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-stopping-"));
+	const file = path.join(dir, "queue.json");
+	const sent = [], recovered = [];
+	const create = () => new TransferRequestQueue({ run: async item => { sent.push(item.id); },
+		busyInstances: () => [], capacity: () => 2, error: assert.fail,
+		interrupted: async item => { recovered.push([item.id, item.operation.status]); } });
+	const queue = create(), restarted = create();
+	t.after(async () => {
+		queue.stop();
+		restarted.stop();
+		setOutputFileWriterForTest(null);
+		await fs.rm(dir, { recursive: true, force: true });
+	});
+	await queue.init(file);
+	await queue.add(entry("1"));
+	await queue.add(entry("2"));
+	setOutputFileWriterForTest(async (target, data) => {
+		setOutputFileWriterForTest(null);
+		queue.stop();
+		await fs.writeFile(target, data);
+	});
+	await queue.pump();
+	await restarted.init(file);
+	assert.deepEqual(sent, []);
+	assert.deepEqual(recovered, [["1", "queued"], ["2", "queued"]]);
+});
+
 test("handoff claims survive queue removal, migration, restart and failed persistence", async t => {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-handoff-"));
 	t.after(() => fs.rm(dir, {recursive: true, force: true}));
@@ -87,7 +155,9 @@ test("handoff claims survive queue removal, migration, restart and failed persis
 	await assert.rejects(second.claimHandoff("1:captured", 3), /already belongs/);
 	await assert.rejects(second.claimHandoff("1:legacy-snapshot", 2), /already belongs/);
 	assert.equal(second.handoffs.size, 2);
-	second.persist = async () => {throw Error("disk refused");};
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	t.after(() => setOutputFileWriterForTest(null));
+	setOutputFileWriterForTest(async () => {throw Error("disk refused");});
 	await assert.rejects(second.claimHandoff("1:unsent", 2), /could not be persisted/);
 	assert.ok(second.handoffs.has("1:unsent"));
 	await assert.rejects(second.claimHandoff("1:another", 2), /could not be persisted/);

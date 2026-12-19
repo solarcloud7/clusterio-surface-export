@@ -51,11 +51,15 @@ export class TransferRecovery {
 
 	private settled(id: string, startedAt: number | null | undefined, detail?: PersistedTransactionLog) {
 		const row = this.state.auditIndex?.get(id);
-		if (detail && isAdmissionSettled(detail.transferInfo)) return true;
 		if (!row || row.rowKind !== "terminal" || !sameAttempt(startedAt, row.startedAt)
 			|| !isAdmissionSettled(row) || this.state.pendingTransfers?.has(id)
-			|| (detail && detail.savedAt > row.savedAt)) return false;
+			|| (detail && detail.savedAt > row.savedAt)) {
+			return Boolean(detail && isAdmissionSettled(detail.transferInfo));
+		}
 		if (detail) {
+			// The compact row truncates errors. Keep the full detail for an identical checkpoint.
+			if (detail.savedAt === row.savedAt && detail.transferInfo.status === row.status
+				&& isAdmissionSettled(detail.transferInfo)) return true;
 			// Keep the events that survived. The list and detail views must report the same outcome.
 			const outcome = { status: row.status, completedAt: row.completedAt, failedAt: row.failedAt, error: row.error };
 			Object.assign(detail.transferInfo, outcome, {
@@ -71,10 +75,10 @@ export class TransferRecovery {
 	async restoreAdmission(entry: QueueEntry) {
 		const { operation } = entry;
 		const id = operation.transferId;
-		const markerEvents = adoptQueueHistory(this.state, entry.id, id);
 		if (id !== entry.id) {
 			await this.state.retireQueueAuditRow(entry.id, id);
 		}
+		const markerEvents = adoptQueueHistory(this.state, entry.id, id);
 		const detail = this.state.persistedTransactionLogs.find(log =>
 			log.transferId === id && sameAttempt(operation.startedAt, log.transferInfo.startedAt));
 		if (this.settled(id, operation.startedAt, detail) || this.state.pendingTransfers?.get(id)?.rollbackPending) return;
@@ -115,11 +119,16 @@ export class TransferRecovery {
 		for (const record of this.state.persistedTransactionLogs) {
 			const { transferId: id, transferInfo: info } = record;
 			if (this.state.activeTransfers.has(id) || this.state.pendingTransfers?.get(id)?.rollbackPending
-				|| (!isJobObservationPending(info.status) && info.status !== "transporting")
-				|| this.settled(id, info.startedAt, record)) continue;
+				|| this.settled(id, info.startedAt, record)
+				|| (!isJobObservationPending(info.status) && info.status !== "transporting")) continue;
 			const kind = info.operationType || "transfer";
+			const binding = this.queue.handoffs.get(id);
+			const cancelled = binding?.cancelledBy === id && binding.destination === info.targetInstanceId;
+			let status = info.status;
+			if (kind === "import") status = "awaiting_completion";
+			else if (status === "transporting") status = cancelled ? "preparing" : "awaiting_validation";
 			const operation = createOperationRecord(kind, { operationId: id,
-				status: kind === "import" ? "awaiting_completion" : info.status === "transporting" ? "awaiting_validation" : info.status,
+				status,
 				platformName: info.platformName ?? undefined, forceName: info.forceName ?? undefined,
 				platformUid: info.platformUid ?? undefined, platformIndex: info.platformIndex ?? undefined,
 				sourceExportId: info.sourceExportId ?? undefined, sourceInstanceId: info.sourceInstanceId ?? -1,

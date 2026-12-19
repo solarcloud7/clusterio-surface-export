@@ -62,7 +62,14 @@ export async function loadControllerAudit(state: ControllerAuditState) {
  */
 export async function retireQueueAuditRow(state: ControllerAuditState, queueId: string | null | undefined, canonicalId: string) {
 	if (!queueId || !isQueueRetirement(queueId, canonicalId)) return;
-	const marker = state.auditIndex.get(queueId);
+	// A readable queue can outlive its audit row. Retire a surviving detail before
+	// the queue drains, or the next boot will treat it as a fresh source job.
+	let marker = state.auditIndex.get(queueId);
+	if (!marker) {
+		const detail = state.persistedTransactionLogs.find(log => log.transferId === queueId);
+		if (detail) marker = buildAuditRow({ transferId: queueId, rowKind: "terminal", savedAt: detail.savedAt,
+			eventCount: detail.events?.length ?? 0, lastEventAt: null, info: detail.transferInfo });
+	}
 	if (!marker) return;
 	state.auditIndex.delete(queueId);
 	state.auditRevisions.delete(queueId);

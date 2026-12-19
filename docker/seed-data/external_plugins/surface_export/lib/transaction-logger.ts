@@ -639,16 +639,6 @@ export class TransactionLogger {
 
 			if (!events || !transfer) return;
 
-			if (this.plugin.transactionLogLoadError) {
-				this.plugin.logger.error(
-					`Refusing to write ${this.plugin.transactionLogPath}: the startup load failed `
-					+ `(${this.plugin.transactionLogLoadError}) and the file is being preserved as-is. `
-					+ "Transfers are still recorded in the audit ledger, so no transfer is being lost — "
-					+ "only its detail. Repair or move the file aside and restart the controller.",
-				);
-				return;
-			}
-
 			this.finishObservation(transfer);
 			if (profile && this.clocks.has(transferId)) persistence = this.clock(transferId).start("Audit persistence", "inclusive");
 			const transferInfo = this.buildTransferInfo(transfer);
@@ -681,6 +671,16 @@ export class TransactionLogger {
 					lastEventAt: this.getLastEventTimestamp(transferId),
 					info: transferInfo,
 				}));
+			}
+
+			if (this.plugin.transactionLogLoadError) {
+				this.plugin.logger.error(
+					`Refusing to write ${this.plugin.transactionLogPath}: the startup load failed `
+					+ `(${this.plugin.transactionLogLoadError}) and the file is being preserved as-is. `
+					+ "Transfers are still recorded in the audit ledger, so no transfer is being lost — "
+					+ "only its detail. Repair or move the file aside and restart the controller.",
+				);
+				return;
 			}
 
 			// The audit append can yield to a newer checkpoint. Serialize the current

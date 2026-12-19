@@ -965,10 +965,20 @@ export class TransferOrchestrator {
 		this.txLogger.logTransactionEvent(transferId, "validation_failed",
 			`Validation failed: ${errorMsg}`, { validation });
 
+		// Record the verdict before releasing the source. A crash before removing
+		// the intent must resume a rollback even when the destination is offline.
+		const intent = this.plugin.pendingTransfers?.get(transferId);
+		if (intent) {
+			intent.rollbackPending = true;
+			if (validation) {
+				const { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails, cleanup_failed, cleanup_error, destinationPreserved } = validation;
+				intent.rollbackValidation = { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails,
+					cleanup_failed, cleanup_error, destinationPreserved };
+			}
+			await this.plugin.persistPendingTransfers(transferId);
+		}
 		const rollbackError = await this.tryUnlockSource(transferId, transfer);
 		if (!rollbackError && !destinationCleanupError) transfer.timingPendingRecovery = false;
-		const intent = rollbackError ? this.plugin.pendingTransfers?.get(transferId) : undefined;
-		if (intent && !intent.rollbackPending) this.plugin.persistPendingTransfer({ ...intent, rollbackPending: true });
 
 		transfer.status = destinationCleanupError ? "cleanup_failed" : "failed";
 		transfer.error = [errorMsg, rollbackError, destinationCleanupError].filter(Boolean).join("; ");
@@ -987,6 +997,17 @@ export class TransferOrchestrator {
 
 	private async recoverRollback(intent: PendingTransferIntent, transfer: ActiveTransfer): Promise<{ sourceResolved: boolean }> {
 		const transferId = intent.transferId;
+		// A rejected import can leave a destination copy. Keep that warning even
+		// if the process stopped before the detailed validation log was written.
+		const verdict = intent.rollbackValidation;
+		if (verdict) {
+			transfer.validationResult = { ...verdict, ...transfer.validationResult };
+			transfer.failedStage ??= verdict.failedStage;
+			if (verdict.cleanup_failed && transfer.status !== "cleanup_failed") {
+				transfer.status = "cleanup_failed";
+				transfer.error = [verdict.mismatchDetails, verdict.cleanup_error || "destination discard failed"].filter(Boolean).join("; ");
+			}
+		}
 		if (!hasRecordedOutcome(transfer.status)) {
 			transfer.status = "failed";
 			transfer.awaitingLateVerdict = false;
@@ -1005,6 +1026,8 @@ export class TransferOrchestrator {
 		}
 		const retry = this.rollbackRetries.get(transferId);
 		if (retry && performance.now() < retry.dueAt) return { sourceResolved: false };
+		// The original rollback marker write may have failed in this process.
+		await this.plugin.persistPendingTransfers(transferId);
 		const error = await this.tryUnlockSource(transferId, transfer);
 		if (!error) return this.settleRollback(transferId, transfer);
 		const delayMs = Math.min(retry ? retry.delayMs * 2 : ROLLBACK_RETRY_INITIAL_MS, ROLLBACK_RETRY_MAX_MS);
@@ -1134,6 +1157,9 @@ export class TransferOrchestrator {
 		}
 		const unlinked = this.admission.linkRefusal(sourceInstanceId, resolvedTarget.id);
 		if (unlinked) return { success: false, error: `${unlinked} Nothing was locked or exported.` };
+		if (this.stopped || this.requestQueue.admissionError) {
+			return { success: false, error: this.requestQueue.admissionError ?? "Controller stopped before export" };
+		}
 
 		let sourceJobId: string | undefined;
 		let exportReplyReceived = false;
