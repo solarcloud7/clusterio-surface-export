@@ -7,7 +7,8 @@
 #           compatibility (that needs the pinned engine)
 param(
     [string[]]$Test = @(),
-    [switch]$List
+    [switch]$List,
+    [string]$PluginDist
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,3 +66,24 @@ foreach ($testPath in $Test) {
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'result.json')
 Write-Host "Lua test evidence: $runDirectory"
 if (@($results | Where-Object { $_.exitCode -ne 0 }).Count -gt 0) { exit 1 }
+if ($PluginDist) {
+    . "$PSScriptRoot/../shared/cluster-utils.ps1"
+    $deps = Get-BuildDependencyVolume -Root $repoRoot
+    $plugin = '/repo/docker/seed-data/external_plugins/surface_export'
+    # Run Node/Lua cross-runtime contracts with the built plugin, plus the two POSIX probes.
+    $dockerArgs = @('run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+        '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp', '--entrypoint', 'node',
+        '-e', 'SE_TEST_LUA=lua5.2', '-w', '/repo')
+    foreach ($path in @('tests', 'tools', 'docker/seed-data/hosts', 'docker/seed-data/external_plugins/surface_export')) {
+        $dockerArgs += @('--mount', "type=bind,src=$repoRoot/$path,dst=/repo/$path,readonly")
+    }
+    $dockerArgs += @('--mount', "type=bind,src=$PluginDist,dst=$plugin/dist,readonly",
+        '--mount', "type=volume,src=$deps,dst=$plugin/node_modules,readonly,volume-nocopy")
+    $dockerArgs += @($image, '--test', '--test-name-pattern',
+        'Lua cleanup guards|generated Lua status|lineage carry|lineage seams|the banner script reads|the store-file probe exits',
+        'tests/tools/probe-transfer.test.mjs', 'tests/lab-gallery/clone-fixture.test.mjs',
+        'tests/tools/lineage-carry.test.mjs', 'tests/tools/lineage-seams.test.mjs',
+        'tests/tools/check-cluster-drift.test.mjs', 'tests/tools/transaction-log-tools.test.mjs')
+    & docker @dockerArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Node/Lua or POSIX contract failed.' }
+}

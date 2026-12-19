@@ -1,5 +1,17 @@
 # Tests
 
+Run `npm run verify` from the root with Node 24. It checks the branch against the
+local `origin/main` (or `main`), including staged, unstaged and untracked files.
+Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compare
+with another branch, or `--all` for every group. Refresh the base before review.
+On an unchanged checkout it runs the repository tests and static checks.
+
+Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
+the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
+The full run includes the Node/Lua and POSIX checks in Linux. The native Node
+runner reports unavailable platform-specific tests as skipped. Static integrity
+checks skip live anchors. The command stops at the first failing group.
+
 | Directory or runner | Scope |
 |---|---|
 | `tests/integration/gallery-suite/` | Live Gallery regressions on the configured cluster; discover with `node tools/tests/run-integration-tests.mjs --list`. |

@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+// requires: npm run verify on Node 24 and Git. The plugin and Lua suites use pwsh and Docker.
+// produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
+// does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { pathToFileURL } from "node:url";
+import { REPO_ROOT } from "../shared/seeded-instances.mjs";
+
+export const plugin = "docker/seed-data/external_plugins/surface_export";
+
+export function changes(root, base) {
+	const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
+	const ref = base || (git("branch", "--list", "-r", "origin/main") ? "origin/main" : "main");
+	const commit = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
+	const names = [
+		git("diff", "--name-only", "--no-renames", "-z", commit + "...HEAD"),
+		git("diff", "--name-only", "--no-renames", "-z", "HEAD"),
+		git("ls-files", "--others", "--exclude-standard", "-z"),
+	];
+	return [...new Set(names.flatMap(s => s.split("\0")).filter(Boolean))].sort();
+}
+
+export function selectChecks(files, all = false) {
+	const touches = pattern => files.some(file => pattern.test(file));
+	const full = all || touches(/^(\.github\/workflows\/|tools\/tests\/verify\.mjs|package(-lock)?\.json$)/);
+	const pause = full || touches(/^plugins\/cluster_pause\//);
+	const lua = full || pause || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
+	const surface = full || lua || files.some(file => file.startsWith(plugin + "/"));
+	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
+	return [
+		"integrity",
+		...(root ? ["repository"] : []),
+		...(surface || touches(/^tools\//) ? ["lint"] : []),
+		...(surface ? ["plugin", "web"] : []),
+		...(pause ? ["pause"] : []),
+		...(lua ? ["lua"] : []),
+	];
+}
+
+function run(command, args, cwd = REPO_ROOT) {
+	execFileSync(command, args, { cwd, stdio: "inherit" });
+}
+
+export function build(target, dir, name = "surface_export") {
+	run("pwsh", ["-NoProfile", "-File", "tools/clusterio/build-plugin.ps1",
+		"-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
+}
+
+function checks(dir) {
+	return {
+		integrity: () => run(process.execPath, ["tools/tests/testkit/cli.mjs", "check"]),
+		repository: () => run(process.execPath, ["--test", "tests/**/*.test.mjs"]),
+		lint: () => build("lint", dir),
+		plugin: () => build("test", dir),
+		web: () => build("web", dir),
+		pause: () => {
+			build("lint", dir, "cluster_pause");
+			build("test", dir, "cluster_pause");
+		},
+		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
+			"-PluginDist", join(dir, "surface_export/dist")]),
+	};
+}
+
+function main() {
+	const { values } = parseArgs({ options: {
+		all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
+	} });
+	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
+	const files = values.all ? [] : changes(REPO_ROOT, values.base);
+	const plan = selectChecks(files, values.all);
+	if (values.plan) return console.log(JSON.stringify({ files, plan }, null, 2));
+	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
+	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
+	const tasks = checks(dir);
+	console.log("Selected checks:", plan.join(", "));
+	for (const check of plan) {
+		console.log("\nRunning", check);
+		tasks[check]();
+	}
+	console.log("Completed:", plan.join(", "));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	try { main(); }
+	catch (error) { console.error(error.message); process.exitCode = 1; }
+}

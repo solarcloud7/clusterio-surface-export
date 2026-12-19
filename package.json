@@ -1,5 +1,6 @@
 {
   "scripts": {
+    "verify": "node tools/tests/verify.mjs",
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "devDependencies": {
