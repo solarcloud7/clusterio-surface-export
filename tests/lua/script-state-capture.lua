@@ -49,6 +49,7 @@ local SurfaceLock = load("utils/surface-lock")
 load("utils/transfer-receipts")
 load("utils/platform-lineage")
 local DestinationHold = load("core/destination-hold")
+load("import_phases/furnace_progress")
 local Restoration = load("import_phases/active_state_restoration")
 env.require = function() error("Require cannot be used outside control.lua parsing") end
 

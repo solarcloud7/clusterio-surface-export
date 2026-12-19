@@ -167,4 +167,87 @@ test("a machine without a recipe and without circuit control is not given a reci
   assert(e.recipe == nil and lost.total == 28 and lost.dump_items["ice@normal"] == 28)
 end)
 
-print(string.format("%d recipe and dump slot restore tests passed", passed))
+package.preload["modules/surface_export/utils/game-utils"] = function() return { ACTIVATABLE_ENTITY_TYPES = {} } end
+package.preload["modules/surface_export/core/deserializer"] = function() return Deserializer end
+package.preload["modules/surface_export/import_phases/furnace_progress"] = function()
+  return dofile(root .. "import_phases/furnace_progress.lua")
+end
+local Active = dofile(root .. "import_phases/active_state_restoration.lua")
+
+local function furnace(quality)
+  storage, game = {}, { tick = 100 }
+  prototypes.recipe = { steel = { ingredients = { { type = "item", name = "iron-plate", amount = 5 } } } }
+  local data = { entity_id = 1, specific_data = { recipe = "steel", recipe_quality = quality, crafting_progress = 0.75 } }
+  local f = { valid = true, type = "furnace", name = "electric-furnace", position = { x = 3, y = 7 },
+    active = false, crafting_progress = 0, count = 5, capacity = 100 }
+  local input = {}
+  function input.insert(stack)
+    assert(stack.name == "iron-plate")
+    local added = math.min(stack.count, f.capacity - f.count)
+    f.count, f.quality = f.count + added, stack.quality
+    return added
+  end
+  function input.remove(stack) f.count = f.count - stack.count return stack.count end
+  function f.get_inventory(id) assert(id == defines.inventory.crafter_input) return input end
+  function f.is_crafting() return f.started ~= nil end
+  function f.get_recipe() return { name = f.started }, { name = f.started_quality or "normal" } end
+  function f.restore(active) Active.restore({ data }, { f }, { active }, "transfer") end
+  return f
+end
+
+test("held furnace resumes a rare craft once after release and keeps its existing input", function()
+  local f = furnace("rare")
+  f.restore(true)
+  assert(f.count == 10 and f.quality == "rare")
+  storage.destination_holds = { transfer = {} }
+  game.tick = 700
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0)
+  storage.destination_holds.transfer = nil
+  f.started, f.started_quality, f.crafting_progress = "steel", "rare", 0.01
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.75)
+  f.crafting_progress = 0.1
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.1, "the next craft got the same progress twice")
+end)
+
+test("a different recipe or quality cannot inherit progress, even on a later craft", function()
+  for _, other in ipairs({{"steel", "normal"}, {"copper-plate", "rare"}}) do
+    local f = furnace("rare")
+    f.restore(true)
+    f.started, f.started_quality = other[1], other[2]
+    Active.service_pending_progress()
+    f.started, f.started_quality = "steel", "rare"
+    Active.service_pending_progress()
+    assert(f.crafting_progress == 0)
+  end
+end)
+
+test("full inputs and mixed recipes abort preparation without a partial refund", function()
+  local f = furnace()
+  f.capacity = 7
+  assert(not pcall(f.restore, true) and f.count == 5)
+  f.capacity = 100
+  prototypes.recipe.steel.ingredients[2] = { type = "fluid", name = "water", amount = 10 }
+  assert(not pcall(f.restore, true) and f.count == 5)
+end)
+
+test("inactive and timed-out furnaces keep the items, and a faster craft never loses progress", function()
+  for _, active in ipairs({false, true}) do
+    local f = furnace()
+    f.restore(active)
+    game.tick = 401
+    Active.service_pending_progress()
+    f.started = "steel"
+    Active.service_pending_progress()
+    assert(f.count == 10 and f.crafting_progress == 0)
+  end
+  local f = furnace()
+  f.restore(true)
+  f.started, f.crafting_progress = "steel", 0.9
+  Active.service_pending_progress()
+  assert(f.crafting_progress == 0.9)
+end)
+
+print(string.format("%d recipe, dump slot and furnace progress restore tests passed", passed))

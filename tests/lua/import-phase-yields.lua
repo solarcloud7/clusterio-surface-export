@@ -108,9 +108,13 @@ local function scenario(options)
     }
     cache["import_phases/entity_state_restoration"] = {restore_all = function() mark("state") end}
     cache["import_phases/active_state_restoration"] = {
-        service_pending_mining_progress = noop,
+        service_pending_progress = noop,
         restore_held_items_only = function() mark("held_items") end,
-        restore = function(_, map) mark("activate"); map[1].disabled_by_script = false end,
+        restore = function(_, map)
+            mark("activate")
+            if options.activationFailure then error("furnace input full") end
+            map[1].disabled_by_script = false
+        end,
     }
     cache["import_phases/fluid_restoration"] = {restore = function()
         if options.largeInventory then
@@ -271,10 +275,12 @@ local function scenario(options)
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
     end
-    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure then
+    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure then
         assert(result.validation.success == false)
         assert(#eventTicks("black_box") == 1, "failure diagnostic must be attempted")
-        if not options.holdFailure then assert(not spans.activation) end
+        if options.activationFailure then
+            assert(result.validation.mismatchDetails:find("furnace input full") and not result.validation.destinationHeld)
+        elseif not options.holdFailure then assert(not spans.activation) end
         if options.evacuation then
             assert(#eventTicks("discard") == 0 and job.target_platform.valid)
             assert(result.validation.cleanup_failed and result.validation.cleanup_error:find("evacuation"))
@@ -342,6 +348,7 @@ scenario({label = "partial quarantine", reject = true, evacuation = "refused", p
 scenario({label = "belt failure", beltFailure = true})
 scenario({label = "belt orientation failure", orientationFailure = true})
 scenario({label = "hold failure", holdFailure = true})
+scenario({label = "furnace input full aborts destination preparation", activationFailure = true})
 scenario({label = "hold identity collision", holdFailure = true, foreignHold = true})
 scenario({label = "existing deferred job", legacyWait = true})
 for _, phase in ipairs({"inventory", "publish"}) do

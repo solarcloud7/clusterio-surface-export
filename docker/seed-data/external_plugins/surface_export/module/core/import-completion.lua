@@ -555,7 +555,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 					log(string.format("[Validation] Platform %s UNPAUSED after successful validation", job.platform_name))
 				end
 				PhaseRecorder.start(job, "activation")
-				ActiveStateRestoration.restore(job.entities_to_create or {}, job.entity_map or {}, job.frozen_states or {})
+				ActiveStateRestoration.restore(job.entities_to_create or {}, job.entity_map or {}, job.frozen_states or {}, job.transfer_id)
 				PhaseRecorder.stop(job, "activation")
 
 

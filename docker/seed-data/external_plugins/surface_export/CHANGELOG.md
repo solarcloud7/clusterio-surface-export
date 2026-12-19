@@ -6,6 +6,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- A furnace transferred mid-craft gets its consumed items back. A running furnace
+  resumes its saved progress when it starts the same recipe at the same quality
+  within 300 ticks of release. A stopped furnace keeps the items. If the input
+  cannot accept them or the recipe uses fluids, the transfer fails before source deletion.
+
 - The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`
   controller setting is removed. A desired-state file that still sets it is refused by `reconcile.mjs`.
 - `surface_export.max_inflight_transfers_per_instance` defaults to 2 on a new cluster. A cluster that
