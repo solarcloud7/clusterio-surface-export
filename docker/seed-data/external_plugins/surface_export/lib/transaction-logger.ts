@@ -683,8 +683,10 @@ export class TransactionLogger {
 				}));
 			}
 
+			// The audit append can yield to a newer checkpoint. Serialize the current
+			// window when this write runs, so an older snapshot cannot undo it.
 			await enqueueWrite(this.plugin.transactionLogPath,
-				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(retained, null, 2)));
+				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
 		} catch (err: unknown) {
 			failed = true;
 			this.plugin.logger.error(`Failed to persist transaction log: ${getErrorMessage(err)}`);

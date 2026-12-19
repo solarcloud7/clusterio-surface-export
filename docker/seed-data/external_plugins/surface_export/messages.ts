@@ -1978,7 +1978,14 @@ export interface StoredExport {
 export interface PersistedTransactionLog {
 	transferId: string;
 	transferInfo: { [K in keyof ActiveTransfer]?: ActiveTransfer[K] | null } & { status: string; sourceRestored?: boolean };
-	summary: Record<string, unknown>;
+	summary: Record<string, unknown> & {
+		validation?: ValidationResult | null;
+		sourceVerification?: ActiveTransfer["sourceVerification"] | null;
+		export?: ExportMetrics | null;
+		import?: ImportMetrics | null;
+		payload?: PayloadMetrics | null;
+		timing?: OperationTiming | null;
+	};
 	events: TransactionLogEntryModel[];
 	savedAt: number;
 }

@@ -6,6 +6,7 @@ import { normalizeExportMetrics, getErrorMessage, isSessionLostError, isBenignUn
 import { createOperationRecord } from "./operation-record.js";
 import { TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
 import { hasRecordedOutcome, isAdmissionSettled, isSourceJobPending, isDestinationJobPending, isJobObservationPending } from "../shared/operation-lifecycle.js";
+import { TransferRecovery, adoptQueueHistory, restoreCheckpoint } from "./transfer-recovery.js";
 import { JobObserver } from "./job-observer.js";
 import { isInstanceRouteRejection } from "./request-errors.js";
 import { isGeneration, isLineage, lineageCommitPlan } from "./lineage-registry.js";
@@ -42,6 +43,7 @@ export class TransferOrchestrator {
 	private queueWaits = new Map<string, TimingRecord>();
 	private queueAdmissions = new Map<string, Promise<void>>();
 	private recoveryRunning = false;
+	private readonly recovery: TransferRecovery;
 	private readonly observer: JobObserver;
 	private observationDue = new Map<string, number>();
 	private restoredExports = new Set<string>();
@@ -68,38 +70,7 @@ export class TransferOrchestrator {
 		});
 		this.requestQueue = new TransferRequestQueue({
 			run: entry => this.runQueuedRequest(entry),
-			interrupted: async entry => {
-				if (entry.operation.transferId !== entry.id) {
-					// The handoff to the canonical ID was journaled; a crash may have cut off what follows it.
-					this.plugin.persistedTransactionLogs = this.plugin.persistedTransactionLogs.filter(log => log.transferId !== entry.id);
-					await this.plugin.retireQueueAuditRow(entry.id, entry.operation.transferId);
-				}
-				const retained = this.plugin.persistedTransactionLogs.find(log => log.transferId === entry.operation.transferId);
-				if (retained && isAdmissionSettled(retained.transferInfo)) return;
-				if (this.plugin.pendingTransfers?.get(entry.operation.transferId)?.rollbackPending) return;
-				const untouched = entry.operation.status === "queued";
-				if (!untouched) {
-					const operation = entry.operation;
-					this.requestQueue.entries.set(entry.id, entry);
-					if (operation.transferId === entry.id && operation.status === "cleanup_failed" && operation.timingPendingRecovery) operation.status = "preparing";
-					if (operation.status === "transporting") operation.status = this.requestQueue.handoffs.has(operation.transferId) ? "awaiting_validation" : "preparing";
-					operation.awaitingLateVerdict = !operation.validationResult;
-					operation.timingPendingRecovery = true;
-					operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: "Controller restarted during admission; work will not be replayed"};
-					delete operation.completedAt;
-					delete operation.observedDurationMs;
-					this.plugin.activeTransfers.set(operation.transferId, operation);
-					if (operation.status === "preparing") this.interruptedSources.add(operation.transferId);
-					await this.txLogger.persistTransactionLog(operation.transferId);
-					return;
-				}
-				entry.operation.error = "Queue interrupted by controller restart; no export was started. Submit again to transfer.";
-				entry.operation.status = "error";
-				entry.operation.failedAt = Date.now();
-				this.plugin.activeTransfers.set(entry.operation.transferId, entry.operation);
-				this.txLogger.logTransactionEvent(entry.operation.transferId, "queue_interrupted", entry.operation.error, {});
-				await this.txLogger.persistTransactionLog(entry.operation.transferId);
-			},
+			interrupted: entry => this.recovery.restoreAdmission(entry),
 			capacity: () => {
 				const raw = this.plugin.controller?.config?.get("surface_export.max_inflight_transfers_per_instance");
 				return typeof raw === "number" ? raw : 1;
@@ -122,6 +93,12 @@ export class TransferOrchestrator {
 			},
 			error: error => this.logger.error(`Transfer queue: ${getErrorMessage(error)}`),
 		});
+		this.recovery = new TransferRecovery(plugin, this.requestQueue, operation => {
+			if (operation.operationType === "export") this.restoredExports.add(operation.transferId);
+			if (operation.operationType === "transfer" && operation.status === "preparing") {
+				this.interruptedSources.add(operation.transferId);
+			}
+		});
 	}
 
 	get logger() { return this.plugin.logger; }
@@ -137,28 +114,7 @@ export class TransferOrchestrator {
 	}
 
 	restoreImportObservations() {
-		for (const record of this.plugin.persistedTransactionLogs) {
-			const info = record.transferInfo;
-			if ((!isJobObservationPending(info.status) && info.status !== "transporting")
-				|| this.plugin.activeTransfers.has(record.transferId)) continue;
-			const kind = info.operationType || "transfer";
-			const operation = createOperationRecord(kind, {operationId: record.transferId,
-				status: kind === "import" ? "awaiting_completion" : info.status === "transporting" ? "awaiting_validation" : info.status,
-				platformName: info.platformName ?? undefined, forceName: info.forceName ?? undefined,
-				platformUid: info.platformUid ?? undefined,
-				platformIndex: info.platformIndex ?? undefined, sourceExportId: info.sourceExportId ?? undefined,
-				sourceInstanceId: info.sourceInstanceId ?? -1, targetInstanceId: info.targetInstanceId ?? -1,
-				exportId: info.exportId, startedAt: info.startedAt ?? undefined});
-			operation.awaitingLateVerdict = kind === "transfer" && !record.summary?.validation;
-			operation.timingPendingRecovery = kind === "transfer";
-			operation.validationResult = record.summary?.validation as ValidationResult | undefined;
-			operation.destinationJobId = info.destinationJobId ?? undefined;
-			operation.jobEpoch = info.jobEpoch ?? undefined;
-			operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: "Controller restarted; awaiting current job status"};
-			this.plugin.activeTransfers.set(record.transferId, operation);
-			if (kind === "export") this.restoredExports.add(record.transferId);
-			if (kind === "transfer" && info.status === "preparing") this.interruptedSources.add(record.transferId);
-		}
+		this.recovery.restoreDetails();
 	}
 
 	async completeStoredExport(operation: ActiveTransfer, stored: StoredExport, recovered = false): Promise<void> {
@@ -213,11 +169,7 @@ export class TransferOrchestrator {
 						startedAt: intent.startedAt, status: prior?.transferInfo.status === "cleanup_failed" ? "cleanup_failed" : rollback ? "failed" : "awaiting_validation",
 					});
 					transfer.awaitingLateVerdict = !rollback && !prior?.summary?.validation;
-					if (prior?.summary) Object.assign(transfer, {
-						validationResult: prior.summary.validation, sourceVerification: prior.summary.sourceVerification,
-						exportMetrics: prior.summary.export, importMetrics: prior.summary.import,
-						payloadMetrics: prior.summary.payload, timing: prior.summary.timing,
-					});
+					restoreCheckpoint(transfer, prior);
 					if (rollback) {
 						transfer.sourceRollback = prior?.transferInfo.sourceRollback ?? "failed";
 						transfer.error = prior?.transferInfo.error ?? null;
@@ -499,7 +451,6 @@ export class TransferOrchestrator {
 		operation.sourceVerification = { itemCounts, fluidCounts };
 		const queuedRequestId = timingContext.getStore()?.jobId;
 		const queued = queuedRequestId ? this.requestQueue.entries.get(queuedRequestId) : undefined;
-		const queuedEvents = queued ? this.plugin.transactionLogs.get(queued.id) : undefined;
 		await this.txLogger.archiveRecycledTransferId(transferId, operation.startedAt);
 		if (queued) {
 			operation.queuedRequestId = queued.id;
@@ -511,12 +462,10 @@ export class TransferOrchestrator {
 			queued.operation = operation;
 			try { await this.requestQueue.persist(); }
 			catch (error) { queued.operation = previous; throw error; }
-			this.plugin.activeTransfers.delete(queued.id);
-			this.plugin.transactionLogs.delete(queued.id);
-			this.plugin.persistedTransactionLogs = this.plugin.persistedTransactionLogs.filter(log => log.transferId !== queued.id);
+			const events = adoptQueueHistory(this.plugin, queued.id, transferId);
+			if (events) this.plugin.transactionLogs.set(transferId, events);
 		}
 		this.plugin.activeTransfers.set(transferId, operation);
-		if (queuedEvents) this.plugin.transactionLogs.set(transferId, queuedEvents);
 		if (queued) {
 			// The marker's records are this transfer's now. The detail store is written at once, so a
 			// restart cannot find the marker's record on disk and restore it as a second operation.

@@ -1132,14 +1132,14 @@ export class ControllerPlugin {
 		const summary = detail.summary;
 		const validation = summary?.validation;
 		if (!validation || typeof validation !== "object") return detail;
-		const reference = (validation as Record<string, unknown>).failureBlackBox as { file?: unknown; tick?: unknown } | undefined;
+		const reference = validation.failureBlackBox;
 		const instanceId = detail.transferInfo?.targetInstanceId;
 		if (typeof reference?.file !== "string" || typeof reference.tick !== "number" || !Number.isInteger(reference.tick)
-			|| !detail.transferId || !Number.isInteger(instanceId)) return detail;
+			|| !detail.transferId || typeof instanceId !== "number" || !Number.isInteger(instanceId)) return detail;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			const entityEvidence = await Promise.race([
-				this.c.sendTo({ instanceId: instanceId as number }, new messages.ReadEntityEvidenceRequest(detail.transferId, reference.file, reference.tick)),
+				this.c.sendTo({ instanceId }, new messages.ReadEntityEvidenceRequest(detail.transferId, reference.file, reference.tick)),
 				new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Diagnostic request timed out")), 3000); }),
 			]);
 			return { ...detail, summary: { ...summary, validation: { ...validation, entityEvidence } } };

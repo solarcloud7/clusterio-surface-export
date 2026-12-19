@@ -4,7 +4,7 @@
 // never listed as its own operation in progress: not after the handoff, not after a
 // controller restart, and not once the detail store has forgotten the canonical record.
 // A queue marker with no canonical record naming it stays listed, and so does every
-// canonical transfer. Each test asserts what the dashboard is given, nothing below it.
+// canonical transfer. Restart tests exercise the dashboard and subsequent admission.
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -14,6 +14,7 @@ const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const audit = require(path.join(distNode, "lib", "controller-audit.js"));
 const { buildAuditRow } = require(path.join(distNode, "lib", "audit-ledger.js"));
@@ -176,6 +177,113 @@ test("a request that failed before any handoff stays listed as failed through a 
 	const { plugin } = await restart(t, dir);
 	assert.equal(plugin.activeTransfers.size, 0, "a settled request is not revived");
 	assert.deepEqual(plugin.txLogger.getTransferSummaries(500).map(summary => [summary.transferId, summary.status]), [[marker, "failed"]]);
+});
+
+for (const journaled of [true, false]) {
+	test(`a completed transfer frees its route across two restarts with stale details and a ${journaled ? "pending" : "drained"} journal`, async t => {
+		const dir = await tempDir(t);
+		const transferId = "1:job-7", id = "request:previous";
+		const request = { sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 5 };
+		const operation = { transferId, queuedRequestId: id, operationType: "transfer", status: "transporting",
+			sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 5, startedAt: 50, sourceExportId: "job-7" };
+		await writeLedger(dir, [row(transferId, "terminal", "completed", { completedAt: 90 })]);
+		await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({ v: 2, handoffs: [[transferId, { destination: 2 }]],
+			entries: journaled ? [{ id, request, operation }] : [] }));
+		await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId, transferInfo: operation,
+			savedAt: 60, events: [], summary: { status: "transporting", result: "IN_PROGRESS" } }]));
+
+		const first = await restart(t, dir);
+		assert.deepEqual(first.plugin.txLogger.getTransferSummaries().map(r => [r.transferId, r.status]), [[transferId, "completed"]]);
+		const detail = await ControllerPlugin.prototype.readTransactionLog.call(first.plugin, { transferId });
+		assert.equal(detail.transferInfo.status, "completed");
+		assert.equal(detail.summary.result, "SUCCESS");
+		first.orch.stop();
+		const { plugin, orch } = await restart(t, dir);
+		await expectFreshExport(plugin, orch, dir, request);
+	});
+}
+
+async function expectFreshExport(plugin, orch, dir, request) {
+	const sent = [];
+	plugin.controller.sendTo = async (_, msg) => {
+		sent.push(msg);
+		return { success: false, error: "end of fixture" };
+	};
+	const next = await orch.handleStartPlatformTransferRequest(request);
+	assert.equal(next.success, true, next.error);
+	// The pump dispatches asynchronously. Wait for the fixture's rejected export to
+	// leave the durable queue before tearing down the controller's directory.
+	for (let attempt = 0; attempt < 100; attempt++) {
+		await orch.requestQueue.pump();
+		const journal = JSON.parse(await fs.readFile(path.join(dir, "queue.json"), "utf8"));
+		if (!journal.entries.length) break;
+		await new Promise(resolve => setTimeout(resolve, 10));
+	}
+	assert.deepEqual(sent.map(msg => msg.operationId), [next.transferId], "only the new export is dispatched");
+}
+
+test("a failure recorded only in the queue survives restart and releases the route", async t => {
+	const dir = await tempDir(t), id = "request:rejected";
+	const request = { sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 5 };
+	const operation = { transferId: id, operationType: "transfer", sourceInstanceId: 1, targetInstanceId: 2,
+		platformIndex: 5, startedAt: 50, failedAt: 60, status: "failed", error: "Export refused" };
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({ v: 2, handoffs: [], entries: [{ id, request, operation }] }));
+	const first = await restart(t, dir);
+	assert.deepEqual(first.plugin.txLogger.getTransferSummaries().map(r => [r.status, r.error]), [["failed", "Export refused"]]);
+	first.orch.stop();
+	const { plugin, orch } = await restart(t, dir);
+	assert.deepEqual(ids(plugin), [id]);
+	await expectFreshExport(plugin, orch, dir, request);
+});
+
+test("an export reply saved only in detail survives two restarts and directs the next source poll", async t => {
+	const dir = await tempDir(t);
+	const id = "request:exporting", request = { sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformIndex: 5 };
+	const operation = { transferId: id, operationType: "transfer", status: "preparing", startedAt: 50,
+		sourceInstanceId: 1, targetInstanceId: 2, platformIndex: 5 };
+	await fs.writeFile(path.join(dir, "queue.json"), JSON.stringify({ v: 2, handoffs: [], entries: [{ id, request, operation }] }));
+	await fs.writeFile(path.join(dir, "logs.json"), JSON.stringify([{ transferId: id, savedAt: 60, events: [],
+		summary: { timing: { v: 1, records: [{ id: "export", status: "running" }] } },
+		transferInfo: { ...operation, sourceExportId: "job-7" } }]));
+	(await restart(t, dir)).orch.stop();
+	const { plugin, orch } = await restart(t, dir);
+	const detail = await ControllerPlugin.prototype.readTransactionLog.call(plugin, { transferId: id });
+	assert.equal(detail.transferInfo.sourceExportId, "job-7");
+	assert.equal(detail.summary.timing.records[0].status, "interrupted");
+	const requests = [];
+	plugin.controller.sendTo = async (target, message) => {
+		requests.push([target.instanceId, message]);
+		return { version: 1, epoch: "boot", observedTick: 30, jobs: [{ jobId: "job-7", state: "running" }] };
+	};
+	let now = 0;
+	t.mock.method(require("node:perf_hooks").performance, "now", () => now);
+	await orch.observeJobs();
+	now += 24 * 60 * 60 * 1000;
+	await orch.observeJobs();
+	assert.deepEqual(requests, [[1, new messages.JobsStatusRequest([{ jobId: "job-7" }])]]);
+});
+
+test("a delayed audit append cannot overwrite another operation's newer detail checkpoint", async t => {
+	const dir = await tempDir(t);
+	const { plugin, orch } = makeHarness(dir);
+	t.after(() => orch.stop());
+	const blocked = Promise.withResolvers(), release = Promise.withResolvers();
+	const append = plugin.recordAuditRow;
+	plugin.recordAuditRow = async record => { blocked.resolve(); await release.promise; await append(record); };
+	for (const id of ["1:first", "1:second"]) {
+		plugin.activeTransfers.set(id, { transferId: id, status: "completed", operationType: "transfer",
+			platformIndex: 5, sourceInstanceId: 1, targetInstanceId: 2, startedAt: 50, completedAt: 90 });
+		plugin.txLogger.logTransactionEvent(id, "completed", "Checkpoint retained");
+	}
+	const earlier = plugin.txLogger.persistTransactionLog("1:first");
+	await blocked.promise;
+	try { await plugin.txLogger.persistTransactionLog("1:second", false); } finally { release.resolve(); }
+	await earlier;
+	const boot = await restart(t, dir);
+	for (const transferId of ["1:first", "1:second"]) {
+		const detail = await ControllerPlugin.prototype.readTransactionLog.call(boot.plugin, { transferId });
+		assert.equal(detail.events?.[0]?.message, "Checkpoint retained", transferId);
+	}
 });
 
 test("a marker left listed by an earlier version leaves the list for good at the first start that still has the transfer's details", async t => {
