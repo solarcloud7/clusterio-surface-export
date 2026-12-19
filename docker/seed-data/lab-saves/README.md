@@ -20,3 +20,17 @@ assigns recovery identities. A running development save belongs to its own
 journal. Keep it private and keep its journal intact. Check the two archives
 and host copies with `npm run doctor -- --offline`, then use
 `npm run gallery -- --negative` to verify both fresh starts and transfers.
+
+### Reproduce the ready pair
+
+1. Start separate standalone copies of `lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip`
+   and `lab-gallery-destination-surface-export-2.1.25.zip` with the manifest's
+   mods, no players and auto-pause enabled. Leave the originals untouched.
+2. Run `node tests/lab-gallery/prepare-save.mjs source` and then the same
+   command with `destination`. Each prints one command to send by RCON to
+   its corresponding standalone game. These commands set the roster, prepare
+   the source items and inserter, and request `lab-gallery-source.zip` and
+   `lab-gallery-destination.zip`. Wait for both saves to finish.
+3. Reload the new archives independently and compare the census and physical
+   readings. Save ticks may differ. Use the new files' SHA-256 values when
+   updating the archive paths and identical host copies. Run the checks above.

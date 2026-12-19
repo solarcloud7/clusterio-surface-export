@@ -68,13 +68,14 @@ Both disposable hosts start from the [pinned saves](../docker/seed-data/lab-save
 The suite checks the loaded names, empty transfer history, recovery journals,
 and actual fixture roster on both hosts. It reads the source chest and pickup
 setting exactly as loaded. If a starting condition is missing, the batch stops
-before transferring. Each scenario starts a new pair. Only the refusal test
-arms a temporary failure during a transfer.
+before transferring. Each scenario starts a new pair. The source board runs
+between two readings of the same fixture and must leave it unchanged.
 
 For restoration or evidence changes run `npm run gallery -- --negative` or
 `npm run verify -- --all`. After a passing control, a second private pair
 uses the same build with a fault in its temporary Lua copy. It must enable
-the disabled setting exactly once, reject that mismatch, preserve the original
+the disabled setting exactly once on the destination and zero times on the
+source, reject that mismatch, preserve the original
 and discard the copy. Its readings and log live under `negative/` in the run
 directory. They can only prove refusal.
 
