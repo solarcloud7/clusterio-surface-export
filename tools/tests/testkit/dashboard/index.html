@@ -40,8 +40,8 @@
 			<div class="scenarios" role="group" aria-label="Transfer scenario">
 				<button type="button" data-scene="round">Round trip</button>
 				<button type="button" data-scene="fault">Broken restore</button>
-				<button type="button" data-scene="swap">Swap rounds</button>
-				<button type="button" data-scene="missing">Remove a reading</button>
+				<button type="button" data-scene="swap">Simulate a swap</button>
+				<button type="button" data-scene="missing">Simulate a missing reading</button>
 			</div>
 			<div id="outcome" role="status" aria-atomic="true"></div>
 			<div id="empty" hidden>
@@ -49,7 +49,7 @@
 				<code>npm run gallery -- --negative</code>
 			</div>
 			<div id="reading" hidden>
-				<p id="context" class="muted">Compare the burner inserter’s left-lane setting and the rounds left in each rare magazine.</p>
+				<p id="context" class="muted">Compare both pickup settings and the rounds left in each rare magazine.</p>
 				<table class="checkpoints">
 					<caption class="sr">Burner inserter setting and rounds in two rare magazines</caption>
 					<thead><tr id="columns"></tr></thead>
@@ -58,7 +58,7 @@
 				<div id="summary"></div>
 				<details id="chest">
 					<summary id="chest-label"></summary>
-					<p class="muted">Compared slots, items, quality, counts, rare magazine rounds and armor equipment. Blueprint contents and repair pack durability were unmeasured.</p>
+					<p class="muted">Checks include blueprint layouts and labels, the nested page, planner filters, repair durability, magazine rounds and armor equipment. A separate transfer tests a two-page book and a filtered planner.</p>
 					<table class="inventory">
 						<caption class="sr">Original chest and comparison with the other measured checkpoints</caption>
 						<thead><tr><th>Slot</th><th>Item</th><th>Quality</th><th>Count</th><th>Comparison</th></tr></thead>
@@ -71,12 +71,17 @@
 					<ul id="receipts"></ul>
 				</details>
 			</div>
+			<section id="protection" class="progress" hidden>
+				<h2>What stopped a bad transfer?</h2>
+				<ul id="checks"></ul>
+			</section>
 			<section class="progress" aria-labelledby="progress-title">
 				<div class="line">
 					<h2 id="progress-title">Property coverage</h2>
 					<a href="#decisions/track">Review wanted properties →</a>
 				</div>
 				<p id="coverage-text"></p>
+				<p id="scope" class="muted"></p>
 				<div id="coverage-bar" aria-hidden="true"></div>
 				<div id="counts"></div>
 			</section>

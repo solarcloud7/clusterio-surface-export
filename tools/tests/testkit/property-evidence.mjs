@@ -91,10 +91,6 @@ export function galleryEvidence(pin, {
 	}
 }
 
-export function localEvidence(pin, runDirectory) {
-	return galleryEvidence(pin, { runDirectory }).properties;
-}
-
 export function faultEvidence(artifacts, current, pin) {
 	const { verification, reason } = galleryEvidence(pin, { artifacts, current }).fault;
 	return { verification, reason };

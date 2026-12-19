@@ -32,7 +32,7 @@ function magazine(cell, count, original) {
 }
 
 function checkpoints(points) {
-	const labels = ["Checkpoint", "Left pickup", ...transfer.magazines.map(n => "Slot " + n), "Total rounds"];
+	const labels = ["Checkpoint", "Left pickup", "Right pickup", ...transfer.magazines.map(n => "Slot " + n), "Total rounds"];
 	byId("columns").replaceChildren();
 	for (const name of labels) add(byId("columns"), "th", name).scope = "col";
 	const table = byId("points");
@@ -46,9 +46,11 @@ function checkpoints(points) {
 		const first = add(tr, "th", title);
 		first.scope = "row";
 		add(first, "span", "Game " + host + (stage === "rejected" ? " · Discarded" : " · #" + platform), "muted");
-		const flag = add(tr, "td", pickup == null ? "Unknown" : pickup ? "On" : "Off");
-		if (pickup == null) flag.className = "unknown";
-		else if (pickup !== original.pickup) flag.className = "changed";
+		for (const [value, expected] of [[pickup, original.pickup], [point.right, original.right]]) {
+			const flag = add(tr, "td", value == null ? "Unknown" : value ? "On" : "Off");
+			if (value == null) flag.className = "unknown";
+			else if (value !== expected) flag.className = "changed";
+		}
 		for (const [i, count] of original.rounds.entries()) {
 			magazine(add(tr, "td", ""), rounds?.[i], count);
 		}
@@ -143,6 +145,20 @@ function showScene(name) {
 }
 
 function coverage() {
+	const proof = transfer.checked;
+	if (proof) {
+		byId("protection").hidden = false;
+		const { plates, refusals } = proof;
+		const checks = byId("checks");
+		add(checks, "li", `Item loss · Game 2 counted ${plates.destination} of ${plates.before} plates. Game 1 kept all ${plates.after} and unlocked.`);
+		if (refusals) {
+			add(checks, "li", "Pickup settings · Changing either lane separately blocked the transfer.");
+			add(checks, "li", `Magazine state · Swapping the rounds to ${refusals.rounds.join(" and ")} blocked deletion. An unreadable magazine also stopped the transfer.`);
+			add(checks, "li", `Recovery · A full hub left the pod intact. An interrupted belt restore retained a ${refusals.recovery}-round recovery record.`);
+		} else add(checks, "li", "Pickup, magazine and recovery fault checks are unconfirmed for this run.", "muted");
+		byId("scope").textContent = "Verified means the named fixture matched. Only selected settings and inventory checks block deletion. " +
+			`The extra property transfer took ${(proof.transferMs / 1000).toFixed(1)} s. Its two reads took ${proof.readMs.join(" and ")} ms including communication.`;
+	}
 	const rows = model.groups.flatMap(g => g.sections.flatMap(section => section.rows));
 	const wanted = rows.filter(r => r.disposition === "track");
 	const verified = wanted.filter(r => r.verification === "passed").length;

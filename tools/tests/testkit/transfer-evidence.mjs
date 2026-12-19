@@ -13,8 +13,10 @@ function scenario(data, verdict) {
 	const points = data.measurements.map(reading => {
 		const { host, stage, owner, ownership } = reading;
 		const value = data.observations.find(r => pickup(r) && r.stage === stage)?.value;
+		const right = data.observations.find(r => r.property === "LuaEntity.pickup_from_right_lane" &&
+			r.fixture === lane.fixture && r.stage === stage)?.value;
 		const rounds = magazines.map(slot => stack(reading, slot)?.rounds ?? null);
-		return { stage, host, platform: owner.index, pickup: value ?? null, rounds,
+		return { stage, host, platform: owner.index, pickup: value ?? null, right, rounds,
 			from: ownership?.source, to: ownership?.destination };
 	});
 	if (data.fault) {
@@ -37,6 +39,17 @@ export function transferEvidence({ record, control, fault }, pin) {
 		fault: fault.data ? scenario(fault.data, fault) : fault,
 	};
 	if (control.verification !== "passed") return result;
+	const { state, itemLoss } = round;
+	result.checked = {
+		plates: { before: itemLoss.before.count, after: itemLoss.after.count,
+			destination: itemLoss.result.validation_result.itemLossByType["iron-plate"].actual },
+		transferMs: state.transferMs, readMs: [state.before.ms, state.after.ms],
+	};
+	if (fault.verification === "passed") {
+		const [right, swap] = fault.data.fault.attempts;
+		result.checked.refusals = { right: right.original.rightLane, rounds: swap.rounds,
+			recovery: fault.data.fault.recovery.recoveryRounds };
+	}
 	// A mismatch stops the runner at arrival. Compare exactly what is visible.
 	function example(change) {
 		const copy = structuredClone(round);

@@ -34,7 +34,7 @@ const historical = {
 	relationship: {
 		linked_belt_type: [510, "Keep the output role without rotating the belt"],
 		link_id: [525, "Keep linked chest ID 4242"],
-		last_user: [529, "Resolve by player name when present on the destination"],
+		last_user: [529, "Keep the player name with the same roster on both games"],
 		proxy_target_entity: [579, "Reconnect the proxy to the same target by name and location"],
 		proxy_target_inventory: [579, "Reconnect the proxy to the target chest inventory"],
 	},
@@ -55,9 +55,16 @@ export const history = Object.entries(historical).flatMap(([group, entries]) =>
 	})));
 
 const additional = [
+	["LuaEntity.last_user / different roster", "aa7df42d:tests/integration/config-attrs/case.mjs:1579", "Resolve the name across player indexes and leave an absent player unattributed", "deserializer"],
+	["LuaEntity.artillery_auto_targeting", "aa7df42d:tests/integration/config-attrs/case.mjs:394", "Keep the toggled artillery targeting setting", "entity-handlers"],
+	["LuaEntity.display_panel_text / always_show / show_in_chart", "aa7df42d:tests/integration/config-attrs/case.mjs:437", "Keep the label and both visibility toggles", "review applicability"],
+	["defines.inventory.character_corpse", "aa7df42d:tests/integration/config-attrs/case.mjs:563", "Keep 123 iron plates in 25 inventory slots", "inventory-scanner"],
+	["LuaEntity.power_switch_state", "aa7df42d:tests/integration/config-attrs/case.mjs:609", "Keep switch state and switched copper links", "connection-scanner"],
+	["LuaEntity.vehicle_automatic_targeting_parameters", "aa7df42d:tests/integration/config-attrs/case.mjs:789", "Keep both vehicle targeting settings", "entity-handlers"],
 	["LuaItemStack.ammo", "requirements.json / sourceChest", "Keep 7 and 3 rounds in slots 47 and 48, even if totals match", "inventory-scanner"],
 	["LuaItemStack.export_stack", "aa7df42d:tests/integration/inventory-item-state/case.mjs:162", "Keep blueprint layout, labels and two book pages with zero declined imports", "inventory-scanner"],
 	["LuaItemStack.durability", "manifest.json / omnibus-adversarial-inventory", "Keep partial repair pack durability", "inventory-scanner"],
+	["LuaItemStack.get_entity_filter", "manifest.json / omnibus-adversarial-inventory", "Keep a steel chest filter on the disposable planner. The saved planner has no filters", "inventory-scanner"],
 	["LuaInventory.get_filter", "module/export_scanners/connection-scanner.lua", "Keep inventory filters where supported", "connection-scanner"],
 	["LuaInventory.get_bar", "module/export_scanners/entity-handlers.lua", "Keep restricted slots where supported", "entity-handlers"],
 	["LuaEntity.get_wire_connectors", "aa7df42d:tests/integration/config-attrs/case.mjs", "Keep deliberate copper connections and absences across real poles and ghosts", "connection-scanner"],
@@ -91,7 +98,8 @@ export function preservationInventory(properties, results = new Map()) {
 		rows.push({ property: f.id, origin: "manifest.json / " + f.id, group: "Gallery",
 			rule: f.invariant ?? f.testCard?.expected ?? f.purpose,
 			decision: f.runnerExcluded ? "excluded from board" : "fixture",
-			implementation: f.lifecycle?.act === "transfer" ? "transfer declared" : "local check" });
+			implementation: f.id === "gate-item-loss" ? "two-game refusal" :
+				f.lifecycle?.act === "transfer" ? "transfer declared" : "local check" });
 	}
 	return rows.map(row => ({ ...row, verification: results.get(row.group + "/" + row.property) ?? "unknown" }));
 }

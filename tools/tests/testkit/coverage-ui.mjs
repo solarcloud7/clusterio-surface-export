@@ -82,7 +82,7 @@ function revision(entries) {
 function pageModel(classes, richDocs) {
 	const triage = loadTriage();
 	const readings = galleryEvidence(loadIndex().application_version);
-	const report = coverageOffline({ classes, triage, evidence: readings.properties });
+	const report = coverageOffline({ classes, triage, gallery: readings });
 	const enrich = row => {
 		const rich = richDocs.byKey.get(`${row.definingClass}.${row.attribute}`);
 		return {

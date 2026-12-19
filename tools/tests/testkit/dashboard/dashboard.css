@@ -61,9 +61,9 @@ th, td { border-bottom: 1px solid var(--line); padding: 13px 12px 13px 0 }
 th:last-child, td:last-child { padding-right: 0 }
 thead th { font-weight: 400; font-size: .94rem; color: var(--muted); padding-bottom: 8px }
 tbody th { font-weight: 600 }
-.checkpoints th:first-child { width: 27% }
-.checkpoints td { width: 19%; font-size: 1.1rem; font-weight: 500 }
-.checkpoints td:last-child { width: 16% }
+.checkpoints th:first-child { width: 23% }
+.checkpoints td { font-size: 1.1rem; font-weight: 500 }
+#checks { padding-left: 1.2rem; line-height: 1.6 }
 .checkpoints tbody th { font-size: 1.07rem; line-height: 1.45 }
 .checkpoints th span { display: block; font-weight: 400; font-size: .93rem }
 .rounds { display: inline-flex; gap: 3px; width: clamp(72px, 8vw, 96px); margin-right: 9px; vertical-align: middle; transform: translateY(-1px) }
@@ -149,8 +149,7 @@ summary::marker { font-size: .85em }
 	.checkpoints th:first-child { width: 100%; grid-column: 1/-1; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap }
 	.checkpoints td, .checkpoints td:last-child { width: auto; font-size: 1rem }
 	.checkpoints td::before { content: attr(data-label) " "; font-size: .83rem; font-weight: normal; color: var(--muted) }
-	.checkpoints td:nth-child(2) { grid-area: 3 / 1 }
-	.checkpoints td:nth-child(3)::before, .checkpoints td:nth-child(4)::before { display: block }
+	.checkpoints td:nth-child(4)::before, .checkpoints td:nth-child(5)::before { display: block }
 	.rounds { width: 67px }
 	.rounds i { height: 16px }
 	.inventory tr { grid-template-columns: 22px 1fr auto; gap: 0 8px }

@@ -8,6 +8,7 @@ import { recordChecks } from "../../tools/shared/verification-run.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { faultEvidence, galleryEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
 import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mjs";
+import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
 import { expectedState } from "./state-cases.mjs";
@@ -253,7 +254,25 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 		negative() { mkdirSync(join(dir, "negative")); fault(broken); },
 	}, current, () => current);
 	const saved = read();
+	const report = gallery => coverageOffline({ gallery });
+	const currentReport = report(saved);
+	assert.equal(allRows(currentReport).filter(r => r.verification === "passed").length, 30);
+	assert.match(renderChecklist(currentReport), /Gallery \| gate-item-loss .*\| passed \|/);
+	assert.equal(renderChecklist(JSON.parse(JSON.stringify(currentReport))), renderChecklist(currentReport));
+	assert.match(renderChecklist(currentReport), /loader_belt_stack_size_override .*0 candidate prototypes, transfer unknown/);
+	const bookRun = structuredClone(saved.control.data);
+	bookRun.state.after.values.book_label = "reset";
+	const bookResult = () => report({ properties: [], control: galleryVerdict(bookRun, pin) }).preservation
+		.find(row => row.property === "LuaItemStack.export_stack").verification;
+	assert.equal(bookResult(), "failed");
+	delete bookRun.state.after.values.book_label;
+	assert.equal(bookResult(), "unknown");
+	const stale = galleryEvidence(pin, { artifacts, current: { sourceSha256: "changed" } });
+	assert.match(renderChecklist(report(stale)), /Gallery \| gate-item-loss .*\| unknown \|/);
+	assert.equal(transferEvidence(stale, pin).checked, undefined);
 	const { round, fault: rejected, swap, missing } = transferEvidence(saved, pin);
+	assert.deepEqual(round.points.map(p => p.right), [true, true, true, true]);
+	assert.deepEqual(transferEvidence(saved, pin).checked.refusals.rounds, [3, 7]);
 	assert.deepEqual(round.points.map(p => [p.stage, p.host, p.platform, p.pickup]), [
 		["source", 1, 3, false], ["transfer", 2, 4, false], ["refusal", 2, 4, false], ["return", 1, 4, false],
 	]);

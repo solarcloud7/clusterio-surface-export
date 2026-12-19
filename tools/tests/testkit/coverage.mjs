@@ -4,8 +4,8 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
-import { localEvidence } from "./property-evidence.mjs";
-import { inventoryTable, preservationInventory } from "../../../tests/lab-gallery/preservation.mjs";
+import { galleryEvidence } from "./property-evidence.mjs";
+import { history, inventoryTable, preservationInventory } from "../../../tests/lab-gallery/preservation.mjs";
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
 import { DISPOSITIONS, validateTriageEntries } from "./decisions.mjs";
@@ -121,10 +121,39 @@ export function unmarkTriage({ class: className, attribute }) {
 	return { message: `${className}.${attribute} → OPEN (decision removed)` };
 }
 
-export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage(), evidence, runDirectory } = {}) {
+// Several readings can be required for a single historical contract.
+const additionalCases = new Map([
+	["LuaInventory.get_bar", ["bar"]],
+	["LuaEntity.direction", ["direction"]],
+	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
+	["LuaItemStack.get_entity_filter", ["planner"]],
+	["defines.inventory.character_corpse", ["corpse_loot"]],
+]);
+
+export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage(), evidence, runDirectory, gallery } = {}) {
 	const index = loadIndex();
 	const flags = entityFlags();
-	const proofs = Map.groupBy(evidence ?? localEvidence(index.application_version, runDirectory), r => r.property);
+	const readings = gallery ?? (evidence ? { properties: evidence } : galleryEvidence(index.application_version, { runDirectory }));
+	const proofs = Map.groupBy(readings.properties, r => r.property);
+	const results = new Map();
+	if (readings.control?.verification === "passed") {
+		results.set("Gallery/gate-item-loss", "passed");
+		for (const field of ["LuaItemStack.ammo", "LuaItemStack.durability", ...additionalCases.keys()]) {
+			results.set("existing behavior/" + field, "passed");
+		}
+		for (const entry of history) {
+			const value = readings.control.data.state.before.values[entry.property.split(".")[1]];
+			if (value !== undefined) results.set(entry.group + "/" + entry.property,
+				entry.group === "applicability" ? value + " candidate prototypes, transfer unknown" : "passed");
+		}
+	}
+	if (readings.control?.verification === "failed" && readings.control.field) {
+		const spec = history.find(h => h.property.split(".")[1] === readings.control.field);
+		if (spec) results.set(spec.group + "/" + spec.property, "failed");
+		for (const [property, fields] of additionalCases) {
+			if (fields.includes(readings.control.field)) results.set("existing behavior/" + property, "failed");
+		}
+	}
 	const floor = JSON.parse(readFileSync(new URL("../../../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json", import.meta.url)));
 	const decisionByKey = new Map(triage.map(e => [`${e.class}.${e.attribute}`, e]));
 	const forceNames = new Set(Object.entries((index.classes || {}).LuaForce || {})
@@ -184,6 +213,22 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 				row.contract = [...new Set(cases.map(c => c.rule))].join(" ");
 				row.fixture = cases.map(c => c.fixture).join(", ");
 			}
+			const spec = history.find(h => h.property === className + "." + a.name);
+			if (spec && results.get(spec.group + "/" + spec.property) === "failed") {
+				row.verification = "failed";
+				row.evidence = readings.control.reason;
+				row.fixture = "gallery-preservation";
+				row.contract = spec.rule;
+			}
+			if (spec && results.get(spec.group + "/" + spec.property) === "passed" && row.api !== "review") {
+				row.contract = [row.contract, spec.rule].filter(Boolean).join(" ");
+				row.fixture = [row.fixture, "gallery-preservation"].filter(Boolean).join(", ");
+				row.evidence = [row.evidence, "Game 1 → Game 2 · " + spec.rule].filter(Boolean).join(". ");
+				if (!cases) {
+					row.verification = "passed";
+					row.implementation = "exercised";
+				}
+			}
 			if (a.subclasses === null) { universal.push(row); continue; }
 			const key = a.subclasses.join(", ");
 			if (!bySubclass.has(key)) bySubclass.set(key, []);
@@ -199,11 +244,8 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 		});
 	}
 
-	return {
-		mode: "offline", pin, classes,
-		byClass,
-		live: null,
-	};
+	const report = { mode: "offline", pin, classes, byClass, live: null };
+	return { ...report, preservation: preservationInventory(allRows(report), results) };
 }
 
 export function allRows(report) {
@@ -341,7 +383,7 @@ export function renderChecklist(report) {
 		lines.push(`**${row.class}.${row.attribute}** · ${row.fixture}`, "", row.contract, "",
 			`**${row.verification}** — ${row.evidence}`, "");
 	}
-	lines.push(...inventoryTable(preservationInventory(allRows(report))));
+	lines.push(...inventoryTable(report.preservation));
 	lines.push("## Property decisions", "", "| Lua API | Decision | Implementation | Verification |",
 		"|---|---|---|---|");
 	for (const row of allRows(report)) {

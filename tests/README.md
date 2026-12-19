@@ -104,9 +104,26 @@ Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
 If a measured change stops the trip, the dashboard shows the failure at that
 checkpoint. Later checkpoints stay unknown. A run without a rejection test
 cannot reuse a previous run’s result.
-**Swap rounds** and **Remove a reading** recheck edited copies in memory.
-They leave the games, recordings and property counts unchanged. To record both
-scenarios, run `npm run gallery -- --negative` and select **Refresh**.
+The simulation buttons recheck edited copies in memory. The protection section
+uses real refusals from the same run. Run `npm run gallery -- --negative` and
+select **Refresh** to record both kinds of evidence.
+
+The local board reports transfer fixtures as pending. A full control run checks
+the five-plate rejection, the round trip, and one extra platform carrying the
+[historical cases](lab-gallery/preservation.mjs). Gallery creates that temporary
+platform from [known values](lab-gallery/state-cases.lua) and reads the live
+properties again before export and after arrival. The two prototype screens
+measure applicability only. The saved book has one page and the saved planner
+has empty filters. The temporary platform exercises two distinct pages and
+a steel chest filter. The log reports the shared transfer time and both
+batched reads, including communication with the game.
+
+Matching a fixture establishes the observed outcome on that engine and mod set.
+The pre-commit checks for both inserter pickup settings and firearm magazine
+slots in steel chests can stop source retirement. The additional property
+observations run after arrival. The negative run changes each lane separately,
+swaps magazine rounds and interrupts a read on the disposable destination.
+Each fault requires the corresponding refusal and a fresh source check.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived or
