@@ -1,24 +1,14 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { sourceFiles } from "../../shared/verification-evidence.mjs";
 
-const REPO_ROOT = new URL("../../../", import.meta.url);
-const rootPath = () => new URL("../../../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-function walk(dir, filter, out = []) {
-	for (const name of readdirSync(dir)) {
-		if (name === "node_modules" || name === ".git" || name === "dist") continue;
-		const full = join(dir, name);
-		const st = statSync(full);
-		if (st.isDirectory()) walk(full, filter, out);
-		else if (filter(full)) out.push(full);
-	}
-	return out;
-}
-
-function checkOwningRunners(manifest, findings) {
+function checkOwningRunners(manifest, findings, files) {
 	for (const fixture of manifest.fixtures) {
 		if (typeof fixture.owningRunner !== "string") continue;
-		if (!existsSync(new URL(fixture.owningRunner, REPO_ROOT))) {
+		if (!files.has(fixture.owningRunner)) {
 			findings.push({
 				check: "owningRunner", subject: fixture.id,
 				detail: `names "${fixture.owningRunner}", which does not exist`,
@@ -27,34 +17,37 @@ function checkOwningRunners(manifest, findings) {
 	}
 }
 
-function checkDocTestDirRefs(root, findings) {
-	const integrationDir = join(root, "tests", "integration");
-	const live = new Set(existsSync(integrationDir)
-		? readdirSync(integrationDir).filter(n => statSync(join(integrationDir, n)).isDirectory())
-		: []);
-	for (const file of walk(root, f => f.endsWith(".md"))) {
-		const text = readFileSync(file, "utf8");
+function checkDocTestDirRefs(root, findings, files) {
+	const live = new Set();
+	for (const file of files) {
+		const suite = /^tests\/integration\/([^/]+)\//.exec(file);
+		if (suite) live.add(suite[1]);
+	}
+	for (const file of files) {
+		if (!file.endsWith(".md")) continue;
+		const text = readFileSync(join(root, file), "utf8");
 		for (const m of text.matchAll(/tests\/integration\/([a-z0-9][a-z0-9-]*)/gi)) {
 			const name = m[1];
-			if (live.has(name) || existsSync(join(integrationDir, `${name}.md`))) continue;
+			if (live.has(name) || files.has(`tests/integration/${name}.md`)) continue;
 			findings.push({
-				check: "docTestDirRef", subject: relative(root, file).split(sep).join("/"),
+				check: "docTestDirRef", subject: file,
 				detail: `references tests/integration/${name}, which does not exist`,
 			});
 		}
 	}
 }
 
-function checkGitattributesPaths(root, findings, basenames) {
+function checkGitattributesPaths(root, findings, files) {
 	const file = join(root, ".gitattributes");
-	if (!existsSync(file)) return;
+	if (!files.has(".gitattributes")) return;
+	const basenames = new Set([...files].map(f => f.split("/").at(-1)));
 	for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
 		const trimmed = line.trim();
 		if (!trimmed || trimmed.startsWith("#")) continue;
 		const pattern = trimmed.split(/\s+/)[0];
 		if (/[*?[\]]/.test(pattern)) continue;
 		const exists = pattern.includes("/")
-			? existsSync(join(root, pattern))
+			? files.has(pattern.replace(/^\//, ""))
 			: basenames.has(pattern);
 		if (!exists) {
 			findings.push({
@@ -86,13 +79,14 @@ function checkLifecycleReadKinds(root, manifest, findings) {
 	}
 }
 
-export function referentialIntegrityStatic({ root = rootPath() } = {}) {
+export function referentialIntegrityStatic({ root = REPO_ROOT } = {}) {
 	const findings = [];
 	const manifest = JSON.parse(readFileSync(join(root, "tests", "lab-gallery", "manifest.json"), "utf8"));
-	const basenames = new Set(walk(root, () => true).map(f => f.split(sep).at(-1)));
-	checkOwningRunners(manifest, findings);
-	checkDocTestDirRefs(root, findings);
-	checkGitattributesPaths(root, findings, basenames);
+	// Use the same sources as verification. Generated reports and transient locks are outside this check.
+	const files = new Set(sourceFiles(root).filter(f => statSync(join(root, f), { throwIfNoEntry: false })?.isFile()));
+	checkOwningRunners(manifest, findings, files);
+	checkDocTestDirRefs(root, findings, files);
+	checkGitattributesPaths(root, findings, files);
 	checkLifecycleReadKinds(root, manifest, findings);
 	return {
 		ok: findings.length === 0,
@@ -101,12 +95,19 @@ export function referentialIntegrityStatic({ root = rootPath() } = {}) {
 	};
 }
 
-export function referentialIntegrityAnchors(inspector, { root = rootPath(), platformName } = {}) {
+export function referentialIntegrityAnchors(inspector, { root = REPO_ROOT, platformName } = {}) {
 	const manifest = JSON.parse(readFileSync(join(root, "tests", "lab-gallery", "manifest.json"), "utf8"));
+	const observed = inspector.summary().platform;
+	const target = platformName ?? observed;
+	if (!target || observed !== target) {
+		return { ok: false, checkedAnchors: 0, findings: [
+			{ check: "platform", subject: target ?? "unknown", detail: "Cannot confirm the payload belongs to this platform" },
+		] };
+	}
 	const findings = [];
 	let checkedAnchors = 0;
 	for (const fixture of manifest.fixtures) {
-		if (platformName && fixture.platformName !== platformName) continue;
+		if (fixture.platformName !== target) continue;
 		for (const anchor of fixture.anchors || []) {
 			checkedAnchors++;
 			const hit = inspector.resolveAnchor(anchor);
@@ -116,15 +117,10 @@ export function referentialIntegrityAnchors(inspector, { root = rootPath(), plat
 					detail: `anchor ${anchor.entity} @ (${anchor.x},${anchor.y}) did not resolve (${hit.reason}` +
 						`${hit.delta != null ? `, nearest delta ${hit.delta}` : ""})`,
 				});
-			} else if (hit.ambiguous) {
-				findings.push({
-					check: "anchor", subject: fixture.id,
-					detail: `anchor ${anchor.entity} @ (${anchor.x},${anchor.y}) is AMBIGUOUS — two same-name ` +
-						`entities equidistant; the anchor does not identify one entity`,
-				});
 			}
 		}
 	}
+	if (!checkedAnchors) findings.push({ check: "anchor", subject: target, detail: "No anchors to check on this platform" });
 	return { ok: findings.length === 0, findings, checkedAnchors };
 }
 

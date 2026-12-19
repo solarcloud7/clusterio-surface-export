@@ -2,7 +2,7 @@
 #           saves under /clusterio/seed-data; -SkipIncrement when the plugin version is a prerelease (the automatic bump
 #           refuses prereleases); without -LuaOnly, build-plugin.ps1's requirements
 # produces: the plugin version (bumped unless -SkipIncrement) written to package.json, module/module.json,
-#           package-lock.json and module/version.lua, and module/build-id.lua always restamped; a rebuilt dist (skipped
+#           package-lock.json and module/version.lua, and module/local-build.lua always restamped; a rebuilt dist (skipped
 #           by -LuaOnly when dist is fresh), a rescue save of each running instance, archived source-retirement journals, the seed saves uploaded under new
 #           names, restarted containers, both instances' factorio.settings replaced (auto_pause off, 10-minute autosaves
 #           in 5 slots) and started on those saves, and a boot and readiness check; -Help prints the full sequence
@@ -112,7 +112,8 @@ if (Test-Path $ModuleJsonPath) {
 
 Update-PackageLockVersion -LockPath (Join-Path $WorkspaceRoot "docker/seed-data/external_plugins/surface_export/package-lock.json") -NewVersion $NewVersion
 Update-ModuleVersionStamp -ModuleDir (Join-Path $WorkspaceRoot "docker/seed-data/external_plugins/surface_export/module") -NewVersion $NewVersion
-$ModuleBuildId = Update-ModuleBuildStamp -ModuleDir (Join-Path $WorkspaceRoot "docker/seed-data/external_plugins/surface_export/module")
+$ModuleDir = Split-Path -Parent $ModuleJsonPath
+$ModuleBuildId = Update-ModuleBuildStamp -ModuleDir $ModuleDir
 Write-Host "✓ Version updated" -ForegroundColor Green
 Write-Host ""
 
@@ -374,6 +375,7 @@ node "$PSScriptRoot/../tests/cluster-readiness.mjs" --runtime
 if ($LASTEXITCODE -ne 0) {
     throw "Startup source recovery is not ready after the reset; exports would fail with 'Startup recovery is not ready'. Do not trust this deploy."
 }
+Assert-ModuleBuildStamp -ModuleDir $ModuleDir -BuildId $ModuleBuildId
 Write-Host "  ✓ Source recovery ready on every instance" -ForegroundColor Green
 Write-Host ""
 Write-Host "=== Patch and Reset Complete ===" -ForegroundColor Cyan

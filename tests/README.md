@@ -20,8 +20,11 @@ changes to what the tests actually require, including rationale edits.
 On a PR, the separate **Owner decisions** job flags possible reductions.
 Only the repository owner can accept one by commenting
 `/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
-The check also flags changes to its own workflow and comparator. Configure
-a required status check and protect the workflow on GitHub for enforcement.
+The check flags changes to its own workflow and comparator. It covers the
+starting stacks, removing a board fixture, redirecting a measurement,
+changing the operation, dropping or changing an existing assertion, accepting
+a destination failure, skipping a fixture or paste field, and reducing a detailed audit to totals.
+The required GitHub check on `main` enforces these decisions.
 Local tests can still run. Decisions recovered before the first merge are
 compared with their first committed version on the branch.
 
@@ -71,8 +74,9 @@ setting exactly as loaded. If a starting condition is missing, the batch stops
 before transferring. Each scenario starts a new pair. The source board runs
 between two readings of the same fixture and must leave it unchanged.
 
-For restoration or evidence changes run `npm run gallery -- --negative` or
-`npm run verify -- --all`. After a passing control, a second private pair
+When `npm run verify` selects Gallery, it runs the same two scenarios as CI.
+Use `npm run gallery -- --negative` to run just that pair of scenarios.
+After a passing control, a second private pair
 uses the same build with a fault in its temporary Lua copy. It must enable
 the disabled setting exactly once on the destination and zero times on the
 source, reject that mismatch, preserve the original

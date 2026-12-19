@@ -16,12 +16,27 @@ function Get-ModuleVersionResponse {
     return $null
 }
 
+function Get-LocalModuleBuildId {
+    param([Parameter(Mandatory)][string]$ModuleDir, [switch]$Stamp)
+    $node = Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $mode = if ($Stamp) { '--stamp' } else { '--check' }
+    $buildId = & $node.Source (Join-Path $PSScriptRoot 'module-build.mjs') $mode (Resolve-Path -LiteralPath $ModuleDir).Path
+    if ($LASTEXITCODE -ne 0 -or $buildId -isnot [string] -or $buildId -cnotmatch '\A[a-f0-9]{32}\z') {
+        throw 'Cannot verify the deployment stamp against the current module sources.'
+    }
+    return $buildId
+}
+
 function Update-ModuleBuildStamp {
     param([Parameter(Mandatory)][string]$ModuleDir)
-    $buildId = [guid]::NewGuid().ToString('N')
-    $path = Join-Path (Resolve-Path -LiteralPath $ModuleDir).Path 'build-id.lua'
-    [IO.File]::WriteAllText($path, "return `"$buildId`"`n", [Text.UTF8Encoding]::new($false, $true))
-    return $buildId
+    Get-LocalModuleBuildId -ModuleDir $ModuleDir -Stamp
+}
+
+function Assert-ModuleBuildStamp {
+    param([Parameter(Mandatory)][string]$ModuleDir, [Parameter(Mandatory)][string]$BuildId)
+    if ((Get-LocalModuleBuildId -ModuleDir $ModuleDir) -cne $BuildId) {
+        throw 'The deployment stamp was replaced during the restart.'
+    }
 }
 
 function Get-ModuleDeploymentProbe {

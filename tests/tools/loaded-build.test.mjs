@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { stampModule } from "../../tools/shared/module-build.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { developmentExpectation, main, parseArgs, parseProbeReply, PLUGIN_DIR, PROBE, probeLoadedBuilds, remoteExpectation, verdictFor } from "../../tools/clusterio/loaded-build.mjs";
@@ -35,22 +38,50 @@ test("verdicts compare only what is expected and never call an uncompared build 
 	assert.equal(verdictFor({ version: "1.0.0", buildId: BUILD }, { note: "unavailable" }).verdict, "REPORTED");
 });
 
-test("dev expectations come from the checkout the controller was started from", () => {
-	const checkout = path.resolve("/cluster/checkout");
-	const files = {
-		[path.join(checkout, PLUGIN_DIR, "module", "build-id.lua")]: `return "${BUILD}"\n`,
-		[path.join(checkout, PLUGIN_DIR, "package.json")]: '{"version":"1.0.0"}',
-	};
-	const read = name => { if (!(name in files)) throw new Error(`ENOENT ${name}`); return files[name]; };
+test("the loaded ID only verifies the deployed checkout while its Lua and module metadata still match", t => {
+	const checkout = mkdtempSync(path.join(tmpdir(), "loaded-module-"));
+	t.after(() => rmSync(checkout, { recursive: true, force: true }));
+	const moduleDir = path.join(checkout, PLUGIN_DIR, "module");
+	mkdirSync(path.join(moduleDir, "core"), { recursive: true });
+	const source = path.join(moduleDir, "core", "restore.lua");
+	const metadata = path.join(moduleDir, "module.json");
+	writeFileSync(path.join(checkout, PLUGIN_DIR, "package.json"), '{"version":"1.0.0"}');
+	writeFileSync(metadata, '{"version":"1.0.0"}');
+	writeFileSync(source, "return 1");
 	const inspected = [];
 	const transport = { docker: args => { inspected.push(args); return `${checkout}\n`; } };
-	const expected = developmentExpectation(transport, { read });
-	assert.deepEqual([expected.checkout, expected.version, expected.buildId, expected.error], [checkout, "1.0.0", BUILD, undefined]);
+	const expected = () => developmentExpectation(transport);
+	assert.match(expected().error, /local-build\.lua/);
 	assert.deepEqual(inspected[0].slice(0, 2), ["inspect", "surface-export-controller"]);
-	files[path.join(checkout, PLUGIN_DIR, "module", "build-id.lua")] = 'return "source"\n';
-	assert.match(developmentExpectation(transport, { read }).error, /holds no deployed build stamp \("source"\)/);
-	assert.match(developmentExpectation({ docker: () => "<no value>\n" }, { read }).error, /no compose working_dir label/);
-	assert.match(developmentExpectation({ docker: () => { throw new Error("no such container"); } }, { read }).error, /cannot read .* label: no such container/);
+	const game = { version: "1.0.0", buildId: stampModule(moduleDir) };
+	const check = () => verdictFor(game, expected()).verdict;
+	assert.equal(expected().checkout, checkout);
+	assert.equal(check(), "MATCH");
+	const before = statSync(source);
+	writeFileSync(source, "return 2");
+	utimesSync(source, before.atime, before.mtime);
+	assert.equal(check(), "MISMATCH");
+	writeFileSync(source, "return 1");
+	assert.equal(check(), "MATCH");
+	const moved = path.join(moduleDir, "restore.lua");
+	renameSync(source, moved);
+	assert.equal(check(), "MISMATCH");
+	renameSync(moved, source);
+	writeFileSync(metadata, '{"version":"1.0.0","load":[]}');
+	assert.equal(check(), "MISMATCH");
+	const next = stampModule(moduleDir);
+	assert.equal(check(), "MISMATCH");
+	game.buildId = next;
+	assert.equal(check(), "MATCH");
+	stampModule(moduleDir);
+	assert.equal(check(), "MISMATCH", "missed restart of identical sources");
+	writeFileSync(path.join(moduleDir, "local-build.lua"), 'return "source"');
+	assert.equal(check(), "UNREADABLE");
+});
+
+test("a missing compose checkout remains unknown", () => {
+	assert.match(developmentExpectation({ docker: () => "<no value>\n" }).error, /no compose working_dir label/);
+	assert.match(developmentExpectation({ docker: () => { throw new Error("no such container"); } }).error, /cannot read .* label: no such container/);
 });
 
 test("a remote expectation is the controller's plugin version, or only a note when unavailable", async () => {

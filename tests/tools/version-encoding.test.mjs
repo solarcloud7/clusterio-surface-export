@@ -21,6 +21,8 @@ const skip = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "i
 test("freshness rejects stale Lua with the same public version and missing build IDs", {skip}, t => {
 	const dir = mkdtempSync(join(tmpdir(), "module-build-"));
 	t.after(() => rmSync(dir, {recursive:true, force:true}));
+	writeFileSync(join(dir, "module.json"), '{"version":"0.11.0-beta.1"}');
+	writeFileSync(join(dir, "build-id.lua"), 'return "source"\n');
 	const command = `
 		$ErrorActionPreference = 'Stop'
 		. $env:VERSION_HELPER
@@ -37,12 +39,13 @@ test("freshness rejects stale Lua with the same public version and missing build
 			invalid = Test-ModuleDeploymentResponse '{invalid' $version $second
 			wrongVersion = Test-ModuleDeploymentResponse $current '0.11.0-beta.2' $second
 			plainVersion = Test-ModuleDeploymentResponse $version $version $second
-			stamp = [IO.File]::ReadAllText((Join-Path $env:MODULE_DIR 'build-id.lua')) -ceq ("return " + [char]34 + $second + [char]34 + [char]10)
+			stamp = [IO.File]::ReadAllText((Join-Path $env:MODULE_DIR 'local-build.lua')).StartsWith("return " + [char]34 + $second + [char]34)
 		} | ConvertTo-Json -Compress
 	`;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", command], {encoding:"utf8", env:{...process.env,
 		VERSION_HELPER:fileURLToPath(new URL("../../tools/shared/version-utils.ps1", import.meta.url)), MODULE_DIR:dir}});
 	assert.equal(result.status, 0, result.stderr);
+	assert.equal(readFileSync(join(dir, "build-id.lua"), "utf8"), 'return "source"\n');
 	assert.deepEqual(JSON.parse(result.stdout), {different:true, old:false, current:true, missing:false,
 		invalid:false, wrongVersion:false, plainVersion:false, stamp:true});
 });

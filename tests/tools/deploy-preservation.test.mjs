@@ -169,6 +169,9 @@ const NEGATIVE_RCON = "-140462620.552 Info RemoteCommandProcessor.cpp:119: Start
 
 function retainedCluster(t, { configured = "2.1.17", stale = false, flags = [], stoppedLog = null, recovers = true, startHangs = 0, running = [], listExit = 0, probeFailures = [] } = {}) {
 	const { dir, put } = fixture(t, "deploy-cluster");
+	put("docker/seed-data/external_plugins/surface_export/module/module.json", '{"version":"1.0.0"}');
+	put("docker/seed-data/external_plugins/surface_export/module/control.lua", "return true");
+	copyFileSync(new URL("../../tools/shared/module-build.mjs", import.meta.url), join(dir, "tools/shared/module-build.mjs"));
 	copyFileSync(new URL("../../tools/shared/version-utils.ps1", import.meta.url), join(dir, "tools/shared/version-utils.ps1"));
 	copyFileSync(new URL("../../tools/shared/instance-identity.ps1", import.meta.url), join(dir, "tools/shared/instance-identity.ps1"));
 	copyFileSync(new URL("../../tools/shared/cluster-utils.ps1", import.meta.url), join(dir, "tools/shared/cluster-utils.real.ps1"));
@@ -177,7 +180,6 @@ function retainedCluster(t, { configured = "2.1.17", stale = false, flags = [], 
 function Assert-DevelopmentClusterCheckout {}
 function Update-PackageLockVersion {}
 function Update-ModuleVersionStamp {}
-function Update-ModuleBuildStamp { '${"a".repeat(32)}' }
 function Get-SeededInstances { @(@{Host='clusterio-host-1';HostNumber=1;Instance='clusterio-host-1-instance-1';Container='fixture-host'}) }
 `);
 	put("docker/seed-data/hosts/clusterio-host-1/clusterio-host-1-instance-1/instance.json", '{"factorio.version":"2.1.17"}');
@@ -209,7 +211,12 @@ function docker {
  if (($args -join ' ') -match 'host list --output json$') { return '[{"name":"clusterio-host-1","id":379776037}]' }
  if (($args -join ' ') -match 'instance list --output json$') { $global:LASTEXITCODE = ${listExit}; return (ConvertTo-Json -Compress @(, @{name='Dev One';id=836570928;assignedHost=379776037;gamePort=34100;status=$(if ($global:started) { 'running' } else { 'stopped' })})) }
  if (($args -join ' ') -match 'send-rcon' -and $global:probeFailures.Count) { $failure = $global:probeFailures[0]; $global:probeFailures.RemoveAt(0); $global:LASTEXITCODE = 1; return $failure }
- if (($args -join ' ') -match 'send-rcon') { return '{"version":"1.0.0","buildId":"${(stale ? "b" : "a").repeat(32)}"}' }
+ if (($args -join ' ') -match 'send-rcon') {
+  $stamp = Get-Content 'docker/seed-data/external_plugins/surface_export/module/local-build.lua' -Raw
+  $id = [regex]::Match($stamp, '[a-f0-9]{32}').Value
+  if (${stale ? "$true" : "$false"}) { $id = 'b' * 32 }
+  return (@{version='1.0.0';buildId=$id} | ConvertTo-Json -Compress)
+ }
 }
 `);
 }

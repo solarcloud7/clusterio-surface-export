@@ -88,19 +88,31 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 	if (changed) throw new Error("The checkout changed during verification. Rerun on the intended revision.");
 }
 
+export function readRun(dir) {
+	const directory = basename(dir);
+	const run = JSON.parse(readFileSync(join(dir, "verification.json"), "utf8"));
+	if (!run?.source?.head || !run.source.sourceSha256 || !run.started || !run.status ||
+		!Array.isArray(run.checks) || !run.checks.length ||
+		run.checks.some(c => !c?.name || !c.status || (run.status === "passed" && c.status !== "passed") ||
+			(c.status === "passed" && c.evidence && c.evidence.verification !== "passed"))) {
+		throw new Error("Incomplete or contradictory verification record in " + directory);
+	}
+	return { ...run, directory };
+}
+
 export function latestRun(artifacts, include = () => true) {
 	let latest;
 	for (const entry of readdirSync(artifacts, { withFileTypes: true })) {
 		if (!entry.isDirectory() || !entry.name.startsWith("verify-")) continue;
 		let run;
 		try {
-			run = JSON.parse(readFileSync(join(artifacts, entry.name, "verification.json"), "utf8"));
+			run = readRun(join(artifacts, entry.name));
 		} catch (error) {
 			if (error.code === "ENOENT") continue;
 			throw error;
 		}
 		if (include(run) && (!latest || run.started > latest.started)) {
-			latest = { ...run, directory: entry.name };
+			latest = run;
 		}
 	}
 	return latest;

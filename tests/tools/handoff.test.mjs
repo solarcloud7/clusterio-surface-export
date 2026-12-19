@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { recordChecks, latestRun } from "../../tools/shared/verification-run.mjs";
@@ -53,6 +53,19 @@ test("edits between selecting the plan and starting the checks cannot receive a 
 	assert.equal(latestRun(root).status, "source changed");
 });
 
+test("malformed or contradictory records cannot pass or fall through to older evidence", async t => {
+	const { root, dir } = workspace(t);
+	await recordChecks(dir, ["lint"], { lint() {} }, source, () => source);
+	const prior = latestRun(root);
+	const folder = mkdtempSync(join(root, "verify-"));
+	for (const patch of [{ source: null }, { checks: null }, { checks: [] },
+		{ checks: [{ name: "lint", status: "failed" }] },
+		{ checks: [{ name: "gallery", status: "passed", evidence: { verification: "failed" } }] }]) {
+		writeFileSync(join(folder, "verification.json"), JSON.stringify({ ...prior, ...patch }));
+		assert.throws(() => latestRun(root), /contradictory verification record/);
+	}
+});
+
 test("a handoff without a run includes observed builds and recovery guidance without claiming a test pass", () => {
 	const report = handoff(source, undefined, { checks: [
 		{ name: "Loaded modules", status: "warn", detail: "Dev One unstamped" },
@@ -83,6 +96,20 @@ test("a short run leaves the last full result dated and separate from current fi
 	assert.match(render(), /Check rollback/);
 	assert.doesNotMatch(render(), /private/);
 	assert.deepEqual(savedNotes(root, { clear: true }), {});
+});
+
+test("a later focused pass cannot clear a failed or interrupted full run on the same source", () => {
+	const focused = { directory: "verify-part", started: "now", status: "passed", source, checks: [{ name: "lint", status: "passed" }] };
+	const render = (status, seen = source) => handoff(source, focused, offline, [], {
+		full: { full: true, started: "earlier", status, directory: "verify-full", source: seen },
+		report: { pin: "fixture", byClass: [] }, fault: { verification: "passed" }, review: { base: "base", changed: [] },
+	});
+	for (const status of ["failed", "incomplete"]) {
+		assert.match(render(status), /npm run verify -- --all/);
+		assert.doesNotMatch(render(status), /npm run dashboard/);
+	}
+	assert.match(render("passed"), /npm run dashboard/);
+	assert.doesNotMatch(render("failed", { ...source, sourceSha256: "older" }), /npm run verify -- --all/);
 });
 
 test("refresh after either outcome and retain the primary failure if the report also fails", async () => {

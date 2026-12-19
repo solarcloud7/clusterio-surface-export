@@ -1,4 +1,5 @@
 import { docker, instancePath, lua } from "../../../tests/lab-gallery/batch-lifecycle.mjs";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 
@@ -17,13 +18,13 @@ function dig(object, path) {
 	const keys = path.split(".");
 	let cursor = object;
 	for (let i = 0; i < keys.length; i++) {
-		if (cursor === null || typeof cursor !== "object" || !(keys[i] in cursor)) {
+		if (cursor === null || typeof cursor !== "object" || !Object.prototype.propertyIsEnumerable.call(cursor, keys[i])) {
 			const availableKeys = (cursor && typeof cursor === "object") ? Object.keys(cursor) : [];
 			const leaf = keys.at(-1);
 			const hints = [];
-			if (leaf in object) hints.push(leaf);
+			if (Object.hasOwn(object, leaf)) hints.push(leaf);
 			for (const [k, v] of Object.entries(object)) {
-				if (v && typeof v === "object" && !Array.isArray(v) && leaf in v) hints.push(`${k}.${leaf}`);
+				if (v && typeof v === "object" && !Array.isArray(v) && Object.hasOwn(v, leaf)) hints.push(`${k}.${leaf}`);
 			}
 			return { found: false, stoppedAt: keys.slice(0, i).join(".") || "(root)", availableKeys, pathHints: hints };
 		}
@@ -36,11 +37,20 @@ class PayloadInspector {
 	constructor(payload, meta) {
 		this.payload = payload;
 		this.meta = meta;
-		this.entities = payload.entities || [];
+		if (!Array.isArray(payload?.entities) || payload.entities.some(e => typeof e?.name !== "string" || !e.name)) {
+			throw new Error("Missing or invalid payload entity list");
+		}
+		this.entities = payload.entities;
 	}
 
 	resolveAnchor({ entity, x, y }, tolerance = DEFAULT_TOLERANCE) {
-		const sameName = this.entities.filter(e => e.name === entity && e.position);
+		if (!entity || ![x, y, tolerance].every(Number.isFinite) || tolerance < 0) {
+			return { ok: false, reason: "invalid-anchor", record: null };
+		}
+		const sameName = this.entities.filter(e => e.name === entity);
+		if (sameName.some(e => !Number.isFinite(e.position?.x) || !Number.isFinite(e.position?.y))) {
+			return { ok: false, reason: "unknown-entity-position", record: null };
+		}
 		if (sameName.length === 0) {
 			return { ok: false, reason: "no-such-entity-in-payload", record: null, candidates: 0 };
 		}
@@ -56,7 +66,8 @@ class PayloadInspector {
 		}
 		const ambiguous = next !== undefined && Math.abs(next.d - best.d) < 1e-6;
 		return {
-			ok: true, record: best.e, delta: Number(best.d.toFixed(3)),
+			...(ambiguous ? { ok: false, reason: "ambiguous-anchor", record: null } : { ok: true, record: best.e }),
+			delta: Number(best.d.toFixed(3)),
 			ambiguous, candidates: sameName.length,
 		};
 	}
@@ -65,7 +76,7 @@ class PayloadInspector {
 		const hit = this.resolveAnchor(anchor, tolerance);
 		if (!hit.ok) {
 			return {
-				anchorResolved: false, anchorReason: hit.reason, anchorDelta: hit.delta ?? null,
+				anchorResolved: false, anchorReason: hit.reason, anchorDelta: hit.delta ?? null, anchorAmbiguous: hit.ambiguous,
 				inPayload: null, restorationTested: false, fieldPath,
 			};
 		}
@@ -91,16 +102,17 @@ class PayloadInspector {
 	}
 
 	summary() {
-		const schedule = this.payload.platform && this.payload.platform.schedule;
+		const schedule = this.payload.platform?.schedule;
+		const count = list => Array.isArray(list) ? list.length : null;
 		return {
 			platform: this.payload.platform_name,
 			schemaVersion: this.payload.schema_version,
 			factorioVersion: this.payload.factorio_version,
 			entities: this.entities.length,
-			tiles: (this.payload.tiles || []).length,
-			fluidSegments: (this.payload.fluid_segments || []).length,
-			scheduleRecords: schedule ? (schedule.records || schedule.stations || []).length : null,
-			scheduleInterrupts: schedule ? (schedule.interrupts || []).length : null,
+			tiles: count(this.payload.tiles),
+			fluidSegments: count(this.payload.fluid_segments),
+			scheduleRecords: count(schedule?.records ?? schedule?.stations),
+			scheduleInterrupts: count(schedule?.interrupts),
 			bytes: this.meta.bytes,
 		};
 	}
@@ -133,13 +145,11 @@ export async function exportInspect({ platform, host = 1, force = "player", keep
 	timeoutMs = 120_000 }) {
 	if (!platform) throw new Error("exportInspect needs { platform }");
 	const index = resolvePlatformIndex(host, platform, force);
-	const filename = `testkit_inspect_${String(platform).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+	const filename = `testkit_inspect_${randomUUID()}`;
 	const artifact = instancePath(host, `script-output/${filename}`);
 
-	docker(["exec", `surface-export-host-${host}`, "rm", "-f", artifact]);
-
 	const exported = lua(host, `return {success=remote.call('surface_export','export_platform_to_file',` +
-		`${index},'${force}','${filename}')}`);
+		`${index},${JSON.stringify(force)},'${filename}')}`);
 	if (exported.success !== true) {
 		throw new Error(`export_platform_to_file failed for ${platform}: ${JSON.stringify(exported)}`);
 	}
@@ -151,7 +161,9 @@ export async function exportInspect({ platform, host = 1, force = "player", keep
 	if (!keepArtifact) {
 		docker(["exec", `surface-export-host-${host}`, "rm", "-f", artifact]);
 	}
-	return new PayloadInspector(decodePayload(raw), { bytes: raw.length, artifact: keepArtifact ? artifact : null });
+	const payload = decodePayload(raw);
+	if (payload?.platform_name !== platform) throw new Error(`Cannot confirm the exported platform is ${platform}`);
+	return new PayloadInspector(payload, { bytes: raw.length, artifact: keepArtifact ? artifact : null });
 }
 
 export function inspectPayloadFile(path) {
@@ -163,14 +175,17 @@ export function inspectPayloadObject(payload) {
 	return new PayloadInspector(payload, { bytes: null, artifact: null });
 }
 
-export function resolvePlatformIndex(host, name, force = "player") {
-	const found = lua(host, `local out={} for _,p in pairs(game.forces['${force}'].platforms or {}) do ` +
-		`if p.name=='${name}' then out[#out+1]=p.index end end return {success=true,indices=out}`);
-	const indices = Array.isArray(found.indices) ? found.indices : Object.values(found.indices || {});
+export function resolvePlatformIndex(host, name, force = "player", read = lua) {
+	const found = read(host, `local out={} for _,p in pairs(game.forces[${JSON.stringify(force)}].platforms) do ` +
+		`if p.name==${JSON.stringify(name)} then out[#out+1]=p.index end end return {success=true,indices=out}`);
+	if (found?.success !== true || !found.indices || typeof found.indices !== "object") {
+		throw new Error(`Cannot read platform indices on host ${host}. ${found?.error ?? "Invalid reply"}`);
+	}
+	const indices = Object.values(found.indices);
+	if (indices.some(i => !Number.isSafeInteger(i) || i < 1)) throw new Error("Invalid platform index");
 	if (indices.length === 0) throw new Error(`no platform named "${name}" on force ${force} (host ${host})`);
 	if (indices.length > 1) {
-		throw new Error(`platform name "${name}" is ambiguous on force ${force}: indices ${indices.join(", ")} — ` +
-			`names collide, pass an index instead`);
+		throw new Error(`platform name "${name}" is ambiguous on force ${force} (indices ${indices.join(", ")})`);
 	}
 	return indices[0];
 }

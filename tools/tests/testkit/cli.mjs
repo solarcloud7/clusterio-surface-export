@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// requires: a subcommand (check, inspect, probe, blackbox, log, api, mutation, coverage or client) and its arguments; inspect, probe, log without --from-file, check --live and coverage --live need the running development cluster; mutation --lua needs Docker and committed sources; mutation --file needs Docker and the repository's main working tree with nothing uncommitted; client needs Docker and the testkit client image's requirements
-// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
+// requires: a subcommand and its arguments. Check needs a Git checkout. Probe, inspect and log without --from-file, check --live and coverage --live need the running development cluster. Mutation --lua needs Docker and committed sources. Mutation --file needs Docker and a clean main working tree. Client needs Docker and the testkit client image's requirements.
+// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; live inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
 // does not: prove that a field present in an export payload survives restoration, show skipped anchor checks as passed (check without --live still exits 0 with them skipped), or choose between several matching debug dumps without --newest
 import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { testkit } from "./index.mjs";
 import { probeProperty } from "./live-probe.mjs";
 import { explainBlackBoxFile, formatExplanation } from "./blackbox-explain.mjs";
@@ -18,13 +19,19 @@ const valueOf = name => { const i = rest.indexOf(name); return i === -1 ? null :
 function fail(message, code = 2) { console.error(message); process.exit(code); }
 
 async function cmdCheck() {
+	const { values } = parseArgs({ args: rest, options: {
+		live: { type: "boolean" }, platform: { type: "string", multiple: true },
+	} });
+	if (values.platform && (!values.live || values.platform.length !== 1 || !values.platform[0].trim())) {
+		fail("usage: check [--live [--platform <name>]]");
+	}
 	const staticResult = testkit.referentialIntegrity({ mode: "static" });
 	console.log(testkit.formatFindings(staticResult));
 	console.log(`  (static checks run: ${staticResult.checked.join(", ")})`);
 
 	let anchorResult = null;
-	if (flag("--live")) {
-		const platform = valueOf("--platform") || "lab-omnibus-state-v1";
+	if (values.live) {
+		const platform = values.platform?.[0] ?? "lab-omnibus-state-v1";
 		console.log(`\nlive anchor check against ${platform} ...`);
 		const inspector = await testkit.exportInspect({ platform });
 		anchorResult = testkit.referentialIntegrity({ mode: "anchors", inspector, platformName: platform });
@@ -39,41 +46,38 @@ async function cmdCheck() {
 }
 
 async function cmdInspect() {
-	const platform = rest[0];
-	if (!platform || platform.startsWith("--")) fail("usage: inspect <platform> [--field name@x,y:dotted.path]");
-	const inspector = await testkit.exportInspect({ platform });
-	console.log(JSON.stringify(inspector.summary(), null, 2));
-
-	const field = valueOf("--field");
-	if (field) {
-		const m = field.match(/^([^@]+)@(-?[\d.]+),(-?[\d.]+):(.+)$/);
-		if (!m) fail('--field must look like  storage-tank@10.5,14.5:specific_data.fluidboxes');
-		const [, entity, x, y, path] = m;
-		const result = inspector.field({ entity, x: Number(x), y: Number(y) }, path);
-		console.log("\n" + JSON.stringify(result, null, 2));
-		if (result.inPayload === false) {
-			if (result.pathHints && result.pathHints.length > 0) {
-				console.log(`\nNot at "${result.fieldPath}" — but this field EXISTS at: ${result.pathHints.join(", ")}`);
-				console.log("Your query path is wrong; the payload is fine. Re-run against the path above.");
-				process.exit(2);
-			}
-			console.log(`\nABSENT from the payload => this CANNOT survive a transfer.`);
-			console.log(`  (path stopped at "${result.stoppedAt}"; keys available there: ` +
-				`${result.availableKeys.length ? result.availableKeys.join(", ") : "(none)"})`);
-			process.exit(1);
-		}
-		if (result.inPayload === true) {
-			console.log("\nPresent in the payload. NOT proven to survive — restoration is untested here " +
-				"(item-request proxies rode the payload and were still dropped at create until 2026-07-19).");
-		}
-	} else {
-		const counts = inspector.countsByType();
-		console.log("\nrecord types:");
-		for (const [type, n] of Object.entries(counts).sort((a, b) => b[1] - a[1])) {
-			console.log(`  ${String(n).padStart(5)}  ${type}`);
-		}
+	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+		"from-file": { type: "string", multiple: true }, field: { type: "string", multiple: true },
+	} });
+	const files = values["from-file"] ?? [], fields = values.field ?? [];
+	if (files.length + positionals.length !== 1 || !(files[0] ?? positionals[0]) || fields.length > 1) {
+		fail("usage: inspect <platform> | --from-file <export.json> [--field name@x,y:dotted.path]");
 	}
-	process.exit(0);
+	const query = fields[0]?.match(/^([^@]+)@(-?[\d.]+),(-?[\d.]+):([^\s.]+(?:\.[^\s.]+)*)$/);
+	if (fields.length && (!query || !Number.isFinite(Number(query[2])) || !Number.isFinite(Number(query[3])))) {
+		fail("--field must look like storage-tank@10.5,14.5:specific_data.fluidboxes");
+	}
+	const inspector = files.length ? testkit.inspectPayloadFile(files[0]) : await testkit.exportInspect({ platform: positionals[0] });
+	console.log(JSON.stringify(inspector.summary(), null, 2));
+	if (!query) {
+		console.log("\nRecord types");
+		for (const [type, n] of Object.entries(inspector.countsByType()).sort((a, b) => b[1] - a[1])) {
+			console.log("  " + String(n).padStart(5) + "  " + type);
+		}
+		return;
+	}
+	const [, entity, x, y, path] = query;
+	const result = inspector.field({ entity, x: Number(x), y: Number(y) }, path);
+	console.log("\n" + JSON.stringify(result, null, 2));
+	console.log("Restoration is untested. Compare the live worlds to verify preservation.");
+	if (!result.anchorResolved) fail("Unknown field value because the entity could not be identified.");
+	if (!result.inPayload) {
+		console.log("The requested path is absent on this entity.");
+		if (result.pathHints.length) {
+			console.log("Other paths with the same field name include " + result.pathHints.join(", ") + ".");
+		}
+		process.exitCode = result.pathHints.length ? 2 : 1;
+	}
 }
 
 async function cmdProbe() {

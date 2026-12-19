@@ -1,7 +1,7 @@
 # requires: the checkout that runs the development cluster, exactly two instances listed and both running, each with save
 #           patching and auto-start enabled, and the controller and both host containers
-# produces: a predeploy-<stamp> save on each instance and a world snapshot in ci-artifacts, the tracked file
-#           module/build-id.lua restamped, both instances stopped, the controller container restarted to serve the web
+# produces: a predeploy-<stamp> save on each instance and a world snapshot in ci-artifacts, the ignored file
+#           module/local-build.lua restamped, both instances stopped, the controller container restarted to serve the web
 #           bundle (Sync-ControllerWebBundle -Force), both host containers restarted, then a census and player comparison
 #           with the snapshot and a check that the new Lua build loaded
 # does not: delete or replace saves, run with any other number of running instances, or roll back after a failed check
@@ -79,5 +79,6 @@ foreach ($instance in $instances) {
         throw "$($instance.Name): expected Lua build $moduleBuildId was not loaded. Existing saves and backups are retained."
     }
 }
-Write-Host 'Verified Lua build, surface/platform census and player positions after preserving reload.'
+Assert-ModuleBuildStamp -ModuleDir $modulePath -BuildId $moduleBuildId
+Write-Host 'Verified reported Lua IDs, module files, surface/platform census and player positions after preserving reload.'
 }

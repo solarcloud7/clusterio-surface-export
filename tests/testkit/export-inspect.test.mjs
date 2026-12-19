@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { inspectPayloadObject } from "../../tools/tests/testkit/export-inspect.mjs";
+import { inspectPayloadObject, resolvePlatformIndex } from "../../tools/tests/testkit/export-inspect.mjs";
+import { referentialIntegrityAnchors } from "../../tools/tests/testkit/referential-integrity.mjs";
 
 const PAYLOAD = {
 	platform_name: "fixture", schema_version: "2.0.0", factorio_version: "2.1.11",
@@ -42,10 +48,111 @@ test("an anchor naming an entity that is not in the payload does NOT resolve", (
 	assert.equal(hit.record, null);
 });
 
-test("two equidistant same-name entities are reported AMBIGUOUS, not silently picked", () => {
-	const hit = inspector.resolveAnchor({ entity: "twin", x: 0, y: 0 });
-	assert.equal(hit.ok, true);
-	assert.equal(hit.ambiguous, true, "an anchor equidistant from two same-name entities identifies neither");
+test("equidistant entities with contradictory values stay unresolved in either payload order", () => {
+	const entities = [1, -1].map(y => ({ name: "twin", position: { x: 0, y }, enabled: y > 0 }));
+	const query = { entity: "twin", x: 0, y: 0 };
+	for (const order of [entities, entities.toReversed()]) {
+		const reader = inspectPayloadObject({ entities: order });
+		const hit = reader.resolveAnchor(query);
+		assert.equal(hit.ok, false);
+		assert.equal(hit.ambiguous, true);
+		assert.equal(hit.record, null);
+		const result = reader.field(query, "enabled");
+		assert.equal(result.inPayload, null);
+		assert.equal(result.anchorResolved, false);
+		assert.equal(Object.hasOwn(result, "value"), false);
+		assert.equal(reader.field({ ...query, y: -1 }, "enabled").value, false);
+	}
+});
+
+test("an unreadable entity or position cannot establish an absent field or an empty export", () => {
+	assert.throws(() => inspectPayloadObject({}), /entity list/);
+	assert.throws(() => inspectPayloadObject({ entities: [null] }), /entity list/);
+	const summary = inspectPayloadObject({ entities: [], tiles: [] }).summary();
+	assert.equal(summary.tiles, 0);
+	assert.equal(summary.fluidSegments, null);
+	const entities = [{ name: "twin" }, { name: "twin", position: { x: 0, y: 0 }, enabled: true }];
+	const reader = inspectPayloadObject({ entities });
+	assert.equal(reader.field({ entity: "twin", x: 0, y: 0 }, "enabled").inPayload, null);
+	assert.equal(inspector.field({ entity: "heat-pipe", x: NaN, y: 0 }, "missing").inPayload, null);
+	assert.equal(inspector.field({ entity: "heat-pipe", x: 43, y: -13 }, "constructor").inPayload, false);
+	const query = { entity: "infinity-pipe", x: 40.5, y: 46.5 };
+	assert.equal(inspector.field(query, "specific_data.fluidboxes.length").inPayload, false);
+	assert.equal(inspector.field(query, "specific_data.fluidboxes.0.name").value, "fusion-plasma");
+});
+
+test("a platform can pass only when its own anchors were actually checked", t => {
+	const root = mkdtempSync(join(tmpdir(), "anchors-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const dir = join(root, "tests", "lab-gallery");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "manifest.json"), JSON.stringify({ fixtures: [
+		{ id: "hot", platformName: "fixture", anchors: [{ entity: "heat-pipe", x: 43, y: -13 }] },
+		{ id: "empty", platformName: "anchorless", anchors: [] },
+	] }));
+	const check = (platformName, observed) => referentialIntegrityAnchors(
+		inspectPayloadObject({ ...PAYLOAD, platform_name: observed }), { root, platformName });
+	assert.deepEqual(check("fixture", "fixture"), { ok: true, checkedAnchors: 1, findings: [] });
+	for (const result of [check("fixture", "wrong"), check("fixture", undefined), check("anchorless", "anchorless")]) {
+		assert.equal(result.ok, false);
+		assert.equal(result.checkedAnchors, 0);
+	}
+});
+
+test("a failed platform read is distinguishable from no match and a name collision", () => {
+	const find = reply => resolvePlatformIndex(1, "Lab", "player", () => reply);
+	assert.throws(() => find({ success: false, error: "boom", indices: [] }), /Cannot read.*boom/);
+	assert.throws(() => find({ success: true }), /Cannot read/);
+	assert.throws(() => find({ success: true, indices: {} }), /no platform named/);
+	assert.throws(() => find({ success: true, indices: [1, 3] }), /ambiguous/);
+	assert.equal(find({ success: true, indices: [4] }), 4);
+});
+
+test("inspect distinguishes unknown anchors, absent paths, name hints and observed zero without promising restoration", t => {
+	const dir = mkdtempSync(join(tmpdir(), "inspect-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "sample.json");
+	writeFileSync(file, JSON.stringify(PAYLOAD));
+	const cli = fileURLToPath(new URL("../../tools/tests/testkit/cli.mjs", import.meta.url));
+	for (const [field, status, expected] of [
+		["twin@0,0:enabled", 2, /ambiguous-anchor/],
+		["beacon@40.5,26.5:specific_data.inventories", 1, /path is absent/],
+		["heat-pipe@43,-13:missing.temperature", 2, /same field name.*specific_data.temperature/],
+		["beacon@40.5,26.5:specific_data.energy", 0, /"value": 0/],
+	]) {
+		const { stdout, stderr, status: code } = spawnSync(process.execPath, [cli, "inspect", "--from-file", file, "--field", field], { encoding: "utf8" });
+		assert.equal(code, status, stderr);
+		assert.match(stdout, expected);
+		assert.match(stdout, /Restoration is untested/);
+	}
+	const cliStatus = args => spawnSync(process.execPath, [cli, "inspect", "--from-file", file, ...args]).status;
+	assert.equal(cliStatus(["--field=beacon@40.5,26.5:missing"]), 1);
+	assert.equal(cliStatus(["--field=beacon@40.5,26.5:name", "--field=beacon@40.5,26.5:missing"]), 2);
+	for (const args of [["platform"], ["--typo"], ["--from-file", file]]) assert.equal(cliStatus(args), 2);
+});
+
+test("live checks inspect the requested platform and reject incomplete or conflicting selections before export", () => {
+	const kit = new URL("../../tools/tests/testkit/", import.meta.url);
+	const script = `
+		import { testkit } from "${kit}index.mjs";
+		import { inspectPayloadObject } from "${kit}export-inspect.mjs";
+		testkit.exportInspect = async ({ platform }) => {
+			console.log("exporting", platform);
+			return inspectPayloadObject({ platform_name: platform, entities: [] });
+		};
+		await import("${kit}cli.mjs");`;
+	const check = (...args) => spawnSync(process.execPath, ["--input-type=module", "-e", script, "cli", "check", ...args], { encoding: "utf8" });
+	for (const args of [["--platform=fixture-without-anchors"], ["--platform", "fixture-without-anchors"]]) {
+		const result = check("--live", ...args);
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stdout, /exporting fixture-without-anchors/);
+		assert.match(result.stdout, /No anchors to check/);
+	}
+	for (const args of [["--platform", "fixture-without-anchors"], ["--live", "--platform"], ["--live", "--platform=a", "--platform=b"]]) {
+		const result = check(...args);
+		assert.equal(result.status, 2, result.stderr);
+		assert.doesNotMatch(result.stdout, /exporting/);
+	}
 });
 
 test("a present field never reports as survivable", () => {

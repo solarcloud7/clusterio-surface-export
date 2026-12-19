@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// check-cluster-drift — is the running cluster actually running the code on disk?
+// check-cluster-drift compares load times with file modification times.
 //
 // requires: docker, a running surface-export cluster
-// produces: a per-layer FRESH/STALE verdict with the command that fixes each stale layer; exit 1 if any layer is stale
-// does not: deploy, restart, or modify anything; prove the code is CORRECT — only that the cluster loaded it
+// produces: per-layer FRESH/STALE/UNKNOWN timestamps and suggested fixes. Exits 1 for stale or missing times.
+// does not: deploy, restart, modify anything or establish which bytes were loaded.
 //
 // The plugin dir is bind-mounted, so each layer picks up disk at a different moment and never
 // announces it: Lua at instance start (save patching), dist/node at host start, dist/web at
@@ -95,7 +95,7 @@ add(
 );
 
 const width = Math.max(...rows.map(r => r.layer.length));
-console.log("=== cluster drift: is the running cluster running the code on disk? ===\n");
+console.log("=== Cluster load times compared with file timestamps ===\n");
 for (const r of rows) {
 	const detail = r.status === "STALE"
 		? `disk is ${age(r.diskMs - r.loadedMs)} newer than what is loaded`
@@ -107,9 +107,8 @@ for (const r of rows) {
 
 const bad = rows.filter(r => r.status !== "FRESH");
 if (bad.length) {
-	console.log(`\n${bad.length} layer(s) not running the code on disk. `
-		+ "Measurements taken now are against the LOADED code, not the checkout.");
+	console.log(`\n${bad.length} layer(s) have newer files or missing timestamps.`);
 	process.exit(1);
 }
-console.log("\nEvery layer is running the code on disk.");
+console.log("\nNo newer files detected. Check the Lua deployment with node tools/clusterio/loaded-build.mjs.");
 }
