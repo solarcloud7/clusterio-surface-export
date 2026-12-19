@@ -81,7 +81,12 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const negative = process.env.SX_GALLERY_SCENARIO === "broken-restore";
 	const world = observeRoundTrip(L, manifest, platformName, step, { initial, negative });
 	const index = world.sourceIndex;
+	let recovery;
 	if (negative) {
+		// The recovery helper exists only in the disposable negative project.
+		recovery = L.lua(1, 'return remote.call("surface_export","gallery_recovery")');
+		assert.deepEqual(recovery, { overflow: true, readRefused: true, recoveryRounds: 3 }, recovery.error);
+		step("recovery", true, "Full hub kept the magazine, failed belt read left it on the line, interrupted restore retained its record");
 		for (const host of [1, 2]) {
 			const counter = L.lua(host, "assert(storage.sx_gallery_target==nil and storage.sx_gallery_fault_count==nil) "
 				+ "storage.sx_gallery_fault_count=0 return {success=true}");
@@ -118,7 +123,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 			assert.equal(r.success, true, r.error);
 			return r.count;
 		};
-		const fault = { sourceCount: executions(1), count: executions(2), mismatch: result.validation_result?.mismatchDetails };
+		const fault = { recovery, sourceCount: executions(1), count: executions(2), mismatch: result.validation_result?.mismatchDetails };
 		world.check("refusal", ownership, fault);
 		world.complete();
 		assertRejection(fault);

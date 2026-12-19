@@ -26,6 +26,7 @@ end}
 modules["export_scanners/inventory-scanner"] = {
     new_item_state_cache = function() return {} end,
     release_item_state_cache = noop,
+    verify_item_state = noop,
     capture_item_state = function(stack) if stack.name == "pistol" then return {health = 0.5} end return nil end,
 }
 local census_records = {}
@@ -455,4 +456,26 @@ do
     assert(not ok and tostring(err):find("destination hold hold-1 owns this surface while captured belt cargo is recorded", 1, true)
         and lock_env.storage.locked_platforms[7] and #calls == 0, "a hold-owned surface with recorded cargo refuses the unlock: " .. tostring(err))
     print("PASS the source unlock puts captured belt cargo back before unfreezing, waits for a running capture, and keeps the protection when it cannot")
+end
+
+do
+    local a = belt(120, {"protected-1", "protected-2"})
+    a.lines[1].seed("pistol")
+    local job, lock = job_for({a})
+    cargo.begin(job)
+    local reader = modules["export_scanners/inventory-scanner"]
+    local capture = reader.capture_item_state
+    reader.capture_item_state = function() error("unavailable health") end
+    local ok, err = pcall(cargo.step, job, 1)
+    assert(not ok and tostring(err):find("unavailable health") and #a.lines[1].items == 1)
+    reader.capture_item_state = capture
+    while not cargo.step(job, 1) do end
+    cargo.finish(job)
+    local writer = modules["core/deserializer"]
+    writer.restore_item_properties = function() error("interrupted setter") end
+    local done = cargo.restore(lock, "Ship", ship_surface)
+    writer.restore_item_properties = noop
+    assert(not done and lock.cleared_belts.attempt and #a.lines[1].items == 1)
+    assert(not cargo.restore(lock, "Ship", ship_surface) and #a.lines[1].items == 1)
+    print("PASS unreadable cargo stays in place and equal counts cannot unlock an interrupted restoration")
 end

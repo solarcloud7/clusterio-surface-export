@@ -144,6 +144,12 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		if (negative) {
 			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
 			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));
+			const moduleDir = join(seed, "external_plugins/surface_export/module");
+			cpSync(join(REPO_ROOT, "tests/lab-gallery/recovery.lua"), join(moduleDir, "gallery-recovery.lua"));
+			const remote = join(moduleDir, "interfaces/remote-interface.lua");
+			writeFileSync(remote, 'local gallery_recovery = require("modules/surface_export/gallery-recovery")\n'
+				+ readFileSync(remote, "utf8").replace("    lifecycle_setup =",
+					'    gallery_recovery = gallery_recovery,\n    lifecycle_setup ='));
 		}
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });

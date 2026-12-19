@@ -74,7 +74,7 @@ local function world(arriving)
 		list[#list + 1] = entities[name]
 	end
 	local surface = {valid = true, index = 8, find_entities_filtered = function(filter)
-		return filter.name and {} or list
+		return (filter.name or filter.type == "cargo-pod") and {} or list
 	end}
 	local hidden = false
 	local force = {valid = true, name = "player", get_surface_hidden = function() return hidden end,

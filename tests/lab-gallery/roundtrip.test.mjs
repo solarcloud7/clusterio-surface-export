@@ -102,6 +102,7 @@ function fault(file) {
 		from: { success: true, platform: 3, original: true, locked: false },
 		to: { success: true, platform: -1, live: -1, held: false } };
 	world.check("refusal", ownership, {
+		recovery: { overflow: true, readRefused: true, recoveryRounds: 3 },
 		sourceCount: 0, count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
 	});
 	world.complete();
@@ -163,6 +164,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
 	assert.equal(galleryVerdict(data, pin).verification, "unknown");
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { delete d.fault.recovery; }, d => { d.fault.recovery.recoveryRounds = 10; },
 		d => { delete d.fault.sourceCount; }, d => { d.fault.sourceCount = 1; },
 		d => { d.fault.mismatch = "forced refusal"; }, d => { d.measurements[1].ownership.to.platform = 7; },
 		d => { d.measurements[1].ownership.to.live = 7; }, d => { d.observations[1].value = true; }]) {

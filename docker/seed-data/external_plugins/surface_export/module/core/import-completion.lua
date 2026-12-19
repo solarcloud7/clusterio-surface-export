@@ -169,6 +169,11 @@ local function restore_belt_batch(job)
 					job.metrics.belt_state_merge_discarded = r_state.merge_discarded
 					job.metrics.belt_state_declined = r_state.declined
 				end
+				if not r_state or r_state.failed ~= 0 or r_state.declined ~= 0
+					or r_state.unmatched ~= 0 or r_state.merge_discarded ~= 0 then
+					job.metrics.belt_restore_error = "Belt stack state restoration incomplete"
+					anomalies = anomalies + 1
+				end
 				progress.cursor = progress.cursor + 1
 				more_belts = unplaced == 0 and anomalies == 0 and progress.cursor <= #progress.batches
 					and (progress.state.failed or 0) == 0 and (progress.state.unmatched or 0) == 0

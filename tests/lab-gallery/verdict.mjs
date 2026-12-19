@@ -36,6 +36,7 @@ export function compareProperties(pin, observations, contracts = requirements.pr
 }
 
 export function assertRejection(fault) {
+	assert.deepEqual(fault?.recovery, { overflow: true, readRefused: true, recoveryRounds: 3 });
 	assert.equal(fault?.sourceCount, 0, "Unexpected or unmeasured source fault");
 	assert.equal(fault?.count, 1, "Expected one executed fault");
 	assert.match(fault.mismatch, /^LuaEntity\.pickup_from_left_lane on burner-inserter #\d+ differs: payload=false live=true$/);

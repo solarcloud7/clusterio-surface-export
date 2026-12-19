@@ -103,7 +103,8 @@ local function scenario(options)
         attribute_lines = function() return {} end,
         validate_side_groups = function() return true end,
         restore_side_groups = function()
-            mark("belt_batch"); return 1, 0, options.beltFailure and 1 or 0
+            mark("belt_batch"); return 1, 0, options.beltFailure and 1 or 0, 0,
+                {applied = 0, failed = 0, unmatched = 0, declined = 0, merge_discarded = 0}
         end,
     }
     cache["import_phases/entity_state_restoration"] = {restore_all = function() mark("state") end}

@@ -385,6 +385,7 @@ local function capture_belts_atomically(job)
 			job.export_data.belt_side_groups = side_groups
 			log(string.format("[Export] Belt side partition: %d side groups captured (same tick)", #side_groups))
 		elseif not sg_ok then
+			if job.destination_instance_id then error("Belt metadata unavailable: " .. tostring(side_groups), 0) end
 			log("[Export] WARNING: capture_side_groups threw: " .. tostring(side_groups)
 				.. " — payload carries NO side partition; a belt-bearing import will REFUSE it (no legacy fallback exists)")
 		end

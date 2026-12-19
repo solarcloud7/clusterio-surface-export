@@ -54,5 +54,21 @@ do
         "per-stack values were not read for a supported attribute, or another item's unsupported attribute leaked across names")
     local tool = scanner.extract_item_properties(fake_stack("repair-pack", {durability = 0.25, health = 1}, {ammo = true, custom_description = true}))
     assert(tool.durability == 0.25 and tool.ammo == nil)
-    print("PASS attribute values stay per stack while the throw outcome is per item name")
+    print("PASS attribute values stay per stack")
+end
+
+do
+    local ammo = {prototype = {type = "ammo"}}
+    local failed = fake_stack("piercing-rounds-magazine", {}, {ammo = true}, ammo)
+    assert(not pcall(scanner.extract_item_properties, failed), "unknown rounds cannot ship as a full magazine")
+    local next_stack = fake_stack("piercing-rounds-magazine", {ammo = 3}, {}, ammo)
+    assert(scanner.extract_item_properties(next_stack).ammo == 3, "an earlier read error suppressed a later reading")
+    local tool = fake_stack("repair-pack", {durability = 300}, {}, {prototype = {type = "repair-tool"}})
+    assert(not pcall(scanner.verify_item_state, tool, {durability = 150}), "a no-op durability write was accepted")
+    local bp = fake_stack("blueprint", {}, {}, {is_blueprint = true, export_stack = function() error("unavailable") end})
+    assert(not pcall(scanner.extract_item_properties, bp), "a failed blueprint read became a blank stack")
+    for _,key in ipairs({"grid", "spoil_percent"}) do
+        local item = fake_stack("modular-armor", {health=1}, {[key]=true})
+        assert(not pcall(scanner.extract_item_properties, item), "failed " .. key .. " read became default state")
+    end
 end

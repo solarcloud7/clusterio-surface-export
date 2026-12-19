@@ -116,20 +116,8 @@ function BeltRestoration.validate_side_groups(side_groups)
 end
 
 local function belt_item_state(stack, cache)
-    if not cache then return nil end
-    local capture_ok, state = pcall(InventoryScanner.capture_item_state, stack, cache)
-    if not capture_ok then
-        cache.failures = (cache.failures or 0) + 1
-        if cache.failures <= 5 then
-            log(string.format("[BeltRestoration] item-state capture failed for %s: %s — that stack ships stateless",
-                stack.name, tostring(state)))
-        end
-        return nil
-    end
-    return state
+    return InventoryScanner.capture_item_state(stack, cache)
 end
-
-BeltRestoration.belt_item_state = belt_item_state
 
 local LINE_KEY_STRIDE = 16
 
@@ -337,12 +325,7 @@ end
 
 function BeltRestoration.capture_side_groups(belt_pairs)
     if not belt_pairs or #belt_pairs == 0 then return nil end
-    local cache_ok, cache = pcall(InventoryScanner.new_item_state_cache)
-    if not cache_ok then
-        log(string.format("[BeltRestoration] item-state cache unavailable (%s) — every slot ships stateless; "
-            .. "the side partition itself is unaffected", tostring(cache)))
-        cache = nil
-    end
+    local cache = assert(InventoryScanner.new_item_state_cache(), "No belt item-state cache")
     local ok, result = pcall(collect_side_groups, belt_pairs, cache)
     Util.pcall_warn("[BeltRestoration] item-state cache release", function()
         InventoryScanner.release_item_state_cache(cache)
@@ -466,6 +449,13 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
                     log(string.format("[BeltRestoration] STATE WRITE FAILED for %s: %s",
                         landed_stack.valid_for_read and landed_stack.name or "?", tostring(err)))
                 end
+            end
+        end
+        if wrote and not refused then
+            local verified, reason = pcall(InventoryScanner.verify_item_state, landed_stack, st)
+            if not verified then
+                log("[BeltRestoration] Readback failed: " .. tostring(reason))
+                refused = true
             end
         end
         if refused then

@@ -124,79 +124,64 @@ function SurfaceLock.activate_all(surface)
     return activated_count
 end
 
-local function recover_pod_cargo_to_hub_and_spill(pod, hub, surface)
-    local inventory = pod.get_inventory(defines.inventory.cargo_unit)
-    if not inventory then return 0 end
-    local hub_inventory = (hub and hub.valid) and hub.get_inventory(defines.inventory.hub_main) or nil
-    local preserved = 0
-    for i = 1, #inventory do
-        local stack = inventory[i]
-        if stack.valid_for_read then
-            local stack_name = stack.name
-            local stack_count = stack.count
-            local stack_quality = stack.quality and stack.quality.name or nil
-            local inserted = hub_inventory and hub_inventory.insert(stack) or 0
-            preserved = preserved + inserted
-            local remainder = stack_count - inserted
-            if inserted > 0 then
-                if remainder > 0 then
-                    stack.count = remainder
-                else
-                    stack.clear()
-                end
-            end
-            if remainder > 0 then
-                local spill_ok, spill_err = pcall(function()
-                    surface.spill_item_stack({
-                        position = pod.position,
-                        stack = { name = stack_name, count = remainder, quality = stack_quality },
-                    })
-                end)
-                if spill_ok then
-                    preserved = preserved + remainder
-                    stack.clear()
-                else
-                    log(string.format("[SurfaceLock] cargo recovery spill failed for %d %s: %s",
-                        remainder, tostring(stack_name), tostring(spill_err)))
-                end
-            end
-        end
-    end
-    return preserved
-end
-
+-- Reserve empty hub slots for the whole batch before moving anything. Moving a
+-- live stack preserves its identity and metadata. Overflow stays aboard the pod.
 local function complete_cargo_pods(surface, hub)
-    local pods = surface.find_entities_filtered({name = "cargo-pod"})
-    local descending_count = 0
-    local ascending_count = 0
-    local items_recovered = 0
-    
-    for _, pod in ipairs(pods) do
-        if pod.valid then
-            local state = pod.cargo_pod_state
-            
-            if state == "descending" or state == "parking" then
-                items_recovered = items_recovered + recover_pod_cargo_to_hub_and_spill(pod, hub, surface)
-                pod.destroy()
-                descending_count = descending_count + 1
-
-            elseif state == "ascending" or state == "surface_transition" then
-                pod.force_finish_ascending()
-                ascending_count = ascending_count + 1
-                
-            elseif state == "awaiting_launch" then
-                items_recovered = items_recovered + recover_pod_cargo_to_hub_and_spill(pod, hub, surface)
-                pod.destroy()
+    local incoming, outgoing, moves = {}, {}, {}
+    local target, limit
+    local reserved = {}
+    for _, pod in ipairs(surface.find_entities_filtered({type = "cargo-pod"})) do
+        local state = pod.cargo_pod_state
+        if state == "ascending" or state == "surface_transition" then
+            outgoing[#outgoing + 1] = pod
+        elseif state == "descending" or state == "parking" or state == "awaiting_launch" then
+            local inventory = pod.get_inventory(defines.inventory.cargo_unit)
+            assert(inventory and inventory.valid, "Unreadable cargo pod inventory")
+            incoming[#incoming + 1] = { pod = pod, inventory = inventory }
+            for i = 1, #inventory do
+                local stack = inventory[i]
+                if stack.valid_for_read then
+                    if not target then
+                        target = hub and hub.valid and hub.get_inventory(defines.inventory.hub_main)
+                        assert(target and target.valid, "Unreadable hub inventory")
+                        limit = target.supports_bar() and target.get_bar() - 1 or #target
+                    end
+                    local cursor = 1
+                    while cursor <= limit and (reserved[cursor] or target[cursor].valid_for_read or not target[cursor].can_set_stack(stack)) do
+                        cursor = cursor + 1
+                    end
+                    assert(cursor <= limit, "No empty hub slot for cargo pod. Wait for delivery or free hub space.")
+                    moves[#moves + 1] = { source = stack, slot = target[cursor], count = stack.count }
+                    reserved[cursor] = true
+                end
             end
+        else
+            error("Unknown cargo pod state: " .. tostring(state))
         end
     end
-    
-    if descending_count > 0 or ascending_count > 0 or items_recovered > 0 then
-        log(string.format("[SurfaceLock] Completed %d descending pods (recovered %d items), %d ascending pods",
-            descending_count, items_recovered, ascending_count))
+    local items = 0
+    local moved, reason = pcall(function()
+        for _, move in ipairs(moves) do
+            assert(not move.slot.valid_for_read and move.slot.swap_stack(move.source)
+                and not move.source.valid_for_read and move.slot.valid_for_read and move.slot.count == move.count,
+                "Cargo pod stack move incomplete")
+            items = items + move.count
+        end
+    end)
+    if not moved then
+        for i = #moves, 1, -1 do
+            local move = moves[i]
+            if not move.source.valid_for_read and move.slot.valid_for_read then
+                assert(move.source.swap_stack(move.slot), "Cargo retained in hub. Inspect pod and hub before retrying.")
+            end
+        end
+        error(reason, 0)
     end
-    
-    return descending_count, ascending_count, items_recovered
+    for _, part in ipairs(incoming) do
+        assert(part.inventory.is_empty() and part.pod.destroy(), "Cargo pod delivery incomplete")
+    end
+    for _, pod in ipairs(outgoing) do pod.force_finish_ascending() end
+    return #incoming, #outgoing, items
 end
 SurfaceLock.complete_cargo_pods = complete_cargo_pods
 
@@ -449,14 +434,15 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         return false, "Failed to capture original platform schedule: " .. tostring(schedule_err)
     end
 
-    force.set_surface_hidden(surface, true)
-    platform.hidden = true
-
     local hub = platform.hub
     local descending, ascending, items = 0, 0, 0
     if not startup then
-        descending, ascending, items = complete_cargo_pods(surface, hub)
+        local ok
+        ok, descending, ascending, items = pcall(complete_cargo_pods, surface, hub)
+        if not ok then return false, "Cargo pod preparation refused: " .. tostring(descending) end
     end
+    force.set_surface_hidden(surface, true)
+    platform.hidden = true
     
     if descending > 0 or ascending > 0 then
         log(string.format("[Lock] Completed %d incoming (%d items) and %d outgoing cargo pods",
