@@ -6,7 +6,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
-- A furnace transferred mid-craft gets its consumed items back. A running furnace
+- A furnace keeps its full input buffer, even when it holds more than a single
+  item stack. A furnace transferred mid-craft gets its consumed items back. A running furnace
   resumes its saved progress when it starts the same recipe at the same quality
   within 300 ticks of release. A stopped furnace keeps the items. If the input
   cannot accept them or the recipe uses fluids, the transfer fails before source deletion.

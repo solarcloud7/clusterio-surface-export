@@ -142,6 +142,23 @@ local function dump_record(items, circuit)
 end
 local function losses() return { total = 0, items = {}, entities = {} } end
 
+test("a furnace input larger than one item stack reaches the cargo check intact", function()
+  local slot = {}
+  local input = {slot}
+  function input.clear() slot.valid_for_read, slot.count = false, 0 end
+  function input.insert(item)
+    slot.valid_for_read, slot.quality, slot.count = true, item.quality, math.min(item.count, 164)
+    return slot.count
+  end
+  function slot.set_stack(item) input.insert(item); slot.count = math.min(slot.count, 100) end
+  local f, lost = machine("furnace"), losses()
+  f.get_inventory = function() return input end
+  local data = { specific_data = { inventories = { { type = "crafter_input",
+    items = { { slot = 1, name = "iron-plate", count = 164, quality = "rare" } } } } } }
+  Deserializer.restore_inventories(f, data, lost)
+  assert(slot.count == 164 and slot.quality == "rare" and lost.total == 0)
+end)
+
 test("a circuit-controlled machine without a recipe gets one that holds its dump leftovers", function()
   local e, lost = crusher(nil), losses()
   Deserializer.restore_inventories(e, dump_record({ { name = "ice", count = 28, quality = "normal", slot = 1 },
