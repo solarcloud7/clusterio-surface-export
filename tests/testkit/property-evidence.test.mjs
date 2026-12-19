@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assessLane } from "../../tools/tests/testkit/property-evidence.mjs";
+import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
+
+const pin = loadIndex().application_version;
+const source = { sourceSha256: "current" };
+const run = { source, status: "passed", checks: [{ name: "gallery", status: "passed" }] };
+const property = "LuaEntity.pickup_from_left_lane";
+const readings = ["source", "transfer", "refusal", "return"].map((stage, i) => ({
+	stage, host: [1, 2, 2, 1][i], engine: pin, fixture: "omnibus-burner-fuel", property, value: false,
+}));
+
+test("the report grants a pass only to the measured fixture on the matching checkout and pin", () => {
+	const evidence = assessLane(run, source, pin, readings);
+	const report = coverageOffline({ evidence });
+	assert.deepEqual(allRows(report).filter(r => r.verification === "passed").map(r => r.class + "." + r.attribute), [property]);
+	assert.match(renderChecklist(report), /pickup_from_left_lane.*mapped.*passed/);
+	assert.equal(assessLane(run, { sourceSha256: "edited" }, pin, readings).verification, "unknown");
+	for (const bad of [readings.slice(0, 3), [...readings, readings[3]], readings.toReversed(),
+		...[{ value: null }, { engine: "other" }, { host: 2 }, { property: "other" }, { fixture: "other" }]
+			.map(change => readings.with(3, { ...readings[3], ...change }))]) {
+		assert.equal(assessLane(run, source, pin, bad).verification, "unknown");
+	}
+});
+
+test("a fourth observation can disprove preservation even when the rest of the run failed", () => {
+	const failed = { source, status: "failed", checks: [{ name: "gallery", status: "failed" }] };
+	assert.equal(assessLane(failed, source, pin, readings).verification, "unknown");
+	const reset = readings.with(3, { ...readings[3], value: true });
+	assert.equal(assessLane(failed, source, pin, reset).verification, "failed");
+});

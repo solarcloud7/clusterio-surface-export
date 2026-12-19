@@ -4,6 +4,7 @@ import http from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadIndex } from "./api-oracle.mjs";
 import {
 	DEFAULT_CLASSES, DISPOSITIONS, applyDecisions, coverageOffline,
 	loadTriage, writeTriageFile,
@@ -100,6 +101,7 @@ function pageModel(classes, richDocs) {
 		docsSource: richDocs.source,
 		groups: report.byClass.map(cls => ({
 			className: cls.className,
+			apiWarning: cls.apiWarning,
 			writable: cls.writable,
 			sections: [
 				...(cls.universal.length
@@ -120,7 +122,10 @@ function dashboard(model) {
 	const message = byId("message");
 	let draft = {};
 	try { draft = JSON.parse(localStorage.getItem(storage) || "{}"); }
-	catch { message.textContent = "Unable to load local drafts."; }
+	catch (error) {
+		console.warn("Could not load local drafts", error);
+		message.textContent = "Unable to load local drafts.";
+	}
 
 	function add(parent, tag, text = "", style = "") {
 		const el = document.createElement(tag);
@@ -143,7 +148,7 @@ function dashboard(model) {
 			if (select.value === "track") wanted++;
 		}
 		for (const section of document.querySelectorAll("section, article")) {
-			section.hidden = !section.querySelector(".row:not([hidden])");
+			section.hidden = !section.querySelector(".row:not([hidden]), .api-warning");
 		}
 		byId("count").textContent = visible + " of " + rows.length + " shown · " + wanted + " wanted";
 		save.disabled = !edits.size;
@@ -181,6 +186,11 @@ function dashboard(model) {
 		add(status, "div", "Implementation · " + row.implementation);
 		add(status, "div", "Verification · " + row.verification, row.verification);
 		if (row.scope) add(status, "small", row.scope);
+		if (row.contract) {
+			add(left, "p", row.contract);
+			add(status, "div", row.evidence);
+			add(status, "small", row.fixture);
+		}
 		rows.push({ el, row, select, key });
 		const initial = row.disposition || "open";
 		select.value = draft[key]?.disposition ?? initial;
@@ -198,7 +208,10 @@ function dashboard(model) {
 		function change() {
 			update();
 			try { localStorage.setItem(storage, JSON.stringify(Object.fromEntries(edits))); }
-			catch { message.textContent = "Local draft storage unavailable."; }
+			catch (error) {
+				console.warn("Could not store draft", error);
+				message.textContent = "Local draft storage unavailable.";
+			}
 			refresh();
 		}
 		select.onchange = () => {
@@ -216,6 +229,7 @@ function dashboard(model) {
 	for (const group of model.groups) {
 		const article = add(byId("list"), "article");
 		add(article, "h2", group.className + " · " + group.writable + " writable");
+		if (group.apiWarning) add(article, "p", group.apiWarning, "api-warning note");
 		for (const part of group.sections) {
 			const section = add(article, "section");
 			add(section, "h3", part.title);
@@ -235,10 +249,15 @@ function dashboard(model) {
 			});
 			const result = await response.json();
 			if (!result.ok) throw new Error(result.problems.join(" · "));
-			try { localStorage.removeItem(storage); } catch { /* Saving works without local storage. */ }
+			try { localStorage.removeItem(storage); }
+			catch (error) { console.warn("Could not clear saved draft", error); }
 			location.reload();
 		} catch (error) {
 			message.textContent = "Save failed. " + error.message;
+			const download = add(message, "a", " Download unsaved edits");
+			download.href = "data:application/json;charset=utf-8," +
+				encodeURIComponent(JSON.stringify(Array.from(edits.values()), null, 2));
+			download.download = "unsaved-property-decisions.json";
 			byId("list").inert = false;
 			refresh();
 		}
@@ -293,7 +312,7 @@ function readBody(req) {
 }
 
 export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199, offline = false } = {}) {
-	const pin = coverageOffline({ classes }).pin;
+	const pin = loadIndex().application_version;
 	const richDocs = offline ? { source: "offline", byKey: new Map() } : await loadRichDocs(pin);
 	console.log(`coverage ui: full upstream docs ${richDocs.source} (${richDocs.byKey.size} attributes)`);
 	const server = http.createServer(async (req, res) => {
@@ -310,11 +329,12 @@ export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199, of
 						req.headers.origin !== "http://127.0.0.1:" + server.address().port) throw new Error("Use the local editor");
 					const body = JSON.parse(await readBody(req));
 					const current = loadTriage();
-					if (revision(current) !== body.revision) throw new Error("The ledger changed. Reload before editing.");
+					if (revision(current) !== body.revision) throw new Error("The ledger changed. Save a copy of your edits before reloading.");
 					const next = applyDecisions(current, body.changes, classes);
 					writeTriageFile(next);
 					res.end(JSON.stringify({ ok: true, entries: next.length }));
 				} catch (error) {
+					console.warn("Dashboard save rejected", error.message);
 					res.statusCode = 400;
 					res.end(JSON.stringify({ ok: false, problems: [error.message] }));
 				}

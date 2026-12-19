@@ -4,6 +4,8 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
+import { leftLane } from "../../../tests/lab-gallery/roundtrip.mjs";
+import { localLaneEvidence } from "./property-evidence.mjs";
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -134,7 +136,7 @@ export function unmarkTriage({ class: className, attribute }) {
 	return { message: `${className}.${attribute} → OPEN (decision removed)` };
 }
 
-export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage() } = {}) {
+export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage(), evidence, runDirectory } = {}) {
 	const index = loadIndex();
 	const flags = entityFlags();
 	const floor = JSON.parse(readFileSync(new URL("../../../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json", import.meta.url)));
@@ -146,7 +148,8 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 	const byClass = [];
 	for (const className of classes) {
 		const decisions = triage.filter(e => e.class === className);
-		const found = !index.classes[className] && decisions.length
+		const missing = !index.classes[className] && (decisions.length || DEFAULT_CLASSES.includes(className));
+		const found = missing
 			? { attributes: [], pin: index.application_version } : writableAttributes(className);
 		pin = found.pin;
 		const protoPair = PROTOTYPE_PAIR[className];
@@ -185,6 +188,15 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 				reason: decision ? decision.reason : null,
 				sample: null, types: null,
 			};
+			if (`${className}.${a.name}` === leftLane.property) {
+				const proof = row.api !== "review" && type === "inserter"
+					? evidence ?? localLaneEvidence(pin, runDirectory)
+					: { verification: "unknown", reason: "Review the API mapping" };
+				row.verification = proof.verification;
+				row.evidence = proof.reason;
+				row.contract = leftLane.rule;
+				row.fixture = leftLane.fixture;
+			}
 			if (a.subclasses === null) { universal.push(row); continue; }
 			const key = a.subclasses.join(", ");
 			if (!bySubclass.has(key)) bySubclass.set(key, []);
@@ -192,6 +204,7 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 		}
 		byClass.push({
 			className,
+			apiWarning: missing ? className + " is absent from this API pin. Review the class." : null,
 			writable: found.attributes.length,
 			universal,
 			subclassSections: [...bySubclass.entries()].sort((a, b) => a[0].localeCompare(b[0]))
@@ -335,6 +348,19 @@ export function renderChecklist(report) {
 	lines.push(`# Property coverage checklist — ${report.mode}, Factorio ${report.pin}`);
 	lines.push("");
 	lines.push("OPEN means undecided. The checklist records decisions independently of implementation and verification.");
+	lines.push("Mapped means an explicit Lua mapping exists. Unknown means this report has no qualifying evidence.");
+	lines.push("", "## Measured contracts", "");
+	for (const row of allRows(report).filter(r => r.contract)) {
+		lines.push(`**${row.class}.${row.attribute}** · ${row.fixture}`, "", row.contract, "",
+			`**${row.verification}** — ${row.evidence}`, "");
+	}
+	lines.push("## Property decisions", "", "| Lua API | Decision | Implementation | Verification |",
+		"|---|---|---|---|");
+	for (const row of allRows(report)) {
+		const key = row.class + "." + row.attribute;
+		const decision = (row.disposition || "open") + (row.original ? " (was " + row.original.disposition + ")" : "");
+		lines.push(`| \`${key}\` | ${decision} | ${row.implementation} | ${row.verification} |`);
+	}
 	lines.push("");
 	if (report.live) {
 		lines.push(`Live samples: ${report.live.entitiesSampled} entities from ${report.live.platforms.join(", ")}`
@@ -358,6 +384,7 @@ export function renderChecklist(report) {
 			.filter(s => s.rows.length > 0);
 		const open = openUniversal.length + openSections.reduce((n, s) => n + s.rows.length, 0);
 		lines.push(`## ${cls.className} — ${open} OPEN of ${cls.writable} read+write attributes`);
+		if (cls.apiWarning) lines.push(cls.apiWarning);
 		lines.push("");
 		if (openUniversal.length) {
 			lines.push(`### Universal (no subclass restriction) — ${openUniversal.length}`);
@@ -386,7 +413,8 @@ export function renderChecklist(report) {
 			lines.push("");
 			for (const d of rows.sort((a, b) => `${a.class}.${a.attribute}`.localeCompare(`${b.class}.${b.attribute}`))) {
 				lines.push(`- \`${d.class}.${d.attribute}\` — ${d.reason}` +
-					(d.docUrl ? ` [docs](${d.docUrl})` : " **Review API change**") +
+					(d.docUrl ? ` [docs](${d.docUrl})` : "") +
+					(d.api === "review" ? " **Review API change** " + d.warnings.join(" ") : "") +
 					(d.original ? ` (Originally ${d.original.disposition} at ${d.original.revision})` : ""));
 			}
 			lines.push("");

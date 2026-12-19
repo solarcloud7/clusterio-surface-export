@@ -267,10 +267,11 @@ async function cmdCoverage() {
 			perType: Number(valueOf("--per-type") ?? 2),
 		});
 	}
-	const { writeFileSync } = await import("node:fs");
+	const { mkdirSync, writeFileSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
-	const { join } = await import("node:path");
+	const { dirname, join } = await import("node:path");
 	const mdPath = valueOf("--md") ?? join(tmpdir(), "testkit-coverage-checklist.md");
+	mkdirSync(dirname(mdPath), { recursive: true });
 	writeFileSync(mdPath, renderChecklist(report));
 	const jsonPath = valueOf("--json");
 	if (jsonPath) writeFileSync(jsonPath, JSON.stringify(report, null, 2));

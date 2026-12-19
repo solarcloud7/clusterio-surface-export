@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import { REPO_ROOT } from "./seeded-instances.mjs";
 import { sourceIdentity } from "./verification-evidence.mjs";
@@ -26,6 +27,13 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 			throw error;
 		} finally {
 			check.elapsedMs = Date.now() - start;
+			const readings = join(dir, "properties.json");
+			if (check.name === "gallery" && existsSync(readings)) {
+				check.observationSha256 = createHash("sha256").update(readFileSync(readings)).digest("hex");
+				if (check.status === "failed" && identify().sourceSha256 !== source.sourceSha256) {
+					run.status = "source changed";
+				}
+			}
 			save();
 		}
 	}
@@ -36,7 +44,7 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 	if (changed) throw new Error("The checkout changed during verification. Rerun on the intended revision.");
 }
 
-export function latestRun(artifacts) {
+export function latestRun(artifacts, include = () => true) {
 	let latest;
 	for (const entry of readdirSync(artifacts, { withFileTypes: true })) {
 		if (!entry.isDirectory() || !entry.name.startsWith("verify-")) continue;
@@ -47,7 +55,9 @@ export function latestRun(artifacts) {
 			if (error.code === "ENOENT") continue;
 			throw error;
 		}
-		if (!latest || run.started > latest.started) latest = run;
+		if (include(run) && (!latest || run.started > latest.started)) {
+			latest = { ...run, directory: entry.name };
+		}
 	}
 	return latest;
 }

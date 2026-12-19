@@ -54,8 +54,23 @@ have identical counts and different rounds remaining. The suite compares the
 occupied slots, item names, counts, qualities, rounds, armor grid, battery energy and shield charge before
 transfer, after arrival, after refusal and after returning home. Success requires a matching release receipt and source deletion.
 A refusal must leave the original source unlocked and the destination absent.
-This samples
-specific state. Machine activity can change the other ships' totals between runs.
+The same four measurements check the burner inserter's left-lane pickup setting.
+Machine activity can change the other ships' totals between runs.
+
+## Transfer support
+
+Run `npm run dashboard` and open [the local editor](http://127.0.0.1:3199/).
+The Wanted checkbox records a support decision. Use the menu for derived or
+excluded properties. Save writes only edited rows to
+[`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
+The recovery used the original ledger at `74b004c3` and kept later decisions
+through `2107d46e`. Filter by **Changed decisions or API** to review differences.
+
+Run `npm run support` to regenerate `ci-artifacts/support.md`. Gallery also
+writes a report beside its verification record. Both views use the same
+API index, decisions, explicit Lua mappings and local readings. A passing
+contract applies to its named fixture and engine version. Missing, changed
+or incomplete evidence leaves verification unknown. Refresh after a run.
 
 **Manual runner only.** The raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.

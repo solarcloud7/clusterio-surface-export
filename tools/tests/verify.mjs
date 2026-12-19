@@ -3,7 +3,7 @@
 // produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
 // does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -91,7 +91,21 @@ async function main() {
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);
-	await recordChecks(dir, plan, tasks, source);
+	let completed = false;
+	try {
+		await recordChecks(dir, plan, tasks, source);
+		completed = true;
+	} finally {
+		if (plan.includes("gallery")) {
+			try {
+				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
+				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
+			} catch (error) {
+				if (completed) throw error;
+				console.error("Could not write support report:", error.message);
+			}
+		}
+	}
 	console.log("Completed:", plan.join(", "));
 }
 
