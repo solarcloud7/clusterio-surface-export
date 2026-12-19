@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// requires: a subcommand (check, inspect, probe, blackbox, log, api, mutation, coverage or client) and its arguments; inspect, probe, log without --from-file, check --live and coverage --live need the running development cluster; mutation --lua needs Docker and committed sources; mutation --file needs Docker and the repository's main working tree with nothing uncommitted; client needs Docker and the testkit client image's requirements
-// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
+// requires: a subcommand (check, inspect, probe, blackbox, log, api, mutation, coverage or client) and its arguments; probe, inspect and log without --from-file, check --live and coverage --live need the running development cluster; mutation --lua needs Docker and committed sources; mutation --file needs Docker and the repository's main working tree with nothing uncommitted; client needs Docker and the testkit client image's requirements
+// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; live inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
 // does not: prove that a field present in an export payload survives restoration, show skipped anchor checks as passed (check without --live still exits 0 with them skipped), or choose between several matching debug dumps without --newest
 import { readFileSync } from "node:fs";
 import { testkit } from "./index.mjs";
@@ -39,41 +39,37 @@ async function cmdCheck() {
 }
 
 async function cmdInspect() {
+	const fromFile = valueOf("--from-file");
 	const platform = rest[0];
-	if (!platform || platform.startsWith("--")) fail("usage: inspect <platform> [--field name@x,y:dotted.path]");
-	const inspector = await testkit.exportInspect({ platform });
-	console.log(JSON.stringify(inspector.summary(), null, 2));
-
-	const field = valueOf("--field");
-	if (field) {
-		const m = field.match(/^([^@]+)@(-?[\d.]+),(-?[\d.]+):(.+)$/);
-		if (!m) fail('--field must look like  storage-tank@10.5,14.5:specific_data.fluidboxes');
-		const [, entity, x, y, path] = m;
-		const result = inspector.field({ entity, x: Number(x), y: Number(y) }, path);
-		console.log("\n" + JSON.stringify(result, null, 2));
-		if (result.inPayload === false) {
-			if (result.pathHints && result.pathHints.length > 0) {
-				console.log(`\nNot at "${result.fieldPath}" — but this field EXISTS at: ${result.pathHints.join(", ")}`);
-				console.log("Your query path is wrong; the payload is fine. Re-run against the path above.");
-				process.exit(2);
-			}
-			console.log(`\nABSENT from the payload => this CANNOT survive a transfer.`);
-			console.log(`  (path stopped at "${result.stoppedAt}"; keys available there: ` +
-				`${result.availableKeys.length ? result.availableKeys.join(", ") : "(none)"})`);
-			process.exit(1);
-		}
-		if (result.inPayload === true) {
-			console.log("\nPresent in the payload. NOT proven to survive — restoration is untested here " +
-				"(item-request proxies rode the payload and were still dropped at create until 2026-07-19).");
-		}
-	} else {
-		const counts = inspector.countsByType();
-		console.log("\nrecord types:");
-		for (const [type, n] of Object.entries(counts).sort((a, b) => b[1] - a[1])) {
-			console.log(`  ${String(n).padStart(5)}  ${type}`);
-		}
+	if (flag("--from-file") ? !fromFile || fromFile.startsWith("--") || platform !== "--from-file"
+		: !platform || platform.startsWith("--")) {
+		fail("usage: inspect <platform> | --from-file <export.json> [--field name@x,y:dotted.path]");
 	}
-	process.exit(0);
+	const query = valueOf("--field")?.match(/^([^@]+)@(-?[\d.]+),(-?[\d.]+):([^\s.]+(?:\.[^\s.]+)*)$/);
+	if (flag("--field") && (!query || !Number.isFinite(Number(query[2])) || !Number.isFinite(Number(query[3])))) {
+		fail("--field must look like storage-tank@10.5,14.5:specific_data.fluidboxes");
+	}
+	const inspector = fromFile ? testkit.inspectPayloadFile(fromFile) : await testkit.exportInspect({ platform });
+	console.log(JSON.stringify(inspector.summary(), null, 2));
+	if (!query) {
+		console.log("\nRecord types");
+		for (const [type, n] of Object.entries(inspector.countsByType()).sort((a, b) => b[1] - a[1])) {
+			console.log("  " + String(n).padStart(5) + "  " + type);
+		}
+		return;
+	}
+	const [, entity, x, y, path] = query;
+	const result = inspector.field({ entity, x: Number(x), y: Number(y) }, path);
+	console.log("\n" + JSON.stringify(result, null, 2));
+	console.log("Restoration is untested. Compare the live worlds to verify preservation.");
+	if (!result.anchorResolved) fail("Unknown field value because the entity could not be identified.");
+	if (!result.inPayload) {
+		console.log("The requested path is absent on this entity.");
+		if (result.pathHints.length) {
+			console.log("Other paths with the same field name include " + result.pathHints.join(", ") + ".");
+		}
+		process.exitCode = result.pathHints.length ? 2 : 1;
+	}
 }
 
 async function cmdProbe() {

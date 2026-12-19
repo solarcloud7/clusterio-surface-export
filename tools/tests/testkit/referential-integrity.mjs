@@ -116,12 +116,6 @@ export function referentialIntegrityAnchors(inspector, { root = rootPath(), plat
 					detail: `anchor ${anchor.entity} @ (${anchor.x},${anchor.y}) did not resolve (${hit.reason}` +
 						`${hit.delta != null ? `, nearest delta ${hit.delta}` : ""})`,
 				});
-			} else if (hit.ambiguous) {
-				findings.push({
-					check: "anchor", subject: fixture.id,
-					detail: `anchor ${anchor.entity} @ (${anchor.x},${anchor.y}) is AMBIGUOUS — two same-name ` +
-						`entities equidistant; the anchor does not identify one entity`,
-				});
 			}
 		}
 	}

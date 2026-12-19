@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { inspectPayloadObject } from "../../tools/tests/testkit/export-inspect.mjs";
+import { inspectPayloadObject, resolvePlatformIndex } from "../../tools/tests/testkit/export-inspect.mjs";
 
 const PAYLOAD = {
 	platform_name: "fixture", schema_version: "2.0.0", factorio_version: "2.1.11",
@@ -42,10 +47,62 @@ test("an anchor naming an entity that is not in the payload does NOT resolve", (
 	assert.equal(hit.record, null);
 });
 
-test("two equidistant same-name entities are reported AMBIGUOUS, not silently picked", () => {
-	const hit = inspector.resolveAnchor({ entity: "twin", x: 0, y: 0 });
-	assert.equal(hit.ok, true);
-	assert.equal(hit.ambiguous, true, "an anchor equidistant from two same-name entities identifies neither");
+test("equidistant entities with contradictory values stay unresolved in either payload order", () => {
+	const entities = [1, -1].map(y => ({ name: "twin", position: { x: 0, y }, enabled: y > 0 }));
+	const query = { entity: "twin", x: 0, y: 0 };
+	for (const order of [entities, entities.toReversed()]) {
+		const reader = inspectPayloadObject({ entities: order });
+		const hit = reader.resolveAnchor(query);
+		assert.equal(hit.ok, false);
+		assert.equal(hit.ambiguous, true);
+		assert.equal(hit.record, null);
+		const result = reader.field(query, "enabled");
+		assert.equal(result.inPayload, null);
+		assert.equal(result.anchorResolved, false);
+		assert.equal(Object.hasOwn(result, "value"), false);
+		assert.equal(reader.field({ ...query, y: -1 }, "enabled").value, false);
+	}
+});
+
+test("an unreadable entity or position cannot establish an absent field or an empty export", () => {
+	assert.throws(() => inspectPayloadObject({}), /entity list/);
+	assert.throws(() => inspectPayloadObject({ entities: [null] }), /entity list/);
+	const summary = inspectPayloadObject({ entities: [], tiles: [] }).summary();
+	assert.equal(summary.tiles, 0);
+	assert.equal(summary.fluidSegments, null);
+	const entities = [{ name: "twin" }, { name: "twin", position: { x: 0, y: 0 }, enabled: true }];
+	const reader = inspectPayloadObject({ entities });
+	assert.equal(reader.field({ entity: "twin", x: 0, y: 0 }, "enabled").inPayload, null);
+	assert.equal(inspector.field({ entity: "heat-pipe", x: NaN, y: 0 }, "missing").inPayload, null);
+	assert.equal(inspector.field({ entity: "heat-pipe", x: 43, y: -13 }, "constructor").inPayload, false);
+});
+
+test("a failed platform read is distinguishable from no match and a name collision", () => {
+	const find = reply => resolvePlatformIndex(1, "Lab", "player", () => reply);
+	assert.throws(() => find({ success: false, error: "boom", indices: [] }), /Cannot read.*boom/);
+	assert.throws(() => find({ success: true }), /Cannot read/);
+	assert.throws(() => find({ success: true, indices: {} }), /no platform named/);
+	assert.throws(() => find({ success: true, indices: [1, 3] }), /ambiguous/);
+	assert.equal(find({ success: true, indices: [4] }), 4);
+});
+
+test("inspect distinguishes unknown anchors, absent paths, name hints and observed zero without promising restoration", t => {
+	const dir = mkdtempSync(join(tmpdir(), "inspect-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "sample.json");
+	writeFileSync(file, JSON.stringify(PAYLOAD));
+	const cli = fileURLToPath(new URL("../../tools/tests/testkit/cli.mjs", import.meta.url));
+	for (const [field, status, expected] of [
+		["twin@0,0:enabled", 2, /ambiguous-anchor/],
+		["beacon@40.5,26.5:specific_data.inventories", 1, /path is absent/],
+		["heat-pipe@43,-13:missing.temperature", 2, /same field name.*specific_data.temperature/],
+		["beacon@40.5,26.5:specific_data.energy", 0, /"value": 0/],
+	]) {
+		const { stdout, stderr, status: code } = spawnSync(process.execPath, [cli, "inspect", "--from-file", file, "--field", field], { encoding: "utf8" });
+		assert.equal(code, status, stderr);
+		assert.match(stdout, expected);
+		assert.match(stdout, /Restoration is untested/);
+	}
 });
 
 test("a present field never reports as survivable", () => {
