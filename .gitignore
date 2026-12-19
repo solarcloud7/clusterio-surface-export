@@ -86,5 +86,9 @@ controller-logs.txt
 # CI failure-repro captures and instrument run reports — run products, never committed
 /ci-artifacts/
 
+# The chat_relay plugin is developed in its own repository (solarcloud7/chat_relay). The copy the
+# development cluster loads is never committed here.
+/docker/seed-data/external_plugins/chat_relay/
+
 # Remote cluster controller URLs and control tokens for tools/clusterio/ctl.mjs (never commit).
 tools/clusterio/remote-clusters.local.json
