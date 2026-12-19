@@ -5,12 +5,10 @@ import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { verifyRosters } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
-import { createBatchLifecycle } from "../../lab-gallery/batch-lifecycle.mjs";
-import { loadGalleryManifest, validateGalleryManifest } from "../../lab-gallery/manifest.mjs";
+import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
+import { loadGalleryManifest, validateGalleryManifest, verifySaveFiles } from "../../lab-gallery/manifest.mjs";
 
 const repoRootUrl = new URL("../../../", import.meta.url);
 const repoRoot = fileURLToPath(repoRootUrl);
@@ -27,10 +25,6 @@ function step(name, ok, detail) {
 	results.steps.push({ name, ok, detail });
 	console.log(`  ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 	if (!ok) failed++;
-}
-
-function sha256(path) {
-	return createHash("sha256").update(readFileSync(path)).digest("hex").toUpperCase();
 }
 
 function runBoard(host) {
@@ -187,29 +181,28 @@ async function main() {
 	const platformName = "lab-omnibus-state-v1";
 	const ships = ["test-v3", "The COMMON man 2.5"];
 
-	for (const roleKey of ["source", "destination"]) {
-		const pin = manifest.saves[roleKey];
-		const actual = sha256(`${repoRoot}${pin.artifact}`);
-		if (actual !== pin.sha256) {
-			throw new Error(`${roleKey} artifact SHA mismatch: ${actual} != pinned ${pin.sha256}`);
-		}
-	}
-	console.log("preflight: both artifact SHAs match the manifest pins");
+	const files = verifySaveFiles(manifest, repoRoot);
+	console.log("preflight: both archives and their host copies match the manifest");
 
 	const ids = L.instanceIds();
 	try {
-		const counters = await L.loadGoldenPair(manifest, "load");
-
-		const collision = L.checkTransferIdCollisions({
-			candidates: [
-				...L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName, epoch: L.recoveryEpoch(1) }),
-				...L.predictCanonicalIds({ instanceId: ids[2], counter: counters[2], platformName, epoch: L.recoveryEpoch(2) }),
-				...ships.flatMap(ship => L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName: ship, epoch: L.recoveryEpoch(1) })),
-			],
-			summaries: L.fetchTransferSummaries({ limit: 200 }),
-		});
-		console.log(collision.message);
-		if (collision.fatal) throw new Error(collision.message);
+		if (project || (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted")) {
+			inspectInitialPair(L, files);
+			step("first boot", true, `${files[1]} and ${files[2]} with empty transfer history`);
+		} else {
+			// Only the manual runner displaces existing worlds and needs fresh IDs in a reused registry.
+			const counters = await L.loadGoldenPair(manifest, "load");
+			const collision = L.checkTransferIdCollisions({
+				candidates: [
+					...L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName, epoch: L.recoveryEpoch(1) }),
+					...L.predictCanonicalIds({ instanceId: ids[2], counter: counters[2], platformName, epoch: L.recoveryEpoch(2) }),
+					...ships.flatMap(ship => L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName: ship, epoch: L.recoveryEpoch(1) })),
+				],
+				summaries: L.fetchTransferSummaries({ limit: 200 }),
+			});
+			console.log(collision.message);
+			if (collision.fatal) throw new Error(collision.message);
+		}
 
 		step("starting roster", true, verifyRosters(L, manifest));
 
@@ -227,7 +220,7 @@ async function main() {
 
 	for (const err of boundaryErrors) { console.error(err); failed++; }
 	console.log(`\n=== gallery-suite: ${failed === 0 ? "ALL PASS" : failed + " FAILED"} ` +
-		`(${results.steps.length} steps${results.restored ? ", live pair restored" : ""}) ===`);
+		`(${results.steps.length} steps${results.restored?.verified ? ", live pair restored" : ""}) ===`);
 	process.exitCode = failed === 0 ? 0 : 1;
 }
 

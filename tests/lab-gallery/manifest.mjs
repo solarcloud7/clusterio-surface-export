@@ -1,9 +1,31 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { seededInstances } from "../../tools/shared/seeded-instances.mjs";
 import { FAIL_SAFE_HOOKS, NON_DESTRUCTIVE_HOOKS } from "../../docker/seed-data/external_plugins/surface_export/scripts/fail-safe-hooks.mjs";
 
 
 export function loadGalleryManifest(repoRoot) {
 	return JSON.parse(readFileSync(new URL("tests/lab-gallery/manifest.json", repoRoot), "utf8"));
+}
+
+// The archived pair and the files Docker loads on first boot must be identical.
+export function verifySaveFiles(manifest, root) {
+	const seeds = seededInstances(root);
+	const names = {};
+	if (seeds.length !== 2) throw new Error("Gallery requires two seeded instances");
+	for (const [number, role] of [[1, "source"], [2, "destination"]]) {
+		const seed = seeds.find(s => s.hostNumber === number);
+		if (seed?.seededSaves.length !== 1) throw new Error(`Expected one ${role} seed on host ${number}`);
+		names[number] = seed.seededSaves[0];
+		const { artifact, sha256 } = manifest.saves[role];
+		const hostFile = join("docker/seed-data/hosts", seed.host, seed.instance, names[number]);
+		for (const file of [artifact, hostFile]) {
+			const digest = createHash("sha256").update(readFileSync(join(root, file))).digest("hex");
+			if (digest.toUpperCase() !== sha256) throw new Error(`Wrong ${role} fixture: ${file}`);
+		}
+	}
+	return names;
 }
 
 function sameJson(left, right) {
