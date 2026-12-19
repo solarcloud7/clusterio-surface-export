@@ -110,7 +110,8 @@ scenarios, run `npm run gallery -- --negative` and select **Refresh**.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived or
-excluded properties. Save writes only edited rows to
+excluded properties. Pending edits stay visible under every filter. Save writes
+all highlighted rows to
 [`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
 The recovery used the original ledger at `74b004c3` and kept later decisions
 through `2107d46e`. Filter by **Changed decisions or API** to review differences.

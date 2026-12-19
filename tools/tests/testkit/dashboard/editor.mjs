@@ -6,6 +6,7 @@ export function mountEditor(model) {
 	const labels = { open: "Undecided", track: "Wanted", derived: "Derived", ignore: "Excluded" };
 	const save = byId("save");
 	const message = byId("message");
+	let saving = false;
 	let draft = {};
 	try { draft = JSON.parse(localStorage.getItem(storage) || "{}"); }
 	catch (error) {
@@ -21,7 +22,7 @@ export function mountEditor(model) {
 		return el;
 	}
 
-	function refresh(active) {
+	function refresh() {
 		const query = byId("query").value.toLowerCase().trim();
 		const filter = byId("status").value;
 		let visible = 0, wanted = 0;
@@ -30,7 +31,8 @@ export function mountEditor(model) {
 				(select.value === "track" && row.verification === filter) ||
 				(filter === "review" && (row.original || row.api === "review")) ||
 				(filter === "mapped" && row.implementation !== "unknown");
-			el.hidden = el !== active && (!matches ||
+			// The save covers the whole draft. Keep every pending change visible even under a filter.
+			el.hidden = !edits.has(key) && (!matches ||
 				![key, row.doc, row.contract, row.reason, ...row.warnings].join(" ").toLowerCase().includes(query));
 			if (!el.hidden) visible++;
 			if (select.value === "track") wanted++;
@@ -41,8 +43,11 @@ export function mountEditor(model) {
 		byId("count").textContent = visible + " of " + rows.length + " shown · " + wanted + " wanted";
 		byId("no-results").hidden = visible > 0;
 		byId("decisions-link").textContent = edits.size ? "Property decisions · " + edits.size + " unsaved" : "Property decisions";
-		save.disabled = !edits.size;
-		save.textContent = edits.size ? "Save " + edits.size + " changes" : "Saved";
+		byId("draft-note").hidden = !edits.size;
+		byId("draft-warning").hidden = !edits.size;
+		byId("refresh").disabled = saving || !!edits.size;
+		save.disabled = saving || !edits.size;
+		save.textContent = saving ? "Saving…" : !edits.size ? "Saved" : edits.size === 1 ? "Save 1 change" : "Save " + edits.size + " changes";
 	}
 
 	function editor(parent, row) {
@@ -103,8 +108,7 @@ export function mountEditor(model) {
 				console.warn("Could not store draft", error);
 				message.textContent = "Local draft storage unavailable.";
 			}
-			// A filtered row must stay editable while its new decision needs a reason.
-			refresh(el);
+			refresh();
 		}
 		select.onchange = () => {
 			if (select.value === initial) reason.value = row.reason || "";
@@ -128,16 +132,19 @@ export function mountEditor(model) {
 			for (const row of part.rows) editor(section, row);
 		}
 	}
-	byId("query").oninput = () => refresh();
+	byId("query").oninput = refresh;
 	byId("status").onchange = () => {
 		const filter = byId("status").value;
 		history.replaceState(null, "", "#decisions" + (filter ? "/" + filter : ""));
 		refresh();
 	};
 	if (edits.size) message.textContent = "Recovered unsaved edits. Review them before saving.";
+	refresh();
 	save.onclick = async () => {
+		if (saving || !edits.size) return;
+		saving = true;
 		byId("list").inert = true;
-		save.disabled = true;
+		refresh();
 		try {
 			const response = await fetch("/save", {
 				method: "POST", headers: { "content-type": "application/json" },
@@ -155,6 +162,7 @@ export function mountEditor(model) {
 				encodeURIComponent(JSON.stringify(Array.from(edits.values()), null, 2));
 			download.download = "unsaved-property-decisions.json";
 			byId("list").inert = false;
+			saving = false;
 			refresh();
 		}
 	};

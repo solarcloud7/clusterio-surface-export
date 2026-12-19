@@ -36,6 +36,7 @@
 					Refresh
 				</button>
 			</div>
+			<p class="note" id="draft-note" hidden>Coverage reflects saved decisions. <a href="#decisions">Save or undo pending changes</a> before refreshing.</p>
 			<div class="scenarios" role="group" aria-label="Transfer scenario">
 				<button type="button" data-scene="round">Round trip</button>
 				<button type="button" data-scene="fault">Broken restore</button>
@@ -99,6 +100,7 @@
 				</select>
 				<span id="count"></span>
 				<button id="save" type="button" disabled>Saved</button>
+				<div class="note" id="draft-warning" hidden>Save includes all highlighted edits. They stay visible under every filter.</div>
 				<div id="message" role="status"></div>
 			</div>
 			<div id="list"></div>

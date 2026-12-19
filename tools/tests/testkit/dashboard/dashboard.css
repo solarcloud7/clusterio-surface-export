@@ -80,6 +80,7 @@ summary::marker { font-size: .85em }
 .inventory th, .inventory td { padding-block: 8px }
 .rare { color: var(--link) }
 #equipment, #receipts { color: var(--muted); font-size: .94rem; margin-block: 12px; line-height: 1.8 }
+#chest p, #draft-note { font-size: .94rem; margin-top: 10px }
 #receipts { padding-inline-start: 22px }
 .progress { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--line) }
 .line { flex-wrap: wrap; gap: 4px 12px }
@@ -97,6 +98,7 @@ summary::marker { font-size: .85em }
 .toolbar input { flex: 1; min-width: 180px }
 #count { color: var(--muted); font-size: .875rem }
 #message:not(:empty) { width: 100% }
+#draft-warning { width: 100%; font-size: .875rem }
 #message:empty { display: none }
 #no-results { margin-top: 20px; color: var(--muted) }
 #list h2 { margin-top: 24px }

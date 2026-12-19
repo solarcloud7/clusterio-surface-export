@@ -159,7 +159,7 @@ function coverage() {
 	}
 }
 
-let editor;
+const filterEditor = mountEditor(model);
 function navigate() {
 	const [page, filter] = location.hash.slice(1).split("/");
 	const editing = page === "decisions";
@@ -168,10 +168,8 @@ function navigate() {
 	for (const link of document.querySelectorAll("nav a")) link.removeAttribute("aria-current");
 	byId(editing ? "decisions-link" : "evidence-link").setAttribute("aria-current", "page");
 	document.title = (editing ? "Property decisions" : "Transfer evidence") + " · Surface Export";
-	if (editing) {
-		editor ??= mountEditor(model);
-		editor(filter);
-	} else showScene("round");
+	if (editing) filterEditor(filter);
+	else showScene("round");
 	window.scrollTo(0, 0);
 }
 
