@@ -1,0 +1,49 @@
+name: Scope review
+on: pull_request
+jobs:
+  scope-review:
+    name: Owner decisions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Compare the tested merge with the PR base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Changes to the comparator itself also need independent owner review.
+          if ! git diff --quiet "$BASE" HEAD -- .github/workflows/scope.yml tools/tests/scope-review.mjs tools/tests/testkit/decisions.mjs; then
+            echo 'REVIEW_NEEDED=yes' >> "$GITHUB_ENV"
+            echo 'The scope check itself changed.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          status=0
+          node tools/tests/scope-review.mjs "$BASE" || status=$?
+          case "$status" in
+            0) ;;
+            2) echo 'REVIEW_NEEDED=yes' >> "$GITHUB_ENV" ;;
+            *) exit "$status" ;;
+          esac
+      - name: Check for an owner decision on this revision
+        if: env.REVIEW_NEEDED == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          decision="/approve-scope $HEAD_SHA $BASE_SHA"
+          echo "Owner review required. To accept this change, comment \`$decision\` on the PR and rerun this job." >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" |
+            jq -s -e --arg owner "$OWNER" --arg decision "$decision" \
+              'any(.[][]; .user.type == "User" and .user.login == $owner and .body == $decision)'

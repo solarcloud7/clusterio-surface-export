@@ -140,4 +140,23 @@ do
     assert(next(storage.platform_exports or {}) == nil)
     assert(#completions == 1 and completions[1].census_failure and completions[1].failure_black_box == "diagnostic.json")
     print("PASS a census mismatch preserves the source and emits only failure evidence with debug disabled")
+
+    local detail = "LuaEntity.pickup_from_left_lane unreadable"
+    modules["export_scanners/source-cargo-integrity"].verdict = function()
+        return {ok = false, flagError = detail, mismatches = {}}
+    end
+    job.census.flag_error = detail
+    job.belt_entities = {{valid = true}}
+    storage.async_jobs.mismatch = job
+    pipeline.complete(job)
+    assert(#unlocks == 2 and #completions == 2 and diagnostic.flagError == detail)
+    assert(storage.async_job_results.mismatch.error == detail)
+    print("PASS a known property failure aborts before any belt capture")
+
+    job.purpose, job.destination_instance_id, job.belt_entities = "resolution", nil, {}
+    storage.async_jobs.mismatch, storage.async_job_results.mismatch = job, nil
+    pipeline.complete(job)
+    assert(not storage.async_jobs.mismatch and storage.async_job_results.mismatch.failed)
+    assert(#unlocks == 2 and #completions == 2 and not job.completion_stage)
+    print("PASS a deletion snapshot with unknown state cannot publish or unlock resolution protection")
 end

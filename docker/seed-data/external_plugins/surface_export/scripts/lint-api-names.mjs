@@ -13,6 +13,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { entityFlags, flagDrift } from "./entity-flags.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INDEX_PATH = path.join(ROOT, "scripts", "factorio-api-index.json");
@@ -204,6 +205,8 @@ function main() {
 	}
 
 	const reads = [];
+	const drift = flagDrift(entityFlags(), index, floor);
+	if (drift.length) throw new Error(drift.join("\n"));
 	for (const file of luaFiles(path.join(ROOT, "module"))) {
 		const relative = path.relative(ROOT, file).replace(/\\/g, "/");
 		const source = readFileSync(file, "utf8");

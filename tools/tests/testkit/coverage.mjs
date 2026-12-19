@@ -1,40 +1,24 @@
-// coverage — per-class checklist of read+write attributes unknown to the serializer, offline,
-// with a committed triage ledger carrying the owner's decisions
-//
-// requires: the vendored scripts/factorio-api-index.json at the current pin (subclasses + doc),
-//           tools/tests/testkit/coverage-triage.json; a running cluster ONLY when --live is used
-// produces: a markdown checklist — OPEN rows grouped by class and upstream subclass, each with the
-//           upstream first-sentence doc, a doc link, and computed derivation warnings (same-name
-//           twin on LuaForce / on the paired prototype class); decided rows rendered [x] under
-//           their disposition (track / derived / ignore). --live enriches LuaEntity rows with
-//           sample values read off named platforms
-// does not: prove a property is LOST — an OPEN row is a question, not a defect: create_entity
-//           sets some attributes implicitly and an equivalent may ride another payload field.
-//           Twin warnings are name-coincidence signals, not measurements. Reads no methods,
-//           touches no cluster on the offline path, and refuses to emit anything when the
-//           reference filter fails its controls or the ledger carries a stale entry.
-
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+// The API pin defines discoverable properties. Only an explicit decision changes the ledger.
+// A live sample describes one world and cannot establish a round trip.
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
+import { localEvidence } from "./property-evidence.mjs";
+import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
+
+import { DISPOSITIONS, validateTriageEntries } from "./decisions.mjs";
+export { DISPOSITIONS, validateTriageEntries };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const MODULE_ROOT = path.join(here, "..", "..", "..",
-	"docker", "seed-data", "external_plugins", "surface_export", "module");
 const TRIAGE_PATH = path.join(here, "coverage-triage.json");
 
 export const DEFAULT_CLASSES = ["LuaEntity", "LuaItemStack", "LuaInventory", "LuaTrain", "LuaSpacePlatform"];
-export const DISPOSITIONS = ["track", "derived", "ignore"];
+
 
 const PROTOTYPE_PAIR = { LuaEntity: "LuaEntityPrototype", LuaItemStack: "LuaItemPrototype" };
 const ENTITIES_PER_CALL = 4;
 const VALUE_CHARS = 120;
-const POSITIVE_CONTROLS = ["direction", "energy"];
-const NEGATIVE_CONTROL = "zzz_coverage_negative_control_zzz";
-const MIN_CORPUS_FILES = 50;
-const MIN_CORPUS_IDENTIFIERS = 1000;
-
 function member(index, className, attribute) {
 	return ((index.classes || {})[className] || {})[attribute];
 }
@@ -61,32 +45,6 @@ export function writableAttributes(className) {
 	};
 }
 
-export function moduleIdentifiers() {
-	let files = 0;
-	const identifiers = new Set();
-	for (const entry of readdirSync(MODULE_ROOT, { recursive: true })) {
-		const rel = String(entry);
-		if (!rel.endsWith(".lua")) continue;
-		files += 1;
-		const source = readFileSync(path.join(MODULE_ROOT, rel), "utf8");
-		for (const token of source.match(/[A-Za-z_][A-Za-z0-9_]*/g) || []) identifiers.add(token);
-	}
-	const failures = [];
-	if (files < MIN_CORPUS_FILES) failures.push(`corpus holds ${files} .lua files (minimum ${MIN_CORPUS_FILES})`);
-	if (identifiers.size < MIN_CORPUS_IDENTIFIERS) {
-		failures.push(`corpus holds ${identifiers.size} identifiers (minimum ${MIN_CORPUS_IDENTIFIERS})`);
-	}
-	for (const name of POSITIVE_CONTROLS) {
-		if (!identifiers.has(name)) failures.push(`positive control "${name}" reads as UNKNOWN`);
-	}
-	if (identifiers.has(NEGATIVE_CONTROL)) failures.push(`negative control "${NEGATIVE_CONTROL}" reads as KNOWN`);
-	if (failures.length) {
-		throw new Error("reference filter failed its controls — a broken filter floods the checklist "
-			+ "exactly like a real gap would, so no checklist is emitted:\n  " + failures.join("\n  "));
-	}
-	return { files, identifiers };
-}
-
 export function readTriageFile() {
 	const parsed = JSON.parse(readFileSync(TRIAGE_PATH, "utf8"));
 	if (!Array.isArray(parsed.entries)) {
@@ -96,44 +54,39 @@ export function readTriageFile() {
 }
 
 export function writeTriageFile(entries) {
-	writeFileSync(TRIAGE_PATH, JSON.stringify({ entries }, null, "\t") + "\n");
+	const problems = validateTriageEntries(entries);
+	if (problems.length) throw new Error(problems.join("\n"));
+	const temp = TRIAGE_PATH + "." + process.pid + ".tmp";
+	writeFileSync(temp, JSON.stringify({ entries }, null, "\t") + "\n");
+	renameSync(temp, TRIAGE_PATH);
 }
 
-export function validateTriageEntries(entries, identifiers) {
-	const index = loadIndex();
-	const problems = [];
-	const seen = new Set();
-	for (const entry of entries) {
-		if (typeof entry.class !== "string" || typeof entry.attribute !== "string"
-			|| typeof entry.reason !== "string" || !entry.reason.trim()
-			|| !DISPOSITIONS.includes(entry.disposition)) {
-			problems.push(`${JSON.stringify(entry)} — every entry needs class, attribute, a disposition in `
-				+ `[${DISPOSITIONS.join(", ")}], and a non-empty reason`);
-			continue;
-		}
-		const key = `${entry.class}.${entry.attribute}`;
-		if (seen.has(key)) { problems.push(`"${key}" appears twice — one decision per attribute`); continue; }
-		seen.add(key);
-		if (!isRw(member(index, entry.class, entry.attribute))) {
-			problems.push(`"${key}" is not a read+write attribute at this pin — the row it would `
-				+ "suppress cannot appear; delete the entry");
-		} else if (identifiers.has(entry.attribute)) {
-			problems.push(entry.disposition === "track"
-				? `"${key}" is now referenced in module/ — the track entry is completed; delete the entry`
-				: `"${key}" is now referenced in module/ — the ${entry.disposition} rule is dead; delete the entry`);
-		}
-	}
-	return problems;
-}
-
-export function loadTriage(identifiers) {
+export function loadTriage() {
 	const entries = readTriageFile();
-	const stale = validateTriageEntries(entries, identifiers);
-	if (stale.length) {
-		throw new Error("stale triage entries — a dead rule can silently suppress a future real row, "
-			+ "so the run refuses:\n  " + stale.join("\n  "));
-	}
+	const problems = validateTriageEntries(entries);
+	if (problems.length) throw new Error(problems.join("\n"));
 	return entries;
+}
+
+// Omission is never an instruction to delete. A partial UI save touches only explicit changes.
+export function applyDecisions(entries, changes, classes) {
+	if (!Array.isArray(changes) || !changes.length) throw new Error("No decisions submitted");
+	const next = new Map(entries.map(e => [e.class + "." + e.attribute, e]));
+	const changed = new Set();
+	for (const { class: cls, attribute, disposition, reason } of changes) {
+		const key = cls + "." + attribute;
+		const prior = next.get(key);
+		if (changed.has(key) || !classes.includes(cls) || (!prior && !isRw(member(loadIndex(), cls, attribute)))) {
+			throw new Error("Duplicate or unknown property " + key);
+		}
+		changed.add(key);
+		if (disposition === "open") next.delete(key);
+		else next.set(key, { ...prior, class: cls, attribute, disposition, reason: reason?.trim() });
+	}
+	const result = [...next.values()];
+	const problems = validateTriageEntries(result);
+	if (problems.length) throw new Error(problems.join("\n"));
+	return result;
 }
 
 export function markTriage({ class: className, attribute, disposition, reason }) {
@@ -147,18 +100,13 @@ export function markTriage({ class: className, attribute, disposition, reason })
 	if (!isRw(member(index, className, attribute))) {
 		throw new Error(`${className}.${attribute} is not a read+write attribute at this pin — nothing to mark`);
 	}
-	const { identifiers } = moduleIdentifiers();
-	if (identifiers.has(attribute)) {
-		throw new Error(`${className}.${attribute} is already referenced in module/ — it never appears on `
-			+ "the checklist, so a mark for it would be born stale");
-	}
 	const entries = readTriageFile();
 	if (entries.some(e => e.class === className && e.attribute === attribute)) {
 		throw new Error(`${className}.${attribute} already has a decision — unmark it first`);
 	}
 	entries.push({ class: className, attribute, disposition, reason: reason.trim() });
 	writeTriageFile(entries);
-	loadTriage(identifiers);
+	loadTriage();
 	return { message: `${className}.${attribute} → ${disposition.toUpperCase()}: ${reason.trim()}` };
 }
 
@@ -172,10 +120,11 @@ export function unmarkTriage({ class: className, attribute }) {
 	return { message: `${className}.${attribute} → OPEN (decision removed)` };
 }
 
-export function coverageOffline({ classes = DEFAULT_CLASSES } = {}) {
+export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage(), evidence, runDirectory } = {}) {
 	const index = loadIndex();
-	const { files, identifiers } = moduleIdentifiers();
-	const triage = loadTriage(identifiers);
+	const flags = entityFlags();
+	const proofs = Map.groupBy(evidence ?? localEvidence(index.application_version, runDirectory), r => r.property);
+	const floor = JSON.parse(readFileSync(new URL("../../../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json", import.meta.url)));
 	const decisionByKey = new Map(triage.map(e => [`${e.class}.${e.attribute}`, e]));
 	const forceNames = new Set(Object.entries((index.classes || {}).LuaForce || {})
 		.filter(([, d]) => d.kind === "attribute").map(([n]) => n));
@@ -183,25 +132,38 @@ export function coverageOffline({ classes = DEFAULT_CLASSES } = {}) {
 	let pin = null;
 	const byClass = [];
 	for (const className of classes) {
-		const found = writableAttributes(className);
+		const decisions = triage.filter(e => e.class === className);
+		const missing = !index.classes[className] && (decisions.length || DEFAULT_CLASSES.includes(className));
+		const found = missing
+			? { attributes: [], pin: index.application_version } : writableAttributes(className);
 		pin = found.pin;
 		const protoPair = PROTOTYPE_PAIR[className];
 		const protoNames = protoPair
 			? new Set(Object.entries((index.classes || {})[protoPair] || {})
 				.filter(([, d]) => d.kind === "attribute").map(([n]) => n))
 			: null;
-		const unknown = found.attributes.filter(a => !identifiers.has(a.name));
+		const retired = decisions.filter(e => !isRw(member(index, className, e.attribute)))
+			.map(e => ({ name: e.attribute, subclasses: ["Review API change"], retired: true }));
 		const bySubclass = new Map();
 		const universal = [];
-		for (const a of unknown) {
+		for (const a of [...found.attributes, ...retired]) {
 			const decision = decisionByKey.get(`${className}.${a.name}`);
+			const type = className === "LuaEntity" && flags.get(a.name);
+			const drift = type ? flagDrift(new Map([[a.name, type]]), index, floor) : [];
 			const row = {
 				class: className,
 				attribute: a.name,
 				doc: a.doc,
 				definingClass: a.definingClass,
-				docUrl: `https://lua-api.factorio.com/${pin}/classes/${a.definingClass}.html#${a.name}`,
+				docUrl: a.retired ? null : `https://lua-api.factorio.com/${pin}/classes/${a.definingClass}.html#${a.name}`,
+				api: a.retired || drift.length ? "review" : "writable",
+				original: decision?.original ?? null,
+				implementation: type ? "mapped" : "unknown",
+				scope: type ? `${type} · specific_data.${a.name}` : null,
+				verification: "unknown",
 				warnings: [
+					...drift,
+					...(a.retired ? ["No matching read/write attribute at this pin. Decision retained for review."] : []),
 					...(forceNames.has(a.name)
 						? ["same name on LuaForce — force/research-scoped; an entity-level write rides on or fights the force value"] : []),
 					...(protoNames && protoNames.has(a.name)
@@ -211,6 +173,16 @@ export function coverageOffline({ classes = DEFAULT_CLASSES } = {}) {
 				reason: decision ? decision.reason : null,
 				sample: null, types: null,
 			};
+			const cases = proofs.get(className + "." + a.name);
+			if (cases) {
+				const matches = row.api !== "review" && cases.every(c => c.type === type);
+				row.verification = cases.some(c => c.verification === "failed") ? "failed" :
+					matches && cases.every(c => c.verification === "passed") ? "passed" : "unknown";
+				row.evidence = cases.map(c => c.fixture + " — " + c.reason).join(". ") +
+					(matches ? "" : ". Review the API mapping");
+				row.contract = [...new Set(cases.map(c => c.rule))].join(" ");
+				row.fixture = cases.map(c => c.fixture).join(", ");
+			}
 			if (a.subclasses === null) { universal.push(row); continue; }
 			const key = a.subclasses.join(", ");
 			if (!bySubclass.has(key)) bySubclass.set(key, []);
@@ -218,6 +190,7 @@ export function coverageOffline({ classes = DEFAULT_CLASSES } = {}) {
 		}
 		byClass.push({
 			className,
+			apiWarning: missing ? className + " is absent from this API pin. Review the class." : null,
 			writable: found.attributes.length,
 			universal,
 			subclassSections: [...bySubclass.entries()].sort((a, b) => a[0].localeCompare(b[0]))
@@ -227,8 +200,6 @@ export function coverageOffline({ classes = DEFAULT_CLASSES } = {}) {
 
 	return {
 		mode: "offline", pin, classes,
-		filter: { files, identifiers: identifiers.size,
-			positiveControls: POSITIVE_CONTROLS, negativeControl: NEGATIVE_CONTROL },
 		byClass,
 		live: null,
 	};
@@ -266,7 +237,9 @@ for _, t in ipairs(targets) do
     local vals = {}
     for _, a in ipairs(attrs) do
       local ok, v = pcall(function() return e[a] end)
-      if ok and v ~= nil then
+      if not ok or v == nil then
+        vals[a] = { kind = "unknown", v = ok and "nil" or "read failed" }
+      else
         if type(v) == 'boolean' or type(v) == 'number' then
           vals[a] = { kind = type(v), v = v }
         elseif type(v) == 'string' then
@@ -304,7 +277,7 @@ export async function enrichLive(report, { platforms, host = 1, force = "player"
 	const entityClass = report.byClass.find(c => c.className === "LuaEntity");
 	if (!entityClass) throw new Error("--live enriches LuaEntity rows, but LuaEntity is not in the class scope");
 	const allRows = [...entityClass.universal, ...entityClass.subclassSections.flatMap(s => s.rows)];
-	const rowByAttr = new Map(allRows.map(r => [r.attribute, r]));
+	const rowByAttr = new Map(allRows.filter(r => r.api === "writable").map(r => [r.attribute, r]));
 	const attributeNames = [...rowByAttr.keys()].sort();
 
 	let entitiesSampled = 0;
@@ -338,6 +311,10 @@ export async function enrichLive(report, { platforms, host = 1, force = "player"
 				for (const [attribute, cell] of Object.entries(row.values || {})) {
 					const slot = rowByAttr.get(attribute);
 					if (!slot) continue;
+					if (cell.kind === "unknown") {
+						slot.unknownSamples = (slot.unknownSamples || 0) + 1;
+						continue;
+					}
 					if (slot.types === null) slot.types = [];
 					if (!slot.types.includes(row.type)) slot.types.push(row.type);
 					if (slot.sample === null) {
@@ -356,14 +333,21 @@ export function renderChecklist(report) {
 	const lines = [];
 	lines.push(`# Property coverage checklist — ${report.mode}, Factorio ${report.pin}`);
 	lines.push("");
-	lines.push("An OPEN row is a question — \"should we record this?\" — not a defect: `create_entity` sets");
-	lines.push("some attributes implicitly, and an equivalent may already ride another payload field. Decide a");
-	lines.push("row with `node tools/tests/testkit/cli.mjs coverage mark <Class.attribute> <track|derived|ignore> \"<reason>\"`;");
-	lines.push("decisions live in coverage-triage.json and are staleness-guarded. Twin warnings are");
-	lines.push("name-coincidence signals from the API index, not measurements.");
+	lines.push("OPEN means undecided. The checklist records decisions independently of implementation and verification.");
+	lines.push("Mapped means an explicit Lua mapping exists. Unknown means this report has no qualifying evidence.");
+	lines.push("", "## Measured contracts", "");
+	for (const row of allRows(report).filter(r => r.contract)) {
+		lines.push(`**${row.class}.${row.attribute}** · ${row.fixture}`, "", row.contract, "",
+			`**${row.verification}** — ${row.evidence}`, "");
+	}
+	lines.push("## Property decisions", "", "| Lua API | Decision | Implementation | Verification |",
+		"|---|---|---|---|");
+	for (const row of allRows(report)) {
+		const key = row.class + "." + row.attribute;
+		const decision = (row.disposition || "open") + (row.original ? " (was " + row.original.disposition + ")" : "");
+		lines.push(`| \`${key}\` | ${decision} | ${row.implementation} | ${row.verification} |`);
+	}
 	lines.push("");
-	lines.push(`Reference filter: ${report.filter.files} files, ${report.filter.identifiers} identifiers; `
-		+ `controls green (${report.filter.positiveControls.join("/")} known, negative token unknown).`);
 	if (report.live) {
 		lines.push(`Live samples: ${report.live.entitiesSampled} entities from ${report.live.platforms.join(", ")}`
 			+ (report.live.entitiesNotFoundLive > 0
@@ -375,7 +359,7 @@ export function renderChecklist(report) {
 		if (r.doc) text += ` — ${r.doc}`;
 		text += ` [docs](${r.docUrl})`;
 		if (r.sample) text += `\n  - live sample: ${r.sample.value} _(${r.sample.at}, ${r.sample.platform})_`;
-		else if (r.types && r.types.length === 0) text += "\n  - (nil on all live samples)";
+		if (r.unknownSamples) text += `\n  - Unknown on ${r.unknownSamples} samples`;
 		for (const w of r.warnings) text += `\n  - ⚠ ${w}`;
 		return text;
 	};
@@ -386,6 +370,7 @@ export function renderChecklist(report) {
 			.filter(s => s.rows.length > 0);
 		const open = openUniversal.length + openSections.reduce((n, s) => n + s.rows.length, 0);
 		lines.push(`## ${cls.className} — ${open} OPEN of ${cls.writable} read+write attributes`);
+		if (cls.apiWarning) lines.push(cls.apiWarning);
 		lines.push("");
 		if (openUniversal.length) {
 			lines.push(`### Universal (no subclass restriction) — ${openUniversal.length}`);
@@ -413,7 +398,10 @@ export function renderChecklist(report) {
 			lines.push(`### ${heading} (${rows.length})`);
 			lines.push("");
 			for (const d of rows.sort((a, b) => `${a.class}.${a.attribute}`.localeCompare(`${b.class}.${b.attribute}`))) {
-				lines.push(`- [x] \`${d.class}.${d.attribute}\` — ${d.reason} [docs](${d.docUrl})`);
+				lines.push(`- \`${d.class}.${d.attribute}\` — ${d.reason}` +
+					(d.docUrl ? ` [docs](${d.docUrl})` : "") +
+					(d.api === "review" ? " **Review API change** " + d.warnings.join(" ") : "") +
+					(d.original ? ` (Originally ${d.original.disposition} at ${d.original.revision})` : ""));
 			}
 			lines.push("");
 		}

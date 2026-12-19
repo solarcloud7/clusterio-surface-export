@@ -218,7 +218,7 @@ async function cmdCoverage() {
 		const { startTriageUi } = await import("./coverage-ui.mjs");
 		const { DEFAULT_CLASSES } = await import("./coverage.mjs");
 		const classes = valueOf("--class") ? valueOf("--class").split(",").map(s => s.trim()) : DEFAULT_CLASSES;
-		await startTriageUi({ classes, port: Number(valueOf("--port") ?? 3199) });
+		await startTriageUi({ classes, offline: flag("--offline"), port: Number(valueOf("--port") ?? 3199) });
 		return new Promise(() => {});
 	}
 	if (rest[0] === "mark" || rest[0] === "unmark") {
@@ -267,10 +267,11 @@ async function cmdCoverage() {
 			perType: Number(valueOf("--per-type") ?? 2),
 		});
 	}
-	const { writeFileSync } = await import("node:fs");
+	const { mkdirSync, writeFileSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
-	const { join } = await import("node:path");
+	const { dirname, join } = await import("node:path");
 	const mdPath = valueOf("--md") ?? join(tmpdir(), "testkit-coverage-checklist.md");
+	mkdirSync(dirname(mdPath), { recursive: true });
 	writeFileSync(mdPath, renderChecklist(report));
 	const jsonPath = valueOf("--json");
 	if (jsonPath) writeFileSync(jsonPath, JSON.stringify(report, null, 2));

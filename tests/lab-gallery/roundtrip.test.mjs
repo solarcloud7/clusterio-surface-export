@@ -1,0 +1,155 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
+import { recordChecks } from "../../tools/shared/verification-run.mjs";
+import { loadGalleryManifest } from "./manifest.mjs";
+import { faultEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
+import { galleryVerdict } from "./verdict.mjs";
+import { observeRoundTrip } from "./roundtrip.mjs";
+
+// Test the observer against deliberately damaged readings. Only Gallery can test Factorio.
+function measuredSource(file = null, negative = false) {
+	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
+	const { fingerprint: f, platformName } = manifest.fixtures.find(r => r.id === "omnibus-adversarial-inventory");
+	const magazine = (slot, rounds) => ({ slot, name: "firearm-magazine", count: 1, quality: "rare", rounds });
+	const reply = { success: true, owner: { index: 3, hidden: false, surfaceHidden: false }, engine: loadIndex().application_version, leftLane: false,
+		chest: [
+			{ slot: 1, name: "power-armor-mk2", quality: "normal", count: 1, grid: {
+				"0,0": { name: "battery-mk2-equipment", quality: f.battQuality, energy: f.battEnergy },
+				"3,0": { name: "energy-shield-mk2-equipment", quality: f.shieldQuality, shield: f.shieldValue, maxShield: f.shieldMax },
+			} },
+			magazine(47, 7), magazine(48, 3),
+		] };
+	const hosts = [];
+	const cluster = { lua(host) { hosts.push(host); return reply; } };
+	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, file, negative) };
+}
+
+test("equal totals cannot hide swapped magazine rounds or a reset inserter setting", () => {
+	const swap = measuredSource();
+	swap.reply.chest[1].rounds = 3;
+	swap.reply.chest[2].rounds = 7;
+	assert.throws(() => swap.check("transfer"), /transfer.chest/);
+	const reset = measuredSource();
+	reset.check("transfer");
+	reset.reply.leftLane = true;
+	assert.throws(() => reset.check("refusal"), /refusal.leftLane/);
+});
+
+test("a missing reading cannot stand in for false and a return cannot stand in for a refusal", () => {
+	const run = measuredSource();
+	run.check("transfer");
+	assert.throws(() => run.check("return"), /stage/);
+	run.check("refusal");
+	delete run.reply.leftLane;
+	assert.throws(() => run.check("return"), /unknown LuaEntity.pickup_from_left_lane/);
+	assert.throws(run.complete, /missing world/);
+	assert.deepEqual(run.hosts, [1, 2, 2, 1]);
+});
+
+function control(file) {
+	const world = measuredSource(file);
+	const gone = { success: true, original: false, platform: -1, live: -1, held: false };
+	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
+	world.reply.owner = { ...world.reply.owner, index: 4 };
+	world.check("transfer", { transfer: "a", index: 3, source: 1, destination: 2, from: gone, to: live });
+	world.check("refusal", { transfer: "b", index: 4, source: 2, destination: 1, from: { ...live, original: true, locked: false }, to: gone });
+	world.check("return", { transfer: "c", index: 4, source: 2, destination: 1, from: gone, to: live });
+	world.complete();
+	assert.deepEqual(world.hosts, [1, 2, 2, 1]);
+}
+
+function fault(file) {
+	const world = measuredSource(file, true);
+	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
+		from: { success: true, platform: 3, original: true, locked: false },
+		to: { success: true, platform: -1, live: -1, held: false } };
+	world.check("refusal", ownership, {
+		count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
+	});
+	world.complete();
+}
+
+test("Gallery requires the complete physical round trip even when the runner returns success", async t => {
+	const root = mkdtempSync(join(tmpdir(), "gallery-record-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const file = join(root, "sample.json");
+	control(file);
+	const source = { head: "revision", sourceSha256: "checkout" };
+	const run = async (alter, pattern, verdict) => {
+		const dir = mkdtempSync(join(root, "verify-"));
+		const data = JSON.parse(readFileSync(file));
+		const result = recordChecks(dir, ["gallery"], { gallery() {
+			if (!alter) return;
+			alter(data);
+			writeFileSync(join(dir, "properties.json"), JSON.stringify(data));
+		} }, source, () => source);
+		if (pattern) await assert.rejects(result, pattern);
+		else await result;
+		const record = JSON.parse(readFileSync(join(dir, "verification.json")));
+		assert.equal(record.status, pattern ? "failed" : "passed");
+		assert.equal(record.checks[0].evidence.verification, verdict);
+	};
+	await run(() => {}, null, "passed");
+	await run(null, /Missing/, "unknown");
+	await run(d => d.observations.pop(), /Incomplete/, "unknown");
+	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");
+	await run(d => { d.observations[1].value = true; }, /Changed/, "failed");
+	await run(d => { d.measurements[3].chest[1].rounds = 3; }, /Chest changed/, "failed");
+	for (const field of ["slot", "quality", "count"]) {
+		await run(d => { for (const row of d.measurements) delete row.chest[0][field]; }, /Incomplete chest/, "unknown");
+	}
+	await run(d => { d.measurements[2].owner.hidden = true; }, /visibility/, "failed");
+	await run(d => { d.measurements[2].ownership.from.original = false; }, /ownership/, "unknown");
+	await run(d => { delete d.measurements[2].ownership; }, /ownership/, "unknown");
+	await run(d => { d.measurements[2].ownership.from.locked = true; }, /ownership/, "unknown");
+	await run(d => { d.measurements[3].ownership.to.live = -1; }, /ownership/, "unknown");
+});
+
+test("a negative run requires an executed fault, the specific mismatch and intact source ownership", t => {
+	const dir = mkdtempSync(join(tmpdir(), "gallery-negative-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "properties.json");
+	fault(file);
+	const data = JSON.parse(readFileSync(file));
+	const pin = loadIndex().application_version;
+	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
+	assert.equal(galleryVerdict(data, pin).verification, "unknown");
+	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { d.fault.mismatch = "forced refusal"; }, d => { d.measurements[1].ownership.to.platform = 7; },
+		d => { d.measurements[1].ownership.to.live = 7; }, d => { d.observations[1].value = true; }]) {
+		const bad = structuredClone(data);
+		corrupt(bad);
+		assert.notEqual(galleryVerdict(bad, pin, true).verification, "passed");
+	}
+});
+
+test("the handoff rechecks both controls and never inherits an older fault pass after a failure", async t => {
+	const root = mkdtempSync(join(tmpdir(), "fault-proof-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const dir = mkdtempSync(join(root, "verify-"));
+	const source = { head: "revision", sourceSha256: "checkout" };
+	const check = () => faultEvidence(root, source, loadIndex().application_version);
+	const file = join(dir, "negative", "properties.json");
+	await recordChecks(dir, ["gallery", "negative"], {
+		gallery: () => control(join(dir, "properties.json")),
+		negative() { mkdirSync(join(dir, "negative")); fault(file); },
+	}, source, () => source);
+	assert.equal(check().verification, "passed");
+	const saved = readFileSync(file);
+	writeFileSync(file, "{}");
+	assert.equal(check().verification, "unknown");
+	rmSync(file);
+	assert.equal(check().verification, "unknown");
+	writeFileSync(file, saved);
+	const next = mkdtempSync(join(root, "verify-"));
+	await assert.rejects(recordChecks(next, ["gallery", "negative"], {
+		gallery: () => control(join(next, "properties.json")), negative() { throw new Error("bad restoration"); },
+	}, source, () => source), /bad restoration/);
+	const short = mkdtempSync(join(root, "verify-"));
+	await recordChecks(short, ["lint"], { lint() {} }, source, () => source);
+	assert.equal(check().verification, "unknown");
+});

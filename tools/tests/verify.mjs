@@ -3,20 +3,21 @@
 // produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
 // does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { recordChecks } from "../shared/verification-run.mjs";
+import { writeHandoff } from "./handoff.mjs";
+import { comparisonBase, scopeReview } from "./scope-review.mjs";
 
 export const plugin = "docker/seed-data/external_plugins/surface_export";
 
 export function changes(root, base) {
 	const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
-	const ref = base || (git("branch", "--list", "-r", "origin/main") ? "origin/main" : "main");
-	const commit = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
+	const commit = comparisonBase(root, base);
 	const names = [
 		git("diff", "--name-only", "--no-renames", "-z", commit + "...HEAD"),
 		git("diff", "--name-only", "--no-renames", "-z", "HEAD"),
@@ -35,8 +36,10 @@ export function selectChecks(files, all = false) {
 		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1|clusterio\/check-cluster-drift\.mjs)$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
-	const galleryTools = touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
-	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
+		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
+	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const restoration = touches(/\/(deserializer|entity-flags)\.lua$|^tests\/(lab-gallery\/(requirements|verdict|roundtrip|transfer-ownership|item-roundtrip)\.|integration\/gallery-suite\/)|^tools\/(tests\/(disposable-gallery|testkit\/property-evidence)|shared\/verification-run)\.mjs$/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
@@ -47,6 +50,7 @@ export function selectChecks(files, all = false) {
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
 		...(integration ? ["gallery"] : []),
+		...(all || (integration && restoration) ? ["negative"] : []),
 	];
 }
 
@@ -71,27 +75,75 @@ function checks(dir) {
 			build("test", dir, "cluster_pause");
 		},
 		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
+		negative: async () => (await import("./disposable-gallery.mjs")).gallery(dir, true),
 		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
 }
 
+export async function executePlan(dir, source, plan, tasks) {
+	let completed = false;
+	try {
+		const full = selectChecks([], true).every(name => plan.includes(name));
+		await recordChecks(dir, plan, tasks, source, undefined, full);
+		completed = true;
+	} finally {
+		if (plan.includes("gallery")) {
+			try {
+				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
+				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
+			} catch (error) {
+				try {
+					const file = join(dir, "verification.json");
+					const run = JSON.parse(readFileSync(file));
+					if (completed) run.status = "failed";
+					run.checks.push({ name: "support report", status: "failed" });
+					writeFileSync(file, JSON.stringify(run, null, 2) + "\n");
+				} catch (recordError) { console.error("Could not record report failure", recordError.message); }
+				if (completed) throw error;
+				console.error("Could not write support report:", error.message);
+			}
+		}
+	}
+}
+
+export async function withHandoff(verify, refresh) {
+	let verified = false;
+	try {
+		await verify();
+		verified = true;
+	} finally {
+		try { await refresh(); }
+		catch (error) {
+			if (verified) throw error;
+			console.error("Also failed to refresh the handoff:", error.message);
+		}
+	}
+}
+
 async function main() {
 	const { values } = parseArgs({ options: {
-		gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
+		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
+	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
 	const source = values.plan ? null : sourceIdentity(REPO_ROOT);
-	const files = values.all || values.gallery ? [] : changes(REPO_ROOT, values.base);
-	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, values.all);
-	if (values.plan) return console.log(JSON.stringify({ files, plan }, null, 2));
+	const review = scopeReview(REPO_ROOT, values.base);
+	if (values.base && review.unavailable) throw new Error(review.unavailable + " Check --base or use --all.");
+	const full = values.all || !!review.unavailable;
+	const files = full || values.gallery ? [] : changes(REPO_ROOT, values.base);
+	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, full);
+	if (values.negative) plan.push("negative");
+	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
 	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
+	writeFileSync(join(dir, "scope.json"), JSON.stringify(review, null, 2) + "\n");
+	if (review.unavailable || review.owner) console.warn(review.unavailable || "Owner review required. See scope.json");
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);
-	await recordChecks(dir, plan, tasks, source);
+	await withHandoff(() => executePlan(dir, source, plan, tasks), () => writeHandoff({ offline: true, review, dir }));
 	console.log("Completed:", plan.join(", "));
 }
 

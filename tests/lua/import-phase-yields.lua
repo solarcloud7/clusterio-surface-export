@@ -192,6 +192,23 @@ local function scenario(options)
         end
         job.entity_map[2] = {valid = true, type = "beacon", disabled_by_script = true}
     end
+    -- Left-lane pickup is disabled on the source. Exercise the final physical read
+    -- even when the cargo validator and all the preceding phases report success.
+    local inserter = job.entities_to_create[1]
+    inserter.specific_data = inserter.specific_data or {}
+    if options.flagFailure ~= "unmeasured" then
+        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false}}
+    end
+    if options.flagFailure ~= "missing" then
+        inserter.specific_data.pickup_from_left_lane = options.flagFailure == "changed"
+    end
+    if options.flagFailure == "unreadable" then
+        setmetatable(job.entity_map[1], {__index = function(_, field)
+            if field == "pickup_from_left_lane" then error("injected read error") end
+        end})
+    else
+        job.entity_map[1].pickup_from_left_lane = options.flagFailure == "reset" or options.flagFailure == "changed"
+    end
     if options.legacyWait then
         job.phase1_started, job.pending_beacon_tick = true, 103
     end
@@ -276,8 +293,15 @@ local function scenario(options)
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
     end
-    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure then
+    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure then
         assert(result.validation.success == false)
+        if options.flagFailure then
+            assert(result.validation.mismatchDetails:find("pickup_from_left_lane"))
+            assert(#eventTicks("hold") == 0 and #eventTicks("activate") == 0)
+            if options.flagFailure ~= "reset" and options.flagFailure ~= "changed" then
+                assert(result.validation.measurementAvailable == false)
+            end
+        end
         assert(#eventTicks("black_box") == 1, "failure diagnostic must be attempted")
         if options.activationFailure then
             assert(result.validation.mismatchDetails:find("furnace input full") and not result.validation.destinationHeld)
@@ -336,6 +360,9 @@ local function scenario(options)
 end
 
 scenario({label = "transfer"})
+for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
+    scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})
+end
 scenario({label = "route arrival that resumes", route = "resume"})
 scenario({label = "route arrival held for a planet this server lacks", route = "hold", holdPlanet = "gleba"})
 scenario({label = "route flags on a standalone snapshot", route = "resume", snapshot = true})

@@ -13,6 +13,18 @@ Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compa
 with another branch, or `--all` for every group. Refresh the base before review.
 On an unchanged checkout it runs the repository tests and static checks.
 
+The plan compares decisions with the Git merge base. Each run saves
+`scope.json` with old and new values, history, API files and behavioral checks
+to inspect. A missing comparison needs investigation. Review the diff for
+changes to what the tests actually require, including rationale edits.
+On a PR, the separate **Owner decisions** job flags possible reductions.
+Only the repository owner can accept one by commenting
+`/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
+The check also flags changes to its own workflow and comparator. Configure
+a required status check and protect the workflow on GitHub for enforcement.
+Local tests can still run. Decisions recovered before the first merge are
+compared with their first committed version on the branch.
+
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
 The full run includes the Node/Lua and POSIX checks in Linux. The native Node
@@ -22,9 +34,12 @@ checks skip live anchors. The command stops at the first failing group.
 Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
 the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
-Use `-- --offline` to skip the running cluster and repeat `--issue "follow-up"`
-for open work. Keep credentials out of notes. The report is local and labels
-changed sources, partial runs and unavailable deployment evidence.
+Local verification refreshes this offline after success or failure. Use
+`npm run handoff -- --offline` to refresh it manually without a cluster probe.
+Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.
+These redacted local notes survive refreshes until replaced or cleared with
+`--clear`. Keep credentials out of notes. A focused run remains distinct from
+the last full run. Check the checkout match before relying on earlier results.
 
 | Directory or runner | Scope |
 |---|---|
@@ -49,13 +64,40 @@ links them, records `gallery.log` and removes its own project and volumes.
 It requires Docker Compose 2.24+ and network access on cache misses.
 Optional mods from local development are excluded.
 
+For restoration or evidence changes run `npm run gallery -- --negative` or
+`npm run verify -- --all`. After a passing control, a second private pair
+uses the same build with a fault in its temporary Lua copy. It must enable
+the disabled setting exactly once, reject that mismatch, preserve the original
+and discard the copy. Its readings and log live under `negative/` in the run
+directory. They can only prove refusal.
+
 The physical chest check reads both worlds through Factorio. Two rare magazines
 have identical counts and different rounds remaining. The suite compares the
 occupied slots, item names, counts, qualities, rounds, armor grid, battery energy and shield charge before
 transfer, after arrival, after refusal and after returning home. Success requires a matching release receipt and source deletion.
 A refusal must leave the original source unlocked and the destination absent.
-This samples
-specific state. Machine activity can change the other ships' totals between runs.
+The same four measurements check the burner inserter's left-lane pickup setting.
+The required fixtures and checkpoints are selected from
+[`requirements.json`](lab-gallery/requirements.json) before the run. Both CI and
+local verification check the recorded observations, chest and ownership in
+`properties.json`. Missing readings block verification even when the process
+exits successfully. Unimplemented wanted properties stay visible as unknown.
+Machine activity can change the other ships' totals between runs.
+
+## Transfer support
+
+Run `npm run dashboard` and open [the local editor](http://127.0.0.1:3199/).
+The Wanted checkbox records a support decision. Use the menu for derived or
+excluded properties. Save writes only edited rows to
+[`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
+The recovery used the original ledger at `74b004c3` and kept later decisions
+through `2107d46e`. Filter by **Changed decisions or API** to review differences.
+
+Run `npm run support` to regenerate `ci-artifacts/support.md`. Gallery also
+writes a report beside its verification record. Both views use the same
+API index, decisions, explicit Lua mappings and local readings. A passing
+contract applies to its named fixture and engine version. Missing, changed
+or incomplete evidence leaves verification unknown. Refresh after a run.
 
 **Manual runner only.** The raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.

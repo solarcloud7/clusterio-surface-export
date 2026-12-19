@@ -89,7 +89,7 @@ function runSuite(env, dir, signal) {
 	const log = join(dir, "gallery.log");
 	return new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, ["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
-			{ cwd: REPO_ROOT, env: { ...env, CI: "true" }, signal, stdio: ["ignore", "pipe", "pipe"] });
+			{ cwd: REPO_ROOT, env: { ...env, CI: "true", SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal, stdio: ["ignore", "pipe", "pipe"] });
 		child.on("error", reject);
 		for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
 			try {
@@ -104,12 +104,29 @@ function runSuite(env, dir, signal) {
 	});
 }
 
-export async function gallery(dir) {
+// Mutate only the temporary module staged by gallery(). Record actual executions in the destination world.
+export function breakRestoration(lua) {
+	const target = /^  apply_simple_restore_rules\(entity, data\)$/gm;
+	if (lua.match(target)?.length !== 1 || lua.includes("sx_gallery_fault_count")) {
+		throw new Error("Expected exactly one unmodified restoration site");
+	}
+	return lua.replace(target, call => call + `
+  if entity.name == "burner-inserter" and data.pickup_from_left_lane == false then
+    assert(entity.pickup_from_left_lane == false)
+    entity.pickup_from_left_lane = true
+    assert(entity.pickup_from_left_lane == true)
+    storage.sx_gallery_fault_count = (storage.sx_gallery_fault_count or 0) + 1
+  end`);
+}
+
+export async function gallery(buildDir, negative = false) {
+	const dir = negative ? join(buildDir, "negative") : buildDir;
+	if (negative) mkdirSync(dir);
 	const project = "sx-gallery-" + randomBytes(8).toString("hex");
 	const seed = mkdtempSync(join(dir, "seed-"));
 	const overlay = join(dir, "gallery.yml");
 	const config = parseEnv(readFileSync(join(REPO_ROOT, ".env.example"), "utf8"));
-	const env = { ...process.env, SX_GALLERY_PROJECT: project,
+	const env = { ...process.env, SX_GALLERY_PROJECT: project, SX_GALLERY_SCENARIO: negative ? "broken-restore" : "control",
 		SX_MEASURE_IMAGE_TAG: config.CLUSTERIO_IMAGE_TAG, SX_MEASURE_MOD_PACK: config.DEFAULT_MOD_PACK,
 		SX_MEASURE_SEED_DATA: seed.replaceAll("\\", "/"),
 		SX_MEASURE_PLUGINS: join(seed, "external_plugins").replaceAll("\\", "/"),
@@ -121,7 +138,11 @@ export async function gallery(dir) {
 	writeFileSync(overlay, "services:\n" + ["controller", "host-1", "host-2"].map(service =>
 		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
 	try {
-		stage(seed, dir);
+		stage(seed, buildDir);
+		if (negative) {
+			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
+			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));
+		}
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });
 		await runProject(compose, async signal => {
