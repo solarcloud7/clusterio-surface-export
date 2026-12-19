@@ -52,7 +52,7 @@ function checkpoints(points) {
 		for (const [i, count] of original.rounds.entries()) {
 			magazine(add(tr, "td", ""), rounds?.[i], count);
 		}
-		const total = rounds?.reduce((a, b) => a + b);
+		const total = rounds?.every(Number.isInteger) ? rounds.reduce((a, b) => a + b) : null;
 		add(tr, "td", total ?? "—");
 		for (const cell of tr.cells) cell.dataset.label = labels[cell.cellIndex];
 	}
@@ -87,7 +87,7 @@ function ownership(points) {
 		const owner = "Game " + p.host;
 		if (p.stage === "source") add(list, "li", owner + " started with platform #" + p.platform + ".");
 		else if (p.stage === "refusal") {
-			add(list, "li", owner + " kept the original #" + p.platform + " unlocked. No copy remained on Game " + p.to + ".");
+			add(list, "li", "After refusal, " + owner + " held the unlocked original #" + p.platform + ". No copy remained on Game " + p.to + ".");
 		} else {
 			add(list, "li", owner + " released #" + p.platform + " with a matching receipt. Game " + p.from + " removed its original.");
 		}
@@ -119,18 +119,22 @@ function showScene(name) {
 		summary.textContent = name === "swap" ?
 			matching.length + " of " + sample.inventory.length + " stacks matched. The total stayed the same, but both magazines changed." :
 			match + ". Without the inserter reading, we can’t verify that left pickup stayed off.";
+	} else if (verification !== "passed") {
+		add(out, "strong", display(verification), verification);
+		add(out, "span", sample.reason);
+		summary.textContent = "Recorded checkpoints only. Any later unmeasured state is unknown.";
 	} else if (injections) {
 		add(out, "strong", "Rejected · Source preserved", "passed");
 		add(out, "span", "Recorded fault test · " + injections.destination + " destination fault, " + injections.source + " source faults");
-		summary.textContent = "The restore turned left pickup on. The original stayed unlocked and all " + matching.length +
+		summary.textContent = "The restore turned left pickup on. After refusal the original was unlocked and all " + matching.length +
 			" stacks matched. Dashes mark unmeasured values.";
 	} else {
 		add(out, "strong", "Passed · Platform returned", "passed");
 		const route = points.filter(p => p.stage !== "refusal").map(p => "Game " + p.host);
 		add(out, "span", "Recorded run · " + route.join(" → "));
 		const kept = points.find(p => p.stage === "refusal");
-		summary.textContent = match + " at every checkpoint. We forced the first return to fail. Game " + kept.host +
-			" kept the platform unlocked until the retry succeeded.";
+		summary.textContent = match + " at every checkpoint. After the forced refusal, Game " + kept.host +
+			" held the unlocked original. The retry succeeded.";
 	}
 	checkpoints(points);
 	inventory(sample);

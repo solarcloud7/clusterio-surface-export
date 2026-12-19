@@ -29,7 +29,7 @@ function measuredSource(file = null, negative = false, change = () => {}) {
 		chest };
 	change(reply);
 	const hosts = [];
-	const cluster = { lua(host) { hosts.push(host); return reply; } };
+	const cluster = { lua(host) { hosts.push(host); return structuredClone(reply); } };
 	const initial = [1, 2].map(host => ({ host, engine: reply.engine, roster: galleryRoster(manifest).hash, platforms: host === 1 ? 4 : 0 }));
 	return { reply, hosts, ...observeRoundTrip(cluster, manifest, platformName, () => {}, { initial, evidence: file, negative }) };
 }
@@ -223,4 +223,77 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	assert.equal(changed.properties[0].verification, "unknown");
 	assert.equal(transferEvidence(changed, pin).round.points, undefined);
 	assert.equal(transferEvidence(changed, pin).swap, undefined);
+});
+
+test("a failed transfer shows the measured loss at arrival without inventing a return", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "arrival-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const current = { head: "revision", sourceSha256: "checkout" };
+	const file = join(dir, "properties.json");
+	const pin = loadIndex().application_version;
+	await assert.rejects(recordChecks(dir, ["gallery"], { gallery() {
+		const world = measuredSource(file);
+		world.reply.owner = { ...world.reply.owner, index: 4 };
+		world.reply.chest.at(-2).rounds = 3;
+		world.reply.chest.at(-1).rounds = 7;
+		world.check("transfer", { transfer: "a", index: 3, source: 1, destination: 2,
+			from: { success: true, platform: -1, original: false },
+			to: { success: true, platform: 4, live: 4, held: false, receiptMatches: true } });
+	} }, current, () => current), /transfer.chest/);
+	const snapshot = galleryEvidence(pin, { runDirectory: dir, current });
+	const view = transferEvidence(snapshot, pin);
+	assert.equal(snapshot.properties[0].verification, "unknown");
+	assert.equal(view.round.verification, "failed");
+	assert.match(view.round.reason, /Chest changed at transfer/);
+	assert.deepEqual(view.round.points.map(p => p.rounds), [[7, 3], [3, 7]]);
+	assert.equal(view.swap, undefined);
+	const same = JSON.parse(readFileSync(file));
+	same.measurements[1].chest = same.measurements[0].chest;
+	assert.equal(galleryVerdict(same, pin).verification, "unknown");
+});
+
+test("a failed broken restore keeps its own diagnosis and a later single run cannot inherit a fault result", async t => {
+	const artifacts = mkdtempSync(join(tmpdir(), "dashboard-pairs-"));
+	t.after(() => rmSync(artifacts, { recursive: true, force: true }));
+	const current = { head: "revision", sourceSha256: "checkout" };
+	const pin = loadIndex().application_version;
+	const read = () => galleryEvidence(pin, { artifacts, current });
+	const run = async (change, paired = true) => {
+		const dir = mkdtempSync(join(artifacts, "verify-"));
+		return recordChecks(dir, paired ? ["gallery", "negative"] : ["gallery"], {
+			gallery() {
+				const file = join(dir, "properties.json");
+				control(file);
+				if (!paired) change(file);
+			},
+			negative() {
+				mkdirSync(join(dir, "negative"));
+				const file = join(dir, "negative", "properties.json");
+				fault(file);
+				change(file);
+			},
+		}, current, () => current);
+	};
+	const edit = mutate => file => {
+		const data = JSON.parse(readFileSync(file));
+		mutate(data);
+		writeFileSync(file, JSON.stringify(data));
+	};
+	await assert.rejects(run(edit(d => { d.observations[1].value = true; })), /Changed from false to true/);
+	const failed = read();
+	assert.equal(failed.fault.verification, "failed");
+	assert.match(failed.fault.reason, /at refusal/);
+	assert.equal(failed.properties[0].verification, "unknown");
+	assert.equal(transferEvidence(failed, pin).swap, undefined);
+	assert.equal(transferEvidence(failed, pin).fault.points.at(-1).pickup, true);
+	await run(() => {});
+	assert.equal(faultEvidence(artifacts, current, pin).verification, "passed");
+	await run(() => {}, false);
+	assert.equal(read().control.verification, "passed");
+	assert.equal(faultEvidence(artifacts, current, pin).verification, "unknown");
+	for (const paired of [true, false]) {
+		await assert.rejects(run(edit(d => d.observations.unshift(null)), paired), /Unexpected property observation/);
+		assert.equal(faultEvidence(artifacts, current, pin).verification, "unknown");
+		assert.equal(transferEvidence(read(), pin).swap, undefined);
+	}
 });

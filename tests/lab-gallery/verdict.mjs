@@ -12,14 +12,18 @@ const key = row => JSON.stringify([row?.property, row?.fixture]);
 
 function compare(contract, rows, pin, stages) {
 	if (rows.length > stages.length) return unknown("Duplicate observations");
+	let changed;
 	for (const [i, row] of rows.entries()) {
 		const [stage, host] = stages[i];
 		if (row.stage !== stage || row.host !== host || row.engine !== pin || typeof row.value !== "boolean") {
 			return unknown("Missing or incompatible reading at " + stage);
 		}
-		if (row.value !== contract.expected) return i === 0 ? unknown("Unexpected starting value in the source save") :
-			{ verification: "failed", reason: `Changed from ${contract.expected} to ${row.value} at ${stage}` };
+		if (row.value !== contract.expected) {
+			if (i === 0) return unknown("Unexpected starting value in the source save");
+			changed ??= { verification: "failed", reason: `Changed from ${contract.expected} to ${row.value} at ${stage}` };
+		}
 	}
+	if (changed) return changed;
 	if (rows.length !== stages.length) return unknown("Incomplete round trip");
 	return { verification: "passed", reason: `Kept ${contract.expected} at ${stages.map(([stage]) => stage).join(", ")}` };
 }
@@ -43,13 +47,24 @@ export function galleryVerdict(data, pin, negative = false) {
 		try { assertRejection(data?.fault); }
 		catch (error) { return unknown("Missing injection or unexpected refusal reason (" + error.name + ")"); }
 	} else if (data?.fault) return unknown("Unexpected fault during control run");
-	const cases = compareProperties(pin, data?.observations, requirements.properties, stages);
-	const missing = cases.find(c => c.verification !== "passed");
-	if (missing) return { verification: missing.verification, reason: missing.property + " — " + missing.reason };
 	const rows = data?.measurements;
-	if (!cases.length || !Array.isArray(rows) || rows.length !== stages.length || rows.length !== (negative ? 2 : 4)) {
+	if (!Array.isArray(rows) || !rows.length || rows.length > stages.length || stages.length !== (negative ? 2 : 4)) {
 		return unknown("Missing Gallery checkpoints");
 	}
+	// A comparison can stop the real run at arrival. Check the recorded prefix for loss,
+	// but only a complete sequence can establish preservation.
+	const observed = stages.slice(0, rows.length);
+	const contracts = requirements.properties;
+	if (!contracts.length || !Array.isArray(data.observations) ||
+		data.observations.some(row => !contracts.some(c => key(c) === key(row)))) {
+		return unknown("Unexpected property observation");
+	}
+	const cases = compareProperties(pin, data.observations, contracts, observed);
+	const missing = cases.find(c => c.verification === "unknown");
+	if (missing) return unknown(missing.property + " — " + missing.reason);
+	if (data.observations.length !== rows.length * contracts.length) return unknown("Incomplete round trip");
+	const changed = cases.find(c => c.verification === "failed");
+	let failure = changed && changed.property + " — " + changed.reason;
 	const manifest = loadGalleryManifest(new URL("../../", import.meta.url));
 	const hash = galleryRoster(manifest).hash;
 	if (!Array.isArray(data.initial) || data.initial.length !== 2 || data.initial.some((r, i) =>
@@ -59,7 +74,7 @@ export function galleryVerdict(data, pin, negative = false) {
 	}
 	const chest = manifest.fixtures.find(f => f.id === "omnibus-adversarial-inventory");
 	const transfers = new Set();
-	for (const [i, [stage, host]] of stages.entries()) {
+	for (const [i, [stage, host]] of observed.entries()) {
 		const row = rows[i];
 		if (row?.stage !== stage || row.host !== host || row.engine !== pin || !Array.isArray(row.chest)) {
 			return unknown("Missing world reading at " + stage);
@@ -76,9 +91,9 @@ export function galleryVerdict(data, pin, negative = false) {
 		}
 		if (i === 0) continue;
 		if (owner.hidden !== rows[0].owner.hidden || owner.surfaceHidden !== rows[0].owner.surfaceHidden) {
-			return { verification: "failed", reason: "Platform visibility changed at " + stage };
+			failure ??= "Platform visibility changed at " + stage;
 		}
-		if (!isDeepStrictEqual(row.chest, rows[0].chest)) return { verification: "failed", reason: "Chest changed at " + stage };
+		if (!isDeepStrictEqual(row.chest, rows[0].chest)) failure ??= "Chest changed at " + stage;
 		const proof = row.ownership;
 		const rollback = stage === "refusal";
 		if (!proof || proof.source !== rows[i - 1].host || proof.destination !== (negative ? 2 : rollback ? rows[0].host : host) ||
@@ -89,6 +104,8 @@ export function galleryVerdict(data, pin, negative = false) {
 		}
 		transfers.add(proof.transfer);
 	}
+	if (failure) return { verification: "failed", reason: failure };
+	if (rows.length !== stages.length) return unknown("Incomplete round trip");
 	return { verification: "passed", reason: negative ? "Broken restoration refused and source preserved" :
 		"Properties, chest and ownership confirmed across all checkpoints" };
 }

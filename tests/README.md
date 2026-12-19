@@ -101,6 +101,9 @@ Machine activity can change the other ships' totals between runs.
 Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
 **Round trip** shows the platform, inserter and chest at each checkpoint.
 **Broken restore** shows the isolated rejection test from the same run.
+If a measured change stops the trip, the dashboard shows the failure at that
+checkpoint. Later checkpoints stay unknown. A run without a rejection test
+cannot reuse a previous run’s result.
 **Swap rounds** and **Remove a reading** recheck edited copies in memory.
 They leave the games, recordings and property counts unchanged. To record both
 scenarios, run `npm run gallery -- --negative` and select **Refresh**.

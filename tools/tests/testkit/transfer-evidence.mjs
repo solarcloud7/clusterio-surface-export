@@ -13,7 +13,7 @@ function scenario(data, verdict) {
 	const points = data.measurements.map(reading => {
 		const { host, stage, owner, ownership } = reading;
 		const value = data.observations.find(r => pickup(r) && r.stage === stage)?.value;
-		const rounds = magazines.map(slot => stack(reading, slot).rounds);
+		const rounds = magazines.map(slot => stack(reading, slot)?.rounds ?? null);
 		return { stage, host, platform: owner.index, pickup: value ?? null, rounds,
 			from: ownership?.source, to: ownership?.destination };
 	});
@@ -36,13 +36,14 @@ export function transferEvidence({ record, control, fault }, pin) {
 		round: scenario(round, control),
 		fault: fault.data ? scenario(fault.data, fault) : fault,
 	};
-	// Only compare the original and the changed arrival in the two illustrative views.
+	if (control.verification !== "passed") return result;
+	// A mismatch stops the runner at arrival. Compare exactly what is visible.
 	function example(change) {
 		const copy = structuredClone(round);
-		change(copy);
-		const verdict = galleryVerdict(copy, pin);
 		copy.measurements = copy.measurements.slice(0, 2);
-		return scenario(copy, verdict);
+		copy.observations = copy.observations.filter(r => r.stage === "source" || r.stage === "transfer");
+		change(copy);
+		return scenario(copy, galleryVerdict(copy, pin));
 	}
 	result.swap = example(copy => {
 		const [a, b] = magazines.map(slot => stack(copy.measurements[1], slot));

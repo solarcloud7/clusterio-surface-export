@@ -39,7 +39,9 @@ function readFault(folder, check, pin) {
 	try {
 		const data = readMeasured(join(folder, "negative"), check, pin);
 		const verdict = galleryVerdict(data, pin, true);
-		return verdict.verification === "passed" ? { ...verdict, data } : unknown(verdict.reason);
+		if (verdict.verification === "unknown") return verdict;
+		if (verdict.verification !== check.status) return unknown("The restore check and its readings disagree");
+		return { ...verdict, data };
 	} catch (error) {
 		return unknown("Could not verify fault evidence (" + error.message + ")");
 	}
@@ -47,7 +49,7 @@ function readFault(folder, check, pin) {
 
 // One snapshot for the checklist and the checkpoint view. Never pair readings from different runs.
 export function galleryEvidence(pin, {
-	artifacts = join(REPO_ROOT, "ci-artifacts"), runDirectory, current, latestCheck = "gallery",
+	artifacts = join(REPO_ROOT, "ci-artifacts"), runDirectory, current,
 } = {}) {
 	const missing = reason => ({
 		properties: requirements.properties.map(c => ({ ...c, ...unknown(reason) })),
@@ -57,9 +59,12 @@ export function galleryEvidence(pin, {
 	try {
 		const run = runDirectory
 			? readRun(runDirectory)
-			: latestRun(artifacts, r => r.checks.some(c => c.name === latestCheck));
+			: latestRun(artifacts, r => r.checks.some(c => c.name === "gallery" || c.name === "negative"));
 		if (!run) return missing("No local Gallery run");
 		if (run.status === "incomplete") return missing("The latest run has not finished");
+		if (typeof run.source.head !== "string" || !Number.isFinite(Date.parse(run.started))) {
+			return missing("The run is missing its revision or start time");
+		}
 		const source = current ?? sourceIdentity(REPO_ROOT);
 		if (!source.sourceSha256 || run.source.sourceSha256 !== source.sourceSha256) {
 			return missing("The project files have changed since the last run");
@@ -67,21 +72,20 @@ export function galleryEvidence(pin, {
 		const check = run.checks.find(c => c.name === "gallery");
 		const negative = run.checks.find(c => c.name === "negative");
 		if (new Set(run.checks.map(c => c.name)).size !== run.checks.length) return missing("Duplicate checks in the run");
-		if (negative?.status === "failed") return missing("The broken restore check failed");
-		if (!["passed", "failed"].includes(run.status) || check?.status !== run.status) {
+		const faultFailed = run.status === "failed" && check?.status === "passed" && negative?.status === "failed";
+		if (!["passed", "failed"].includes(run.status) || (!faultFailed && check?.status !== run.status)) {
 			return missing("Gallery did not finish on a stable checkout");
 		}
 		const folder = runDirectory ?? join(artifacts, run.directory);
 		const data = readMeasured(folder, check, pin);
 		const verdict = galleryVerdict(data, pin);
-		if (run.status === "passed" && verdict.verification !== "passed") return missing(verdict.reason);
+		if (verdict.verification === "unknown") return missing(verdict.reason);
+		if (verdict.verification !== check.status) return missing("The transfer check and its readings disagree");
 		const properties = assessProperties(run, source, pin, data.observations);
 		const record = { head: run.source.head, dirty: run.source.dirty, started: run.started, directory: run.directory };
-		if (run.status !== "passed") {
-			const control = verdict.verification === "passed" ? unknown("The run failed before completion") : verdict;
-			return { record, properties, control, fault: unknown("A passing round trip is required") };
-		}
-		return { record, properties, control: { ...verdict, data }, fault: readFault(folder, negative, pin) };
+		const control = faultFailed ? unknown("Round trip recorded. The broken restore check failed.") : verdict;
+		const fault = check.status === "passed" ? readFault(folder, negative, pin) : unknown("A passing round trip is required");
+		return { record, properties, control: { ...control, data }, fault };
 	} catch (error) {
 		return missing("Could not load Gallery evidence (" + error.message + ")");
 	}
@@ -92,6 +96,6 @@ export function localEvidence(pin, runDirectory) {
 }
 
 export function faultEvidence(artifacts, current, pin) {
-	const { verification, reason } = galleryEvidence(pin, { artifacts, current, latestCheck: "negative" }).fault;
+	const { verification, reason } = galleryEvidence(pin, { artifacts, current }).fault;
 	return { verification, reason };
 }
