@@ -17,3 +17,11 @@ inside Factorio's sandbox.
 
 The Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.
+The runner targets `surface-export-controller` and its two seeded hosts.
+On a fresh cluster, link **Dev One** and **Dev Two** on the Gateways page first.
+The [CI workflow](../.github/workflows/ci.yml) does this in “Link the two test servers”.
+Both hosts can pass the readiness check while the first transfer is still blocked by a missing link.
+
+```sh
+node tools/tests/run-integration-tests.mjs --only '^gallery-suite$'
+```
