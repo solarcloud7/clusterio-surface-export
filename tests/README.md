@@ -1,5 +1,12 @@
 # Tests
 
+Run `npm run doctor` for a read-only check of prerequisites, engine versions,
+Gallery save hashes, local build freshness, container health and the loaded
+development modules. Use `-- --offline` to omit the daemon and server probes
+or `npm run --silent doctor -- --json` for structured output. Failures exit 1.
+Stale local output and missing build stamps are warnings because verification
+builds separately. An unstamped server cannot confirm the deployed commit.
+
 Run `npm run verify` from the root with Node 24. It checks the branch against the
 local `origin/main` (or `main`), including staged, unstaged and untracked files.
 Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compare
