@@ -236,6 +236,8 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 				row.fixture = "Gallery same-save pair";
 				row.contract = "Keep each platform’s wall and loader tags. Refuse a collision and protect both originals.";
 				row.claims = [{ behavior: "Wall and loader labels reached an empty destination", verification: row.verification },
+					{ behavior: "Missing loader tag stopped export with the original unlocked",
+						verification: readings.fault?.verification === "passed" && readings.fault.data?.state?.sourceRefusal ? "passed" : "unknown" },
 					...(readings.tags?.claims ?? tagClaims({})),
 					{ behavior: "Tags survive a save and reload", verification: "unknown" }];
 				row.evidence = row.claims.map(c => c.behavior + " — " + c.verification).join(". ");

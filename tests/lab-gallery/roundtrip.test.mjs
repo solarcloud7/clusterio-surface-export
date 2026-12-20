@@ -130,6 +130,8 @@ function fault(file) {
 		{ name: "efficiency-module", quality: "uncommon", count: 1 }];
 	const modulesB = [{ name: "productivity-module", quality: "rare", count: 2 }];
 	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
+		sourceRefusal: { unit: 25, source: 1, index: 8, stage: "export", present: true, locked: false,
+			reason: "LuaEntity.name_tag on turbo-loader #25 differs from source", after: { n: 1, unit: 25 } },
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
@@ -226,6 +228,8 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
 	assert.equal(galleryVerdict(data, pin).verification, "unknown");
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { delete d.state.sourceRefusal; }, d => { d.state.sourceRefusal.after.unit++; },
+		d => { d.state.sourceRefusal.locked = true; }, d => { d.state.sourceRefusal.reason = "unrelated"; },
 		d => { d.state.refusals.pop(); }, d => { d.state.refusals[1].fault.count = 0; },
 		d => { d.state.refusals[1].ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { d.state.refusals[1].mismatch = "other refusal"; },

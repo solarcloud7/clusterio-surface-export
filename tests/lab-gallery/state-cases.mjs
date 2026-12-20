@@ -27,10 +27,8 @@ function prepareState(cluster, pin, record) {
 export async function exerciseState(cluster, destinationId, pin, record) {
 	const { proof, read } = prepareState(cluster, pin, record);
 	const { before } = proof;
-	const marker = cluster.dropMarker(2, "state-cases");
 	const start = performance.now();
-	cluster.rcon(1, `/transfer-platform ${before.index} ${destinationId}`);
-	const { result } = await cluster.waitForImportResult(2, marker);
+	const result = await cluster.transfer(1, before.index, destinationId, "state-cases");
 	assert.equal(result.validation_success, true, result.validation_result?.mismatchDetails);
 	proof.writes = result.validation_result.exportStringWrites;
 	proof.ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index: before.index,
@@ -44,9 +42,24 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 
 const ghosts = [{ field: "ghost_a_requests", x: 9.5 }, { field: "ghost_b_requests", x: 14.5 }];
 
-export async function exerciseGhostRefusals(cluster, destinationId, pin, record, step) {
+export async function exerciseStateRefusals(cluster, destinationId, pin, record, step) {
 	const { proof, read } = prepareState(cluster, pin, record);
 	const index = proof.before.index;
+	const armed = cluster.lua(1, 'storage.sx_omit_loader_tag=0 return {unit=game.get_entity_by_tag("fixture-loader").unit_number}');
+	assert.ok(Number.isSafeInteger(armed.unit), armed.error);
+	try {
+		await assert.rejects(cluster.transfer(1, index, destinationId, "missing-source-tag"), error => {
+			assert.equal(error.diagnosis?.stage, "export", error.message);
+			proof.sourceRefusal = { ...error.diagnosis, unit: armed.unit };
+			return true;
+		});
+	} finally {
+		const check = cluster.lua(1, 'local n=storage.sx_omit_loader_tag storage.sx_omit_loader_tag=nil return {n=n,unit=game.get_entity_by_tag("fixture-loader").unit_number}');
+		if (proof.sourceRefusal) proof.sourceRefusal.after = check;
+	}
+	record(proof);
+	checkSourceRefusal(proof);
+	step("refusal.sourceTag", true, proof.sourceRefusal.reason + ", original tag owner retained and unlocked");
 	proof.refusals = [];
 	const used = new Set();
 	for (const { field, x } of ghosts) {
@@ -54,9 +67,7 @@ export async function exerciseGhostRefusals(cluster, destinationId, pin, record,
 			const armed = cluster.lua(host, `storage.sx_gallery_ghost={count=0${host === 2 ? ",x=" + x : ""}} return {ok=true}`);
 			assert.equal(armed.ok, true, armed.error);
 		}
-		const marker = cluster.dropMarker(2, field);
-		cluster.rcon(1, `/transfer-platform ${index} ${destinationId}`);
-		const { result } = await cluster.waitForImportResult(2, marker);
+		const result = await cluster.transfer(1, index, destinationId, field);
 		const ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index,
 			name: "gallery-preservation", result, rollback: true });
 		const trace = host => cluster.lua(host, "local f=storage.sx_gallery_ghost storage.sx_gallery_ghost=nil return f");
@@ -107,8 +118,21 @@ function checkGhostRefusal(proof, index, pin, used) {
 	assert.ok(row.original.tick > (previous ? previous.original : proof.before).tick, "Missing fresh source reading");
 }
 
-export function checkGhostRefusals(proof, pin, used) {
+function checkSourceRefusal(proof) {
+	const row = proof.sourceRefusal;
+	assert.ok(Number.isSafeInteger(row?.unit) && row.unit > 0, "Missing tag owner");
+	assert.equal(row.stage, "export");
+	assert.equal(row.index, proof.before.index);
+	assert.equal(row.source, 1);
+	assert.equal(row.present, true);
+	assert.equal(row.locked, false);
+	assert.equal(row.reason, "LuaEntity.name_tag on turbo-loader #" + row.unit + " differs from source");
+	assert.deepEqual(row.after, { n: 1, unit: row.unit });
+}
+
+export function checkStateRefusals(proof, pin, used) {
 	checkState(proof, pin, true);
+	checkSourceRefusal(proof);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }

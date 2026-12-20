@@ -47,9 +47,7 @@ function capture(cluster, dir, host, targets) {
 }
 
 async function requestTransfer(cluster, ids, dir, a) {
-	const marker = cluster.dropMarker(2, "reference");
-	console.log(cluster.rcon(1, "/transfer-platform " + a.index + " " + ids[2]));
-	const { result } = await cluster.waitForImportResult(2, marker);
+	const result = await cluster.transfer(1, a.index, ids[2], "reference");
 	record(dir, "import", result);
 	assert.match(result.transfer_id, new RegExp("^" + ids[1] + ":[A-Za-z0-9_.-]+$"));
 	return result;

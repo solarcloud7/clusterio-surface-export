@@ -71,9 +71,7 @@ export async function exerciseItemLoss(cluster, manifest, destinationId) {
 	const before = read();
 	try {
 		assert.deepEqual(call(2, "dest_setup").armedHooks, ["test_force_item_loss"]);
-		const marker = cluster.dropMarker(2, id);
-		cluster.rcon(1, `/transfer-platform ${index} ${destinationId}`);
-		const { result } = await cluster.waitForImportResult(2, marker);
+		const result = await cluster.transfer(1, index, destinationId, id);
 		const ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index, name, result, rollback: true });
 		const { failedStage, measurementAvailable, totalItemLoss, itemLossByType, injectedItemLoss } = result.validation_result;
 		const proof = { id, before, after: read(), ownership, result: {

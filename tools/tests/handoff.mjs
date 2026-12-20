@@ -137,7 +137,8 @@ export async function writeHandoff(options = { offline: true }) {
 	} catch (error) {
 		historyError = error.message;
 	}
-	const artifacts = ["scope.json", "support.md", "properties.json", "negative/properties.json"]
+	const artifacts = ["scope.json", "support.md", "properties.json", "negative/properties.json",
+		"transfer-failure.json", "negative/transfer-failure.json", "reference/transfer-failure.json", "reference/collision/transfer-failure.json"]
 		.filter(f => run && existsSync(join(dir, run.directory, f)));
 	const review = options.review ?? scopeReview(REPO_ROOT, options.base);
 	const doctor = await diagnose(options);

@@ -172,6 +172,10 @@ Matching a fixture establishes the observed outcome on that engine and mod set.
 **Detecting loss after arrival and preventing source deletion are separate claims.**
 The negative run changes each inserter lane separately, swaps magazine rounds
 in a steel chest and interrupts a slot read. Each fault must cause a refusal.
+It also removes the loader tag from the temporary export. Gallery follows the
+queued job on the source and records its reason, lock and platform state in
+`negative/transfer-failure.json`. This expected export refusal occurs before
+import. A matching destination report is required for the other cases.
 
 The same temporary platform carries two assembler ghosts with different module
 requests and a chest proxy requesting ten plates. The control checks all three

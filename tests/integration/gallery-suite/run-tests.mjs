@@ -4,7 +4,7 @@ import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { exerciseItemLoss } from "../../lab-gallery/item-loss.mjs";
-import { exerciseGhostRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
+import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { dirname, join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
@@ -109,7 +109,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 	world.confirmSource();
 	if (negative) {
-		await exerciseGhostRefusals(L, ids[2], initial[0].engine, world.recordState, step);
+		await exerciseStateRefusals(L, ids[2], initial[0].engine, world.recordState, step);
 		const attempts = [];
 		for (const mode of ["right", "swap", "missing", "left"]) {
 			const lane = mode === "left" || mode === "right";
@@ -119,9 +119,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 			const armed = L.lua(2, `assert(storage.sx_gallery_fault_count==${attempts.length})
 				storage.sx_gallery_target={x=${x},y=${y},mode="${mode}"} return {success=true}`.replace(/\s+/g, " "));
 			assert.equal(armed.success, true, armed.error);
-			const marker = L.dropMarker(2, "broken-" + mode);
-			L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
-			const { result } = await L.waitForImportResult(2, marker);
+			const result = await L.transfer(1, index, ids[2], "broken-" + mode);
 			const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
 			const executions = host => L.lua(host, "return {count=storage.sx_gallery_fault_count,swap=storage.sx_gallery_swap}");
 			const target = executions(2);
@@ -141,9 +139,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		}
 		return;
 	}
-	const marker = L.dropMarker(2, "gallery-transfer");
-	L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
-	const { result } = await L.waitForImportResult(2, marker);
+	const result = await L.transfer(1, index, ids[2], "gallery-transfer");
 	step("transfer.gate", result.validation_success === true,
 		`validation_success=${result.validation_success}` +
 		(result.validation_result && result.validation_result.mismatchDetails
@@ -156,10 +152,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 
 	for (const [n, ship] of ships.entries()) {
 		const shipIndex = platformIndex(1, ship);
-		const shipMarker = L.dropMarker(2, `ship-transfer-${n + 1}`);
 		const started = Date.now();
-		L.rcon(1, `/transfer-platform ${shipIndex} ${ids[2]}`);
-		const { result: arrived } = await L.waitForImportResult(2, shipMarker);
+		const arrived = await L.transfer(1, shipIndex, ids[2], `ship-transfer-${n + 1}`);
 		const v = arrived.validation_result || {};
 		step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
 			`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
@@ -188,9 +182,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	let rollback;
 	if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
 	try {
-		const marker2 = L.dropMarker(1, "refusal-transfer");
-		L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
-		const { result: refusal } = await L.waitForImportResult(1, marker2);
+		const refusal = await L.transfer(2, backIndex, ids[1], "refusal-transfer");
 		step("refusal.verdict", refusal.validation_success === false
 			&& refusal.validation_result && refusal.validation_result.testForcedFailure === true,
 			`validation_success=${refusal.validation_success}`);
@@ -207,10 +199,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 
 	world.check("refusal", rollback);
 	if (!failed) {
-		const marker3 = L.dropMarker(1, "return-transfer");
 		assert.equal(platformIndex(2, platformName), backIndex, "refused platform identity changed");
-		L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
-		const { result: returned } = await L.waitForImportResult(1, marker3);
+		const returned = await L.transfer(2, backIndex, ids[1], "return-transfer");
 		step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
 		const home = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
 		step("return.sourceDeleted", true);

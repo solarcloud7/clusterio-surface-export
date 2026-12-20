@@ -397,6 +397,7 @@ jobs:
             ci-artifacts/verify-*/properties.json
             ci-artifacts/verify-*/negative/properties.json
             ci-artifacts/verify-*/negative/gallery.log
+            ci-artifacts/verify-*/**/transfer-failure.json
             ci-artifacts/verify-*/reference/**/*.json
             ci-artifacts/verify-*/reference/*.jsonl
             ci-artifacts/verify-*/reference/**/*.log

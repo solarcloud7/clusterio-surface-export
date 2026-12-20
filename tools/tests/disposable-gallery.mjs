@@ -202,6 +202,16 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
 			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));
 			const moduleDir = join(seed, "external_plugins/surface_export/module");
+			// Exercise an export that ends before a destination report exists.
+			const scanner = join(moduleDir, "export_scanners/entity-scanner.lua");
+			const scan = readFileSync(scanner, "utf8");
+			const tag = '  local name_tag = GameUtils.safe_get(entity, "name_tag")';
+			assert.equal(scan.split(tag).length, 2);
+			writeFileSync(scanner, scan.replace(tag, tag + `
+  if storage.sx_omit_loader_tag == 0 and name_tag == "fixture-loader" then
+    name_tag = nil
+    storage.sx_omit_loader_tag = 1
+  end`));
 			const completion = join(moduleDir, "core/import-completion.lua");
 			const original = readFileSync(completion, "utf8");
 			const check = "local detail, unknown = EntityFlags.check_destination(";
