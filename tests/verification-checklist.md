@@ -26,6 +26,8 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 - [ ] Read required state before locks or setup can change it. Read it back through
   Factorio after restoration and again after relevant ticks, activation or reload.
   A successful setter can leave the old value in place.
+- [ ] Measure the promised state directly. If each ghost must retain its requested
+  items, read them on each ghost. Counting ghosts cannot establish that.
 - [ ] Check values on both sides of meaningful boundaries. For crafting progress,
   compare zero, an in-flight craft and completion. Track ingredients, output count
   and the tick of delivery with power withheld and restored. Justify any tolerance
@@ -33,6 +35,8 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 - [ ] Demonstrate that a plausible fault fails for the expected reason and a missing
   reading stays unknown. For example, swapping seven and three rounds preserves
   the total while changing both magazine slots.
+- [ ] Before removing a regression test, reproduce its failure with the replacement.
+  Keep the original until the replacement catches the same loss for the same reason.
 
 ## Verify transfers and ownership
 
