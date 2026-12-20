@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadIndex } from "./api-oracle.mjs";
 import { galleryEvidence } from "./property-evidence.mjs";
+import { tagClaims } from "../../../tests/lab-gallery/name-tags.mjs";
 import { history, inventoryTable, preservationInventory } from "../../../tests/lab-gallery/preservation.mjs";
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
@@ -231,6 +232,18 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 					row.implementation = "exercised";
 				}
 			}
+			if (spec?.property === "LuaEntity.name_tag") {
+				row.fixture = "Gallery same-save pair";
+				row.contract = "Keep each platform’s wall and loader tags. Refuse a collision and protect both originals.";
+				row.claims = [{ behavior: "Wall and loader labels reached an empty destination", verification: row.verification },
+					...(readings.tags?.claims ?? tagClaims({})),
+					{ behavior: "Tags survive a save and reload", verification: "unknown" }];
+				row.evidence = row.claims.map(c => c.behavior + " — " + c.verification).join(". ");
+				if (row.verification !== "failed") {
+					row.verification = row.api === "review" ? "unknown" : readings.tags?.verification ?? "unknown";
+				}
+				results.set(spec.group + "/" + spec.property, row.verification);
+			}
 			if (a.subclasses === null) { universal.push(row); continue; }
 			const key = a.subclasses.join(", ");
 			if (!bySubclass.has(key)) bySubclass.set(key, []);
@@ -382,6 +395,11 @@ export function renderChecklist(report) {
 	lines.push("Mapped means an explicit Lua mapping exists. Unknown means this report has no qualifying evidence.");
 	lines.push("", "## Measured contracts", "");
 	for (const row of allRows(report).filter(r => r.contract)) {
+		if (row.claims) {
+			lines.push("**" + row.class + "." + row.attribute + "** · " + row.fixture, "", row.contract, "",
+				...row.claims.map(c => "- " + c.behavior + " — **" + c.verification + "**"), "");
+			continue;
+		}
 		lines.push(`**${row.class}.${row.attribute}** · ${row.fixture}`, "", row.contract, "",
 			`**${row.verification}** — ${row.evidence}`, "");
 	}

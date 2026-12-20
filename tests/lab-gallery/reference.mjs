@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
+import { residentNames } from "./name-tags.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import { decode, readSample, differences, review } from "./reference-diff.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
@@ -204,7 +205,7 @@ export async function runReference(cluster, ids, dir) {
 	console.log("Same archive on both instances", fixture.sha256, name, a.subject, "ticks", a.tick, b.tick);
 	if (!fixture.distinctResidentTags) return verifyTagRefusal(cluster, ids, dir, fixture, a, b);
 	// A fresh pair for the successful transfer. Only the resident's two tags differ.
-	const resident = { ...fixture, readings: { ...fixture.readings, wall: "resident-wall", loader: "resident-loader" } };
+	const resident = { ...fixture, readings: { ...fixture.readings, ...residentNames } };
 	const sourceTags = tagOwners(cluster, 1, a.subject.index, fixture.readings);
 	const originalTags = tagOwners(cluster, 2, b.subject.index, fixture.readings);
 	const setup = cluster.lua(2, `

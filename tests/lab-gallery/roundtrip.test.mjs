@@ -294,7 +294,13 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	const currentReport = report(saved);
 	const ghostProtection = result => result.preservation.find(row => row.property === "LuaEntity.item_requests / refusal");
 	assert.equal(ghostProtection(currentReport).verification, "passed");
-	assert.equal(allRows(currentReport).filter(r => r.verification === "passed").length, 30);
+	const tag = allRows(currentReport).find(r => r.attribute === "name_tag");
+	assert.equal(tag.verification, "unknown", "the control had no occupied destination");
+	assert.equal(tag.claims.find(c => c.behavior.includes("empty destination")).verification, "passed");
+	assert.equal(tag.claims.find(c => c.behavior.includes("Occupied")).verification, "unknown");
+	for (const r of allRows(currentReport).filter(r => r.contract && r !== tag)) {
+		assert.equal(r.verification, "passed", r.attribute);
+	}
 	assert.match(renderChecklist(currentReport), /Gallery \| gate-item-loss .*\| passed \|/);
 	assert.equal(renderChecklist(JSON.parse(JSON.stringify(currentReport))), renderChecklist(currentReport));
 	assert.match(renderChecklist(currentReport), /loader_belt_stack_size_override .*0 candidate prototypes, transfer unknown/);

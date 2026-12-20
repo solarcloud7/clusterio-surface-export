@@ -10,15 +10,7 @@ import { galleryVerdict } from "../../tests/lab-gallery/verdict.mjs";
 import { loadIndex } from "../tests/testkit/api-oracle.mjs";
 import fixture from "../../tests/lab-gallery/reference-save.json" with { type: "json" };
 
-function assessReference(dir, check) {
-	const read = file => JSON.parse(readFileSync(join(dir, "reference", file + ".json")));
-	if (read("fixture").sha256 !== fixture.sha256 || read("collision/fixture").sha256 !== fixture.sha256 ||
-		read("fixture").engineVersion !== check.engine || !read("comparison").complete ||
-		!read("collision/comparison").after || !read("tags").arrivedTags) {
-		throw new Error("Missing or incomplete same-save measurements");
-	}
-	return { verification: "passed", reason: "Collision refused and distinct tags preserved. Review other differences separately." };
-}
+import { readTagEvidence } from "../../tests/lab-gallery/name-tags.mjs";
 
 function assessGallery(dir, check) {
 	try {
@@ -75,14 +67,18 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 				}
 				throw error;
 			}
-			if (check.name === "reference") check.evidence = assessReference(dir, check);
+			if (check.name === "reference") {
+				check.evidence = readTagEvidence(dir, check.engine);
+				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
+				for (const claim of check.evidence.claims) console.log(claim.verification, claim.behavior);
+			}
 			if (check.required) {
 				check.evidence = assessGallery(folder, check);
 				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
 			}
 			check.status = "passed";
 		} catch (error) {
-			if (check.name === "reference") check.evidence = { verification: "unknown", reason: error.message };
+			if (check.name === "reference") check.evidence ??= { verification: "unknown", reason: error.message };
 			check.status = "failed";
 			run.status = "failed";
 			throw error;

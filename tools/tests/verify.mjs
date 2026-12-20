@@ -101,7 +101,7 @@ export async function executePlan(dir, source, plan, tasks) {
 		await recordChecks(dir, plan, tasks, source, undefined, full);
 		completed = true;
 	} finally {
-		if (plan.includes("gallery")) {
+		if (plan.includes("gallery") || plan.includes("reference")) {
 			try {
 				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
 				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
