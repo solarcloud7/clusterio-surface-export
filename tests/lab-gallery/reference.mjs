@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
+import { challenge } from "./reference-controls.mjs";
 import { decode, readSample, differences } from "./reference-diff.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
@@ -186,6 +187,14 @@ export async function runReference(cluster, ids, dir) {
 		report.transfer = compare(dir, readings, "original", "arrival");
 		report.sameTick = compare(dir, readings, "reference", "arrival");
 		record(dir, "comparison", { samples, report });
+		delete readings.twin;
+		delete readings.original;
+		delete readings.reference;
+		const controls = challenge(cluster, arrival.index, readings.arrival, () => {
+			const { altered } = capture(cluster, dir, 2, { altered: arrival.index });
+			return readSample(dir, "altered", altered);
+		});
+		record(dir, "controls", controls);
 	} finally {
 		const engine = await observeEngine(cluster);
 		record(dir, "engine", engine);

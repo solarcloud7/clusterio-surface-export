@@ -118,6 +118,15 @@ local ok, err = pcall(function()
         tiles[#tiles+1] = {name="lab-dark-1", position={x,y}}
     end end
     surface.set_tiles(tiles)
+    result.nameTag = observe(function()
+        local first = assert(surface.create_entity{name="stone-wall",position={1.5,3.5},force="player"})
+        local second = assert(surface.create_entity{name="stone-wall",position={2.5,3.5},force="player"})
+        local label = result.surface
+        first.name_tag = label
+        assert(first.name_tag == label)
+        second.name_tag = label
+        return {assigned=label, firstCleared=first.name_tag==nil, secondHasLabel=second.name_tag==label}
+    end)
     result.turret = observe(function()
         local turret = assert(surface.create_entity{name="artillery-turret", position={-4,0}, force="player"})
         local generic = trial(turret, "orientation", angle)

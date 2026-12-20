@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { differences } from "./reference-diff.mjs";
+
+// Only after the real observations have been saved. Change the released copy in
+// the disposable game, then compare all paths before inspecting any expected ones.
+export function challenge(cluster, index, before, remeasure) {
+	assert.ok(Number.isSafeInteger(index));
+	const result = cluster.lua(2, `
+		local surface=game.forces.player.platforms[${index}].surface
+		local function at(name,x,y)
+			local found=surface.find_entities_filtered{name=name,position={x,y},radius=0.1}
+			assert(#found==1, name)
+			return found[1]
+		end
+		local a,b=at("entity-ghost",9.5,-11.5),at("entity-ghost",14.5,-11.5)
+		local inv=at("steel-chest",4.5,-11.5).get_inventory(defines.inventory.chest)
+		local plant=at("jellystem",147,83)
+		assert(a.tags.label=="assembly-a" and #b.item_requests==1)
+		assert(inv[47].ammo==7 and inv[48].ammo==3)
+		a.tags={}
+		b.insert_plan={}
+		inv[47].ammo,inv[48].ammo=3,7
+		local grown=plant.tick_grown
+		plant.tick_grown=grown+1
+		assert(plant.tick_grown==grown+1)
+		return {tick=game.tick, surface=surface.index}
+	`.replace(/\s+/g, " "));
+	assert.ok(result.tick, result.error);
+	const after = remeasure();
+	const changes = new Map();
+	differences(before, after, change => changes.set(change.path, change));
+
+	const ghost = x => `entity["entity-ghost/entity-ghost@${x},-11.5/assembling-machine-3"]`;
+	const ammo = i => `entity["container/steel-chest@4.5,-11.5"].get_inventory[1].slot[${i}].ammo`;
+	const timer = 'entity["plant/jellystem@147,83"].tick_grown';
+	const evidence = [];
+	function expect(path, status, old, current) {
+		const row = changes.get(path);
+		assert.equal(row?.status, status, path);
+		assert.deepEqual(row.before, old);
+		assert.deepEqual(row.after, current);
+		evidence.push(row);
+	}
+	expect(ghost(9.5) + ".tags.label", "missing", ["value", "assembly-a"], null);
+	expect(ghost(14.5) + ".item_requests[1].name", "missing", ["value", "productivity-module"], null);
+	expect(ammo(47), "changed", ["value", 7], ["value", 3]);
+	expect(ammo(48), "changed", ["value", 3], ["value", 7]);
+	const tick = before.get(timer)[1];
+	expect(timer, "changed", ["value", tick], ["value", tick + 1]);
+	const path = ammo(47);
+	const failed = new Map([[path, ["unknown", "simulated read failure"]]]);
+	const missing = differences(new Map([[path, before.get(path)]]), failed, row => evidence.push(row));
+	assert.equal(missing.unknown, 1);
+	assert.equal(missing.equal, 0);
+	return { ...result, evidence };
+}
