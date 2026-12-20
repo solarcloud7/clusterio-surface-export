@@ -60,7 +60,7 @@ return function(platform, api, emit)
     local ancestors = {}
     -- Shared network data can otherwise be visited once per pole, connector
     -- and neighbour. The first path is stable because the census is sorted.
-    local shared = {LuaElectricNetwork={}, LuaElectricSubNetwork={}, LuaLogisticNetwork={}, LuaLogisticCell={}}
+    local shared = {LuaElectricNetwork={}, LuaElectricSubNetwork={}, LuaLogisticNetwork={}, LuaLogisticCell={}, LuaSegmentedUnit={}}
     local function unknown(path, reason) emit(path, "unknown", tostring(reason)) end
     local function read(path, depth, fn, ...)
         local ok, value = pcall(fn, ...)
@@ -99,9 +99,10 @@ return function(platform, api, emit)
             end
             local ok, boxes = pcall(field, v, "fluids_count")
             if ok and type(boxes) == "number" then
+                if boxes > 0 then query("get_fluid_box_linked_connections") end
                 for i=1,boxes do
                     for _, method in ipairs({"get_fluid", "get_fluid_capacity", "get_fluid_filter",
-                        "get_fluid_box_pipe_connections", "get_fluid_box_neighbours", "get_fluid_box_linked_connections"}) do
+                        "get_fluid_box_pipe_connections", "get_fluid_box_neighbours"}) do
                         indexed(method, i)
                     end
                     if indexed("has_fluid_segment", i) then
@@ -130,7 +131,7 @@ return function(platform, api, emit)
             two("get_upgrade_target", "target", "quality")
             for _, method in ipairs({"get_logistic_point", "get_logistic_sections", "get_infinity_pipe_filter",
                 "get_driver", "get_passenger", "get_cargo_bays", "get_beacons", "get_beacon_effect_receivers",
-                "get_heat_setting", "get_priority_target", "get_market_items"}) do query(method) end
+                "get_heat_setting", "get_market_items"}) do query(method) end
         elseif class == "LuaInventory" then
             local n = read(path..".length", depth, size, v)
             if query("supports_bar") then query("get_bar") end

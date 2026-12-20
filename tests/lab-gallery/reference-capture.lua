@@ -21,7 +21,7 @@ return function(indices)
             if platform.index == index then p = platform end
         end
         assert(p and p.valid, "missing platform")
-        local file = "gallery-reference-"..index..".jsonl"
+        local file = "gallery-reference-"..index.."-"..game.tick..".jsonl"
         local batch, count, append = {}, 0, false
         local function flush()
             helpers.write_file(file, helpers.table_to_json(batch).."\n", append, 0)

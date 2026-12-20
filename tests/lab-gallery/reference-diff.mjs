@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function decode(value) {
@@ -27,6 +27,8 @@ export function readSample(dir, key, sample) {
 		}
 	}
 	assert.equal(map.size, sample.rows, "Truncated sample " + key);
+	assert.deepEqual(map.get("platform.index"), ["value", sample.index]);
+	assert.deepEqual(map.get("platform.surface.index"), ["value", sample.surface]);
 	for (const root of ["platform", "platform.surface", "entity", "tile"]) {
 		const census = map.get(root);
 		assert.ok(census?.[0] === "table" && census[1] > 0, "Missing " + root + " in " + key);
