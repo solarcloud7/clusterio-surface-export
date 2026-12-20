@@ -91,6 +91,8 @@ Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.
 These redacted local notes survive refreshes until replaced or cleared with
 `--clear`. Keep credentials out of notes. A focused run remains distinct from
 the last full run. Check the checkout match before relying on earlier results.
+The handoff highlights the latest matching comparison and its open questions.
+The [investigation history](lab-gallery/findings.md) travels with the checkout.
 
 | Directory or runner | Scope |
 |---|---|
@@ -177,7 +179,8 @@ after arrival. The negative run clears each ghost's requests in a separate
 transfer and reads the other ghost before validation. Each attempt must refuse
 that specific loss, leave the original unlocked with its requests intact and
 discard the copy. The proxy serves as a control. Transfers with entity ghosts
-require a destination that understands payload schema `2.4.0`.
+require a destination that understands payload schema `2.4.0` or later.
+Tagged transfers require `2.5.0`, including those with ghosts.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived or
@@ -191,8 +194,8 @@ Run `npm run support` to regenerate `ci-artifacts/support.md`. The acceptance
 run also writes a report beside its verification record. Both views use the same
 API index, decisions, explicit Lua mappings and local readings. A passing
 contract applies to its named fixture and engine version. Missing, changed
-or incomplete evidence leaves verification unknown. Neither view consumes
-the reference comparison. A checklist decision cannot establish transfer fidelity.
+or incomplete evidence leaves verification unknown. Name tag claims require the
+same-save readings. A checklist decision cannot establish transfer fidelity.
 
 **Manual runner only.** Outside the private and GitHub-hosted runs, the raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.

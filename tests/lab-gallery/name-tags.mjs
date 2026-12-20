@@ -57,6 +57,7 @@ export function readTagEvidence(dir, pin, expectedHash) {
 		return JSON.parse(data);
 	}
 	const success = read("fixture"), collision = read("collision/fixture");
+	read("drift");
 	if (![success, collision].every(f => f.sha256 === fixture.sha256 && f.engineVersion === pin) ||
 		!success.distinctResidentTags || collision.distinctResidentTags || read("comparison").complete !== true) {
 		throw new Error("Missing or incomplete same-save measurements");

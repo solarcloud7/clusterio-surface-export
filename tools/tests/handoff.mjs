@@ -14,16 +14,52 @@ import { allRows, coverageOffline } from "./testkit/coverage.mjs";
 import { faultEvidence } from "./testkit/property-evidence.mjs";
 import { scopeReview } from "./scope-review.mjs";
 import { diagnose } from "./doctor.mjs";
+import { readTagEvidence } from "../../tests/lab-gallery/name-tags.mjs";
 
 const clean = text => redactDiagnostic(text).replace(/[\r\n]+/g, " ");
 const link = (r, name, file) => "[" + name + "](" + r.directory + "/" + file + ")";
-const matches = (r, current) => !!current.sourceSha256 && r.source.sourceSha256 === current.sourceSha256;
+const matches = (r, current) => !!current.sourceSha256 && r.source.head === current.head && r.source.sourceSha256 === current.sourceSha256;
+
+export function referenceSummary(dir, run, current, pin) {
+	if (!run || !matches(run, current)) return;
+	const check = run.checks.find(c => c.name === "reference");
+	if (run.status !== "passed" || check?.status !== "passed" || check.engine !== pin || !check.evidence?.sha256) return;
+	const root = join(dir, run.directory);
+	const evidence = readTagEvidence(root, pin, check.evidence.sha256);
+	if (evidence.verification !== "passed") throw new Error(evidence.reason);
+	const drift = JSON.parse(readFileSync(join(root, "reference/drift.json")));
+	if (!matches({ source: drift.source }, current)) throw new Error("Comparison belongs to another revision");
+	const lines = [link(run, "Same-save review", "reference/review.md"),
+		...evidence.claims.map(c => "- " + c.behavior + " — " + c.verification),
+		"- " + ["tags.json", "collision/comparison.json", "drift.json", "engine.json", "crafting.json"]
+			.map(file => link(run, file, "reference/" + file)).join(" · ")];
+	let next;
+	for (const side of ["resident", "transfer"]) {
+		const g = drift[side];
+		lines.push("- " + side + " — " + g.new.length + " new, " + g.recurring.length + " recurring, " +
+			g.unpaired.length + " unpaired, " + g.newlyUnreadable.length + " newly unreadable, " +
+			g.missingEvidence.length + " missing observations, " + g.unreadable.length + " total unreadable");
+		for (const key of ["missingEvidence", "newlyUnreadable", "new"]) {
+			if (g[key].length) next ??= "Inspect " + side + " readings for `" + clean(g[key][0]) + "` in " +
+				link(run, "the comparison", "reference/review.md") + " and establish the player impact.";
+		}
+	}
+	const rows = JSON.parse(readFileSync(join(root, "reference/original-vs-arrival.json")));
+	const missing = rows.find(r => r.status === "missing" && r.path.includes(".filters["));
+	if (missing) next ??= "Compare hub requests by item, quality and count before and after transfer. Determine whether " +
+		"missing filter positions represent lost requests or reordered entries in " + link(run, "the readings", "reference/original-vs-arrival.json") + ".";
+	return { lines, next: next ?? "Review remaining differences and failed reads in " + link(run, "the comparison", "reference/review.md") + "." };
+}
 
 export function handoff(current, run, doctor, issues = [], context = {}) {
 	const { generated = new Date().toISOString(), full, review, report, objective, fault, historyError, artifacts = [] } = context;
 	const lines = ["# Surface Export handoff", "", "Generated " + generated,
 		"", "Checkout `" + current.head + "` (" + (current.dirty ? "uncommitted changes" : "clean") + ")",
-		"", "Objective — " + (objective ? clean(objective) : "unsupplied"), "", "## Verification", ""];
+		"", "Objective — " + (objective ? clean(objective) : "Preserve the incoming platform and existing worlds, or refuse safely."),
+		"", "[Earlier investigations and limits](../tests/lab-gallery/findings.md)", "",
+		...(context.reference?.lines ?? ["No matching, verified same-save comparison available."]), ""];
+	const nextAt = lines.length;
+	lines.push("## Verification", "");
 	if (historyError) lines.push("History unavailable — " + clean(historyError), "");
 	if (run) {
 		lines.push("Run started " + run.started + " on `" + run.source.head + "`" +
@@ -33,7 +69,7 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 			"", ...run.checks.map(c => "- " + c.name + " — " + c.status +
 				(c.evidence ? " (" + clean(c.evidence.reason) + ")" : "")),
 			"", [link(run, "Run record", "verification.json"), ...artifacts.map(f => link(run, f, f))].join(" · "));
-		for (const name of ["gallery", "negative"]) {
+		for (const name of ["gallery", "negative", "reference"]) {
 			if (!run.checks.some(c => c.name === name)) lines.push("", name + " was outside this run.");
 		}
 	} else lines.push("No verification run recorded.");
@@ -53,7 +89,7 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 	if (report) {
 		const count = state => wanted.filter(r => r.verification === state).length;
 		lines.push("", `Factorio ${report.pin} · ${wanted.length} wanted · ${count("passed")} passed · ${count("failed")} failed · ${count("unknown")} unknown`);
-		for (const row of allRows(report).filter(r => r.contract)) {
+		for (const row of allRows(report).filter(r => r.contract && r.verification !== "passed")) {
 			lines.push("", "- `" + row.class + "." + row.attribute + "` — " + row.verification + ". " + clean(row.evidence));
 		}
 	} else lines.push("", "Property evidence unavailable.");
@@ -69,14 +105,14 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 	const retry = !run || !matches(run, current) || run.status !== "passed";
 	const unresolved = full && matches(full, current) && full.status !== "passed";
 	const needsGallery = fault?.verification !== "passed" || !report || wanted.some(r => r.contract && r.verification !== "passed");
-	let next = "Review the remaining wanted properties with `npm run dashboard`.";
+	let next = "Inspect the most recent same-save comparison. If missing, run `npm run gallery -- --reference`.";
 	if (historyError) next = "Inspect the unreadable verification history before relying on earlier checks.";
 	else if (unresolved) next = "Resolve the " + full.status + " full run on this source and rerun `npm run verify -- --all`.";
 	else if (retry) next = "Inspect the current plan with `npm run verify -- --plan` and rerun the affected checks.";
-	else if (needsGallery) next = "Investigate the missing or failed evidence with `npm run gallery -- --negative`.";
-	else if (!review || review.owner || review.unavailable) next = "Resolve the scope review before merging.";
-	lines.push("", "## Next step", "", next,
-		"", "## Recovery", "",
+	else if (context.reference) next = context.reference.next;
+	else if (needsGallery) next = "Review the missing Gallery evidence and run `npm run verify -- --all` if needed.";
+	lines.splice(nextAt, 0, "## Next step", "", next, "");
+	lines.push("", "## Recovery", "",
 		"Preserve both saves and their matching journals before intervening. Keep the source protected while ownership is uncertain.",
 		"Use the [recovery guide](../docs/admins/recovery.md) before retrying or unlocking a transfer.", "");
 	return lines.join("\n");
@@ -116,8 +152,13 @@ export async function writeHandoff(options = { offline: true }) {
 		historyError = error.message;
 	}
 	const fault = faultEvidence(dir, current, report?.pin);
+	let reference;
+	try {
+		const prior = latestRun(dir, r => r.checks.some(c => c.name === "reference") && matches(r, current));
+		reference = referenceSummary(dir, prior, current, report?.pin);
+	} catch (error) { historyError = error.message; }
 	writeFileSync(file, handoff(current, run, doctor, notes.issues, {
-		full, review, report, artifacts, historyError, fault, objective: notes.objective,
+		full, review, report, artifacts, historyError, fault, objective: notes.objective, reference,
 	}));
 	console.log("Wrote", file);
 }
