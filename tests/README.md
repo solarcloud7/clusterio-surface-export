@@ -7,13 +7,13 @@ or review the evidence for a change.
 
 | Question | Existing Gallery command | Evidence |
 |---|---|---|
-| What changed on the incoming and existing platforms? | `npm run gallery -- --reference` | Start with `review.md` in the printed run directory. |
+| What changed on the incoming and existing platforms? | `npm run gallery -- --reference` | Start with `reference/review.md` in the printed run directory. |
 | Do the named cases survive the trip and return? | `npm run gallery` | `properties.json` and `gallery.log` for the control. |
 | Does a specific loss prevent source deletion? | `npm run gallery -- --negative` | Both the control and `negative/gallery.log`, including each ghost refusal. |
 
 Check existing evidence before running a new experiment. The reference comparison
-uses the same disposable Gallery runner. It is separate from the acceptance checks
-in `npm run verify -- --all`. A successful reference command means the observations,
+shares the Gallery build in transfer verification, `npm run verify -- --all` and CI.
+Paths below are relative to `reference/`. A successful reference command means the observations,
 fixture checks and deliberate changes completed. It leaves fidelity open for review.
 
 Both games load the same [pinned save](lab-gallery/reference-save.json). First,
@@ -38,7 +38,7 @@ preservation. The raw `.jsonl` batches retain exact numeric parts for
 `controls.json` records deliberate changes **after** release and a simulated read
 failure. `engine.json` and `crafting.json` describe separate engine experiments
 with their own inputs and power schedule. Their results apply to those conditions.
-Use `source.json` and `fixture.json` to identify the code and archive.
+Use `../verification.json` and `fixture.json` to identify the code and archive.
 
 ## Verification and handoff
 

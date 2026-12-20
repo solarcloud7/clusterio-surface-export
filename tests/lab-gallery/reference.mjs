@@ -220,9 +220,9 @@ export async function runReference(cluster, ids, dir) {
 	for (const key of ["wall", "loader"]) assert.equal(residentTags[key].unit, originalTags[key].unit);
 	const report = {};
 	const samples = {};
-	function save(status) {
+	function save(status, complete = false) {
 		const counts = Object.fromEntries(Object.entries(report).map(([key, { changes, ...stats }]) => [key, stats]));
-		record(dir, "comparison", { status, report: counts, samples });
+		record(dir, "comparison", { status, complete, report: counts, samples });
 	}
 	try {
 		Object.assign(samples, {
@@ -312,7 +312,7 @@ export async function runReference(cluster, ids, dir) {
 			await cluster.sleep(1000);
 		} while (Date.now() < deadline);
 		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
-		save("Measurements complete. Differences and unknowns require review.");
+		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture));
 		console.log("Review the measured differences in", join(dir, "review.md"));
 	} catch (error) {

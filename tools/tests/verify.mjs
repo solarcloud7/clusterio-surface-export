@@ -49,8 +49,21 @@ export function selectChecks(files, all = false) {
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
 		// Callers can disable rejection even if the property mapping is unchanged.
-		...(integration ? ["gallery", "negative"] : []),
+		...(integration ? galleryChecks : []),
 	];
+}
+
+export const galleryChecks = ["gallery", "negative", "reference"];
+
+export async function referencePair(dir, dist = join(dir, "surface_export/dist")) {
+	const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
+	const root = join(dir, "reference");
+	mkdirSync(root);
+	const collision = join(root, "collision");
+	mkdirSync(collision);
+	const { gallery } = await import("./disposable-gallery.mjs");
+	await gallery(collision, false, dist, fixture);
+	await gallery(root, false, dist, { ...fixture, distinctResidentTags: true });
 }
 
 function run(command, args, cwd = REPO_ROOT) {
@@ -75,6 +88,7 @@ function checks(dir) {
 		},
 		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
 		negative: async () => (await import("./disposable-gallery.mjs")).gallery(dir, true),
+		reference: () => referencePair(dir),
 		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
@@ -125,22 +139,7 @@ async function main() {
 		reference: { type: "boolean" },
 		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
-	if (values.reference) {
-		if (!values.gallery || values.negative || values.base || values.all) throw new Error("Use npm run gallery -- --reference");
-		if (values.plan) return console.log("plugin, web, Gallery reference comparison");
-		const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
-		const root = join(REPO_ROOT, "ci-artifacts");
-		mkdirSync(root, { recursive: true });
-		const dir = mkdtempSync(join(root, "reference-"));
-		writeFileSync(join(dir, "source.json"), JSON.stringify(sourceIdentity(REPO_ROOT), null, 2) + "\n");
-		build("test", dir);
-		build("web", dir);
-		const { gallery } = await import("./disposable-gallery.mjs");
-		const collision = join(dir, "collision");
-		mkdirSync(collision);
-		await gallery(collision, false, join(dir, "surface_export/dist"), fixture);
-		return gallery(dir, false, undefined, { ...fixture, distinctResidentTags: true });
-	}
+	if (values.reference && (!values.gallery || values.negative)) throw new Error("Use npm run gallery -- --reference");
 	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
@@ -149,7 +148,7 @@ async function main() {
 	if (values.base && review.unavailable) throw new Error(review.unavailable + " Check --base or use --all.");
 	const full = values.all || !!review.unavailable;
 	const files = full || values.gallery ? [] : changes(REPO_ROOT, values.base);
-	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, full);
+	const plan = values.gallery ? ["plugin", "web", values.reference ? "reference" : "gallery"] : selectChecks(files, full);
 	if (values.negative) plan.push("negative");
 	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });

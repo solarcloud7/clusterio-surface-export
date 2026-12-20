@@ -138,7 +138,7 @@ jobs:
   integration-tests:
     name: Gallery save tests
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
@@ -370,7 +370,7 @@ jobs:
           NPM_FLAGS="--fetch-retries=5 --fetch-timeout=120000 --fetch-retry-maxtimeout=60000"
           npm ci $NPM_FLAGS || { echo "::warning::root npm ci stalled/failed once — retrying"; npm ci $NPM_FLAGS; }
 
-      - name: Run Gallery control and isolated rejection test
+      - name: Run Gallery control, rejection and same-save comparisons
         run: node tools/tests/ci-gallery.mjs
 
       - name: Upload Gallery measurements and verdict
@@ -383,6 +383,10 @@ jobs:
             ci-artifacts/verify-*/properties.json
             ci-artifacts/verify-*/negative/properties.json
             ci-artifacts/verify-*/negative/gallery.log
+            ci-artifacts/verify-*/reference/**/*.json
+            ci-artifacts/verify-*/reference/*.jsonl
+            ci-artifacts/verify-*/reference/**/*.log
+            ci-artifacts/verify-*/reference/*.md
             ci-artifacts/verify-*/support.md
 
       # if: always() — the one-of-each sweep's per-type report (stagedOnFixture, maxDrift, per-row
