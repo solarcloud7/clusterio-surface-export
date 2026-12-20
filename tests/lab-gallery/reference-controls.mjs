@@ -1,6 +1,46 @@
 import assert from "node:assert/strict";
 import { differences } from "./reference-diff.mjs";
 
+// The fixture is a set of non-default witnesses, never the input to differences().
+export function checkFixture(rows, { items, readings }) {
+	function read(path, kind = "value") {
+		const row = rows.get(path);
+		assert.equal(row?.[0], kind, path + " absent or unreadable");
+		return row[1];
+	}
+	assert.equal(items.present.length, items.total);
+	assert.ok(items.total > 0);
+	assert.equal(new Set(items.present).size, items.total);
+	for (const [i, name] of items.present.entries()) {
+		const x = 3.5 + Math.floor(i / 48);
+		const slot = `entity["container/steel-chest@${x},-8.5"].get_inventory[1].slot[${i % 48 + 1}]`;
+		assert.equal(read(slot + ".name"), name, slot);
+		assert.equal(read(slot + ".count"), 1, slot);
+		assert.equal(read(slot + ".quality", "reference"), "LuaQualityPrototype[normal]", slot);
+	}
+	for (const [i, x] of [9.5, 14.5].entries()) {
+		const ghost = `entity["entity-ghost/entity-ghost@${x},-11.5/assembling-machine-3"]`;
+		const expected = readings.ghosts[i];
+		assert.equal(read(ghost + ".tags.label"), expected.tags.label);
+		assert.equal(read(ghost + ".insert_plan", "table"), expected.planLength);
+		const requests = [];
+		const count = read(ghost + ".item_requests", "table");
+		for (let j = 1; j <= count; j++) {
+			const path = ghost + ".item_requests[" + j + "]";
+			requests.push(read(path + ".name") + "/" + read(path + ".quality") + "x" + read(path + ".count"));
+		}
+		assert.deepEqual(requests.sort(), expected.requests, ghost);
+	}
+	const chest = 'entity["container/steel-chest@4.5,-11.5"].get_inventory[1]';
+	assert.deepEqual([47, 48].map(i => read(chest + ".slot[" + i + "].ammo")), readings.rounds);
+	assert.equal(read('entity["artillery-turret/artillery-turret@146.5,-1.5"].artillery_auto_targeting'), readings.artillery);
+	assert.equal(read('entity["inserter/burner-inserter@118.5,54.5"].pickup_from_left_lane'), readings.left);
+	assert.equal(read('entity["inserter/burner-inserter@118.5,54.5"].pickup_from_right_lane'), readings.right);
+	assert.equal(read('entity["loader/express-loader@146.5,69"].loader_filter_mode'), readings.loaderMode);
+	assert.equal(read('entity["loader/express-loader@146.5,69"].name_tag'), readings.loader);
+	assert.equal(read('entity["wall/stone-wall@6.5,138.5"].name_tag'), readings.wall);
+}
+
 // Only after the real observations have been saved. Change the released copy in
 // the disposable game, then compare all paths before inspecting any expected ones.
 export function challenge(cluster, index, before, remeasure) {

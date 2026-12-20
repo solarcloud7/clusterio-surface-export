@@ -128,7 +128,7 @@ async function main() {
 	if (values.reference) {
 		if (!values.gallery || values.negative || values.base || values.all) throw new Error("Use npm run gallery -- --reference");
 		if (values.plan) return console.log("plugin, web, Gallery reference comparison");
-		const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/manifest.json"))).saves.source;
+		const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
 		const root = join(REPO_ROOT, "ci-artifacts");
 		mkdirSync(root, { recursive: true });
 		const dir = mkdtempSync(join(root, "reference-"));

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
-import { challenge } from "./reference-controls.mjs";
+import { challenge, checkFixture } from "./reference-controls.mjs";
 import { decode, readSample, differences } from "./reference-diff.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
@@ -120,14 +120,16 @@ function originals(cluster, host, name) {
 
 export async function runReference(cluster, ids, dir) {
 	const fixture = JSON.parse(readFileSync(join(dir, "fixture.json")));
-	const name = fixture.platformName ?? "oneofeach-fixture-v1";
+	const name = fixture.platformName;
 	const a = originals(cluster, 1, name);
 	const b = originals(cluster, 2, name);
 	record(dir, "startup", { ids, a, b });
 	assert.notEqual(ids[1], ids[2]);
 	assert.notEqual(a.epoch, b.epoch);
 	assert.deepEqual(a.mods, b.mods);
+	assert.deepEqual(a.mods, fixture.mods);
 	assert.equal(a.mods.base, loadIndex().application_version);
+	assert.deepEqual(a.platforms, fixture.platforms);
 	assert.deepEqual(a.platforms, b.platforms);
 	for (const field of ["hub", "surface", "index"]) assert.equal(a.subject[field], b.subject[field]);
 	assert.notEqual(a.subject.uid, b.subject.uid);
@@ -146,6 +148,7 @@ export async function runReference(cluster, ids, dir) {
 		for (const [key, sample] of Object.entries(samples)) {
 			assert.equal(sample.surface, a.subject.surface);
 			readings[key] = readSample(dir, key, sample);
+			checkFixture(readings[key], fixture);
 		}
 		const report = {
 			sourceDrift: compare(dir, readings, "sourceEarly", "original"),
@@ -187,6 +190,7 @@ export async function runReference(cluster, ids, dir) {
 		report.transfer = compare(dir, readings, "original", "arrival");
 		report.sameTick = compare(dir, readings, "reference", "arrival");
 		record(dir, "comparison", { samples, report });
+		checkFixture(readings.arrival, fixture);
 		delete readings.twin;
 		delete readings.original;
 		delete readings.reference;
