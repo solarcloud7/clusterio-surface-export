@@ -14,7 +14,9 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 - [ ] Check the [pinned API](../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-index.json)
   for the entity type. For compatibility claims, also check the
   [minimum supported API](../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json).
-  Reproduce the existing behavior before changing it.
+  Use an existing reproduction when it answers the question. Record its version,
+  inputs and limits. Missing raw files limit independent verification of a reported result.
+  For a repeat, match the conditions or label it as a different experiment.
 
 ## Measure the behavior
 
@@ -66,6 +68,8 @@ Let reviewers challenge the evidence and let the test decide the outcome.
   **inferred** explanations and **owner decisions**. Show the underlying readings and
   their limits. Separate preservation, detected loss and confirmed refusal.
 - [ ] Report skipped checks, unknowns, changed expectations and the next useful step.
+  Before handing off, save the finding, evidence location and open question with
+  [the existing handoff](README.md). Carry forward unresolved notes when updating it.
   Separate local results from deployed behavior. Keep credentials and private saves
   out of commits and reports. Verify authorization separately for testing, deployment,
   merging and publication.

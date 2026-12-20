@@ -12,8 +12,9 @@
 - **Establish the reference first.** Measure the original game and what changes
   without a transfer. Compare the live arrival against both. Account for unreadable
   state. Test counts and a successful transfer cannot establish fidelity.
-- **Keep fixes small.** Reproduce one example and fix the first place behavior changes.
-  Existing fixtures and tooling describe previous experiments. Recheck their assumptions.
+- **Reuse evidence.** On start or resume, check the conversation and `ci-artifacts/handoff.md`
+  when available. Before repeating an experiment, state what remains unanswered
+  and which decision the result could change. Fix the first place behavior changes.
 
 Use the [shared verification checklist](tests/verification-checklist.md) for the affected behavior.
 Lead reviews with the most consequential findings and their evidence. Give plans a clear test of success.
