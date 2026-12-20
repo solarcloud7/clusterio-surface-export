@@ -151,6 +151,13 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(null, /Missing/, "unknown");
 	await run(d => d.observations.pop(), /Incomplete/, "unknown");
 	await run(d => { delete d.initial; }, /starting worlds/, "unknown");
+	// #258. The ghost can arrive with an empty request list while the chest proxy remains intact.
+	await run(d => { d.state.after.values.ghost_a_requests = ["assembling-machine-3", 0, ""]; },
+		/ghost_a_requests changed from/, "failed");
+	await run(d => { d.state.after.values.ghost_b_requests[2] = "productivity-module/normalx2"; },
+		/ghost_b_requests changed from/, "failed");
+	await run(d => { delete d.state.after.values.ghost_a_requests[2]; }, /Missing ghost_a_requests/, "unknown");
+	await run(d => { d.state.after.values.proxy_requests[0] = false; }, /proxy_requests changed from/, "failed");
 	for (const damage of [d => { delete d.state; }, d => { delete d.state.armed.defaults.saved_set_requests; },
 		d => { d.state.before.values.loader_filter_mode.pop(); }, d => { d.state.after.values.book.pop(); },
 		d => { d.state.after.values.direction = 0; }, d => { delete d.state.after.values.mining_drill_filter_mode; },
@@ -267,6 +274,14 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	assert.equal(bookResult(), "failed");
 	delete bookRun.state.after.values.book_label;
 	assert.equal(bookResult(), "unknown");
+	const ghosts = structuredClone(saved.control.data);
+	const requests = () => report({ properties: [], control: { data: ghosts, ...galleryVerdict(ghosts, pin) } }).preservation
+		.find(row => row.property === "LuaEntity.item_requests").verification;
+	assert.equal(requests(), "passed");
+	ghosts.state.after.values.ghost_b_requests = ["assembling-machine-3", 0, ""];
+	assert.equal(requests(), "failed");
+	delete ghosts.state.after.values.ghost_b_requests;
+	assert.equal(requests(), "unknown");
 	const stale = galleryEvidence(pin, { artifacts, current: { sourceSha256: "changed" } });
 	assert.match(renderChecklist(report(stale)), /Gallery \| gate-item-loss .*\| unknown \|/);
 	assert.equal(transferEvidence(stale, pin).checked, undefined);

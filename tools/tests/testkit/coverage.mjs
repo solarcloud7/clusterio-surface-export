@@ -123,6 +123,7 @@ export function unmarkTriage({ class: className, attribute }) {
 
 // Several readings can be required for a single historical contract.
 const additionalCases = new Map([
+	["LuaEntity.item_requests", ["ghost_a_requests", "ghost_b_requests", "proxy_requests"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],

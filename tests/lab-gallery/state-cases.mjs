@@ -37,6 +37,9 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 }
 
 export const expectedState = {
+	ghost_a_requests: ["assembling-machine-3", 2, "efficiency-module/uncommonx1,speed-module/normalx1"],
+	ghost_b_requests: ["assembling-machine-3", 1, "productivity-module/rarex2"],
+	proxy_requests: [true, 1, "iron-plate/normalx10"],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
 	name_tag: ["fixture-wall", "fixture-loader"], override_logistic_mode: true,
 	storage_filter: ["iron-plate", "rare"], valve_threshold_override: 0.25, result_quality: "rare",
@@ -100,6 +103,10 @@ export function checkState(proof, pin, setup = false) {
 	const values = after.values;
 	for (const [key, required] of Object.entries(expected)) {
 		const got = values[key];
+		if (["ghost_a_requests", "ghost_b_requests", "proxy_requests"].includes(key)) {
+			assert.ok(Array.isArray(got) && typeof got[0] === typeof required[0] && Number.isSafeInteger(got[1]) &&
+				got[1] >= 0 && typeof got[2] === "string", "Missing " + key);
+		}
 		assert.ok(got != null && typeof got === typeof required && (!Array.isArray(required) ||
 			(Array.isArray(got) && got.length === required.length)), "Missing " + key);
 		if (!isDeepStrictEqual(got, required)) throw new StateMismatch(key, required, got);

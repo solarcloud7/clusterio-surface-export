@@ -55,6 +55,7 @@ export const history = Object.entries(historical).flatMap(([group, entries]) =>
 	})));
 
 const additional = [
+	["LuaEntity.item_requests", "83e6d8de:tests/integration/ghost-item-requests/run-tests.mjs", "Keep both ghosts' requested modules, qualities, counts and plan lengths, and ten plates requested on the target chest. Checked after arrival", "entity-handlers → deserializer"],
 	["LuaEntity.last_user / different roster", "aa7df42d:tests/integration/config-attrs/case.mjs:1579", "Resolve the name across player indexes and leave an absent player unattributed", "deserializer"],
 	["LuaEntity.artillery_auto_targeting", "aa7df42d:tests/integration/config-attrs/case.mjs:394", "Keep the toggled artillery targeting setting", "entity-handlers"],
 	["LuaEntity.display_panel_text / always_show / show_in_chart", "aa7df42d:tests/integration/config-attrs/case.mjs:437", "Keep the label and both visibility toggles", "review applicability"],

@@ -45,6 +45,16 @@ local corpse = at("character-corpse",25.5,1.5,{inventory_size=25})
 local box = at("steel-chest",25.5,4.5)
 local proxy = at("proxy-container",25.5,7.5)
 local empty = at("proxy-container",25.5,10.5)
+-- #258. Two ghosts with different requests and a proxy using a different restore path.
+local ghostA = at("entity-ghost",1.5,7.5,{inner_name="assembling-machine-3"})
+local ghostB = at("entity-ghost",6.5,7.5,{inner_name="assembling-machine-3"})
+local targetChest = at("steel-chest",11.5,7.5)
+local function order(name,quality,inventory,stack,count)
+    return {id={name=name,quality=quality},items={in_inventory={{inventory=inventory,stack=stack,count=count}}}}
+end
+local requestProxy = at("item-request-proxy",11.5,7.5,{
+    target=targetChest,modules={order("iron-plate","normal",defines.inventory.chest,0,10)}
+})
 local inv = box.get_inventory(defines.inventory.chest)
 local packed,book = inv[1],inv[2]
 local defaults = {}
@@ -62,6 +72,9 @@ local function filter(item,n,m,trash)
     return {sections={{index=1,filters={{index=1,value={type="item",name=item,quality="normal",comparator="="},min=n}},multiplier=m}},trash_not_requested=trash}
 end
 if create then
+    local modules=defines.inventory.crafter_modules
+    ghostA.insert_plan={order("speed-module","normal",modules,0,1),order("efficiency-module","uncommon",modules,1,1)}
+    ghostB.insert_plan={order("productivity-module","rare",modules,0,2)}
     assert(corpse.get_inventory(defines.inventory.character_corpse).insert{name="iron-plate",count=123}==123)
     loader.loader_filter_mode,short.loader_filter_mode="blacklist","blacklist"
     chest.storage_filter={name="iron-plate",quality="rare"}
@@ -115,6 +128,16 @@ local function id(v)
     return v.name
 end
 local function signal(v) return {v.type or "item",id(v.name),v.quality and id(v.quality) or "normal"} end
+-- The plan length and the requested items are separate observations.
+-- Only a successful read of zero requests produces the empty string.
+local function pending(entity,subject)
+    local items={}
+    for _,r in pairs(entity.item_requests) do
+        items[#items+1]=r.name.."/"..id(r.quality).."x"..r.count
+    end
+    table.sort(items)
+    return {subject,#entity.insert_plan,table.concat(items,",")}
+end
 local function requests(v)
     local section=v.sections[1]
     local f=section.filters[1]
@@ -137,6 +160,8 @@ for _,proto in pairs(prototypes.entity) do
     if proto.type=="mining-drill" and proto.filter_count>0 then drills=drills+1 end
 end
 return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,values={
+    ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
+    proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
     loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode}, name_tag={wall.name_tag,loader.name_tag},
     send_to_orbit_automatically=silo.send_to_orbit_automatically,use_transitional_requests=silo.use_transitional_requests,
