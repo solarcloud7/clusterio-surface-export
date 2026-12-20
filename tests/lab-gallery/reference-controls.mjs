@@ -8,6 +8,13 @@ export function checkFixture(rows, { items, readings }) {
 		assert.equal(row?.[0], kind, path + " absent or unreadable");
 		return row[1];
 	}
+	function checkTags(path, value) {
+		if (typeof value !== "object") return assert.equal(read(path), value, path);
+		assert.equal(read(path, "table"), Object.keys(value).length, path);
+		for (const [key, child] of Object.entries(value)) {
+			checkTags(path + (Array.isArray(value) ? "[" + (Number(key) + 1) + "]" : "." + key), child);
+		}
+	}
 	assert.equal(items.present.length, items.total);
 	assert.ok(items.total > 0);
 	assert.equal(new Set(items.present).size, items.total);
@@ -26,8 +33,15 @@ export function checkFixture(rows, { items, readings }) {
 	for (const [i, x] of [9.5, 14.5].entries()) {
 		const ghost = `entity["entity-ghost/entity-ghost@${x},-11.5/assembling-machine-3"]`;
 		const expected = readings.ghosts[i];
-		assert.equal(read(ghost + ".tags.label"), expected.tags.label);
+		checkTags(ghost + ".tags", expected.tags);
 		assert.equal(read(ghost + ".insert_plan", "table"), expected.planLength);
+		for (let j = 1; j <= expected.planLength; j++) {
+			const plan = ghost + ".insert_plan[" + j + "]";
+			read(plan + ".id.name");
+			assert.equal(read(plan + ".items.in_inventory", "table"), 1);
+			read(plan + ".items.in_inventory[1].inventory");
+			read(plan + ".items.in_inventory[1].stack");
+		}
 		const requests = [];
 		const count = read(ghost + ".item_requests", "table");
 		for (let j = 1; j <= count; j++) {
@@ -37,7 +51,13 @@ export function checkFixture(rows, { items, readings }) {
 		assert.deepEqual(requests.sort(), expected.requests, ghost);
 	}
 	const chest = 'entity["container/steel-chest@4.5,-11.5"].get_inventory[1]';
-	assert.deepEqual([47, 48].map(i => read(chest + ".slot[" + i + "].ammo")), readings.rounds);
+	for (const i of [47, 48]) {
+		const slot = chest + ".slot[" + i + "]";
+		assert.equal(read(slot + ".name"), "firearm-magazine");
+		assert.equal(read(slot + ".count"), 1);
+		assert.equal(read(slot + ".quality", "reference"), "LuaQualityPrototype[rare]");
+		assert.equal(read(slot + ".ammo"), readings.rounds[i - 47], slot);
+	}
 	assert.equal(read('entity["artillery-turret/artillery-turret@146.5,-1.5"].artillery_auto_targeting'), readings.artillery);
 	assert.equal(read('entity["inserter/burner-inserter@118.5,54.5"].pickup_from_left_lane'), readings.left);
 	assert.equal(read('entity["inserter/burner-inserter@118.5,54.5"].pickup_from_right_lane'), readings.right);

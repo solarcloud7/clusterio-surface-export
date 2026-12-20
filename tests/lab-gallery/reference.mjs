@@ -4,22 +4,25 @@ import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
-import { decode, readSample, differences } from "./reference-diff.mjs";
+import { decode, readSample, differences, review } from "./reference-diff.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
 function record(dir, name, data) {
 	writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2) + "\n");
 }
 
-function compare(dir, readings, before, after) {
+function compare(dir, readings, before, after, earlier) {
 	const left = readings[before];
 	const right = readings[after];
 	const key = before + "-vs-" + after;
 	const changes = [];
-	const summary = differences(left, right, row => changes.push(row));
+	const summary = differences(left, right, row => {
+		if (earlier) row.seenBeforeTransfer = earlier.has(row.path);
+		changes.push(row);
+	});
 	record(dir, key, changes);
 	console.log(key, summary);
-	return summary;
+	return { ...summary, file: key + ".json", changes };
 }
 
 function capture(cluster, dir, host, targets) {
@@ -135,13 +138,19 @@ export async function runReference(cluster, ids, dir) {
 	assert.notEqual(a.subject.uid, b.subject.uid);
 	assert.notEqual(a.subject.lineage, b.subject.lineage);
 	console.log("Same archive on both instances", fixture.sha256, name, a.subject, "ticks", a.tick, b.tick);
+	const report = {};
+	const samples = {};
+	function save(status) {
+		const counts = Object.fromEntries(Object.entries(report).map(([key, { changes, ...stats }]) => [key, stats]));
+		record(dir, "comparison", { status, report: counts, samples });
+	}
 	try {
-		const samples = {
+		Object.assign(samples, {
 			...capture(cluster, dir, 1, { sourceEarly: a.subject.index }),
 			...capture(cluster, dir, 2, { twinEarly: b.subject.index }),
 			...capture(cluster, dir, 2, { twin: b.subject.index }),
 			...capture(cluster, dir, 1, { original: a.subject.index }),
-		};
+		});
 		record(dir, "samples", samples);
 		assert.ok(samples.original.tick > samples.sourceEarly.tick && samples.twin.tick > samples.twinEarly.tick);
 		const readings = {};
@@ -150,14 +159,13 @@ export async function runReference(cluster, ids, dir) {
 			readings[key] = readSample(dir, key, sample);
 			checkFixture(readings[key], fixture);
 		}
-		const report = {
-			sourceDrift: compare(dir, readings, "sourceEarly", "original"),
-			twinDrift: compare(dir, readings, "twinEarly", "twin"),
-			startingDifferences: compare(dir, readings, "original", "twin"),
-		};
+		report.sourceDrift = compare(dir, readings, "sourceEarly", "original");
+		report.twinDrift = compare(dir, readings, "twinEarly", "twin");
+		report.startingDifferences = compare(dir, readings, "original", "twin");
+		const earlier = new Set(Object.values(report).flatMap(r => r.changes.map(c => c.path)));
 		delete readings.sourceEarly;
 		delete readings.twinEarly;
-		record(dir, "comparison", { samples, report });
+		save("Awaiting transfer");
 		let arrival;
 		try {
 			arrival = await transfer(cluster, ids, dir, a.subject, b.subject);
@@ -186,29 +194,44 @@ export async function runReference(cluster, ids, dir) {
 		assert.equal(samples.arrival.surface, arrival.surface);
 		record(dir, "samples", samples);
 		for (const key of ["reference", "arrival"]) readings[key] = readSample(dir, key, samples[key]);
-		report.referenceDrift = compare(dir, readings, "twin", "reference");
-		report.transfer = compare(dir, readings, "original", "arrival");
-		report.sameTick = compare(dir, readings, "reference", "arrival");
-		record(dir, "comparison", { samples, report });
+		report.resident = compare(dir, readings, "twin", "reference", earlier);
+		report.transfer = compare(dir, readings, "original", "arrival", earlier);
+		report.sameTick = compare(dir, readings, "reference", "arrival", earlier);
+		save("Comparisons recorded. Checking the fixture and controls.");
 		checkFixture(readings.arrival, fixture);
+		const planChanges = report.transfer.changes.filter(c => c.path.includes("/assembling-machine-3\"].insert_plan"));
+		assert.deepEqual(planChanges, [], "Ghost insertion plan changed. See original-vs-arrival.json");
 		delete readings.twin;
 		delete readings.original;
 		delete readings.reference;
 		const controls = challenge(cluster, arrival.index, readings.arrival, () => {
 			const { altered } = capture(cluster, dir, 2, { altered: arrival.index });
+			assert.equal(altered.surface, arrival.surface);
+			assert.ok(altered.tick > samples.arrival.tick);
+			samples.altered = altered;
 			return readSample(dir, "altered", altered);
 		});
 		record(dir, "controls", controls);
-	} finally {
 		const engine = await observeEngine(cluster);
 		record(dir, "engine", engine);
-		if (engine.unknown) console.warn("Engine observations unavailable", engine.unknown.slice(0, 300));
+		assert.equal(engine.engine, a.mods.base, engine.unknown);
+		assert.equal(engine.unknown, undefined, engine.unknown);
+		assert.ok(engine.turret?.relative_turret_orientation?.after && engine.numbers?.maxSafe?.native?.decoded,
+			"Missing engine readbacks. See engine.json");
 		const deadline = Date.now() + 30000;
+		let trial;
 		do {
-			const trial = cluster.lua(1, 'return remote.call("surface_export","gallery_crafting")');
+			trial = cluster.lua(1, 'return remote.call("surface_export","gallery_crafting")');
 			record(dir, "crafting", trial);
 			if (trial.done || trial.unknown || trial.error) break;
 			await cluster.sleep(1000);
 		} while (Date.now() < deadline);
+		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
+		save("Measurements complete. Differences and unknowns require review.");
+		writeFileSync(join(dir, "review.md"), review(report, samples, fixture));
+		console.log("Review the measured differences in", join(dir, "review.md"));
+	} catch (error) {
+		save("Incomplete. " + error.message);
+		throw error;
 	}
 }

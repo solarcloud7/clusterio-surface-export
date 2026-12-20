@@ -3,7 +3,13 @@
 local function field(object, key) return object[key] end
 local function call(object, key, ...) return object[key](...) end
 local function size(object) return #object end
-local function number(n) return string.format("%.17g", n) end
+local function number(n)
+    local key = string.format("%.17g", n)
+    -- Scalar values travel as binary parts. Reject a lossy path component
+    -- too, or two distinct keys could silently identify the same object.
+    assert(tonumber(key) == n, "numeric path lost precision")
+    return key
+end
 local function position(v) return number(v.x)..","..number(v.y) end
 local function keySuffix(k)
     local t = type(k)
