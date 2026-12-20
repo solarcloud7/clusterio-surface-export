@@ -1,6 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decode, differences } from "./reference-diff.mjs";
+import { groupDrift } from "./reference-history.mjs";
+
+test("a lost tag stays visible across runs, and a removed or unreadable observation is never a fix", () => {
+	const tag = ["value", "wall"], gone = ["nil"], error = ["unknown", "bad read"];
+	const a = new Map(Object.entries({ wall: tag, loader: tag, retained: tag, unreadable: error, timer: ["value", 2] }));
+	const b = new Map(Object.entries({ wall: gone, loader: gone, retained: tag, unreadable: error, timer: ["value", 3] }));
+	const earlier = { moved: new Set(["timer"]), start: new Set(["wall"]) };
+	const rows = [];
+	differences(a, b, row => rows.push(row), true);
+	const prior = ["loader", "retained", "unreadable", "removed", "timer"].map(path =>
+		({ path, before: tag, after: gone, status: "changed" }));
+	const result = groupDrift(rows, prior, a, b, earlier);
+	assert.deepEqual(result.new, ["wall"]);
+	assert.deepEqual(result.recurring, ["loader", "timer"]);
+	assert.deepEqual(result.differentValues, ["timer"]);
+	assert.deepEqual(result.alsoMovedWithoutTransfer, ["timer"]);
+	assert.deepEqual(result.differentAtStart, ["wall"]);
+	assert.deepEqual(result.newlyUnreadable, ["unreadable"]);
+	assert.deepEqual(result.missingEvidence, ["removed"]);
+	assert.deepEqual(result.noLongerObserved, ["retained"]);
+	const first = groupDrift(rows, undefined, a, b, earlier);
+	assert.deepEqual(first.unpaired, ["loader", "timer", "wall"]);
+	assert.deepEqual(first.new, []);
+});
 
 function compare(left, right) {
 	const changes = [];

@@ -3,7 +3,7 @@
 // produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
 // does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -105,6 +105,12 @@ export async function executePlan(dir, source, plan, tasks) {
 			try {
 				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
 				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
+				if (completed && plan.includes("reference")) {
+					// Only publish a completed comparison from an unchanged checkout.
+					const tmp = join(dir, "history.tmp");
+					copyFileSync(join(dir, "reference/observations.json"), tmp);
+					renameSync(tmp, join(dir, "../gallery-history.json"));
+				}
 			} catch (error) {
 				try {
 					const file = join(dir, "verification.json");

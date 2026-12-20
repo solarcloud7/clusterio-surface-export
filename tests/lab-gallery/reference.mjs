@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
 import { residentNames } from "./name-tags.mjs";
+import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import { decode, readSample, differences, review } from "./reference-diff.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
@@ -287,6 +288,7 @@ export async function runReference(cluster, ids, dir) {
 		assert.deepEqual(residentAfter, residentTags);
 		const planChanges = report.transfer.changes.filter(c => c.path.includes("/assembling-machine-3\"].insert_plan"));
 		assert.deepEqual(planChanges, [], "Ghost insertion plan changed. See original-vs-arrival.json");
+		const history = compareHistory(dir, fixture, readings, report);
 		delete readings.twin;
 		delete readings.original;
 		delete readings.reference;
@@ -314,7 +316,7 @@ export async function runReference(cluster, ids, dir) {
 		} while (Date.now() < deadline);
 		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
 		save("Measurements complete. Differences and unknowns require review.", true);
-		writeFileSync(join(dir, "review.md"), review(report, samples, fixture));
+		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history));
 		console.log("Review the measured differences in", join(dir, "review.md"));
 	} catch (error) {
 		save("Incomplete. " + error.message);

@@ -370,8 +370,22 @@ jobs:
           NPM_FLAGS="--fetch-retries=5 --fetch-timeout=120000 --fetch-retry-maxtimeout=60000"
           npm ci $NPM_FLAGS || { echo "::warning::root npm ci stalled/failed once — retrying"; npm ci $NPM_FLAGS; }
 
+      - name: Restore the last main branch observations for comparison only
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-artifacts/gallery-history.json
+          key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gallery-history-v1-
+
       - name: Run Gallery control, rejection and same-save comparisons
         run: node tools/tests/ci-gallery.mjs
+
+      - name: Retain the completed observations for future comparisons
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ci-artifacts/gallery-history.json
+          key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload Gallery measurements and verdict
         if: always()

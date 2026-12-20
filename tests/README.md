@@ -40,6 +40,12 @@ failure. `engine.json` and `crafting.json` describe separate engine experiments
 with their own inputs and power schedule. Their results apply to those conditions.
 Use `../verification.json` and `fixture.json` to identify the code and archive.
 
+`drift.json` groups incoming and resident paths against the last completed local
+comparison or the cached main branch observations in CI. The archive and engine
+must match. Without a comparable run, differences are unpaired. `observations.json`
+keeps the measured differences and read failures. Only a current readable match
+can show that a previous difference disappeared. No group grants an exemption.
+
 ## Verification and handoff
 
 Run `npm run doctor` for a read-only check of prerequisites, engine versions,
