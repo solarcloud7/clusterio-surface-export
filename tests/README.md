@@ -3,6 +3,39 @@
 Use the [verification checklist](verification-checklist.md) to plan a behavioral test
 or review the evidence for a change.
 
+## Which evidence answers the question?
+
+| Question | Existing Gallery command | Evidence |
+|---|---|---|
+| What changed on the incoming and existing platforms? | `npm run gallery -- --reference` | Start with `review.md` in the printed run directory. |
+| Do the named cases survive the trip and return? | `npm run gallery` | `properties.json` and `gallery.log` for the control. |
+| Does a specific loss prevent source deletion? | `npm run gallery -- --negative` | Both the control and `negative/gallery.log`, including each ghost refusal. |
+
+Check existing evidence before running a new experiment. The reference comparison
+uses the same disposable Gallery runner. It is separate from the acceptance checks
+in `npm run verify -- --all`. A successful reference command means the observations,
+fixture checks and deliberate changes completed. It leaves fidelity open for review.
+
+Both games load the same [pinned save](lab-gallery/reference-save.json). The reader
+uses readable attributes from the pinned API plus selected getters. It reads each
+original twice, transfers one platform, then reads the released copy and resident
+on the same destination tick. The resident can change during transfer. Review its
+changes separately, even when the incoming copy matches the source.
+
+The six linked comparisons keep changes to identifiers, clocks and moving values.
+No drift is automatically forgiven. `comparison.json` records failed reads by
+reason and sample. A type error alone cannot establish that state is unsupported.
+The manifest lists absent prototypes. An empty belt cannot demonstrate belt cargo
+preservation. The raw `.jsonl` batches retain exact numeric parts for
+[`readSample`](lab-gallery/reference-diff.mjs).
+
+`controls.json` records deliberate changes **after** release and a simulated read
+failure. `engine.json` and `crafting.json` describe separate engine experiments
+with their own inputs and power schedule. Their results apply to those conditions.
+Use `source.json` and `fixture.json` to identify the code and archive.
+
+## Verification and handoff
+
 Run `npm run doctor` for a read-only check of prerequisites, engine versions,
 Gallery save hashes, local build freshness, container health and the loaded
 development modules. Use `-- --offline` to omit the daemon and server probes
@@ -99,7 +132,7 @@ local verification check the recorded observations, chest and ownership in
 exits successfully. Unimplemented wanted properties stay visible as unknown.
 Machine activity can change the other ships' totals between runs.
 
-## Transfer support
+## Reading the existing dashboard and targeted checks
 
 Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
 **Round trip** shows the platform, inserter and chest at each checkpoint.
@@ -142,11 +175,12 @@ all highlighted rows to
 The recovery used the original ledger at `74b004c3` and kept later decisions
 through `2107d46e`. Filter by **Changed decisions or API** to review differences.
 
-Run `npm run support` to regenerate `ci-artifacts/support.md`. Gallery also
-writes a report beside its verification record. Both views use the same
+Run `npm run support` to regenerate `ci-artifacts/support.md`. The acceptance
+run also writes a report beside its verification record. Both views use the same
 API index, decisions, explicit Lua mappings and local readings. A passing
 contract applies to its named fixture and engine version. Missing, changed
-or incomplete evidence leaves verification unknown. Refresh after a run.
+or incomplete evidence leaves verification unknown. Neither view consumes
+the reference comparison. A checklist decision cannot establish transfer fidelity.
 
 **Manual runner only.** Outside the private and GitHub-hosted runs, the raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.
