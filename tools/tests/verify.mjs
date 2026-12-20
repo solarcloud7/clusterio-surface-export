@@ -122,8 +122,21 @@ export async function withHandoff(verify, refresh) {
 
 async function main() {
 	const { values } = parseArgs({ options: {
+		reference: { type: "boolean" },
 		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
+	if (values.reference) {
+		if (!values.gallery || values.negative || values.base || values.all) throw new Error("Use npm run gallery -- --reference");
+		if (values.plan) return console.log("plugin, web, Gallery reference comparison");
+		const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/manifest.json"))).saves.source;
+		const root = join(REPO_ROOT, "ci-artifacts");
+		mkdirSync(root, { recursive: true });
+		const dir = mkdtempSync(join(root, "reference-"));
+		writeFileSync(join(dir, "source.json"), JSON.stringify(sourceIdentity(REPO_ROOT), null, 2) + "\n");
+		build("test", dir);
+		build("web", dir);
+		return (await import("./disposable-gallery.mjs")).gallery(dir, false, undefined, fixture);
+	}
 	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");

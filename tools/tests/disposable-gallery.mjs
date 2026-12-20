@@ -3,7 +3,7 @@
 // does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
@@ -123,7 +123,20 @@ export function breakRestoration(lua) {
   end`);
 }
 
-export async function gallery(buildDir, negative = false, dist = join(buildDir, "surface_export/dist")) {
+function stageTwins(seed, reference) {
+	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
+	const hosts = seededInstances();
+	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);
+	for (const { host, instance, seededSaves } of hosts) {
+		assert.equal(seededSaves.length, 1);
+		const path = join(seed, "hosts", host, instance, seededSaves[0]);
+		writeFileSync(path, bytes);
+		assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex").toUpperCase(), reference.sha256);
+	}
+}
+
+export async function gallery(buildDir, negative = false, dist = join(buildDir, "surface_export/dist"), reference) {
+	assert.ok(!reference || !negative);
 	const dir = negative ? join(buildDir, "negative") : buildDir;
 	if (negative) mkdirSync(dir);
 	const project = "sx-gallery-" + randomBytes(8).toString("hex");
@@ -143,6 +156,11 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
 	try {
 		stage(seed, dist);
+		if (reference) {
+			stageTwins(seed, reference);
+			env.SX_GALLERY_SCENARIO = "reference";
+			writeFileSync(join(dir, "fixture.json"), JSON.stringify(reference, null, 2) + "\n");
+		}
 		if (negative) {
 			const validator = join(seed, "external_plugins/surface_export/module/validators/entity-flags.lua");
 			const code = readFileSync(validator, "utf8");

@@ -6,7 +6,7 @@ import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { exerciseItemLoss } from "../../lab-gallery/item-loss.mjs";
 import { exerciseGhostRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
@@ -220,7 +220,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 }
 
 async function main() {
-	if (process.env.SX_GALLERY_SCENARIO === "broken-restore") {
+	const reference = process.env.SX_GALLERY_SCENARIO === "reference";
+	if (reference || process.env.SX_GALLERY_SCENARIO === "broken-restore") {
 		assert.match(process.env.SX_GALLERY_PROJECT ?? "", /^sx-gallery-[a-f0-9]{16}$/, "Requires a private Gallery project");
 	}
 	const manifest = loadGalleryManifest(repoRootUrl);
@@ -235,6 +236,10 @@ async function main() {
 	try {
 		if (project || (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted")) {
 			inspectInitialPair(L, files);
+			if (reference) {
+				const { runReference } = await import("../../lab-gallery/reference.mjs");
+				return await runReference(L, ids, dirname(process.env.SX_GALLERY_EVIDENCE));
+			}
 			step("first boot", true, `${files[1]} and ${files[2]} with empty transfer history`);
 		} else {
 			// Only the manual runner displaces existing worlds and needs fresh IDs in a reused registry.
