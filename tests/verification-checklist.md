@@ -7,11 +7,10 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 
 - [ ] Check the branch, revision and pending changes. Preserve unrelated work.
   For a PR, identify the actual base and head.
-- [ ] Read the [owner decisions](../tools/tests/testkit/coverage-triage.json) and
-  [Gallery requirements](lab-gallery/requirements.json). Name the behavior to keep,
-  which world should own the platform and the observation that would expose a regression.
-  Record owner-approved property decisions in the [dashboard](README.md#transfer-support).
-  Leave undecided scope open.
+- [ ] Name the behavior to keep, which world should own the platform and the
+  observation that would expose a regression. Check the [decision history](../tools/tests/testkit/coverage-triage.json)
+  and [fixture requirements](lab-gallery/requirements.json) for conflicts. Preserve owner decisions.
+  An old test or an empty column cannot set the scope of a new measurement.
 - [ ] Check the [pinned API](../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-index.json)
   for the entity type. For compatibility claims, also check the
   [minimum supported API](../docker/seed-data/external_plugins/surface_export/scripts/factorio-api-floor-index.json).
@@ -19,6 +18,10 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 
 ## Measure the behavior
 
+- [ ] Establish what the unchanged game does first. For a platform comparison,
+  start both games from the same pristine save. Measure both originals before transfer,
+  then read the reference and the arrival together. Record changes in the reference
+  separately. Never automatically subtract those changes or call them acceptable.
 - [ ] Record engine and mod versions, fixture and relevant ticks. Compare identical
   inputs under the same starting conditions, varying only the factor under test.
   To locate precision loss, compare the stored value, encoded text, decoded value
@@ -40,7 +43,7 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 
 ## Verify transfers and ownership
 
-- [ ] Share [Gallery](lab-gallery/) saves and batch compatible observations. Read both
+- [ ] Batch compatible observations. Read both
   worlds through the game API independently of the payload and restore helpers.
   Check whether a mismatch actually blocks source deletion or is detected only after arrival.
 - [ ] On success, confirm destination release, the matching receipt and source deletion.
@@ -60,8 +63,8 @@ Let reviewers challenge the evidence and let the test decide the outcome.
   executed. See the [test guide](README.md) for isolated runs and full verification.
 - [ ] Review the diff and rerun affected checks after fixes. Link the revision and
   run record. Distinguish **measured** results, **documented** API behavior,
-  **inferred** explanations and **owner decisions**. Generate [support claims](README.md#transfer-support)
-  from matching evidence. Keep wanted, mapped and verified distinct.
+  **inferred** explanations and **owner decisions**. Show the underlying readings and
+  their limits. Separate preservation, detected loss and confirmed refusal.
 - [ ] Report skipped checks, unknowns, changed expectations and the next useful step.
   Separate local results from deployed behavior. Keep credentials and private saves
   out of commits and reports. Verify authorization separately for testing, deployment,
