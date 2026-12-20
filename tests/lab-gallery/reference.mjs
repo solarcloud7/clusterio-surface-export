@@ -3,19 +3,22 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
+import { decode, readSample, differences } from "./reference-diff.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
 function record(dir, name, data) {
 	writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2) + "\n");
 }
 
-function decode(value) {
-	if (!Array.isArray(value)) return value;
-	const [hi, lo, exponent] = value;
-	assert.ok(value.length === 3 && value.every(Number.isSafeInteger) && Math.abs(hi) >= 2 ** 26 &&
-		Math.abs(hi) < 2 ** 27 && lo >= 0 && lo < 2 ** 26 && exponent >= -1073 && exponent <= 1024);
-	const m = hi + Math.sign(hi) * lo / 2 ** 26;
-	return m / 2 ** 26 * 2 ** (exponent - 1);
+function compare(dir, samples, before, after) {
+	const left = readSample(dir, before, samples[before]);
+	const right = readSample(dir, after, samples[after]);
+	const key = before + "-vs-" + after;
+	const changes = [];
+	const summary = differences(left, right, row => changes.push(row));
+	record(dir, key, changes);
+	console.log(key, summary);
+	return summary;
 }
 
 function capture(cluster, dir, host, targets) {
@@ -67,8 +70,20 @@ export async function runReference(cluster, ids, dir) {
 	assert.deepEqual(a.subject, b.subject);
 	console.log("Same archive on both instances", fixture.sha256, name, a.subject, "ticks", a.tick, b.tick);
 	try {
-		const samples = capture(cluster, dir, 1, { original: a.subject.index });
+		const samples = {
+			...capture(cluster, dir, 1, { sourceEarly: a.subject.index }),
+			...capture(cluster, dir, 2, { twinEarly: b.subject.index }),
+			...capture(cluster, dir, 2, { twin: b.subject.index }),
+			...capture(cluster, dir, 1, { original: a.subject.index }),
+		};
 		record(dir, "samples", samples);
+		assert.ok(samples.original.tick > samples.sourceEarly.tick && samples.twin.tick > samples.twinEarly.tick);
+		const report = {
+			sourceDrift: compare(dir, samples, "sourceEarly", "original"),
+			twinDrift: compare(dir, samples, "twinEarly", "twin"),
+			startingDifferences: compare(dir, samples, "original", "twin"),
+		};
+		record(dir, "comparison", { samples, report });
 	} finally {
 		const engine = await observeEngine(cluster);
 		record(dir, "engine", engine);
