@@ -126,6 +126,23 @@ export function breakRestoration(lua) {
 
 function stageTwins(seed, reference) {
 	const module = join(seed, "external_plugins/surface_export/module");
+	if (!reference.distinctResidentTags) {
+		// Omit one order from the staged restore only. Preserve the source reading and real verdict.
+		const path = join(module, "core/construction-requests.lua");
+		const src = readFileSync(path, "utf8");
+		const marker = "  local orders = {}";
+		assert.equal(src.split(marker).length, 2);
+		writeFileSync(path, src.replace(marker, marker + `
+  if storage.sx_omit_zero then
+    local keep = {}
+    for _, id in ipairs(zeros) do
+      if id.name ~= storage.sx_omit_zero then keep[#keep + 1] = id end
+    end
+    assert(#keep == #zeros - 1)
+    zeros = keep
+    storage.sx_omit_zero = nil
+  end`));
+	}
 	const api = ["return {"];
 	for (const [name, members] of Object.entries(loadIndex().classes)) {
 		const fields = Object.keys(members).filter(k => members[k].kind === "attribute" && members[k].read);

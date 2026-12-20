@@ -88,6 +88,8 @@ export function review(report, samples, fixture, history = []) {
 		"# Gallery transfer observations", "",
 		"Factorio " + fixture.engineVersion + " · " + fixture.platformName + " · [Saved world](fixture.json) · [Ownership](ownership.json)",
 		"", "The [unchanged pair](collision/comparison.json) refused a name tag collision. Both platforms kept their original wall and loader.",
+		"After resolving the collision, compare Nauvis deliveries [before](collision/delivery/before-end.json) and [after](collision/delivery/after-end.json) transfer.",
+		"Inspect rollback when the hub lost the [refined concrete](collision/delivery/refined-concrete/rollback.json) or [assembling machine](collision/delivery/assembling-machine-2/rollback.json) request.",
 		"On a fresh pair, the test gave the resident distinct tags before sampling. [Tag owners before and after transfer](tags.json).",
 		"", ...history,
 		"", "## Existing platform in Game 2", "",

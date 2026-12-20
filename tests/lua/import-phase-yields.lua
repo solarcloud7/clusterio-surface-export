@@ -186,6 +186,10 @@ local function scenario(options)
         job.target_platform.hub = {valid = true, unit_number = 401}
         env.storage.source_recovery_surface_epochs = {[8] = "fixture-epoch"}
     end
+    job.platform_data.platform.construction_requests = {enabled = false, size = 0, zeros = {}}
+    job.target_platform.hub = job.target_platform.hub or {}
+    job.target_platform.hub.request_missing_construction_materials = false
+    job.target_platform.hub.get_requester_point = function() return {sections = {}} end
     if options.largeInventory then
         for _, ed in ipairs(job.entities_to_create) do
             local items = {}; for i = 1, 600 do items[i] = {name = "iron-plate", count = i} end

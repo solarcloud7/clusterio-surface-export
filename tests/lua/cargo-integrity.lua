@@ -97,6 +97,39 @@ do
  print('PASS name tags require a source reading and the expected live owner')
 end
 do
+ local requests = loadmod('core/construction-requests')
+ local compat = dofile(root..'utils/version-compat.lua')
+ local old = {schema_version='2.3.0',verification={entity_flags={}}}
+ assert(compat.check_payload_schema(old) and not compat.check_payload_schema(old,true),
+  'a legacy file can be imported but cannot authorize source deletion')
+ local definesBefore = env.defines
+ env.defines = {logistic_section_type={request_missing_materials_controlled=3}}
+ local section = {type=3,active=true,filters_count=1}
+ local hub = {request_missing_construction_materials=true,get_requester_point=function()return {sections={section}} end}
+ local function slot(quality)
+  return {value={name='iron-plate',quality=quality,comparator='='},min=0}
+ end
+ section.get_slot=function()return slot('rare') end
+ local source = assert(requests.capture(hub))
+ local job={target_platform={valid=true,hub=hub},platform_data={platform={construction_requests=source}}}
+ assert(not requests.check(job))
+ section.get_slot=function()return slot('normal') end
+ local detail,unknown = requests.check(job)
+ assert(detail:find('iron%-plate/rare') and not unknown, 'different quality accepted')
+ section.get_slot=function()error('failed slot read')end
+ assert(not requests.capture(hub))
+ detail,unknown=requests.check(job)
+ assert(detail and unknown,'failed read accepted as empty')
+ section.filters_count=0
+ job.platform_data.platform.construction_requests = assert(requests.capture(hub))
+ assert(not requests.check(job),'measured empty set rejected')
+ job.platform_data.platform.construction_requests=nil
+ detail,unknown=requests.check(job)
+ assert(detail and unknown,'missing source reading accepted as empty')
+ env.defines = definesBefore
+ print('PASS automatic zero requests distinguish quality, failed reads and measured empty sets')
+end
+do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
  local a={name="speed-module",quality="normal",count=1}
@@ -253,6 +286,8 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_h
  end
  fluid_result={count=0,write_rejected=rejected}
  local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,inventory_overflow_losses=iol}
+ job.platform_data.platform={construction_requests={enabled=false,size=0,zeros={}}}
+ job.target_platform={valid=true,hub={request_missing_construction_materials=false,get_requester_point=function()return {sections={}}end}}
  job.test_forced_entity_failure=forced_hook
  captured=nil
  local good,err

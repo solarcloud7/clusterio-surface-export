@@ -11,6 +11,7 @@ local EntityCreation = require("modules/surface_export/import_phases/entity_crea
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
@@ -524,6 +525,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		if success and job.platform_data._standaloneImport ~= true then
 			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
 				job.platform_data.verification.entity_flags)
+			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			if detail then
 				success = false
 				result.success = false

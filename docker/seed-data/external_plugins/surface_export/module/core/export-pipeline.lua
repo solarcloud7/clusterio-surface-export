@@ -14,6 +14,7 @@ local PayloadEncoder = require("modules/surface_export/utils/payload-encoder")
 local SectionCodec = require("modules/surface_export/utils/section-codec")
 local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local clusterio_api = require("modules/clusterio/api")
 local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local TransactionHistory = require("modules/surface_export/utils/transaction-history")
@@ -196,6 +197,15 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	end
 
 
+	local construction_requests
+	if destination_instance_id then
+		local read_error
+		construction_requests, read_error = ConstructionRequests.capture(platform.hub)
+		if not construction_requests then
+			Timing.finish(job_id, "failed")
+			return nil, read_error
+		end
+	end
 	local lock_opts = {
 		kind = (destination_instance_id or resolution) and "transfer" or "export",
 		job_id = job_id,
@@ -283,6 +293,7 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 				force = force_name,
 				paused = platform.paused == true,
 				schedule = platform_schedule,
+				construction_requests = construction_requests,
 				gateway_target = gateway_target,
 				route_stop = route_stop,
 			},
@@ -320,8 +331,6 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					maybe_inject_census_omission(entity_data)
 
 					table.insert(job.export_data.entities, entity_data)
-					if entity.type == "entity-ghost" then job.has_entity_ghosts = true end
-					if entity_data.name_tag ~= nil then job.has_name_tags = true end
 					-- An older importer would silently drop the consumed inputs of an active craft.
 					if entity_data.specific_data and entity_data.specific_data.furnace_ingredients then
 						job.export_data.schema_version = VersionCompat.FURNACE_SCHEMA_VERSION
@@ -425,11 +434,9 @@ local function prepare_completion(job, staged_belts)
 		fluid_counts = fluid_counts,
 	}
 	if job.destination_instance_id then
-		-- Even transfers without flags require a peer that checks belt and inventory writes.
+		-- A peer must distinguish a measured empty set from a missing hub reading.
 		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		job.export_data.schema_version = job.has_name_tags and VersionCompat.NAME_TAG_SCHEMA_VERSION
-			or job.has_entity_ghosts and VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
-			or VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
+		job.export_data.schema_version = VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)

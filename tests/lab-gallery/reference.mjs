@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
 import { residentNames } from "./name-tags.mjs";
+import { verifyHubDelivery } from "./hub-delivery.mjs";
 import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import { decode, readSample, differences, review } from "./reference-diff.mjs";
@@ -163,6 +164,14 @@ async function verifyTagRefusal(cluster, ids, dir, fixture, a, b) {
 	assert.equal(verdict.measurementAvailable, true);
 	assert.ok(!verdict.cleanup_failed && !verdict.destinationPreserved);
 	assert.match(verdict.mismatchDetails, /^LuaEntity\.name_tag on (stone-wall #\d+ collision: reference-wall|express-loader #\d+ collision: reference-loader) belongs to another entity$/);
+	const rollback = await verifyRollback(cluster, fixture, a, b);
+	const after = readPair();
+	record(dir, "comparison", { id: result.transfer_id, reason: verdict.mismatchDetails, before, after, rollback });
+	assert.deepEqual(after, before);
+	console.log("Tag collision refused. Both original tag owners preserved on each platform. Copy discarded.");
+}
+
+async function verifyRollback(cluster, fixture, a, b) {
 	const deadline = Date.now() + 60000;
 	const rollback = {};
 	for (const [host, initial] of [[1, a], [2, b]]) {
@@ -171,7 +180,7 @@ async function verifyTagRefusal(cluster, ids, dir, fixture, a, b) {
 			await cluster.sleep(500);
 			state = cluster.preflightState(host);
 		}
-		cluster.assertLeaseClean(host, state, "after tag collision");
+		cluster.assertLeaseClean(host, state, "after refused transfer");
 		assert.equal(state.tombstones, 0);
 		const current = originals(cluster, host, fixture.platformName);
 		assert.equal(current.deleted, 0);
@@ -179,10 +188,7 @@ async function verifyTagRefusal(cluster, ids, dir, fixture, a, b) {
 		for (const field of ["subject", "platforms", "surfaces", "epoch"]) assert.deepEqual(current[field], initial[field]);
 		rollback[host] = { state, current };
 	}
-	const after = readPair();
-	record(dir, "comparison", { id: result.transfer_id, reason: verdict.mismatchDetails, before, after, rollback });
-	assert.deepEqual(after, before);
-	console.log("Tag collision refused. Both original tag owners preserved on each platform. Copy discarded.");
+	return rollback;
 }
 
 export async function runReference(cluster, ids, dir) {
@@ -202,8 +208,8 @@ export async function runReference(cluster, ids, dir) {
 	assert.notEqual(a.subject.uid, b.subject.uid);
 	assert.notEqual(a.subject.lineage, b.subject.lineage);
 	console.log("Same archive on both instances", fixture.sha256, name, a.subject, "ticks", a.tick, b.tick);
-	if (!fixture.distinctResidentTags) return verifyTagRefusal(cluster, ids, dir, fixture, a, b);
-	// A fresh pair for the successful transfer. Only the resident's two tags differ.
+	if (!fixture.distinctResidentTags) await verifyTagRefusal(cluster, ids, dir, fixture, a, b);
+	// Give the resident distinct labels before any transfer intended to pass the tag check.
 	const resident = { ...fixture, readings: { ...fixture.readings, ...residentNames } };
 	const sourceTags = tagOwners(cluster, 1, a.subject.index, fixture.readings);
 	const originalTags = tagOwners(cluster, 2, b.subject.index, fixture.readings);
@@ -218,6 +224,23 @@ export async function runReference(cluster, ids, dir) {
 	assert.equal(setup.ok, true, setup.error);
 	const residentTags = tagOwners(cluster, 2, b.subject.index, resident.readings);
 	for (const key of ["wall", "loader"]) assert.equal(residentTags[key].unit, originalTags[key].unit);
+	if (!fixture.distinctResidentTags) {
+		// Reuse the collision worlds. Keep pad setup and extra cargo out of the pristine comparison.
+		const delivery = join(dir, "delivery");
+		mkdirSync(delivery);
+		return verifyHubDelivery(cluster, a.subject.index, {
+			save: (name, data) => record(delivery, name, data),
+			reject: async name => {
+				const fault = join(delivery, name);
+				mkdirSync(fault);
+				const result = await requestTransfer(cluster, ids, fault, a.subject);
+				assert.equal(result.validation_success, false);
+				record(fault, "rollback", await verifyRollback(cluster, fixture, a, b));
+				return result.validation_result;
+			},
+			deliver: () => transfer(cluster, ids, delivery, a.subject, b.subject),
+		});
+	}
 	const report = {};
 	const samples = {};
 	function save(status, complete = false) {
