@@ -1,5 +1,8 @@
 # Tests
 
+Use the [verification checklist](verification-checklist.md) to plan a behavioral test
+or review the evidence for a change.
+
 Run `npm run doctor` for a read-only check of prerequisites, engine versions,
 Gallery save hashes, local build freshness, container health and the loaded
 development modules. Use `-- --offline` to omit the daemon and server probes
