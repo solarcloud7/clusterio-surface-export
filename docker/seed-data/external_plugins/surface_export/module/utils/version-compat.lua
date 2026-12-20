@@ -7,19 +7,27 @@ VersionCompat.PAYLOAD_SCHEMA_VERSION = "2.0.0"
 VersionCompat.FURNACE_SCHEMA_VERSION = "2.1.0"
 -- A 2.2 reader only checks the left lane. Never let it commit a newer transfer.
 VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION = "2.3.0"
+-- A 2.3 destination can release ghosts without checking their requests.
+VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION = "2.4.0"
 
 function VersionCompat.check_payload_schema(payload)
   local got = payload and payload.schema_version
-  if got == VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION or got == "2.2.0" then
+  if got == VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION or got == VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION or got == "2.2.0" then
     local readings = type(payload.verification) == "table" and payload.verification.entity_flags
     if type(readings) ~= "table" or (got == "2.2.0" and not next(readings)) then
       return false, "Missing source entity settings. Export again."
     end
+    if got == VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION then
+      for _, reading in pairs(readings) do
+        if type(reading) == "table" and type(reading.ghost) == "table" then return true end
+      end
+      return false, "Missing source ghost requests. Export again."
+    end
   elseif got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0 and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
-      VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION)
+      VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION)
   end
   return true, nil
 end

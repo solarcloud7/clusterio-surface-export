@@ -74,6 +74,16 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 	assert.deepEqual(run.hosts, [1, 2, 2, 1]);
 });
 
+function stateSample(engine) {
+	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
+		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
+	return { engine, index: 8, tick: 800000, ms: 100, defaults, values: {
+		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
+		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,
+		use_transitional_requests: false, saved_request_from_buffers: true, saved_set_requests: true,
+	} };
+}
+
 function control(file) {
 	const world = measuredSource(file);
 	const gone = { success: true, original: false, platform: -1, live: -1, held: false };
@@ -87,13 +97,7 @@ function control(file) {
 		} },
 	});
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
-	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
-		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
-	const sample = { engine: world.reply.engine, index: 8, tick: 800000, ms: 100, defaults, values: {
-		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
-		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,
-		use_transitional_requests: false, saved_request_from_buffers: true, saved_set_requests: true,
-	} };
+	const sample = stateSample(world.reply.engine);
 	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4 },
 		destination: { user: "player", tick: 690000 }, transferMs: 1234,
 		ownership: { source: 1, destination: 2, transfer: "specimen", index: 8, from: gone, to: live } });
@@ -114,6 +118,20 @@ function fault(file) {
 		mode, stage: "entities", available: mode !== "missing", mismatch, count: 1, sourceCount: 0,
 		ownership: { ...ownership, transfer: mode }, original: world.reply,
 	});
+	const sample = stateSample(world.reply.engine);
+	const refusal = (field, id, x, before, peer) => ({
+		field, original: { ...sample, tick: sample.tick + id }, sourceCount: 0,
+		fault: { id, x, before, after: 0, count: 1, peer, peerPlan: peer.length },
+		ownership: { ...ownership, index: 8, transfer: field, from: { ...ownership.from, platform: 8 } },
+		stage: "entities", available: true,
+		mismatch: `LuaEntity.item_requests on entity-ghost #${id} differs: source=${before.length} live=0`,
+	});
+	const modulesA = [{ name: "speed-module", quality: "normal", count: 1 },
+		{ name: "efficiency-module", quality: "uncommon", count: 1 }];
+	const modulesB = [{ name: "productivity-module", quality: "rare", count: 2 }];
+	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
+		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
+			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
 		mode: "left", stage: "entities", available: true,
 		attempts: [
@@ -208,6 +226,17 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	assert.equal(galleryVerdict(data, pin, true).verification, "passed");
 	assert.equal(galleryVerdict(data, pin).verification, "unknown");
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
+		d => { d.state.refusals.pop(); }, d => { d.state.refusals[1].fault.count = 0; },
+		d => { d.state.refusals[1].ownership.transfer = d.state.refusals[0].ownership.transfer; },
+		d => { d.state.refusals[1].mismatch = "other refusal"; },
+		d => { d.state.refusals[1].original = d.state.refusals[0].original; },
+		d => { d.state.refusals[0].fault.peer = []; },
+		d => { d.state.refusals[0].fault.before[0].count++; },
+		d => { d.state.refusals[1].fault.peer[0].quality = "rare"; },
+		d => { d.state.refusals[0].original.values.ghost_a_requests[2] = ""; },
+		d => { delete d.state.refusals[1].original.values.ghost_b_requests; },
+		d => { d.state.refusals[0].ownership.from.locked = true; },
+		d => { d.state.refusals[1].ownership.to.platform = 17; },
 		d => { d.fault.attempts.pop(); }, d => { d.fault.attempts[0].count = 0; },
 		d => { d.fault.attempts[1].rounds.reverse(); }, d => { d.fault.attempts[2].available = true; },
 		d => { d.fault.attempts[0].ownership.from.locked = true; }, d => { delete d.fault.attempts[1].original.chest; },
@@ -263,6 +292,8 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	const saved = read();
 	const report = gallery => coverageOffline({ gallery });
 	const currentReport = report(saved);
+	const ghostProtection = result => result.preservation.find(row => row.property === "LuaEntity.item_requests / refusal");
+	assert.equal(ghostProtection(currentReport).verification, "passed");
 	assert.equal(allRows(currentReport).filter(r => r.verification === "passed").length, 30);
 	assert.match(renderChecklist(currentReport), /Gallery \| gate-item-loss .*\| passed \|/);
 	assert.equal(renderChecklist(JSON.parse(JSON.stringify(currentReport))), renderChecklist(currentReport));
@@ -308,6 +339,7 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	writeFileSync(broken, "{}");
 	assert.equal(read().fault.verification, "unknown");
 	assert.equal(read().control.verification, "passed");
+	assert.equal(ghostProtection(report(read())).verification, "unknown");
 	writeFileSync(file, "{}");
 	const changed = read();
 	assert.equal(changed.properties[0].verification, "unknown");

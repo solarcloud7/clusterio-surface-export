@@ -320,6 +320,7 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					maybe_inject_census_omission(entity_data)
 
 					table.insert(job.export_data.entities, entity_data)
+					if entity.type == "entity-ghost" then job.has_entity_ghosts = true end
 					-- An older importer would silently drop the consumed inputs of an active craft.
 					if entity_data.specific_data and entity_data.specific_data.furnace_ingredients then
 						job.export_data.schema_version = VersionCompat.FURNACE_SCHEMA_VERSION
@@ -422,11 +423,11 @@ local function prepare_completion(job, staged_belts)
 		item_counts = item_counts,
 		fluid_counts = fluid_counts,
 	}
-	-- An older destination can acknowledge cargo without checking the inserter setting.
 	if job.destination_instance_id then
 		-- Even transfers without flags require a peer that checks belt and inventory writes.
 		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		job.export_data.schema_version = VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
+		job.export_data.schema_version = job.has_entity_ghosts and VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
+			or VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)

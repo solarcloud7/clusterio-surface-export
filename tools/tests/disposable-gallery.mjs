@@ -161,6 +161,12 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
 			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));
 			const moduleDir = join(seed, "external_plugins/surface_export/module");
+			const completion = join(moduleDir, "core/import-completion.lua");
+			const original = readFileSync(completion, "utf8");
+			const check = "local detail, unknown = EntityFlags.check_destination(";
+			assert.equal(original.split(check).length, 2, "Expected one pre-commit check");
+			const fault = readFileSync(join(REPO_ROOT, "tests/lab-gallery/ghost-fault.lua"), "utf8");
+			writeFileSync(completion, original.replace(check, () => fault + "\n" + check));
 			cpSync(join(REPO_ROOT, "tests/lab-gallery/recovery.lua"), join(moduleDir, "gallery-recovery.lua"));
 			const remote = join(moduleDir, "interfaces/remote-interface.lua");
 			writeFileSync(remote, 'local gallery_recovery = require("modules/surface_export/gallery-recovery")\n'

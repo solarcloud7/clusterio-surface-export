@@ -1,3 +1,4 @@
+local GameUtils = require("modules/surface_export/utils/game-utils")
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
@@ -88,10 +89,77 @@ local function check_magazines(entity, record, source, capture)
   for key in pairs(payload) do if not source.magazines[key] then return "Unexpected magazine " .. key, true end end
 end
 
+-- The restore writes insert_plan. Read the requests the engine actually exposes
+-- on this ghost, independently of the writable plan and of other ghosts.
+local function valid_request(item)
+  return type(item) == "table" and type(item.name) == "string" and type(item.quality) == "string"
+    and type(item.count) == "number" and item.count > 0 and item.count % 1 == 0
+end
+
+local function read_ghost(entity)
+  local items = {}
+  for _, item in pairs(entity.item_requests) do
+    local quality = item.quality
+    if type(quality) ~= "string" then quality = quality.name end
+    local row = { name = item.name, quality = quality, count = item.count }
+    assert(valid_request(row), "invalid request")
+    items[#items + 1] = row
+  end
+  table.sort(items, function(a, b)
+    if a.name ~= b.name then return a.name < b.name end
+    if a.quality ~= b.quality then return a.quality < b.quality end
+    return a.count < b.count
+  end)
+  -- Match the position precision used when placing an exported entity.
+  local pos = GameUtils.round_position(entity.position, 2)
+  return { name = entity.ghost_name, x = pos.x, y = pos.y, plan = #entity.insert_plan, requests = items, size = #items }
+end
+
+local function check_ghost(entity, record, source, capture)
+  local label = "LuaEntity.item_requests on entity-ghost #" .. tostring(record.entity_id)
+  if not (entity and entity.valid and entity.type == "entity-ghost" and record.type == entity.type) then
+    return label .. " has no matching live ghost", true
+  end
+  local ok, live = pcall(read_ghost, entity)
+  if not ok then return label .. " unreadable: " .. tostring(live), true end
+  local data = record.specific_data
+  if type(data) ~= "table" or type(data.ghost_name) ~= "string" or type(live.name) ~= "string" then
+    return label .. " missing ghost identity", true
+  end
+  if capture then source.ghost = live end
+  local original = type(source) == "table" and source.ghost
+  if type(original) ~= "table" or type(original.name) ~= "string" or type(original.plan) ~= "number"
+      or type(original.x) ~= "number" or type(original.y) ~= "number"
+      or type(original.requests) ~= "table" or original.size ~= table_size(original.requests) then
+    return label .. " missing source reading", true
+  end
+  for i = 1, original.size do
+    if not valid_request(original.requests[i]) then return label .. " incomplete source request", true end
+  end
+  if data.ghost_name ~= original.name or live.name ~= original.name or live.x ~= original.x or live.y ~= original.y then
+    return label .. " changed ghost or position", false
+  end
+  if live.size ~= original.size then
+    return label .. " differs: source=" .. original.size .. " live=" .. live.size, false
+  end
+  for i, item in ipairs(live.requests) do
+    local wanted = original.requests[i]
+    if item.name ~= wanted.name or item.quality ~= wanted.quality or item.count ~= wanted.count then
+      return label .. " differs for " .. wanted.name .. "/" .. wanted.quality, false
+    end
+  end
+  if live.plan ~= original.plan then return label .. " changed insert plan length", false end
+  if (original.plan > 0 or data.insert_plan ~= nil) and type(data.insert_plan) ~= "table" then
+    return label .. " missing insert plan", true
+  end
+  if data.insert_plan and #data.insert_plan ~= original.plan then return label .. " changed plan in payload", false end
+end
+
 local function check(entity, record, readings, capture, seen)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
-  if not fields and not chest then return end
+  local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
+  if not fields and not chest and not ghost then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   local key = "entity_" .. record.entity_id
   if capture then
@@ -101,6 +169,7 @@ local function check(entity, record, readings, capture, seen)
     if seen[key] then return "Duplicate destination identity " .. key, true end
     seen[key] = true
   end
+  if ghost then return check_ghost(entity, record, readings[key], capture) end
   if chest then
     if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then
       return "Missing or mismatched steel chest", true

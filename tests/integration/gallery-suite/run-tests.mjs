@@ -4,7 +4,7 @@ import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { exerciseItemLoss } from "../../lab-gallery/item-loss.mjs";
-import { exerciseState } from "../../lab-gallery/state-cases.mjs";
+import { exerciseGhostRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
@@ -109,6 +109,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 	world.confirmSource();
 	if (negative) {
+		await exerciseGhostRefusals(L, ids[2], initial[0].engine, world.recordState, step);
 		const attempts = [];
 		for (const mode of ["right", "swap", "missing", "left"]) {
 			const lane = mode === "left" || mode === "right";

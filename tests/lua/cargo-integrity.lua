@@ -60,6 +60,52 @@ do
  assert(not unreadable.ok and not unreadable.measurementAvailable and unreadable.flagError:find('injected read error'))
  print('PASS source refuses omitted, flipped or unreadable inserter state even with no cargo')
 end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local a={name="speed-module",quality="normal",count=1}
+ local b={name="efficiency-module",quality="uncommon",count=1}
+ local ghost={valid=true,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
+  item_requests={a,b},insert_plan={{},{}}}
+ local record={entity_id=8,type=ghost.type,specific_data={ghost_name=ghost.ghost_name,insert_plan=ghost.insert_plan}}
+ local readings={}
+ assert(not flags.capture_source(ghost,record,readings))
+ local function check() return flags.check_destination({record},{[8]=ghost},readings) end
+ local function refused(unknown)
+  local detail,unavailable=check()
+  assert(detail and unavailable==unknown,'expected ghost refusal with unavailable='..tostring(unknown))
+ end
+ assert(compat.check_payload_schema({schema_version='2.4.0',verification={entity_flags=readings}}))
+ assert(not compat.check_payload_schema({schema_version='2.4.0',verification={entity_flags={entity_7={pickup_from_left_lane=true}}}}))
+ ghost.item_requests={b,a}
+ assert(not check(),'equivalent requests reordered by the engine')
+ ghost.position.x=14.5
+ refused(false)
+ ghost.position.x=9.5
+ for _,replacement in ipairs({
+  {name=a.name,quality="rare",count=1}, {name=a.name,quality=a.quality,count=2},
+  {name="productivity-module",quality=a.quality,count=1},
+ }) do
+  ghost.item_requests={b,replacement}
+  refused(false)
+ end
+ ghost.item_requests=nil
+ refused(true)
+ local err,unknown=flags.capture_source(ghost,record,{})
+ assert(err and unknown,'missing source requests treated as empty')
+ ghost.item_requests={}
+ refused(false)
+ readings.entity_8.ghost.requests[1].quality=nil
+ refused(true)
+ readings={}
+ refused(true)
+ ghost.insert_plan={}
+ record.specific_data.insert_plan=nil
+ assert(not flags.capture_source(ghost,record,readings) and not check(),'an observed empty plan must transfer')
+ ghost.item_requests={a}
+ refused(false)
+ print('PASS each ghost retains its own requests, including quality and count, or refuses a missing or changed reading')
+end
 local validation=loadmod('validators/transfer-validation')
 local entity={valid=true,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
 env.defines={inventory={chest=1}}

@@ -122,11 +122,17 @@ a steel chest filter. The log reports the shared transfer time and both
 batched reads, including communication with the game.
 
 Matching a fixture establishes the observed outcome on that engine and mod set.
-The pre-commit checks for both inserter pickup settings and firearm magazine
-slots in steel chests can stop source retirement. The additional property
-observations run after arrival. The negative run changes each lane separately,
-swaps magazine rounds and interrupts a read on the disposable destination.
-Each fault requires the corresponding refusal and a fresh source check.
+**Detecting loss after arrival and preventing source deletion are separate claims.**
+The negative run changes each inserter lane separately, swaps magazine rounds
+in a steel chest and interrupts a slot read. Each fault must cause a refusal.
+
+The same temporary platform carries two assembler ghosts with different module
+requests and a chest proxy requesting ten plates. The control checks all three
+after arrival. The negative run clears each ghost's requests in a separate
+transfer and reads the other ghost before validation. Each attempt must refuse
+that specific loss, leave the original unlocked with its requests intact and
+discard the copy. The proxy serves as a control. Transfers with entity ghosts
+require a destination that understands payload schema `2.4.0`.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived or

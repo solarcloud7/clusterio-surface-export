@@ -139,6 +139,7 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 	const results = new Map();
 	if (readings.control?.verification === "passed") {
 		results.set("Gallery/gate-item-loss", "passed");
+		if (readings.fault?.verification === "passed") results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
 		for (const field of ["LuaItemStack.ammo", "LuaItemStack.durability", ...additionalCases.keys()]) {
 			results.set("existing behavior/" + field, "passed");
 		}

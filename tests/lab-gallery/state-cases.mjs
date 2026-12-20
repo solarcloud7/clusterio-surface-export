@@ -6,7 +6,7 @@ import { history } from "./preservation.mjs";
 
 const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^--.*$/gm, "").replace(/\s+/g, " ");
 
-export async function exerciseState(cluster, destinationId, pin, record) {
+function prepareState(cluster, pin, record) {
 	const destination = cluster.lua(2, "return {tick=game.tick,user=game.players[1].name}");
 	assert.ok(destination.tick >= 8000);
 	const age = Math.min(300000, Math.floor(destination.tick / 2));
@@ -21,6 +21,12 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 	const proof = { armed, before, destination };
 	record(proof);
 	checkState(proof, pin, true);
+	return { proof, read };
+}
+
+export async function exerciseState(cluster, destinationId, pin, record) {
+	const { proof, read } = prepareState(cluster, pin, record);
+	const { before } = proof;
 	const marker = cluster.dropMarker(2, "state-cases");
 	const start = performance.now();
 	cluster.rcon(1, `/transfer-platform ${before.index} ${destinationId}`);
@@ -34,6 +40,77 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 	record(proof);
 	checkState(proof, pin);
 	return proof;
+}
+
+const ghosts = [{ field: "ghost_a_requests", x: 9.5 }, { field: "ghost_b_requests", x: 14.5 }];
+
+export async function exerciseGhostRefusals(cluster, destinationId, pin, record, step) {
+	const { proof, read } = prepareState(cluster, pin, record);
+	const index = proof.before.index;
+	proof.refusals = [];
+	const used = new Set();
+	for (const { field, x } of ghosts) {
+		for (const host of [1, 2]) {
+			const armed = cluster.lua(host, `storage.sx_gallery_ghost={count=0${host === 2 ? ",x=" + x : ""}} return {ok=true}`);
+			assert.equal(armed.ok, true, armed.error);
+		}
+		const marker = cluster.dropMarker(2, field);
+		cluster.rcon(1, `/transfer-platform ${index} ${destinationId}`);
+		const { result } = await cluster.waitForImportResult(2, marker);
+		const ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index,
+			name: "gallery-preservation", result, rollback: true });
+		const trace = host => cluster.lua(host, "local f=storage.sx_gallery_ghost storage.sx_gallery_ghost=nil return f");
+		const validation = result.validation_result;
+		const row = { field, ownership, original: read(1), sourceCount: trace(1).count, fault: trace(2),
+			available: validation.measurementAvailable, stage: validation.failedStage, mismatch: validation.mismatchDetails };
+		proof.refusals.push(row);
+		record(proof);
+		checkGhostRefusal(proof, proof.refusals.length - 1, pin, used);
+		step("refusal." + field, true, row.mismatch + ", source unchanged and unlocked, copy discarded");
+	}
+}
+
+function checkRequests(items, expected) {
+	const requests = items.map(({ name, quality, count }) => {
+		assert.equal(typeof name, "string");
+		assert.equal(typeof quality, "string");
+		assert.ok(Number.isSafeInteger(count) && count > 0);
+		return `${name}/${quality}x${count}`;
+	});
+	assert.equal(requests.sort().join(","), expected);
+}
+
+function checkGhostRefusal(proof, index, pin, used) {
+	const row = proof.refusals[index];
+	const { ownership, fault } = row;
+	const { field, x } = ghosts[index];
+	const peer = expectedState[ghosts[1 - index].field];
+	assert.equal(row.field, field);
+	assert.equal(row.sourceCount, 0);
+	assert.ok(Number.isSafeInteger(fault.id) && fault.id > 0);
+	assert.equal(fault.x, x);
+	assert.equal(fault.count, 1);
+	checkRequests(fault.before, expectedState[field][2]);
+	assert.equal(fault.after, 0);
+	assert.equal(fault.peerPlan, peer[1]);
+	checkRequests(fault.peer, peer[2]);
+	assert.equal(row.stage, "entities");
+	assert.equal(row.available, true);
+	assert.equal(row.mismatch, `LuaEntity.item_requests on entity-ghost #${fault.id} differs: source=${fault.before.length} live=0`);
+	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
+		settled(ownership, true), "Ghost refusal did not restore ownership");
+	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
+	used.add(ownership.transfer);
+	checkState({ ...proof, before: row.original }, pin, true);
+	const previous = proof.refusals[index - 1];
+	if (previous) assert.notEqual(fault.id, previous.fault.id);
+	assert.ok(row.original.tick > (previous ? previous.original : proof.before).tick, "Missing fresh source reading");
+}
+
+export function checkGhostRefusals(proof, pin, used) {
+	checkState(proof, pin, true);
+	assert.equal(proof.refusals.length, ghosts.length);
+	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }
 
 export const expectedState = {
