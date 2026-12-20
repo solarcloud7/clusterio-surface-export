@@ -11,6 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { createClusterTransport } from "../shared/cluster-transport.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
+import { loadIndex } from "./testkit/api-oracle.mjs";
 
 export function copySeedFiles(root, seed) {
 	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
@@ -124,6 +125,22 @@ export function breakRestoration(lua) {
 }
 
 function stageTwins(seed, reference) {
+	const module = join(seed, "external_plugins/surface_export/module");
+	const api = ["return {"];
+	for (const [name, members] of Object.entries(loadIndex().classes)) {
+		const fields = Object.keys(members).filter(k => members[k].kind === "attribute" && members[k].read);
+		api.push(`  ["${name}"]={${fields.sort().map(k => JSON.stringify(k)).join(",")}},`);
+	}
+	writeFileSync(join(module, "reference-api.lua"), api.join("\n") + "\n}\n");
+	for (const file of ["reference-reader.lua", "reference-capture.lua"]) {
+		cpSync(join(REPO_ROOT, "tests/lab-gallery", file), join(module, file));
+	}
+	const remote = join(module, "interfaces/remote-interface.lua");
+	const src = readFileSync(remote, "utf8");
+	const marker = "    lifecycle_setup =";
+	assert.equal(src.split(marker).length, 2);
+	writeFileSync(remote, 'local capture = require("modules/surface_export/reference-capture")\n'
+		+ src.replace(marker, "    gallery_reference = capture,\n" + marker));
 	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
 	const hosts = seededInstances();
 	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);

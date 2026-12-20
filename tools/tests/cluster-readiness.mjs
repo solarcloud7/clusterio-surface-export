@@ -304,6 +304,10 @@ export async function runReadinessGate({ probe = probeReadiness, log = console.l
 	expectedVersion = expectedModuleVersion(), prefixes = throwawayPrefixes(), timeoutMs = 90000,
 	now = () => performance.now(), sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
 	const expectations = expectationsFor(manifest || loadReadinessManifest());
+	if (process.env.SX_GALLERY_PROJECT && process.env.SX_GALLERY_SCENARIO === "reference") {
+		// Both hosts were seeded with the same source archive.
+		expectations[1] = { ...expectations[0], instance: expectations[1].instance };
+	}
 	const startedAt = now();
 	const deadline = startedAt + timeoutMs;
 	let decision;
