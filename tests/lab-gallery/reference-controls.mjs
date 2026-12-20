@@ -17,6 +17,11 @@ export function checkFixture(rows, { items, readings }) {
 		assert.equal(read(slot + ".name"), name, slot);
 		assert.equal(read(slot + ".count"), 1, slot);
 		assert.equal(read(slot + ".quality", "reference"), "LuaQualityPrototype[normal]", slot);
+		if (name === "blueprint") {
+			assert.equal(read(slot + ".label"), "reference-layout", slot);
+		} else if (name === "blueprint-book" || read(slot + ".is_item_with_label")) {
+			read(slot + ".label", "nil");
+		}
 	}
 	for (const [i, x] of [9.5, 14.5].entries()) {
 		const ghost = `entity["entity-ghost/entity-ghost@${x},-11.5/assembling-machine-3"]`;

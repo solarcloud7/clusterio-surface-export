@@ -54,7 +54,8 @@ local function restore_item_scalar_properties(stack, item_data)
     stack.spoil_percent = item_data.spoil_percent
   end
   if item_data.label and stack.is_item_with_label then
-    stack.label = item_data.label.text
+    -- An unlabelled stack reads nil, but the setter accepts only strings.
+    if item_data.label.text ~= nil then stack.label = item_data.label.text end
     if item_data.label.color then
       stack.label_color = item_data.label.color
     end
