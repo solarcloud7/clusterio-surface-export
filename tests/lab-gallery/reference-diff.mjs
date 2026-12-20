@@ -87,6 +87,8 @@ export function review(report, samples, fixture) {
 	const lines = [
 		"# Gallery transfer observations", "",
 		"Factorio " + fixture.engineVersion + " · " + fixture.platformName + " · [Saved world](fixture.json) · [Ownership](ownership.json)",
+		"", "The [unchanged pair](collision/comparison.json) refused a name tag collision. Both platforms kept their original wall and loader.",
+		"On a fresh pair, the test gave the resident distinct tags before sampling. [Tag owners before and after transfer](tags.json).",
 		"", "## Existing platform in Game 2", "",
 		"These paths changed during the transfer interval and had no observed difference in the three earlier comparisons. Timing alone cannot establish a cause.", "",
 	];

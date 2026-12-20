@@ -63,6 +63,42 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
+ local wall={valid=true,name='stone-wall',type='wall',name_tag='original'}
+ local record={entity_id=9,type=wall.type,name=wall.name}
+ local readings={}
+ local detail,unknown=flags.capture_source(wall,record,readings)
+ assert(detail and unknown, 'source omitted a live name tag')
+ record.name_tag=wall.name_tag
+ assert(not flags.capture_source(wall,record,readings))
+ local payload={schema_version='2.5.0',verification={entity_flags=readings}}
+ assert(compat.check_payload_schema(payload))
+ local function check() return flags.check_destination({record},{[9]=wall},readings) end
+ env.game.get_entity_by_tag=function(tag)assert(tag=='original') return wall end
+ assert(not check())
+ env.game.get_entity_by_tag=function()return {} end
+ detail,unknown=check()
+ assert(detail:find('collision') and not unknown, 'tag owned by another entity passed')
+ env.game.get_entity_by_tag=function()error('lookup failed')end
+ detail,unknown=check()
+ assert(detail:find('lookup failed') and unknown)
+ env.game.get_entity_by_tag=nil
+ record.name_tag=nil
+ detail,unknown=check()
+ assert(detail and unknown, 'tag omitted from payload passed')
+ wall.name_tag=nil
+ setmetatable(wall,{__index=function(_,key)if key=='name_tag'then error('read failed')end end})
+ detail,unknown=flags.capture_source(wall,record,{})
+ assert(detail:find('read failed') and unknown)
+ record.name_tag='original'
+ readings.entity_9.name_tag=nil
+ assert(not compat.check_payload_schema(payload))
+ detail,unknown=check()
+ assert(detail and unknown, 'missing source name-tag evidence passed')
+ print('PASS name tags require a source reading and the expected live owner')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
  local a={name="speed-module",quality="normal",count=1}
  local b={name="efficiency-module",quality="uncommon",count=1}
  local ghost={valid=true,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
@@ -191,7 +227,10 @@ entity.get_max_inventory_index=function()error('injected engine read failure')en
 acc=accumulator.new({segments={}});accumulator.record(acc,entity,data);assert(not accumulator.verdict(acc).ok)
 print('PASS source read error + empty serialized quantity: cargo integrity rejects')
 entity.get_max_inventory_index=function()return 1 end
+entity.name_tag,data.name_tag='belt-sweep','belt-sweep'
 acc=accumulator.new({segments={}});accumulator.record(acc,entity,data);accumulator.record(acc,entity,data,nil,true)
+assert(acc.entity_flags.entity_1.name_tag=='belt-sweep' and not acc.flag_error,'belt sweep invalidated the first tag reading')
+entity.name_tag,data.name_tag=nil,nil
 local repeat_totals=accumulator.verdict(acc).totals
 assert(repeat_totals.physical_items['iron-plate']==20,'a repeat read must still add the cargo it read')
 print('PASS a repeat read of the same entity adds its cargo')

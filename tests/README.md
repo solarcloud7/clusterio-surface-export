@@ -16,8 +16,14 @@ uses the same disposable Gallery runner. It is separate from the acceptance chec
 in `npm run verify -- --all`. A successful reference command means the observations,
 fixture checks and deliberate changes completed. It leaves fidelity open for review.
 
-Both games load the same [pinned save](lab-gallery/reference-save.json). The reader
-uses readable attributes from the pinned API plus selected getters. It reads each
+Both games load the same [pinned save](lab-gallery/reference-save.json). First,
+the identical wall and loader tags must cause a refusal. See `collision/comparison.json`
+for both original owners, the unlocked source and the absence of an extra platform.
+For the successful transfer the runner starts two fresh games from that save and
+gives only the resident wall and loader distinct tags before measuring. `tags.json`
+records the owners on both sides of that transfer.
+
+The reader uses attributes from the pinned API plus selected getters. It reads each
 original twice, transfers one platform, then reads the released copy and resident
 on the same destination tick. The resident can change during transfer. Review its
 changes separately, even when the incoming copy matches the source.

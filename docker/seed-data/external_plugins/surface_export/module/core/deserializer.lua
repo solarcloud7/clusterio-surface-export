@@ -427,7 +427,12 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity_data.name_tag ~= nil then
-    local ok, err = pcall(function() entity.name_tag = entity_data.name_tag end)
+    -- Assigning an occupied tag silently strips its owner, even on another
+    -- surface. Never take it, even temporarily. The transfer gate checks ownership.
+    local ok, err = pcall(function()
+      local owner = game.get_entity_by_tag(entity_data.name_tag)
+      if owner == nil then entity.name_tag = entity_data.name_tag end
+    end)
     if not ok then log("[Deserializer] name_tag restore failed for " .. entity.name .. ": " .. tostring(err)) end
   end
 

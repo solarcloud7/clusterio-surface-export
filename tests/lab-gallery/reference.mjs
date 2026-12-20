@@ -44,14 +44,19 @@ function capture(cluster, dir, host, targets) {
 	return samples;
 }
 
-async function transfer(cluster, ids, dir, a, b) {
+async function requestTransfer(cluster, ids, dir, a) {
 	const marker = cluster.dropMarker(2, "reference");
 	console.log(cluster.rcon(1, "/transfer-platform " + a.index + " " + ids[2]));
 	const { result } = await cluster.waitForImportResult(2, marker);
 	record(dir, "import", result);
+	assert.match(result.transfer_id, new RegExp("^" + ids[1] + ":[A-Za-z0-9_.-]+$"));
+	return result;
+}
+
+async function transfer(cluster, ids, dir, a, b) {
+	const result = await requestTransfer(cluster, ids, dir, a);
 	const id = result.transfer_id;
 	assert.equal(result.validation_success, true, "Import did not validate. See import.json");
-	assert.match(id, new RegExp("^" + ids[1] + ":[A-Za-z0-9_.-]+$"));
 	const job = id.split(":")[1];
 	const deadline = Date.now() + 60000;
 	do {
@@ -99,6 +104,8 @@ async function transfer(cluster, ids, dir, a, b) {
 function originals(cluster, host, name) {
 	const result = cluster.lua(host, `
 		local all={}
+		local surfaces={}
+		for _,s in pairs(game.surfaces) do surfaces[s.name]=s.index end
 		local found
 		for _,p in pairs(game.forces.player.platforms) do
 			assert(not all[p.name], "ambiguous platform name")
@@ -114,11 +121,68 @@ function originals(cluster, host, name) {
 					lineage=l.lineage,generation=l.generation,uid=r.uid}
 			end
 		end
-		return {platforms=all,subject=found,tick=game.tick,mods=script.active_mods}
+		local receipts=storage.surface_export_transfer_receipts or {}
+		return {platforms=all,surfaces=surfaces,subject=found,tick=game.tick,mods=script.active_mods,
+			deleted=table_size((receipts.source_deleted or {}).records or {}),
+			released=table_size((receipts.destination_live or {}).records or {})}
 	`.replace(/\s+/g, " "));
 	assert.ok(result.subject, result.error || "Missing reference platform on Game " + host);
 	assert.ok(result.subject.uid && result.subject.lineage && Number.isSafeInteger(result.subject.generation));
 	return { ...result, epoch: cluster.recoveryEpoch(host) };
+}
+
+function tagOwners(cluster, host, index, expected) {
+	const owners = cluster.lua(host, `
+		local surface=game.forces.player.platforms[${index}].surface
+		local function read(name,x,y)
+			local found=surface.find_entities_filtered{name=name,position={x,y},radius=0.1}
+			assert(#found==1, name)
+			local e=found[1]
+			return {unit=e.unit_number,tag=e.name_tag,owns=e.name_tag~=nil and game.get_entity_by_tag(e.name_tag)==e}
+		end
+		return {wall=read("stone-wall",6.5,138.5),loader=read("express-loader",146.5,69)}
+	`.replace(/\s+/g, " "));
+	for (const key of ["wall", "loader"]) {
+		assert.ok(Number.isSafeInteger(owners[key]?.unit), owners.error || "Missing " + key);
+		assert.equal(owners[key].tag, expected[key]);
+		assert.equal(owners[key].owns, true);
+	}
+	return owners;
+}
+
+async function verifyTagRefusal(cluster, ids, dir, fixture, a, b) {
+	const readPair = () => ({
+		source: tagOwners(cluster, 1, a.subject.index, fixture.readings),
+		resident: tagOwners(cluster, 2, b.subject.index, fixture.readings),
+	});
+	const before = readPair();
+	const result = await requestTransfer(cluster, ids, dir, a.subject);
+	assert.equal(result.validation_success, false, "Expected refusal on identical tags");
+	const verdict = result.validation_result;
+	assert.equal(verdict.failedStage, "entities");
+	assert.equal(verdict.measurementAvailable, true);
+	assert.ok(!verdict.cleanup_failed && !verdict.destinationPreserved);
+	assert.match(verdict.mismatchDetails, /^LuaEntity\.name_tag on (stone-wall #\d+ collision: reference-wall|express-loader #\d+ collision: reference-loader) belongs to another entity$/);
+	const deadline = Date.now() + 60000;
+	const rollback = {};
+	for (const [host, initial] of [[1, a], [2, b]]) {
+		let state = cluster.preflightState(host);
+		while ((state.jobs || state.locks || state.holds) && Date.now() < deadline) {
+			await cluster.sleep(500);
+			state = cluster.preflightState(host);
+		}
+		cluster.assertLeaseClean(host, state, "after tag collision");
+		assert.equal(state.tombstones, 0);
+		const current = originals(cluster, host, fixture.platformName);
+		assert.equal(current.deleted, 0);
+		assert.equal(current.released, 0);
+		for (const field of ["subject", "platforms", "surfaces", "epoch"]) assert.deepEqual(current[field], initial[field]);
+		rollback[host] = { state, current };
+	}
+	const after = readPair();
+	record(dir, "comparison", { id: result.transfer_id, reason: verdict.mismatchDetails, before, after, rollback });
+	assert.deepEqual(after, before);
+	console.log("Tag collision refused. Both original tag owners preserved on each platform. Copy discarded.");
 }
 
 export async function runReference(cluster, ids, dir) {
@@ -138,6 +202,22 @@ export async function runReference(cluster, ids, dir) {
 	assert.notEqual(a.subject.uid, b.subject.uid);
 	assert.notEqual(a.subject.lineage, b.subject.lineage);
 	console.log("Same archive on both instances", fixture.sha256, name, a.subject, "ticks", a.tick, b.tick);
+	if (!fixture.distinctResidentTags) return verifyTagRefusal(cluster, ids, dir, fixture, a, b);
+	// A fresh pair for the successful transfer. Only the resident's two tags differ.
+	const resident = { ...fixture, readings: { ...fixture.readings, wall: "resident-wall", loader: "resident-loader" } };
+	const sourceTags = tagOwners(cluster, 1, a.subject.index, fixture.readings);
+	const originalTags = tagOwners(cluster, 2, b.subject.index, fixture.readings);
+	const setup = cluster.lua(2, `
+		for _,key in ipairs({"wall","loader"}) do
+			local e=game.get_entity_by_tag("reference-"..key)
+			assert(e and e.surface.index==${b.subject.surface} and not game.get_entity_by_tag("resident-"..key))
+			e.name_tag="resident-"..key
+		end
+		return {ok=true}
+	`.replace(/\s+/g, " "));
+	assert.equal(setup.ok, true, setup.error);
+	const residentTags = tagOwners(cluster, 2, b.subject.index, resident.readings);
+	for (const key of ["wall", "loader"]) assert.equal(residentTags[key].unit, originalTags[key].unit);
 	const report = {};
 	const samples = {};
 	function save(status) {
@@ -157,7 +237,7 @@ export async function runReference(cluster, ids, dir) {
 		for (const [key, sample] of Object.entries(samples)) {
 			assert.equal(sample.surface, a.subject.surface);
 			readings[key] = readSample(dir, key, sample);
-			checkFixture(readings[key], fixture);
+			checkFixture(readings[key], key.startsWith("twin") ? resident : fixture);
 		}
 		report.sourceDrift = compare(dir, readings, "sourceEarly", "original");
 		report.twinDrift = compare(dir, readings, "twinEarly", "twin");
@@ -199,6 +279,11 @@ export async function runReference(cluster, ids, dir) {
 		report.sameTick = compare(dir, readings, "reference", "arrival", earlier);
 		save("Comparisons recorded. Checking the fixture and controls.");
 		checkFixture(readings.arrival, fixture);
+		checkFixture(readings.reference, resident);
+		const residentAfter = tagOwners(cluster, 2, b.subject.index, resident.readings);
+		const arrivedTags = tagOwners(cluster, 2, arrival.index, fixture.readings);
+		record(dir, "tags", { sourceTags, residentTags, residentAfter, arrivedTags });
+		assert.deepEqual(residentAfter, residentTags);
 		const planChanges = report.transfer.changes.filter(c => c.path.includes("/assembling-machine-3\"].insert_plan"));
 		assert.deepEqual(planChanges, [], "Ghost insertion plan changed. See original-vs-arrival.json");
 		delete readings.twin;

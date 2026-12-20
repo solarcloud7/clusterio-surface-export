@@ -321,6 +321,7 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 
 					table.insert(job.export_data.entities, entity_data)
 					if entity.type == "entity-ghost" then job.has_entity_ghosts = true end
+					if entity_data.name_tag ~= nil then job.has_name_tags = true end
 					-- An older importer would silently drop the consumed inputs of an active craft.
 					if entity_data.specific_data and entity_data.specific_data.furnace_ingredients then
 						job.export_data.schema_version = VersionCompat.FURNACE_SCHEMA_VERSION
@@ -426,7 +427,8 @@ local function prepare_completion(job, staged_belts)
 	if job.destination_instance_id then
 		-- Even transfers without flags require a peer that checks belt and inventory writes.
 		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		job.export_data.schema_version = job.has_entity_ghosts and VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
+		job.export_data.schema_version = job.has_name_tags and VersionCompat.NAME_TAG_SCHEMA_VERSION
+			or job.has_entity_ghosts and VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
 			or VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
 	end
 

@@ -155,19 +155,50 @@ local function check_ghost(entity, record, source, capture)
   if data.insert_plan and #data.insert_plan ~= original.plan then return label .. " changed plan in payload", false end
 end
 
+local function check_tag(entity, record, source)
+  local label = "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  local tag = type(source) == "table" and source.name_tag
+  if type(tag) ~= "string" or tag == "" or record.name_tag ~= tag then
+    return label .. " missing or inconsistent source tag", true
+  end
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
+    return label .. " has no matching live entity", true
+  end
+  local ok, owner, actual = pcall(function() return game.get_entity_by_tag(tag), entity.name_tag end)
+  if not ok then return label .. " ownership unreadable: " .. tostring(owner), true end
+  if owner ~= nil and owner ~= entity then
+    return label .. " collision: " .. tag .. " belongs to another entity", false
+  end
+  if owner ~= entity or actual ~= tag then return label .. " was not restored", false end
+end
+
 local function check(entity, record, readings, capture, seen)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
   local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
-  if not fields and not chest and not ghost then return end
+  local tag = record.name_tag
+  if capture then
+    -- A failed safe_get in the scanner must not turn into an absent tag.
+    local ok, actual = pcall(function() return entity.name_tag end)
+    if not ok then return "LuaEntity.name_tag unreadable: " .. tostring(actual), true end
+    if actual ~= tag then
+      return "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id) .. " differs from source", true
+    end
+  end
+  local key = "entity_" .. tostring(record.entity_id)
+  local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
+  if not fields and not chest and not ghost and not tagged then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
-  local key = "entity_" .. record.entity_id
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
-    readings[key] = {}
+    readings[key] = {name_tag = tag}
   else
     if seen[key] then return "Duplicate destination identity " .. key, true end
     seen[key] = true
+  end
+  if tagged and not capture then
+    local detail, unknown = check_tag(entity, record, readings[key])
+    if detail then return detail, unknown end
   end
   if ghost then return check_ghost(entity, record, readings[key], capture) end
   if chest then
@@ -176,7 +207,7 @@ local function check(entity, record, readings, capture, seen)
     end
     return check_magazines(entity, record, readings[key], capture)
   end
-  for _, field in ipairs(fields) do
+  for _, field in ipairs(fields or {}) do
     local detail, unknown = compare(entity, record, field, readings[key], capture)
     if detail then return detail, unknown end
   end

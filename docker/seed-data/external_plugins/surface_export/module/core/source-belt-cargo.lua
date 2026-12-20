@@ -173,7 +173,10 @@ local function capture_unit(job, state, record, unit, cache, seen, sweeping)
 		lines[#lines + 1] = line
 	end
 	if #lines_out > 0 or not sweeping then
-		SourceCargoIntegrity.record(job.census, entity, { entity_id = entity_data.entity_id, specific_data = { items = lines_out } }, nil, sweeping)
+		SourceCargoIntegrity.record(job.census, entity, {
+			entity_id = entity_data.entity_id, name = entity_data.name, type = entity_data.type,
+			name_tag = entity_data.name_tag, specific_data = { items = lines_out },
+		}, nil, sweeping)
 	end
 	for _, entry in ipairs(pending) do
 		local g = state.groups[root_of(state, entry.gi)]

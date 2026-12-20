@@ -135,7 +135,11 @@ async function main() {
 		writeFileSync(join(dir, "source.json"), JSON.stringify(sourceIdentity(REPO_ROOT), null, 2) + "\n");
 		build("test", dir);
 		build("web", dir);
-		return (await import("./disposable-gallery.mjs")).gallery(dir, false, undefined, fixture);
+		const { gallery } = await import("./disposable-gallery.mjs");
+		const collision = join(dir, "collision");
+		mkdirSync(collision);
+		await gallery(collision, false, join(dir, "surface_export/dist"), fixture);
+		return gallery(dir, false, undefined, { ...fixture, distinctResidentTags: true });
 	}
 	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
