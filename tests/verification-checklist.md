@@ -1,12 +1,16 @@
 # Verification checklist
 
 Use the checks relevant to the change. Write the player's expectation into the test.
-Let reviewers challenge the evidence and let the test decide the outcome.
+One agent follows the behavior from reproduction to verification. A reviewer can
+challenge the evidence. The deterministic checks decide what the run established.
 
 ## Establish the expectation
 
 - [ ] Check the branch, revision and pending changes. Preserve unrelated work.
   For a PR, identify the actual base and head.
+- [ ] Consult the [previous investigations](lab-gallery/findings.md) and the handoff.
+  Identify one unresolved behavior and the measurement that would distinguish the
+  outcomes. Use the existing Gallery runner and keep the original failure as evidence.
 - [ ] Name the behavior to keep, which world should own the platform and the
   observation that would expose a regression. Check the [decision history](../tools/tests/testkit/coverage-triage.json)
   and [fixture requirements](lab-gallery/requirements.json) for conflicts. Preserve owner decisions.
@@ -60,9 +64,11 @@ Let reviewers challenge the evidence and let the test decide the outcome.
 
 ## Report the evidence
 
-- [ ] From the root on Node 24, inspect `npm run verify -- --plan`, run focused checks,
-  then `npm run verify`. For transfer changes confirm Gallery and the fault run
-  executed. See the [test guide](README.md) for isolated runs and full verification.
+- [ ] On Node 24, inspect `npm run verify -- --plan`, run focused checks and
+  then `npm run verify`. For transfer changes confirm `gallery`, `negative` and
+  `reference` ran together. Use `npm run verify -- --all` when the plan misses one.
+  Inspect `reference/review.md` for changes beyond the named assertions.
+  See the [test guide](README.md) for evidence locations.
 - [ ] Review the diff and rerun affected checks after fixes. Link the revision and
   run record. Distinguish **measured** results, **documented** API behavior,
   **inferred** explanations and **owner decisions**. Show the underlying readings and

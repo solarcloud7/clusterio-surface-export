@@ -158,9 +158,11 @@ export async function writeHandoff(options = { offline: true }) {
 		const prior = latestRun(dir, r => r.checks.some(c => c.name === "reference") && matches(r, current));
 		reference = referenceSummary(dir, prior, current, report?.pin);
 	} catch (error) { historyError = error.message; }
-	writeFileSync(file, handoff(current, run, doctor, notes.issues, {
+	const summary = handoff(current, run, doctor, notes.issues, {
 		full, review, report, artifacts, historyError, fault, objective: notes.objective, reference,
-	}));
+	});
+	writeFileSync(file, summary);
+	console.log(summary.split("## Verification")[0].trimEnd());
 	console.log("Wrote", file);
 }
 
