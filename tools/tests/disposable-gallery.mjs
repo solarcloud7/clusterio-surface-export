@@ -14,6 +14,7 @@ import { packMod } from "../surface-export/pack-gateway-mod.mjs";
 import { loadIndex } from "./testkit/api-oracle.mjs";
 import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
 import { stageBurnerTrace } from "../../tests/lab-gallery/burner-trace.mjs";
+import { stageStarterControls, stageSurfaceTrace } from "../../tests/lab-gallery/surface-trace.mjs";
 
 export function copySeedFiles(root, seed) {
 	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
@@ -191,6 +192,7 @@ function stageTwins(seed, reference) {
 	assert.equal(handlers.split(tick).length, 2);
 	writeFileSync(control, crafting + handlers.replace(tick, tick + "\n\t\tcraft(true)"));
 	if (reference.distinctResidentTags && process.env.SX_GALLERY_BURNER_TRACE === "1") stageBurnerTrace(module);
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_SURFACE_TRACE === "1") stageSurfaceTrace(module);
 	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
 	const hosts = seededInstances();
 	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);
@@ -223,6 +225,9 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
 	try {
 		stage(seed, dist);
+		if (!negative && !reference && process.env.SX_GALLERY_SURFACE_TRACE === "1") {
+			stageStarterControls(join(seed, "external_plugins/surface_export/module"));
+		}
 		if (reference) {
 			stageTwins(seed, reference);
 			env.SX_GALLERY_SCENARIO = "reference";

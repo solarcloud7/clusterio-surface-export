@@ -80,6 +80,13 @@ function platformIndex(host, name) {
 
 async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const negative = process.env.SX_GALLERY_SCENARIO === "broken-restore";
+	let surfaces;
+	if (!negative && process.env.SX_GALLERY_SURFACE_TRACE === "1") {
+		assert.match(process.env.SX_GALLERY_PROJECT ?? "", /^sx-gallery-[a-f0-9]{16}$/);
+		const { surfaceControls } = await import("../../lab-gallery/surface-trace.mjs");
+		surfaces = surfaceControls(L, dirname(process.env.SX_GALLERY_EVIDENCE));
+		surfaces.census("before");
+	}
 	const world = observeRoundTrip(L, manifest, platformName, step, { initial, negative });
 	const index = world.sourceIndex;
 	let recovery;
@@ -167,6 +174,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 
 	const transferred = new Set([platformName, ...ships]);
+	surfaces?.census("after");
 	const boardC = runBoard(2);
 	const outOfScope = manifest.fixtures.filter(f => !transferred.has(subjectPlatform(f))).map(f => f.id);
 	const verdictC = adjudicateBoard(boardC, manifest, transferred);
@@ -206,6 +214,10 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		step("return.sourceDeleted", true);
 		world.check("return", home);
 		world.complete();
+		if (surfaces) {
+			await surfaces.trial(ids[2], false);
+			await surfaces.trial(ids[2], true);
+		}
 	}
 }
 

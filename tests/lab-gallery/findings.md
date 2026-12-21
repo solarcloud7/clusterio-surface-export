@@ -194,6 +194,62 @@ Set `SX_GALLERY_BURNER_TRACE=1` for `npm run gallery -- --reference`.
 See `reference/burner-comparison.json`, `burner-source.jsonl` and
 `burner-destination.jsonl` in the run. The clocks are local to each world.
 
+## Surface conditions and blueprint placement
+
+Set `SX_GALLERY_SURFACE_TRACE=1` for `npm run gallery -- --reference`.
+The distinct-tag pair checks the same empty foundation at (19.5, 4.5)
+on both originals, the resident and the released arrival. The blueprint
+uses normal mode. Each temporary ghost is read back and removed in the
+same tick. The owner clarified on 2026-12-21 that permission to place a
+new entity is a separate game rule. Preserve what was already installed,
+including by a mod, and leave the resident intact. Record the placement
+difference without requiring an exemption. The transfer itself uses only
+read probes, including the first destination hold verification before
+[source deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L887).
+
+On Factorio 2.1.25 the burner inserter requires pressure of at least 10.
+Both original platforms read 0 and ignored surface conditions. Both
+accepted the burner blueprint. The held copy enforced surface conditions
+and rejected the blueprint placement check. Validation passed and the
+source was deleted. The released copy produced no burner ghost. The
+resident still produced one. Switching the flag on each platform after
+release reversed the outcome and switching it back restored the baseline.
+The electric inserter blueprint worked throughout. The script placement
+check stayed true even on the restricted copy.
+
+See `reference/surface-{source,destination}.jsonl` and
+`reference/surface-comparison.json`. This measures placing a ghost in
+one special save. Completion of construction and recipe execution are untested.
+
+### Starter platforms and already installed hardware
+
+At the commit that banked the fixture, `f9e994e7`, the generator in
+`tests/instruments/one-of-each/build-staging.mjs` names the platform on
+line 24 and explicitly sets `s.ignore_surface_conditions=true` on line 309.
+The archived August 16 save has the exemption on this fixture and the
+omnibus. The omnibus already had it on July 22. How that platform got
+the exemption remains unknown. These readings were taken on 2.1.25.
+
+Use `SX_GALLERY_SURFACE_TRACE=1` with `npm run gallery` for the ship
+census and two extra disposable transfers. See `surface-controls.json`.
+In `verify-l5D65J`, test-v3 and The COMMON man 2.5 enforced surface checks
+on both sides. The omnibus arrived with checks enabled and both burners
+present. Fresh player-force platforms over Nauvis started with a standard
+starter pack. The first pair had no additional machinery. In the second
+pair a script added a burner and two chests without changing the rules.
+At pressure zero all four originals and both released copies rejected
+the burner blueprint and accepted the electric inserter blueprint.
+
+The installed burner delivered a plate on each original. The transferred
+burner retained its settings and delivered another plate, as did the
+resident. The arrival had about 12,900.05 J less fuel and 1,099.95 J less
+stored heat. After the second delivery heat matched and the full 14,000 J
+difference was in fuel. The same deficit occurs with ordinary surface
+checks enabled. The earlier [arm trace](#burner-inserter-fuel-after-release)
+measured the movement on a different fixture. These controls use the
+runtime starter-pack API and scripted placement. They do not establish
+every player launch path or the behavior of other mods.
+
 ## Name tags
 
 At `4e1ea13e` the arrival kept both labels while the existing platform lost
