@@ -172,6 +172,53 @@ local function check_tag(entity, record, source)
   if owner ~= entity or actual ~= tag then return label .. " was not restored", false end
 end
 
+-- Snapshot the live parameters separately from the scanner. Only a successful
+-- nil read means unset. Keep the signal even when volume control is disabled.
+local speaker_fields = {"volume_signal_id", "volume_controlled_by_signal", "playback_volume", "playback_mode", "allow_polyphony"}
+local function speaker_settings(p)
+  assert(type(p) == "table", "missing parameters")
+  local id = p.volume_signal_id
+  local signal = "unset"
+  if id ~= nil then
+    assert(type(id) == "table" and type(id.name) == "string" and id.name ~= "", "invalid volume_signal_id")
+    assert(id.type == nil or (type(id.type) == "string" and id.type ~= ""), "invalid volume_signal_id type")
+    assert(id.quality == nil or (type(id.quality) == "string" and id.quality ~= ""), "invalid volume_signal_id quality")
+    signal = string.format("%q/%q/%q", id.type or "", id.name, id.quality or "")
+  end
+  assert(type(p.volume_controlled_by_signal) == "boolean", "missing volume_controlled_by_signal")
+  assert(type(p.playback_volume) == "number", "missing playback_volume")
+  assert(type(p.playback_mode) == "string", "missing playback_mode")
+  assert(type(p.allow_polyphony) == "boolean", "missing allow_polyphony")
+  return {
+    volume_signal_id = signal, volume_controlled_by_signal = p.volume_controlled_by_signal,
+    playback_volume = p.playback_volume, playback_mode = p.playback_mode, allow_polyphony = p.allow_polyphony,
+  }
+end
+
+local function check_speaker(entity, record, source, capture)
+  local owner = " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  if not (entity and entity.valid and entity.type == "programmable-speaker"
+      and record.type == entity.type and record.name == entity.name) then
+    return "No matching live speaker" .. owner, true
+  end
+  local ok, live = pcall(function() return speaker_settings(entity.parameters) end)
+  if not ok then return "LuaEntity.parameters unreadable" .. owner .. ": " .. tostring(live), true end
+  local saved, payload = pcall(function() return speaker_settings(record.specific_data.speaker_parameters) end)
+  if not saved then return "Missing or invalid speaker payload" .. owner .. ": " .. tostring(payload), true end
+  if capture then source.speaker = live end
+  local original = type(source) == "table" and source.speaker
+  for _, field in ipairs(speaker_fields) do
+    local label = "LuaEntity.parameters." .. field .. owner
+    if type(original) ~= "table" or type(original[field]) ~= type(live[field]) then
+      return label .. " has no independent source reading", true
+    end
+    if original[field] ~= payload[field] then return label .. " differs from source in payload", false end
+    if original[field] ~= live[field] then
+      return label .. " differs: source=" .. tostring(original[field]) .. " live=" .. tostring(live[field]), false
+    end
+  end
+end
+
 local function check(entity, record, readings, capture, seen)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
@@ -187,7 +234,9 @@ local function check(entity, record, readings, capture, seen)
   end
   local key = "entity_" .. tostring(record.entity_id)
   local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
-  if not fields and not chest and not ghost and not tagged then return end
+  local speaker = record.type == "programmable-speaker" or (entity and entity.valid and entity.type == "programmable-speaker")
+    or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
+  if not fields and not chest and not ghost and not tagged and not speaker then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
@@ -200,6 +249,7 @@ local function check(entity, record, readings, capture, seen)
     local detail, unknown = check_tag(entity, record, readings[key])
     if detail then return detail, unknown end
   end
+  if speaker then return check_speaker(entity, record, readings[key], capture) end
   if ghost then return check_ghost(entity, record, readings[key], capture) end
   if chest then
     if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then

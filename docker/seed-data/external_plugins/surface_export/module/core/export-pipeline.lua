@@ -436,7 +436,7 @@ local function prepare_completion(job, staged_belts)
 	if job.destination_instance_id then
 		-- A peer must distinguish a measured empty set from a missing hub reading.
 		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		job.export_data.schema_version = VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
+		job.export_data.schema_version = VersionCompat.transfer_schema(job.export_data.verification.entity_flags)
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)

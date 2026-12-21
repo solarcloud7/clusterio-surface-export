@@ -26,6 +26,77 @@ local counter=loadmod('validators/cargo-counter')
 local verification=loadmod('validators/verification')
 local accumulator=loadmod('export_scanners/source-cargo-integrity')
 do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local function settings(controlled, name)
+  return {playback_volume=0.375,playback_mode='local',allow_polyphony=false,
+   volume_controlled_by_signal=controlled,volume_signal_id=name and {type='virtual',name=name}}
+ end
+ local speaker={valid=true,type='programmable-speaker',name='programmable-speaker'}
+ local data={}
+ local record={entity_id=43,type=speaker.type,name=speaker.name,specific_data=data}
+ local readings={}
+ local function capture(controlled, name)
+  readings={}
+  speaker.parameters=settings(controlled,name)
+  data.speaker_parameters=settings(controlled,name)
+  assert(not flags.capture_source(speaker,record,readings))
+  assert(readings.entity_43 and readings.entity_43.speaker,'untagged speaker must be independently measured')
+ end
+ local function check(field,expectedUnknown)
+  local detail,unknown=flags.check_destination({record},{[43]=speaker},readings)
+  if not field then assert(not detail,detail);return end
+  assert(detail and detail:find(field,1,true) and unknown==expectedUnknown,tostring(detail))
+ end
+ capture(false,nil)
+ check()
+ speaker.parameters.volume_signal_id={name='iron-plate'}
+ check('volume_signal_id',false)
+ capture(false,'signal-C')
+ check()
+ capture(true,'signal-C')
+ check()
+ for _,field in ipairs({'volume_signal_id','volume_controlled_by_signal','playback_mode','playback_volume','allow_polyphony'}) do
+  speaker.parameters=settings(true,'signal-C')
+  speaker.parameters[field]=({volume_controlled_by_signal=false,playback_mode='global',playback_volume=0,allow_polyphony=true})[field]
+  check(field,false)
+ end
+ for k,v in pairs({name='signal-F',type='item',quality='rare'}) do
+  speaker.parameters=settings(true,'signal-C')
+  speaker.parameters.volume_signal_id[k]=v
+  check('volume_signal_id',false)
+ end
+ speaker.parameters=settings(true,'signal-C')
+ data.speaker_parameters.volume_signal_id.name='signal-F'
+ speaker.parameters.volume_signal_id.name='signal-F'
+ check('volume_signal_id',false) -- payload and live agree with each other only
+ data.speaker_parameters=nil
+ local detail,unknown=flags.capture_source(speaker,record,{})
+ assert(detail and unknown)
+ check('payload',true)
+ capture(true,'signal-C')
+ speaker.parameters.volume_controlled_by_signal=nil
+ check('volume_controlled_by_signal',true)
+ speaker.parameters=nil
+ setmetatable(speaker,{__index=function(_,key) if key=='parameters' then error('unreadable') end end})
+ check('unreadable',true)
+ detail,unknown=flags.capture_source(speaker,record,{})
+ assert(detail and unknown)
+ capture(true,'signal-C')
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+  platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=='2.7.0' and compat.check_payload_schema(payload,true))
+ payload.schema_version=compat.transfer_schema({})
+ assert(payload.schema_version=='2.6.0' and not compat.check_payload_schema(payload,true))
+ payload.entities={}
+ payload.verification.entity_flags={}
+ assert(compat.check_payload_schema(payload,true))
+ readings.entity_43.speaker.volume_signal_id=nil
+ check('volume_signal_id',true)
+ readings={}
+ check('source',true)
+end
+do
  local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
  local function census(value)
