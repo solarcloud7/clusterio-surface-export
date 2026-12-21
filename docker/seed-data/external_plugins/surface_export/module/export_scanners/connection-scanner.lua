@@ -229,10 +229,10 @@ function ConnectionScanner.extract_logistic_sections(entity)
                 import_from = filter.import_from and filter.import_from.name or nil,
               })
             end
-          end
-          table.insert(captured, {
+          end 
+          table.insert(captured, { 
             group = (section.group ~= "" and section.group) or nil,
-            multiplier = section.multiplier,
+            multiplier = section.multiplier, 
             active = section.active,
             filters = filters,
           })
