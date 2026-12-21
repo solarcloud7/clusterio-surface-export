@@ -164,6 +164,8 @@ export async function observeFilters(cluster, ids, dir) {
 	}
 	save();
 	console.log("Configured inserter filters", report.comparison);
+	assert.equal(report.comparison.deleted, true);
+	for (const key of keys) assert.equal(report.comparison.comparison[key].preserved, true, key);
 }
 
 export function compareFilters({ result, ownership, deletion }, rows) {

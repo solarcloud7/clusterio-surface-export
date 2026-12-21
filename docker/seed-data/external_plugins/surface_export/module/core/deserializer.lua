@@ -1454,7 +1454,7 @@ local function restore_slot_filters(entity, entity_data)
       local success, err = pcall(function()
         entity.set_filter(filter.index, {
           name = filter.name,
-          quality = filter.quality or Util.QUALITY_NORMAL,
+          quality = filter.quality,
           comparator = filter.comparator
         })
       end)

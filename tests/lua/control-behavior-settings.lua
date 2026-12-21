@@ -54,6 +54,23 @@ local function same(a, b)
 	return true
 end
 
+do
+	local slots = {
+		[1] = {name = "iron-plate"},
+		[3] = {name = "iron-plate", quality = "normal", comparator = "="},
+		[5] = {name = "copper-plate", quality = "rare", comparator = "≥"},
+	}
+	local arm = entity("inserter")
+	arm.position, arm.filter_slot_count = {x=1, y=2}, 5
+	arm.get_filter = function(i) return slots[i] end
+	local restored = {}
+	arm.set_filter = function(i, filter) restored[i] = filter end
+	local filters = Scanner.extract_entity_filters(arm)
+	assert(#filters == 3 and filters[1].quality == nil and filters[3].quality == "rare")
+	Deserializer.restore_entity_filters(arm, {entity_filters=filters})
+	assert(same(restored, slots), "inserter filters changed slot, item, quality or comparison")
+end
+
 local INSERTER = "LuaInserterControlBehavior"
 local source_values = {
 	circuit_set_filters = true,

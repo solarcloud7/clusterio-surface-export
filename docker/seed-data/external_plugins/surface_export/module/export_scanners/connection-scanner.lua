@@ -263,15 +263,18 @@ function ConnectionScanner.extract_entity_filters(entity)
       for i = 1, slot_count do
         local filter_success, filter = pcall(function() return entity.get_filter(i) end)
         if not filter_success then log(string.format("[connection-scanner] inserter get_filter(%d) failed on %s: %s", i, entity.name, tostring(filter))) end
-        if filter_success and filter and filter.name then
+        if filter_success and filter then
+          -- A table with no quality matches every grade. Only the string
+          -- shorthand means normal equality. get_filter returns quality IDs.
+          if type(filter) == "string" then
+            filter = {name = filter, quality = "normal", comparator = "="}
+          end
           table.insert(filters, {
             index = i,
             name = filter.name,
-            quality = filter.quality and filter.quality.name or GameUtils.QUALITY_NORMAL,
+            quality = filter.quality,
             comparator = filter.comparator
           })
-          log(string.format("[ConnectionScanner] Extracted inserter filter at (%.1f, %.1f) slot %d: %s", 
-            entity.position.x, entity.position.y, i, filter.name))
         end
       end
       
