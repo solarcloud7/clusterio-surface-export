@@ -166,6 +166,55 @@ nil and the two real machines that reported progress were idle. These readings
 cannot establish preservation of moving cargo, ghost contents or an active craft.
 Coverage of these snapshots cannot establish safety before source deletion.
 
+## Occupied inserter hands
+
+Each inserter should arrive with its own stack and the same ammunition.
+The resident should keep its original stacks. Unknown or unequal required
+state should prevent source deletion.
+
+On Factorio 2.1.25 at `dddeec59` with local Gallery probes, the two
+script-disabled electric inserters at (4.5, −1.5) and (4.5, 1.5) held
+one rare firearm magazine and one normal piercing magazine respectively.
+Each case used a fresh pair of starter platforms on the same-save hosts.
+Both originals were stable before transfer. The source still held its
+original stacks immediately before deletion. Each resident was unchanged
+when read on the same tick as its arrival.
+
+| Case | Original | Immediately restored | At validation and after release | Validation | Source |
+|---|---|---|---|---|---|
+| Full control | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Passed | Deleted |
+| Partially spent | Firearm 7, piercing 3 | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Passed | Deleted |
+| Deliberate swap | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Piercing 10, firearm 10 | Passed | Deleted |
+
+In `hands-wUq1F0`, transfer 154 gained ten rounds without any injected
+fault. The live hands still read 7 and 3 beside the first
+[serialized records](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361).
+Those records, the encoded document and decoded held items contained only
+name, count and quality. Both magazines were full immediately after
+[restoration](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L12).
+
+In transfer 155 only, the disposable probe used `swap_stack` after correct
+restoration and before validation. Both wrong hands persisted through the
+hold and release. This demonstrates a missed fault. It does not show that
+normal transfer spontaneously swaps hands.
+
+All three [destination counts](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L205)
+matched by item and quality, 12/12 including ten foundation items. Each
+inserter's separate verification record covered only its two lane flags.
+The [held capacity fixture](manifest.json#L1103) overstates what those
+aggregate checks establish about individual hands. Moving arms, natural
+pickup, stacks larger than one, other metadata and force differences
+remain untested by these trials.
+
+Set `SX_GALLERY_HAND_TRACE=1` for `npm run gallery -- --reference`.
+Review `reference/hands.json`, `hands-source.jsonl` and
+`hands-destination.jsonl` in the run. A completed observation is separate
+from the preservation result. The focused run above retained all three
+trials and failed the separate copper-bacteria witness. In `hands-hSCx5G`
+the source chest already changed from bacteria to ore between ticks
+63292132 and 63292951, spanning its measured spoil tick 63292589 before
+transfer. This does not establish when the arrival changed in other runs.
+
 ## Burner inserter fuel after release
 
 The empty burner inserter at (118.5, 54.5) should arrive ready at pickup
