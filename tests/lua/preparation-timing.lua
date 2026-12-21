@@ -110,6 +110,7 @@ do
     local unlocks, completions, diagnostic = {}, {}, nil
     local function empty() return {} end
     local modules = {
+        ["utils/version-compat"] = dofile(root .. "utils/version-compat.lua"),
         ["utils/operation-timing"] = {start = noop, stop = noop, fail = noop, finish = noop,
             scope = function(_, _, fn, ...) return fn(...) end},
         ["utils/phase-profiler"] = {start = noop, discard = noop},
