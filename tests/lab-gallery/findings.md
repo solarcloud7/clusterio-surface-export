@@ -240,6 +240,42 @@ transfer. This does not establish when the arrival changed in other runs.
 
 ## Configured inserter filters
 
+### Transfer protection
+
+The scanner and setter now preserve omitted quality, explicit quality and
+the comparison operator. The [validator](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-filters.lua)
+reads filter enablement, mode, count and each slot from the original
+inserter independently of serialization. It compares the payload and
+the restored inserter against that reading. Update both servers before
+transferring inserters. Schema 2.9 includes this evidence alongside the
+hand readings. Older transfers with inserters lack the required proof.
+
+In focused Gallery run `filters-htl0pd` the fresh feed produced the same
+deliveries on the arrival and resident as on both originals. All three
+filters stayed unchanged from restoration through release. The deletion
+receipt matched the original and its surface was gone.
+
+| Disposable fault | Gate that refused | Observation |
+|---|---|---|
+| Changed any-quality to normal-only after correct restoration | Destination | Slot 1 quality differed |
+| Failed the read of occupied slot 1 after correct restoration | Destination | Measurement unavailable |
+| Failed the scanner read of empty slot 5 | Source | Export stopped before encoding |
+
+Both destination refusals still counted 28/28 items. All three refusals
+left the original intact and unlocked, its resident counterpart unchanged,
+no incoming copy and no deletion receipt. The probe leaves production
+verdicts untouched.
+
+Run `npm run verify` with `SX_GALLERY_FILTER_TRACE=1`. See
+`reference/filters.json`, `filters-changed.json`, `filters-unreadable.json`
+and `filters-source.json` with their respective `-source.jsonl` and
+`-destination.jsonl` readings. The engine trials exercise one whitelist
+entry on each of three electric inserters. Sparse slots, a blacklist
+and a quality inequality have Lua coverage. Their in-game behavior
+and circuit-driven filters remain unverified.
+
+### Original failures
+
 At `e87f2140` the previous reference inserter had filtering disabled and five
 empty slots. In local Gallery run `filters-mMSfnT` the [probe](filter-trace.lua)
 created a powered starter platform over Nauvis in each world. Each arm had
@@ -275,11 +311,6 @@ items). `reference/filters.json` records the deletion receipt, absent source
 surface and matching live arrival. The loss affects routing even when all
 items survive. Other modes, multiple occupied slots, inequalities, circuit
 control and failed reads remain open.
-
-Run the distinct-tag Gallery reference with `SX_GALLERY_FILTER_TRACE=1`.
-The probe reports preservation separately from successful measurement.
-Can an independent per-slot comparison prevent deletion when the restored
-filter differs or a required read fails?
 
 ## Burner inserter fuel after release
 

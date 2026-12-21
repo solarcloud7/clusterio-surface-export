@@ -15,8 +15,12 @@ export function stageFilterTrace(module) {
 		['local frozen_states, frozen_count = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")',
 			'    filterTrace.live("before_freeze", platform)', true],
 	]);
+	instrument("export_scanners/connection-scanner", [
+		["        return entity.get_filter(i)",
+			'        if i == 5 and entity == filterTrace.sourceFault then error("injected source read failure") end', true],
+	]);
 	instrument("export_scanners/entity-scanner", [
-		["local entity_filters = ConnectionScanner.extract_entity_filters(entity)", "  filterTrace.scan(entity, entity_filters)"],
+		["entity_data.filter_read_error = filter_error", "  filterTrace.scan(entity, entity_filters, filter_error)"],
 	]);
 	instrument("core/export-pipeline", [
 		["local json_string = job.completion_json",
@@ -29,9 +33,13 @@ export function stageFilterTrace(module) {
 	instrument("core/import-pipeline", [
 		['Timing.start(job_id, "compatibility_checks")', '  filterTrace.payload("decoded", platform_data, job_id)', true],
 	]);
+	instrument("validators/inserter-filters", [
+		["      return entity.get_filter(i)",
+			'      if i == 1 and entity == filterTrace.unreadable then error("injected filter read failure") end', true],
+	]);
 	instrument("core/import-completion", [
 		["local success, result = TransferValidation.validate_import(",
-			'    filterTrace.live("before_validation", job.target_platform, job.transfer_id)', true],
+			'    filterTrace.restored(job)\n    filterTrace.live("before_validation", job.target_platform, job.transfer_id)', true],
 		['PhaseProfiler.stop(job.job_id, "validation")',
 			'    filterTrace.live("validated", job.target_platform, job.transfer_id, success)'],
 		["result.destinationHeld = true", '    filterTrace.live("held", job.target_platform, job.transfer_id)'],
@@ -88,10 +96,16 @@ function baseline(row) {
 }
 
 export async function observeFilters(cluster, ids, dir) {
-	const report = { windowTicks };
-	const save = () => writeFileSync(join(dir, "filters.json"), JSON.stringify(report, null, 2) + "\n");
+	for (const mode of ["control", "changed", "unreadable", "source"]) await trial(cluster, ids, dir, mode);
+}
+
+async function trial(cluster, ids, dir, mode) {
+	const report = { mode, windowTicks };
+	const prefix = "Gallery-filters-" + mode + "-";
+	const file = mode === "control" ? "filters" : "filters-" + mode;
+	const save = () => writeFileSync(join(dir, file + ".json"), JSON.stringify(report, null, 2) + "\n");
 	function read(host, stage, index = 0, action = "read", resident) {
-		const name = "Gallery-filters-" + (resident ? 1 : host);
+		const name = prefix + (resident ? 1 : host);
 		const row = cluster.lua(host,
 			`return remote.call("surface_export","gallery_filters","${stage}",${index},"${name}","${action}",${resident ?? "nil"})`);
 		assert.ok(Number.isSafeInteger(row.tick) && row.index > 0, row.error);
@@ -101,9 +115,9 @@ export async function observeFilters(cluster, ids, dir) {
 	function collect() {
 		const rows = [];
 		for (const [host, world] of [[1, "source"], [2, "destination"]]) {
-			const file = cluster.instancePath(host, "script-output/gallery-filters.jsonl");
-			const path = join(dir, "filters-" + world + ".jsonl");
-			cluster.docker(["cp", HOSTS[host].container + ":" + file, path]);
+			const raw = cluster.instancePath(host, "script-output/gallery-filters-" + mode + ".jsonl");
+			const path = join(dir, file + "-" + world + ".jsonl");
+			cluster.docker(["cp", HOSTS[host].container + ":" + raw, path]);
 			rows.push(...readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line)));
 		}
 		return rows;
@@ -126,49 +140,120 @@ export async function observeFilters(cluster, ids, dir) {
 	read(2, "twin", b.index);
 	const before = collect();
 	for (const stage of ["original", "twin"]) baseline(before.find(r => r.stage === stage));
-	const result = report.result = await cluster.transfer(1, a.index, ids[2], "inserter-filters");
+	try {
+		report.result = await cluster.transfer(1, a.index, ids[2], "inserter-filters-" + mode);
+	} catch (error) {
+		if (mode !== "source" || error.diagnosis?.stage !== "export") throw error;
+		report.refusal = error.diagnosis;
+		report.destination = cluster.lua(2, `
+			for _,p in pairs(game.forces.player.platforms) do assert(p.name~="${prefix}1") end
+			return {absent=true}`.replace(/\s+/g, " "));
+	}
 	save();
-	const rollback = result.validation_success === false;
-	const owner = report.ownership = await waitForOwnership(cluster, {
-		source: 1, destination: 2, index: a.index, name: "Gallery-filters-1", result, rollback,
-	});
-	save();
+	const { result, refusal } = report;
+	const rollback = Boolean(refusal) || result.validation_success === false;
+	if (!refusal) {
+		report.ownership = await waitForOwnership(cluster, {
+			source: 1, destination: 2, index: a.index, name: prefix + 1, result, rollback,
+		});
+		save();
+	}
+	const job = refusal?.job ?? result.transfer_id.split(":")[1];
 	if (rollback) {
 		read(1, "retained", a.index);
 		read(2, "resident", b.index);
+		report.deletion = cluster.lua(1, `
+			local records=storage.surface_export_transfer_receipts.source_deleted.records
+			return {absent=records["${job}"]==nil}`.replace(/\s+/g, " "));
+		save();
 	} else {
-		const job = result.transfer_id.split(":")[1];
 		report.deletion = cluster.lua(1, `
 			local r=storage.surface_export_transfer_receipts.source_deleted.records["${job}"]
 			return {index=r.platform_index,surface=r.surface_index,uid=r.platform_uid,gone=not game.surfaces[r.surface_index]}
 		`.replace(/\s+/g, " "));
 		save();
-		read(2, "arrival", owner.to.platform, "read", b.index);
-		const feed = read(2, "feed", owner.to.platform, "feed", b.index);
+		const index = report.ownership.to.platform;
+		read(2, "arrival", index, "read", b.index);
+		const feed = read(2, "feed", index, "feed", b.index);
 		await wait(2, feed);
-		read(2, "after", owner.to.platform, "read", b.index);
+		read(2, "after", index, "read", b.index);
 	}
 	const rows = collect();
 	report.comparison = compareFilters(report, rows);
-	if (!rollback) {
-		// Keep the first experiment replayable. It measured slots at these
-		// stages, but only counted plates before transfer and after release.
-		const original = rows.find(r => r.stage === "original");
-		for (const row of rows.filter(r => ["before_validation", "validated", "held", "verified", "released"].includes(r.stage))) {
-			for (const key of keys) {
-				const { input, output, holding } = original.arms[key];
-				assert.deepEqual(row.chests[key], { input, output, holding }, row.stage + " " + key);
-			}
-		}
-		report.unchangedChestsThroughRelease = true;
-	}
 	save();
-	console.log("Configured inserter filters", report.comparison);
-	assert.equal(report.comparison.deleted, true);
-	for (const key of keys) assert.equal(report.comparison.comparison[key].preserved, true, key);
+	console.log("Configured inserter filters", mode, report.comparison);
+	checkFilterOutcome(report, rows);
 }
 
-export function compareFilters({ result, ownership, deletion }, rows) {
+// The earlier investigation has no pre-fault reading. Keep it replayable
+// with compareFilters and require all new evidence for live trials.
+export function checkFilterOutcome({ mode, comparison, result, deletion, refusal, destination }, rows) {
+	const one = stage => {
+		const matches = rows.filter(r => r.stage === stage);
+		assert.equal(matches.length, 1, stage);
+		return matches[0];
+	};
+	const original = one("original");
+	if (mode === "source") {
+		assert.equal(refusal.stage, "export");
+		assert.equal(refusal.index, original.index);
+		assert.equal(refusal.source, 1);
+		assert.equal(refusal.present, true);
+		assert.equal(refusal.locked, false);
+		assert.equal(destination.absent, true);
+		assert.equal(deletion.absent, true);
+		const failed = rows.filter(r => r.stage === "scan" && r.failure);
+		assert.equal(failed.length, 1);
+		assert.deepEqual(failed[0].live, original.arms.any.settings);
+		assert.match(failed[0].failure, /get_filter\(5\) unreadable: .*injected source read failure/);
+		assert.ok(refusal.reason.includes("injected source read failure"), refusal.reason);
+		assert.ok(!rows.some(r => ["encoded", "decoded", "restored", "validated"].includes(r.stage)));
+		return;
+	}
+	const restored = one("restored");
+	const v = result.validation_result;
+	assert.equal(v.itemCountMatch, true);
+	assert.deepEqual(v.expectedItemCounts, v.actualItemCounts);
+	assert.equal(v.totalItemLoss, 0);
+	assert.ok(result.transfer_id.endsWith(":" + one("encoded").id));
+	for (const key of keys) {
+		const { settings, input, output, holding } = original.arms[key];
+		assert.deepEqual(restored.arms[key], { ...settings, unit: restored.arms[key].unit });
+		for (const stage of ["encoded", "decoded"]) {
+			const payload = one(stage);
+			assert.equal(payload.schema, "2.9.0");
+			const witness = payload.verification.entity_flags["entity_" + settings.unit].filters;
+			assert.deepEqual(witness, { enabled: true, mode: "whitelist", count: 5, slots: [
+				{ name: "iron-plate", quality: key === "any" ? false : key, comparator: key === "any" ? false : "=" },
+				false, false, false, false,
+			] });
+		}
+		const expected = structuredClone(restored.arms[key]);
+		if (mode === "changed" && key === "any") expected.slots = restored.arms.normal.slots;
+		for (const row of [restored, one("before_validation"), one("validated"),
+			...rows.filter(r => ["held", "verified", "released"].includes(r.stage))]) {
+			assert.equal(row.id, result.transfer_id);
+			assert.equal(row.surface, restored.surface);
+			assert.deepEqual(row.arms[key], row === restored ? restored.arms[key] : expected);
+			assert.deepEqual(row.chests[key], { input, output, holding }, row.stage + " " + key);
+		}
+	}
+	if (mode === "control") {
+		assert.equal(comparison.deleted, true);
+		for (const key of keys) assert.equal(comparison.comparison[key].preserved, true, key);
+		return;
+	}
+	assert.equal(comparison.deleted, false, mode + " allowed source deletion");
+	assert.equal(deletion.absent, true);
+	assert.equal(v.success, false);
+	assert.equal(v.failedStage, "entities");
+	assert.equal(v.measurementAvailable, mode !== "unreadable");
+	assert.match(v.mismatchDetails, /Inserter filters on inserter/);
+	assert.match(v.mismatchDetails, mode === "changed" ? /slot 1 live quality differs/ :
+		/get_filter\(1\) failed: .*injected filter read failure/);
+}
+
+export function compareFilters({ result, ownership, deletion, refusal }, rows) {
 	const select = stage => rows.filter(r => r.stage === stage);
 	function one(stage) {
 		assert.equal(select(stage).length, 1, stage);
@@ -184,29 +269,31 @@ export function compareFilters({ result, ownership, deletion }, rows) {
 			assert.deepEqual(start.arms[key].output, counts([], 0));
 		}
 	}
-	const verdict = one("validated");
-	assert.equal(typeof verdict.success, "boolean");
-	assert.equal(verdict.success, result.validation_success);
-	assert.ok(settled(ownership, !verdict.success));
-	assert.equal(ownership.index, original.index);
-	assert.equal(ownership.transfer, result.transfer_id);
-	assert.equal(verdict.id, result.transfer_id);
+	const verdict = refusal ? undefined : one("validated");
+	if (verdict) {
+		assert.equal(typeof verdict.success, "boolean");
+		assert.equal(verdict.success, result.validation_success);
+		assert.ok(settled(ownership, !verdict.success));
+		assert.equal(ownership.index, original.index);
+		assert.equal(ownership.transfer, result.transfer_id);
+		assert.equal(verdict.id, result.transfer_id);
+	}
 	const sameOwner = (a, b) => {
 		for (const field of ["index", "name", "surface", "hub"]) assert.equal(a[field], b[field]);
 	};
 	const unchanged = (a, b) => {
 		sameOwner(a, b);
 		for (const key of keys) {
-			for (const field of ["input", "output", "settings", "holding"]) {
+			for (const field of ["input", "output", "settings", "holding", "active"]) {
 				assert.deepEqual(a.arms[key][field], b.arms[key][field]);
 			}
 		}
 	};
-	if (!verdict.success) {
+	if (refusal || !verdict.success) {
 		unchanged(one("retained"), original);
 		unchanged(one("resident"), twin);
-		assert.equal(select("before_delete").length + select("released").length, 0);
-		return { deleted: false, reason: result.validation_result.mismatchDetails };
+		for (const stage of ["before_delete", "held", "verified", "released"]) assert.equal(select(stage).length, 0);
+		return { deleted: false, reason: refusal?.reason ?? result.validation_result.mismatchDetails };
 	}
 	const arrival = one("arrival"), after = one("after"), feed = one("feed");
 	assert.equal(deletion.gone, true);

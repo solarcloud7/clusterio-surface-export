@@ -204,9 +204,12 @@ local function scenario(options)
     inserter.specific_data = inserter.specific_data or {}
     if options.flagFailure ~= "unmeasured" then
         job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false, pickup_from_right_lane = true,
+            filters = {count=0, enabled=false, mode=false, slots={}},
             hand = {name="inserter", position={x=1.5,y=0.5}, occupied=false}}}
     end
     inserter.specific_data.pickup_from_right_lane = true
+    inserter.specific_data.use_filters = false
+    job.entity_map[1].use_filters, job.entity_map[1].filter_slot_count = false, 0
     job.entity_map[1].pickup_from_right_lane = true
     if options.flagFailure ~= "missing" then
         inserter.specific_data.pickup_from_left_lane = options.flagFailure == "changed"

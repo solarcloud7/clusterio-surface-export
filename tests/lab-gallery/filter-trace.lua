@@ -7,11 +7,14 @@ local cases = {
     {key="rare", x=-4.5, y=0.5, filter={name="iron-plate",quality="rare",comparator="="}}
 }
 local grades = {"normal","uncommon","rare","epic","legendary"}
-local source = "Gallery-filters-1"
+local function subject(name)
+    return name and name:match("^Gallery%-filters%-%a+%-1$")
+end
 
 local function emit(stage, row)
     row.stage, row.tick = stage, game.tick
-    helpers.write_file("gallery-filters.jsonl", helpers.table_to_json(row).."\n", true, 0)
+    local trial = assert(row.name:match("^Gallery%-filters%-(%a+)%-[12]$"))
+    helpers.write_file("gallery-filters-"..trial..".jsonl", helpers.table_to_json(row).."\n", true, 0)
 end
 
 local function field(value)
@@ -101,8 +104,11 @@ function trace.probe(stage, index, name, action, resident)
 end
 
 function trace.live(stage,p,id,success)
-    if not p or p.name ~= source then return end
-    local row = {index=p.index,surface=p.surface.index,id=id,success=success,arms={}}
+    if not p or not subject(p.name) then return end
+    if stage == "before_freeze" and p.name == "Gallery-filters-source-1" then
+        trace.sourceFault = assert(p.surface.find_entity("inserter",{cases[1].x,cases[1].y}))
+    end
+    local row = {name=p.name,index=p.index,surface=p.surface.index,id=id,success=success,arms={}}
     row.chests = {}
     for key,arm in pairs(sample(p,"read").arms) do
         row.arms[key] = arm.settings
@@ -111,17 +117,31 @@ function trace.live(stage,p,id,success)
     emit(stage,row)
 end
 
-function trace.scan(entity, filters)
-    if entity.type == "inserter" and entity.surface.platform and entity.surface.platform.name == source then
-        emit("scan",{live=read(entity),filters=filters})
+-- Challenge the real validator after a correct restore, never its verdict.
+function trace.restored(job)
+    local p = job.target_platform
+    if not job.transfer_id or not subject(p.name) then return end
+    trace.live("restored",p,job.transfer_id)
+    local arm = assert(p.surface.find_entity("inserter",{cases[1].x,cases[1].y}))
+    if p.name == "Gallery-filters-changed-1" then
+        arm.set_filter(1,{name="iron-plate",quality="normal",comparator="="})
+    elseif p.name == "Gallery-filters-unreadable-1" then
+        trace.unreadable = arm
+    end
+end
+
+function trace.scan(entity, filters, failure)
+    if entity.type == "inserter" and entity.surface.platform and subject(entity.surface.platform.name) then
+        emit("scan",{name=entity.surface.platform.name,live=read(entity),filters=filters,failure=failure})
     end
 end
 
 function trace.payload(stage, data, id, name)
-    if name and name ~= source then return end
+    if name and not subject(name) then return end
     local payload = type(data) == "string" and helpers.json_to_table(data) or data
-    if payload.platform_name == source then
-        emit(stage,{id=id,entities=payload.entities,verification=payload.verification})
+    if subject(payload.platform_name) then
+        emit(stage,{name=payload.platform_name,id=id,entities=payload.entities,verification=payload.verification,
+            schema=payload.schema_version})
     end
 end
 

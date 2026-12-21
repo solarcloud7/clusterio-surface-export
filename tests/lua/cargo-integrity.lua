@@ -98,18 +98,19 @@ do
 end
 do
  local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
+  use_filters=false,filter_slot_count=0,
   position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
  local function census(value)
   local state=accumulator.new({segments={}})
   accumulator.record(state,inserter,{entity_id=7,name=inserter.name,type=inserter.type,
-   specific_data={pickup_from_left_lane=value,pickup_from_right_lane=true}})
+   specific_data={pickup_from_left_lane=value,pickup_from_right_lane=true,use_filters=false}})
   return accumulator.verdict(state),state.entity_flags
  end
  local verified,readings=census(false)
  assert(verified.ok and readings.entity_7.pickup_from_left_lane==false)
  local flags=loadmod('validators/entity-flags')
- local record={entity_id=7,name=inserter.name,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true}}
+ local record={entity_id=7,name=inserter.name,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true,use_filters=false}}
  assert(not flags.check_destination({record},{[7]=inserter},readings))
  inserter.pickup_from_right_lane=false
  assert(flags.check_destination({record},{[7]=inserter},readings):find("pickup_from_right_lane"))
@@ -138,8 +139,9 @@ do
  local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
   prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
  local arm={valid=true,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
+  use_filters=false,filter_slot_count=0,
   pickup_from_left_lane=true,pickup_from_right_lane=false}
- local data={pickup_from_left_lane=true,pickup_from_right_lane=false,held_item=scanner.extract_inserter_held_item(arm)}
+ local data={pickup_from_left_lane=true,pickup_from_right_lane=false,use_filters=false,held_item=scanner.extract_inserter_held_item(arm)}
  local record={entity_id=9,type="inserter",name="inserter",specific_data=data}
  local readings={}
  assert(not flags.capture_source(arm,record,readings))
@@ -151,8 +153,10 @@ do
  check()
  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
   platform={construction_requests={}},entities={record}}
- assert(payload.schema_version=="2.8.0" and compat.check_payload_schema(payload,true))
- assert(compat.transfer_schema({{speaker={}},{hand={occupied=false}}})=="2.8.0")
+ assert(payload.schema_version=="2.9.0" and compat.check_payload_schema(payload,true))
+ assert(compat.transfer_schema({{speaker={}},{hand={occupied=false}}})=="2.9.0")
+ payload.schema_version="2.8.0"
+ assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
  payload.schema_version="2.7.0"
  assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
  stack.ammo=10
@@ -182,6 +186,53 @@ do
  readings.entity_9.hand=nil
  check("source hand",true)
  print("PASS independent held stack, metadata, owner, unknown reads and transfer schema")
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local slots={{name="iron-plate"},nil,{name="iron-plate",quality="rare",comparator="≥"}}
+ local arm={valid=true,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
+  pickup_from_left_lane=true,pickup_from_right_lane=true,filter_slot_count=3,use_filters=true,
+  inserter_filter_mode="blacklist",get_filter=function(i) return slots[i] end}
+ local record={entity_id=9,type="inserter",name="inserter",specific_data={pickup_from_left_lane=true,
+  pickup_from_right_lane=true,use_filters=true,filter_mode="blacklist"},
+  entity_filters={{index=3,name="iron-plate",quality="rare",comparator="≥"},{index=1,name="iron-plate"}}}
+ local readings={}
+ assert(not flags.capture_source(arm,record,readings))
+ local function check(field,unknown)
+  local reason,missing=flags.check_destination({record},{[9]=arm},readings)
+  if not field then assert(not reason,reason);return end
+  assert(reason and reason:find(field,1,true) and missing==unknown,tostring(reason))
+ end
+ check()
+ local original=readings.entity_9.filters
+ assert(original.slots[1].quality==false and original.slots[2]==false)
+ slots[1].quality="normal"
+ check("slot 1 live quality",false)
+ record.entity_filters[2].quality="normal"
+ check("slot 1 payload quality",false) -- a matching payload and arrival still differ from the witness
+ slots[1].quality=nil
+ assert(flags.capture_source(arm,record,{}):find("payload quality"))
+ record.entity_filters[2].quality=nil
+ slots[2]=slots[1];check("slot 2 live occupancy",false);slots[2]=nil
+ slots[3].comparator="=";check("live comparator",false);slots[3].comparator="≥"
+ slots[3].name="copper-plate";check("live name",false);slots[3].name="iron-plate"
+ arm.use_filters=false;check("use_filters",false);arm.use_filters=true
+ arm.inserter_filter_mode="whitelist";check("filter_mode",false);arm.inserter_filter_mode="blacklist"
+ record.specific_data.filter_mode=nil;check("filter_mode",true);record.specific_data.filter_mode="blacklist"
+ arm.filter_slot_count=2;check("filter_slot_count",false);arm.filter_slot_count=3
+ record.entity_filters[1].index=1;check("duplicate",true);record.entity_filters[1].index=3
+ original.slots[2]=nil;check("missing source reading",true);original.slots[2]=false
+ original.slots[1].quality=nil;check("missing source reading",true);original.slots[1].quality=false
+ readings.entity_9.filters=nil;check("missing source filter",true);readings.entity_9.filters=original
+ record.filter_read_error="failed initial read"
+ local reason,unknown=flags.capture_source(arm,record,{})
+ assert(unknown and reason:find("failed initial read"))
+ record.filter_read_error=nil
+ arm.get_filter=function(i) if i==2 then error("failed empty slot") end return slots[i] end
+ check("failed empty slot",true)
+ reason,unknown=flags.capture_source(arm,record,{})
+ assert(unknown and reason:find("failed empty slot"))
+ print("PASS independent inserter filters, occupied and empty slots, mismatches and unknown reads")
 end
 do
  local flags=loadmod('validators/entity-flags')

@@ -69,6 +69,12 @@ do
 	assert(#filters == 3 and filters[1].quality == nil and filters[3].quality == "rare")
 	Deserializer.restore_entity_filters(arm, {entity_filters=filters})
 	assert(same(restored, slots), "inserter filters changed slot, item, quality or comparison")
+	arm.get_filter = function(i) if i == 2 then error("injected") end return slots[i] end
+	local partial, failure = Scanner.extract_entity_filters(arm)
+	assert(same(partial, filters) and failure:find("get_filter(2)", 1, true), "failed empty slot passed as empty")
+	arm.filter_slot_count = nil
+	local _, missing = Scanner.extract_entity_filters(arm)
+	assert(missing:find("filter_slot_count"))
 end
 
 local INSERTER = "LuaInserterControlBehavior"

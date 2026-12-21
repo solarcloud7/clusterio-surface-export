@@ -481,7 +481,9 @@ export async function runReference(cluster, ids, dir) {
 		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history) + coverageReview(coverage) +
 			(hands ? "\n[Occupied hands](hands.json) records preservation separately from validation and source deletion.\n" : "") +
-			(filters ? "\n[Inserter filters](filters.json) compares filter slots, actual deliveries and ownership.\n" : "") +
+			(filters ? "\n[Inserter filters](filters.json) compares filter slots, actual deliveries and ownership. " +
+				"Check refusals for a [changed slot](filters-changed.json), [failed arrival read](filters-unreadable.json) " +
+				"and [failed source read](filters-source.json).\n" : "") +
 			(surface ? "\n[Surface conditions](surface-comparison.json) compares placement before transfer, during hold and after release.\n" : "") +
 			(burner ? "\n[Burner trace](burner-comparison.json) compares both originals, restoration, release and arm movement with separate controls.\n" : "") +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +

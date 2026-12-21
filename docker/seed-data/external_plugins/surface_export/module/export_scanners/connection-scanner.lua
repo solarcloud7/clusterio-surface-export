@@ -258,31 +258,32 @@ function ConnectionScanner.extract_entity_filters(entity)
   
   if entity.type == "inserter" then
     local success, slot_count = pcall(function() return entity.filter_slot_count end)
-    if not success then log(string.format("[connection-scanner] read inserter filter_slot_count failed on %s: %s", entity.name, tostring(slot_count))) end
-    if success and slot_count and slot_count > 0 then
-      for i = 1, slot_count do
-        local filter_success, filter = pcall(function() return entity.get_filter(i) end)
-        if not filter_success then log(string.format("[connection-scanner] inserter get_filter(%d) failed on %s: %s", i, entity.name, tostring(filter))) end
-        if filter_success and filter then
-          -- A table with no quality matches every grade. Only the string
-          -- shorthand means normal equality. get_filter returns quality IDs.
-          if type(filter) == "string" then
-            filter = {name = filter, quality = "normal", comparator = "="}
-          end
-          table.insert(filters, {
-            index = i,
-            name = filter.name,
-            quality = filter.quality,
-            comparator = filter.comparator
-          })
+    if not success or type(slot_count) ~= "number" then
+      return {}, "filter_slot_count unreadable: " .. tostring(slot_count)
+    end
+    -- Retain successful reads for snapshots, but a transfer must refuse
+    -- even a transient failure on an apparently empty slot.
+    local read_error
+    for i = 1, slot_count do
+      local ok, filter = pcall(function()
+        return entity.get_filter(i)
+      end)
+      if not ok then
+        local detail = "get_filter(" .. i .. ") unreadable: " .. tostring(filter)
+        log("[ConnectionScanner] " .. entity.name .. " " .. detail)
+        read_error = read_error or detail
+      elseif filter then
+        -- A table with no quality matches every grade. Only the string
+        -- shorthand means normal equality. get_filter returns quality IDs.
+        if type(filter) == "string" then
+          filter = {name = filter, quality = "normal", comparator = "="}
         end
-      end
-      
-      if #filters == 0 and slot_count > 0 then
-        log(string.format("[ConnectionScanner] Inserter at (%.1f, %.1f) has %d filter slots but no filters extracted", 
-          entity.position.x, entity.position.y, slot_count))
+        table.insert(filters, {
+          index = i, name = filter.name, quality = filter.quality, comparator = filter.comparator
+        })
       end
     end
+    return filters, read_error
   end
 
   if entity.type == "loader" or entity.type == "loader-1x1" then
