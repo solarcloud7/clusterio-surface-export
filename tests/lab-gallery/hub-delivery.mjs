@@ -69,4 +69,5 @@ export async function verifyHubDelivery(cluster, original, { save, reject, deliv
 	const arrival = await deliver();
 	ready(observe(2, arrival.index, "read", "arrival-loaded"), loaded);
 	await window(2, arrival.index, "after");
+	return arrival;
 }

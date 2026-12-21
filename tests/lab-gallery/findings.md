@@ -117,8 +117,42 @@ decider settings above. The arrival and resident reproduced the same outcomes.
 The trace is opt-in. Set `SX_GALLERY_SPEAKER_TRACE=1` for
 `npm run gallery -- --reference` to collect the two JSONL files. Ordinary
 Gallery retains its configured signal assertion without staging the probes.
-Whether a configured speaker with a control behavior follows the same path
-remains untested.
+The later wired experiment below tested a speaker with a control behavior.
+
+### Circuit-driven speaker volume and reload
+
+After the playback fixes in `e97044c9` and `9d8fccdb`, Gallery run
+`verify-1G7JZW` connected each speaker to its own constant combinator on
+the collision pair. The separate fresh pair kept its unwired speaker.
+Both games ran Factorio 2.1.25. The [circuit readings](speaker-circuit.lua)
+and [checks](speaker-circuit.mjs) use a separate trigger T and keep the
+unselected signal at 97. The selected signal was C on the incoming platform
+and F on the resident. The trigger responded at a constant input of 20 and
+remained fulfilled with volume input zero. After saving, both inputs were
+changed to 11 with the trigger off. Loading the named destination save restored
+37 and 63 with both triggers on, before any further driver writes.
+
+The [full client check](speaker-audio.mjs) loaded copies of four server
+saves with the test observation mod. It measured the output of the game
+with the listener at each speaker. Each cell below is the RMS level in
+a 300 ms window during the triggered alarm. Lower means quieter.
+
+| Platform | 90 | 20 | 0 | 20 | 90 |
+|---|---:|---:|---:|---:|---:|
+| Source | 0.162 | 0.044 | 0.008 | 0.049 | 0.230 |
+| Arrival | 0.172 | 0.049 | 0.008 | 0.041 | 0.232 |
+| Arrival after reload | 0.174 | 0.035 | 0.008 | 0.045 | 0.210 |
+| Resident before | 0.219 | 0.043 | 0.008 | 0.052 | 0.235 |
+| Resident after | 0.210 | 0.045 | 0.007 | 0.045 | 0.274 |
+| Resident after reload | 0.247 | 0.033 | 0.007 | 0.031 | 0.243 |
+
+The largest pre-trigger background reading was 0.0093. Every speaker
+responded to its selected signal before transfer, after transfer and after
+reload. The repeated readings vary. This establishes the level response for
+one alarm, local playback, red wire and this save. It leaves exact gain,
+other instruments and connected multiplayer audio untested. See
+`reference/collision/delivery/{ownership,speaker-circuit,speaker-audio}.json`
+under the run directory and the [reproduction steps](../README.md#wired-speaker-and-client-audio).
 
 ### Remaining limits
 

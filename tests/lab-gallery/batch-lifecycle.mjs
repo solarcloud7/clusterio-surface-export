@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { createSaveSession } from "./save-session.mjs";
 import { startPatchedSave } from "./start-patched-save.mjs";
 import { probeCluster, compareWorlds, evaluateRuntime, expectedModuleVersion } from "../../tools/tests/cluster-readiness.mjs";
@@ -281,7 +281,7 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		if (failures.length) throw new Error(JSON.stringify(failures));
 		return probes;
 	};
-	const session = createSaveSession({
+	const snapshotIO = {
 		preflight() {
 			for (const host of [1, 2]) {
 				assertLeaseClean(host, preflightState(host), "before snapshot");
@@ -295,8 +295,9 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 			writeFileSync(`${REPO_ROOT}ci-artifacts/${markerPrefix}-save-session-${stamp}.json`, JSON.stringify(record, null, 2));
 		},
 		save(host, name) {
-			const result = lua(host, `game.server_save('${name.slice(0, -4)}'); return {success=true}`);
+			const result = lua(host, `game.server_save('${name.slice(0, -4)}'); return {success=true,tick=game.tick}`);
 			if (!result.success) throw new Error(`Snapshot request failed: ${result.error}`);
+			return result.tick;
 		},
 		async confirm(host, name) {
 			const deadline = performance.now() + 120000;
@@ -326,7 +327,41 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 			if (changes.length) throw new Error(changes.join("; "));
 			for (const host of [1, 2]) assertLeaseClean(host, preflightState(host), "restored snapshot");
 		},
-	}, snapshots);
+	};
+	const session = createSaveSession(snapshotIO, snapshots);
+
+	// A reference run owns both disposable worlds. Never rewind a development
+	// instance or its journal. Use the same snapshot checks as the paired runner.
+	async function referenceSnapshot(host, phase) {
+		if (!/^sx-gallery-[a-f0-9]{16}$/.test(process.env.SX_GALLERY_PROJECT ?? "") ||
+			process.env.SX_GALLERY_SCENARIO !== "reference") throw new Error("Requires a private Gallery reference pair");
+		if (![1, 2].includes(host) || !["source", "resident", "transferred", "reloaded"].includes(phase)) throw new Error("Invalid checkpoint");
+		const name = `speaker-${stamp}-${phase}.zip`;
+		snapshotIO.preflight();
+		const tick = snapshotIO.save(host, name);
+		await snapshotIO.confirm(host, name);
+		const checkpoint = { name, tick };
+		if (process.env.SX_GALLERY_SPEAKER_SAVES === "1") {
+			const dir = join(REPO_ROOT, "ci-artifacts/client", stamp, "saves");
+			mkdirSync(dir, { recursive: true });
+			const file = join(dir, name);
+			docker(["cp", HOSTS[host].container + ":" + instancePath(host, "saves/" + name), file]);
+			checkpoint.sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
+		}
+		return checkpoint;
+	}
+
+	async function reloadReferenceDestination(afterSave) {
+		const snapshot = await referenceSnapshot(2, "transferred");
+		const { name } = snapshot;
+		await afterSave(snapshot);
+		snapshotIO.preflight();
+		await snapshotIO.reload(2, name);
+		const loaded = loadedSave(2);
+		if (loaded !== name) throw new Error(`Expected ${name}, loaded ${loaded}`);
+		snapshotIO.preflight();
+		return loaded;
+	}
 
 	async function loadGoldenPair(manifest, phase) {
 		// Golden saves predate platform identities. They may only bootstrap against a fresh
@@ -415,7 +450,7 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		exportIdFloor, bumpExportIdCounter, recoveryEpoch,
 		sanitizePlatformName, makeExportJobId, canonicalTransferId,
 		predictCanonicalIds, fetchTransferSummaries, checkTransferIdCollisions,
-		loadGoldenPair, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure, restoreLivePair,
+		loadGoldenPair, referenceSnapshot, reloadReferenceDestination, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure, restoreLivePair,
 		transfer(source, index, destinationId, label) { return transferPlatform(this, source, index, destinationId, label); },
 	};
 }

@@ -5,6 +5,7 @@ import { HOSTS } from "./batch-lifecycle.mjs";
 import { observeEngine } from "./engine-observations.mjs";
 import { residentNames } from "./name-tags.mjs";
 import { verifyHubDelivery } from "./hub-delivery.mjs";
+import { speakerCircuit } from "./speaker-circuit.mjs";
 import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import {
@@ -285,7 +286,8 @@ export async function runReference(cluster, ids, dir) {
 		await verifySpeakerRefusals(cluster, ids, dir, fixture, a, b);
 		const delivery = join(dir, "delivery");
 		mkdirSync(delivery);
-		return verifyHubDelivery(cluster, a.subject.index, {
+		const circuit = speakerCircuit(cluster, a.subject, b.subject, data => record(delivery, "speaker-circuit", data));
+		const arrival = await verifyHubDelivery(cluster, a.subject.index, {
 			save: (name, data) => record(delivery, name, data),
 			reject: async name => {
 				const fault = join(delivery, name);
@@ -295,8 +297,12 @@ export async function runReference(cluster, ids, dir) {
 				record(fault, "rollback", await verifyRollback(cluster, fixture, a, b));
 				return result.validation_result;
 			},
-			deliver: () => transfer(cluster, ids, delivery, a.subject, b.subject),
+			deliver: async () => {
+				await circuit.beforeTransfer();
+				return transfer(cluster, ids, delivery, a.subject, b.subject);
+			},
 		});
+		return circuit.afterDelivery(arrival);
 	}
 	const report = {};
 	const samples = {};
@@ -437,6 +443,9 @@ export async function runReference(cluster, ids, dir) {
 		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
 		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history) + coverageReview(coverage) +
+			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
+			"their inputs and trigger response after delivery, and the destination save and reload. " +
+			"Audio requires the separate full client check.\n" +
 			"\n[Signal transfer](signal-transfer.json) compares the arrival with the source and the resident with its original. " +
 			"Both speaker switches were enabled. The decider output, alert icon and volume signals were " +
 			"A, B, C on the incoming platform and D, E, F on the resident before and after transfer.\n\n" +

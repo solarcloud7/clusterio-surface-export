@@ -49,6 +49,46 @@ The manifest lists absent prototypes. An empty belt cannot demonstrate belt carg
 preservation. The raw `.jsonl` batches retain exact numeric parts for
 [`readSample`](lab-gallery/reference-diff.mjs).
 
+### Wired speaker and client audio
+
+The reference run uses the existing collision pair for the wired speaker.
+Before the successful hub delivery transfer, Gallery connects a constant
+combinator to each speaker. The incoming speaker selects C and the resident
+selects F. The unselected signal stays at 97. T controls the note separately.
+Gallery reads the actual red network, the speaker input, power, circuit settings
+and trigger state in both originals, after delivery, and after restarting
+the destination with the named save. It changes both drivers to 11 with T off
+after saving. The first read after loading must find 37 and 63 with T on before
+any driver write. See `reference/collision/delivery/speaker-circuit.json`.
+The separate fresh pair still exercises a speaker without a circuit behavior.
+
+The headless server cannot measure sound. For local audio evidence use
+the existing full Linux client testkit with its matching client volume.
+Run the following from the checkout in PowerShell, substituting the directory
+name printed by Gallery for `verify-XXXXXX`.
+
+```powershell
+$env:SX_GALLERY_SPEAKER_SAVES='1'
+try { npm run gallery -- --reference } finally { Remove-Item Env:SX_GALLERY_SPEAKER_SAVES }
+node tools/tests/testkit/cli.mjs client speaker verify-XXXXXX
+```
+
+The optional saves stay under `ci-artifacts/client/`. The testkit checks
+their hashes and opens isolated copies with its observation mod. With the
+listener at each speaker the mod changes only the driver slots. SDL writes
+stereo samples to disk without using the computer's speakers or microphone.
+Each client records its own game log, `work/edges.jsonl` and `work/sdlaudio.raw`.
+
+`speaker-audio.json` beside the circuit evidence records the 90, 20, 0, 20,
+90 sequence with the note triggered independently each time. The test
+compares the RMS signal level 150–450 ms after each trigger with the
+same interval before it. The gaps exclude the trigger boundary and buffer
+timing jitter. Zero must stay within twice the maximum background RMS.
+Both 20 readings must exceed twice the louder of zero and background.
+Both 90 readings must exceed twice the louder 20 reading. These separation
+checks allow for variation in the alarm and ambient sound. They test a
+repeatable change in volume, without assuming exact gain or digital silence.
+
 ### Independent observation coverage
 
 The [reconciliation](lab-gallery/reference-coverage.mjs) checks each original
