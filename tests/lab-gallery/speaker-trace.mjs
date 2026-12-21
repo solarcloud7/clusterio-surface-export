@@ -3,19 +3,23 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Only called on the private staged module of the distinct-tag reference pair.
-// Anchor each observation to one actual execution site. No substitute scanner,
-// altered payload, custom validation decision or extra transfer.
-export function stageSpeakerTrace(module) {
-	copyFileSync(new URL("speaker-trace.lua", import.meta.url), join(module, "speaker-trace.lua"));
-	function instrument(file, insertions) {
+// Anchor each observation to one actual execution site.
+export function traceSites(module, name) {
+	const probeFile = name + "-trace.lua";
+	copyFileSync(new URL(probeFile, import.meta.url), join(module, probeFile));
+	return function instrument(file, insertions) {
 		const path = join(module, file + ".lua");
 		let source = readFileSync(path, "utf8");
 		for (const [marker, probe, before] of insertions) {
 			assert.equal(source.split(marker).length, 2, file + " requires a unique trace site at " + marker);
 			source = source.replace(marker, () => before ? probe + "\n" + marker : marker + "\n" + probe);
 		}
-		writeFileSync(path, 'local speakerTrace = require("modules/surface_export/speaker-trace")\n' + source);
-	}
+		writeFileSync(path, `local ${name}Trace = require("modules/surface_export/${name}-trace")\n` + source);
+	};
+}
+
+export function stageSpeakerTrace(module) {
+	const instrument = traceSites(module, "speaker");
 	instrument("export_scanners/entity-scanner", [
 		["  local specific_data = EntityHandlers.handle_entity(entity, category)",
 			'  speakerTrace.entity("before_handler", entity, entity_data, {category=category})', true],

@@ -166,6 +166,34 @@ nil and the two real machines that reported progress were idle. These readings
 cannot establish preservation of moving cargo, ghost contents or an active craft.
 Coverage of these snapshots cannot establish safety before source deletion.
 
+## Burner inserter fuel after release
+
+The empty burner inserter at (118.5, 54.5) should arrive ready at pickup
+with its remaining fuel. The resident should keep its own state. In Gallery
+`verify-uPX9XR` on Factorio 2.1.25 both originals had 483,440 J of wood
+remaining, 2,560 J of heat and a hand one tile north. The source stayed
+there through the last read before deletion. The resident remained there.
+
+The payload retained 483,440 J through encoding and decoding. At creation
+the new hand was only 0.69921875 tiles north. The fuel and heat were restored
+in that tick. The hand stayed short through validation, hold and release
+(destination tick 63,291,072). Starting one tick later the arm extended and
+used 1,750 J each tick for eight ticks. It reached pickup with 469,440 J and
+stayed there through release +120 and the later arrival read. Heat stayed
+at 2,560 J. No item was held and the spare fuel slot was empty.
+
+On an empty surface a fresh inserter given the same charge reproduced the
+motion and fuel use without a transfer. Disabling a second arm for 100 ticks
+delayed both by 100 ticks. A third stayed disabled and spent nothing.
+Recharging and reactivating the first arm at pickup cost nothing further.
+This supports repeated extension as the cost. Comparing remaining fuel at
+validation alone would miss it. Preservation of the arm state is unresolved.
+This case does not establish the cost for a moving or loaded arm.
+
+Set `SX_GALLERY_BURNER_TRACE=1` for `npm run gallery -- --reference`.
+See `reference/burner-comparison.json`, `burner-source.jsonl` and
+`burner-destination.jsonl` in the run. The clocks are local to each world.
+
 ## Name tags
 
 At `4e1ea13e` the arrival kept both labels while the existing platform lost

@@ -6,6 +6,7 @@ import { observeEngine } from "./engine-observations.mjs";
 import { residentNames } from "./name-tags.mjs";
 import { verifyHubDelivery } from "./hub-delivery.mjs";
 import { speakerCircuit } from "./speaker-circuit.mjs";
+import { collectBurnerTrace } from "./burner-trace.mjs";
 import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import {
@@ -441,8 +442,11 @@ export async function runReference(cluster, ids, dir) {
 			await cluster.sleep(1000);
 		} while (Date.now() < deadline);
 		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
+		const burner = process.env.SX_GALLERY_BURNER_TRACE === "1";
+		if (burner) await collectBurnerTrace(cluster, dir, b.subject.index);
 		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history) + coverageReview(coverage) +
+			(burner ? "\n[Burner trace](burner-comparison.json) compares both originals, restoration, release and arm movement with separate controls.\n" : "") +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
 			"their inputs and trigger response after delivery, and the destination save and reload. " +
 			"Audio requires the separate full client check.\n" +

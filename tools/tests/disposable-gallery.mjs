@@ -13,6 +13,7 @@ import { createClusterTransport } from "../shared/cluster-transport.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
 import { loadIndex } from "./testkit/api-oracle.mjs";
 import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
+import { stageBurnerTrace } from "../../tests/lab-gallery/burner-trace.mjs";
 
 export function copySeedFiles(root, seed) {
 	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
@@ -189,6 +190,7 @@ function stageTwins(seed, reference) {
 	const tick = "[e.on_tick] = function()";
 	assert.equal(handlers.split(tick).length, 2);
 	writeFileSync(control, crafting + handlers.replace(tick, tick + "\n\t\tcraft(true)"));
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_BURNER_TRACE === "1") stageBurnerTrace(module);
 	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
 	const hosts = seededInstances();
 	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);
