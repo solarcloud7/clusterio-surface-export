@@ -15,30 +15,41 @@ VersionCompat.NAME_TAG_SCHEMA_VERSION = "2.5.0"
 VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION = "2.6.0"
 -- A 2.6 reader can approve a speaker without checking its playback settings.
 VersionCompat.SPEAKER_SCHEMA_VERSION = "2.7.0"
+-- A 2.7 reader counts held cargo without verifying the individual hands.
+VersionCompat.HAND_SCHEMA_VERSION = "2.8.0"
 
 function VersionCompat.transfer_schema(readings)
+  local version = VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
   for _, reading in pairs(readings) do
-    if type(reading) == "table" and reading.speaker then return VersionCompat.SPEAKER_SCHEMA_VERSION end
+    if type(reading) == "table" then
+      if reading.hand then return VersionCompat.HAND_SCHEMA_VERSION end
+      if reading.speaker then version = VersionCompat.SPEAKER_SCHEMA_VERSION end
+    end
   end
-  return VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
+  return version
 end
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  if got == VersionCompat.SPEAKER_SCHEMA_VERSION or got == VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
+  local hands = got == VersionCompat.HAND_SCHEMA_VERSION
+  local speakers = hands or got == VersionCompat.SPEAKER_SCHEMA_VERSION
+  if speakers or got == VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
       or got == VersionCompat.NAME_TAG_SCHEMA_VERSION or got == VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
       or got == VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION or got == "2.2.0" then
     local readings = type(payload.verification) == "table" and payload.verification.entity_flags
     if type(readings) ~= "table" or (got == "2.2.0" and not next(readings)) then
       return false, "Missing source entity settings. Export again."
     end
-    if transferring and ((got ~= VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION and got ~= VersionCompat.SPEAKER_SCHEMA_VERSION)
+    if transferring and ((got ~= VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION and not speakers)
         or type(payload.platform) ~= "table" or type(payload.platform.construction_requests) ~= "table") then
       return false, "Missing source construction requests. Update both servers and export again."
     end
-    if transferring and got ~= VersionCompat.SPEAKER_SCHEMA_VERSION then
+    if transferring and not hands then
       for _, record in ipairs(payload.entities or {}) do
-        if record.type == "programmable-speaker" then
+        if record.type == "inserter" then
+          return false, "Missing source inserter hand readings. Update both servers and export again."
+        end
+        if not speakers and record.type == "programmable-speaker" then
           return false, "Missing source speaker settings. Update both servers and export again."
         end
       end
@@ -56,10 +67,10 @@ function VersionCompat.check_payload_schema(payload, transferring)
     end
   elseif transferring or (got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION) then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
       VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION, VersionCompat.NAME_TAG_SCHEMA_VERSION,
-      VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION)
+      VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION, VersionCompat.HAND_SCHEMA_VERSION)
   end
   return true, nil
 end

@@ -98,6 +98,7 @@ do
 end
 do
  local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
+  position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
  local function census(value)
   local state=accumulator.new({segments={}})
@@ -108,7 +109,7 @@ do
  local verified,readings=census(false)
  assert(verified.ok and readings.entity_7.pickup_from_left_lane==false)
  local flags=loadmod('validators/entity-flags')
- local record={entity_id=7,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true}}
+ local record={entity_id=7,name=inserter.name,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true}}
  assert(not flags.check_destination({record},{[7]=inserter},readings))
  inserter.pickup_from_right_lane=false
  assert(flags.check_destination({record},{[7]=inserter},readings):find("pickup_from_right_lane"))
@@ -130,6 +131,57 @@ do
  local unreadable=census(false)
  assert(not unreadable.ok and not unreadable.measurementAvailable and unreadable.flagError:find('injected read error'))
  print('PASS source refuses omitted, flipped or unreadable inserter state even with no cargo')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
+  prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
+ local arm={valid=true,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
+  pickup_from_left_lane=true,pickup_from_right_lane=false}
+ local data={pickup_from_left_lane=true,pickup_from_right_lane=false,held_item=scanner.extract_inserter_held_item(arm)}
+ local record={entity_id=9,type="inserter",name="inserter",specific_data=data}
+ local readings={}
+ assert(not flags.capture_source(arm,record,readings))
+ local function check(field,unknown)
+  local reason,missing=flags.check_destination({record},{[9]=arm},readings)
+  if not field then assert(not reason,reason);return end
+  assert(reason and reason:find(field,1,true) and missing==unknown,tostring(reason))
+ end
+ check()
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+  platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=="2.8.0" and compat.check_payload_schema(payload,true))
+ assert(compat.transfer_schema({{speaker={}},{hand={occupied=false}}})=="2.8.0")
+ payload.schema_version="2.7.0"
+ assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
+ stack.ammo=10
+ check("live.ammo",false)
+ data.held_item.ammo=10
+ check("payload.ammo",false) -- a matching payload and destination still disagree with the original
+ data.held_item.ammo=nil
+ check("payload.ammo",true)
+ local detail,unknown=flags.capture_source(arm,record,{})
+ assert(detail and unknown)
+ data.held_item.ammo=7
+ stack.ammo=nil
+ setmetatable(stack,{__index=function(_,k) if k=="ammo" then error("unavailable ammunition") end end})
+ check("unavailable ammunition",true)
+ detail,unknown=flags.capture_source(arm,record,{})
+ assert(detail and unknown)
+ stack.ammo=7
+ for _,field in ipairs({"health","spoil_percent","quality","valid_for_read"}) do
+  local saved=stack[field];stack[field]=nil;check("unreadable",true);stack[field]=saved
+ end
+ stack.valid_for_read=false
+ check("occupancy",false)
+ stack.valid_for_read=true
+ arm.position={x=2.5,y=2.5}
+ check("owner",false)
+ arm.position={x=1.5,y=2.5}
+ readings.entity_9.hand=nil
+ check("source hand",true)
+ print("PASS independent held stack, metadata, owner, unknown reads and transfer schema")
 end
 do
  local flags=loadmod('validators/entity-flags')

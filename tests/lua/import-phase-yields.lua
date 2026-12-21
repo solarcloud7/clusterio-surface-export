@@ -147,7 +147,8 @@ local function scenario(options)
     local job = {job_id = "test", type = "import", started_tick = 100, current_index = 0,
         platform_name = "test", total_entities = 2, metrics = {}, tiles_to_place = {},
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
-        entity_map = {[1] = {valid = true, type = "inserter", disabled_by_script = true}},
+        entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true,
+            position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
         entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter"},
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
@@ -202,7 +203,8 @@ local function scenario(options)
     local inserter = job.entities_to_create[1]
     inserter.specific_data = inserter.specific_data or {}
     if options.flagFailure ~= "unmeasured" then
-        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false, pickup_from_right_lane = true}}
+        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false, pickup_from_right_lane = true,
+            hand = {name="inserter", position={x=1.5,y=0.5}, occupied=false}}}
     end
     inserter.specific_data.pickup_from_right_lane = true
     job.entity_map[1].pickup_from_right_lane = true

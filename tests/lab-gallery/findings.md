@@ -172,6 +172,32 @@ Each inserter should arrive with its own stack and the same ammunition.
 The resident should keep its original stacks. Unknown or unequal required
 state should prevent source deletion.
 
+### Transfer protection
+
+The [stack capture](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361)
+and [placement](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L11)
+paths now use the inventory item routines. Transfer schema 2.8 carries
+[a separate reading for each hand](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-hand.lua).
+Update both servers before transferring a platform with inserters.
+An empty hand requires a valid stack reporting false for occupancy.
+Missing readings and mismatches prevent approval.
+
+In the focused Gallery run `hands-ONOqxf` the arrival kept 7 and 3 rounds.
+Changing the first magazine back to 10, exchanging the two full magazines
+and failing a destination ammunition read each passed the 12/12 item count
+and failed entity validation. Only the failed read reported unavailable
+measurement. Each refusal left the original intact and unlocked, the
+destination copy absent and the resident unchanged.
+
+Run `npm run verify` with `SX_GALLERY_HAND_TRACE=1` for the full suite
+including the hand assertions. Inspect `reference/hands.json` alongside
+`hands-source.jsonl` and `hands-destination.jsonl`. The additional tool
+case requires two normal repair packs to retain different durability.
+These checks cover stationary scripted hands. Timing of moving hands,
+perishables and nested item metadata need their own engine evidence.
+
+### Original failures
+
 On Factorio 2.1.25 at `dddeec59` with local Gallery probes, the two
 script-disabled electric inserters at (4.5, −1.5) and (4.5, 1.5) held
 one rare firearm magazine and one normal piercing magazine respectively.
@@ -206,10 +232,7 @@ aggregate checks establish about individual hands. Moving arms, natural
 pickup, stacks larger than one, other metadata and force differences
 remain untested by these trials.
 
-Set `SX_GALLERY_HAND_TRACE=1` for `npm run gallery -- --reference`.
-Review `reference/hands.json`, `hands-source.jsonl` and
-`hands-destination.jsonl` in the run. A completed observation is separate
-from the preservation result. The focused run above retained all three
+The original focused run retained all three
 trials and failed the separate copper-bacteria witness. In `hands-hSCx5G`
 the source chest already changed from bacteria to ore between ticks
 63292132 and 63292951, spanning its measured spoil tick 63292589 before

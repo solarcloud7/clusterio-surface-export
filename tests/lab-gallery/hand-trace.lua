@@ -19,7 +19,9 @@ local function hand(e)
     local row = {unit=e.unit_number, position=e.position, direction=e.direction,
         disabled=e.disabled_by_script, occupied=h.valid_for_read}
     if row.occupied then
-        row.item = {name=h.name, quality=h.quality.name, count=h.count, rounds=h.ammo}
+        row.item = {name=h.name, quality=h.quality.name, count=h.count}
+        if h.name == "repair-pack" then row.item.durability = h.durability
+        else row.item.rounds = h.ammo end
     end
     return row
 end
@@ -38,14 +40,19 @@ function trace.sample(mode, host, index, resident)
         for _,other in pairs(force.platforms) do assert(other.name ~= name) end
         p = assert(force.create_space_platform{name=name,planet="nauvis",starter_pack="space-platform-starter-pack"})
         p.apply_starter_pack()
-        for _,spec in ipairs(slots) do
+        for i,spec in ipairs(slots) do
             local pos = {4.5,spec.y}
             assert(p.surface.get_tile(pos).name == "space-platform-foundation")
             assert(p.surface.count_entities_filtered{position=pos} == 0)
             local e = assert(p.surface.create_entity{name="inserter",position=pos,force=force})
             e.disabled_by_script = true
-            assert(e.held_stack.set_stack{name=spec.name,quality=spec.quality,count=1})
-            if mode == "partial" then e.held_stack.ammo = spec.rounds end
+            if mode == "tools" then
+                assert(e.held_stack.set_stack{name="repair-pack",count=1})
+                e.held_stack.durability = i == 1 and 150 or 75
+            else
+                assert(e.held_stack.set_stack{name=spec.name,quality=spec.quality,count=1})
+                if mode ~= "control" and mode ~= "swap" then e.held_stack.ammo = spec.rounds end
+            end
         end
     else
         p = assert(force.platforms[index])
@@ -76,11 +83,17 @@ function trace.restored(job)
     local p = job.target_platform
     if not job.transfer_id or not subject(p.name) then return end
     trace.live("restored",p,job.transfer_id)
-    -- The only fault. Move whole, full stacks before either validation pass.
+    -- Never change validation results. Challenge the real comparison after
+    -- correct placement, preserving every platform-wide cargo count.
+    local a,b = arms(p)
     if p.name == "Gallery-hands-swap-1" then
-        local a,b = arms(p)
         assert(a.held_stack.swap_stack(b.held_stack), "hand swap refused by engine")
         trace.live("swapped",p,job.transfer_id)
+    elseif p.name == "Gallery-hands-lost-1" then
+        a.held_stack.ammo = 10
+        trace.live("lost",p,job.transfer_id)
+    elseif p.name == "Gallery-hands-missing-1" then
+        trace.unreadable = a
     end
 end
 

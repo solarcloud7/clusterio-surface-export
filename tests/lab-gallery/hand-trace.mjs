@@ -27,6 +27,10 @@ export function stageHandTrace(module) {
 	instrument("core/import-pipeline", [
 		['Timing.start(job_id, "compatibility_checks")', '  handTrace.payload("decoded", platform_data, job_id)', true],
 	]);
+	instrument("validators/inserter-hand", [
+		['  if ammo then require_number("ammo", stack.ammo) end',
+			'  if entity == handTrace.unreadable then error("injected hand ammunition read failure") end', true],
+	]);
 	instrument("core/import-completion", [
 		["ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)", "    handTrace.restored(job)"],
 		["local success, result = TransferValidation.validate_import(",
@@ -43,11 +47,12 @@ export function stageHandTrace(module) {
 }
 
 // A transfer owes each position its own stack, including the rounds in that magazine.
-// Record fidelity separately from the game's decision, including future refusals.
+// Reject an unsafe success even if all platform-wide counts agree.
 export async function observeHands(cluster, ids, dir) {
 	const trials = [];
 	const save = () => writeFileSync(join(dir, "hands.json"), JSON.stringify(trials, null, 2) + "\n");
-	for (const mode of ["control", "partial", "swap"]) {
+	for (const mode of ["control", "partial", "lost", "swap", "missing", "tools"]) {
+		const full = mode === "control" || mode === "swap";
 		const t = { mode };
 		trials.push(t);
 		function sample(key, host, index = 0, resident) {
@@ -65,9 +70,12 @@ export async function observeHands(cluster, ids, dir) {
 		for (const [start, before] of [[a, original], [b, twin]]) {
 			assert.ok(before.tick > start.tick);
 			assert.deepEqual(before, { ...start, tick: before.tick });
-			assert.deepEqual(items(before), [
-				{ name: "firearm-magazine", quality: "rare", count: 1, rounds: mode === "partial" ? 7 : 10 },
-				{ name: "piercing-rounds-magazine", quality: "normal", count: 1, rounds: mode === "partial" ? 3 : 10 },
+			assert.deepEqual(items(before), mode === "tools" ? [
+				{ name: "repair-pack", quality: "normal", count: 1, durability: 150 },
+				{ name: "repair-pack", quality: "normal", count: 1, durability: 75 },
+			] : [
+				{ name: "firearm-magazine", quality: "rare", count: 1, rounds: full ? 10 : 7 },
+				{ name: "piercing-rounds-magazine", quality: "normal", count: 1, rounds: full ? 10 : 3 },
 			]);
 		}
 		t.result = await cluster.transfer(1, a.index, ids[2], "hands-" + mode);
@@ -99,6 +107,7 @@ export async function observeHands(cluster, ids, dir) {
 		t.comparison = compareHands(t, rows.filter(r => r.name === a.name));
 		save();
 		console.log("Occupied hands", mode, t.comparison);
+		checkHandOutcome(t);
 	}
 }
 
@@ -108,7 +117,9 @@ function items(row) {
 		assert.deepEqual(h.position, { x: 4.5, y: i ? 1.5 : -1.5 });
 		assert.equal(h.disabled, true);
 		assert.equal(h.occupied, true);
-		assert.ok(Number.isInteger(h.item.rounds) && Number.isInteger(h.item.count) && h.item.name && h.item.quality);
+		assert.ok(Number.isInteger(h.item.count) && h.item.name && h.item.quality);
+		if (h.item.name === "repair-pack") assert.ok(Number.isFinite(h.item.durability));
+		else assert.ok(Number.isInteger(h.item.rounds));
 		return h.item;
 	});
 }
@@ -144,19 +155,29 @@ export function compareHands(t, rows) {
 	}
 	const restored = items(one("restored"));
 	assert.equal(select("swapped").length, mode === "swap" ? 1 : 0);
+	assert.equal(select("lost").length, mode === "lost" ? 1 : 0);
 	const atGate = items(one("before_validation"));
 	if (mode === "swap") {
 		assert.deepEqual(restored, before);
 		assert.deepEqual(items(one("swapped")), before.toReversed());
 		assert.deepEqual(atGate, before.toReversed());
+	} else if (mode === "lost") {
+		assert.deepEqual(items(one("lost")), [{ ...before[0], rounds: 10 }, before[1]]);
+		assert.deepEqual(atGate, items(one("lost")));
 	} else assert.deepEqual(atGate, restored);
 	const verdict = one("validated");
 	assert.equal(verdict.success, result.validation_success);
 	assert.deepEqual(items(verdict), atGate);
+	for (const row of [one("restored"), one("before_validation"), verdict]) {
+		assert.equal(row.id, result.transfer_id);
+		assert.equal(row.index, verdict.index);
+		assert.equal(row.surface, verdict.surface);
+		assert.notEqual(row.surface, resident.surface);
+	}
 	const summary = { before, serialized, restored, atGate, validated: verdict.success, residentUnchanged: true };
 	if (!verdict.success) {
 		assert.deepEqual(t.retained, { ...original, tick: t.retained.tick });
-		assert.equal(select("before_delete").length + select("released").length, 0);
+		assert.equal(select("before_delete").length + select("released").length + select("held").length, 0);
 		return { ...summary, deleted: false };
 	}
 	assert.equal(t.deletion.gone, true);
@@ -187,4 +208,32 @@ export function compareHands(t, rows) {
 	assert.equal(v.totalItemLoss, 0);
 	if (mode === "control") assert.deepEqual(after, before);
 	return { ...summary, deleted: true, after, preserved: isDeepStrictEqual(before, after) };
+}
+
+export function checkHandOutcome({ mode, comparison, result }) {
+	const { before, serialized, restored, validated, deleted, preserved } = comparison;
+	const v = result.validation_result;
+	assert.equal(v.itemCountMatch, true);
+	assert.deepEqual(v.actualItemCounts, v.expectedItemCounts);
+	assert.equal(v.totalItemLoss, 0);
+	for (const [i, item] of serialized.entries()) {
+		if (mode === "tools") assert.equal(item.durability, before[i].durability);
+		else assert.equal(item.ammo, before[i].rounds, mode + " omitted held ammunition");
+	}
+	assert.deepEqual(restored, before, mode + " incorrect initial restoration");
+	const faults = {
+		lost: /live\.ammo differs/,
+		swap: /live\.(name|quality) differs/,
+		missing: /unreadable: .*injected hand ammunition read failure/,
+	};
+	if (Object.hasOwn(faults, mode)) {
+		assert.equal(deleted, false, mode + " allowed source deletion");
+		assert.equal(validated, false);
+		assert.equal(v.failedStage, "entities");
+		assert.match(v.mismatchDetails, /LuaEntity\.held_stack/);
+		assert.match(v.mismatchDetails, faults[mode]);
+		assert.equal(v.measurementAvailable, mode !== "missing");
+	} else {
+		assert.ok(validated && deleted && preserved, mode + " failed hand preservation or ownership");
+	}
 }

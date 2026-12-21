@@ -1,4 +1,5 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local check_hand = require("modules/surface_export/validators/inserter-hand")
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
@@ -260,6 +261,9 @@ local function check(entity, record, readings, capture, seen)
   for _, field in ipairs(fields or {}) do
     local detail, unknown = compare(entity, record, field, readings[key], capture)
     if detail then return detail, unknown end
+  end
+  if record.type == "inserter" or (readings[key] and readings[key].hand) then
+    return check_hand(entity, record, readings[key], capture)
   end
 end
 
