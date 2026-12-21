@@ -63,3 +63,34 @@ Gallery uses a different 64-value sample and a [30-tick unpowered interval](craf
 Check `reference/crafting.json` for actual ingredients, progress and delivery.
 Keep the two experiments separate. A small numeric change can cross an engine
 boundary. No blanket tolerance follows from these observations.
+
+## Destination forces
+
+Owner decision, 2026-12-20: **"a transfer should never change the destination
+world's forces."** The owner added "forces can be a phase 2 if we ever fix this
+repo to deployment."
+
+Agent's reading, unconfirmed: the fix waits for that phase too. The import and
+both fixtures below are unchanged and still conflict with the decision.
+
+At `97da526d` the refused name tag collision recorded the destination's `neutral`
+force raised from 0 to 11 `bulk_inserter_capacity_bonus` and from 0 to 3
+`inserter_stack_size_bonus`. The three later imports into that world recorded no
+raise, so the values outlived the refusal. A fresh pair recorded the same raise on
+its successful transfer. See `forceDataMismatches` in `reference/collision/import.json`
+and `reference/import.json`. This is the importer's own record. Only `neutral` was
+observed and the effect on resident machines is unmeasured. The
+[same-save reader](reference-reader.lua) does not follow forces.
+
+Since `f7d497dd` the
+[import](../../docker/seed-data/external_plugins/surface_export/module/core/import-pipeline.lua)
+copies the exporting force's two bonuses onto the destination before validation
+when the source value is higher. The current form, from `8e0591a5`, applies this to
+every force that owns a payload entity. Nothing lowers them.
+[`force-bonus-held`](manifest.json) still requires the raise and
+`inserter-held-capacity` still describes it as the law.
+
+Open questions. Without the raise, does a destination with a lower bonus refuse a
+full inserter hand or lose items? The same import also calls `unlock_space_location`
+for its parking location on the destination force, and the hold hides the arriving
+surface until release. Neither has been classified against this decision.
