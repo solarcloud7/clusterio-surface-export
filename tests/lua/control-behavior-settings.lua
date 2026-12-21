@@ -167,6 +167,27 @@ package.loaded["modules/surface_export/utils/util"] = { QUALITY_NORMAL = "normal
 package.loaded["modules/surface_export/utils/game-utils"] = { safe_get = function(object, key) return object[key] end }
 package.loaded["modules/surface_export/export_scanners/inventory-scanner"] = { extract_all_inventories = function() return {} end }
 local Handlers = dofile(root .. "export_scanners/entity-handlers.lua")
+for _, controlled in ipairs({true, false}) do
+	local source = entity("programmable-speaker", nil)
+	source.parameters = {
+		playback_volume = 0.375, playback_mode = "local", allow_polyphony = false,
+		volume_controlled_by_signal = controlled, volume_signal_id = {type = "virtual", name = "signal-C"},
+	}
+	source.alert_parameters = { show_alert = true, icon_signal_id = {type = "virtual", name = "signal-B"} }
+	local data = Handlers["programmable-speaker"](source)
+	assert(same(data.speaker_parameters, source.parameters), "speaker parameters missing from entity record")
+	local copy = entity("programmable-speaker", nil)
+	copy.get_control_behavior = function() error("entity parameters do not require a control behavior") end
+	Deserializer.restore_entity_state(copy, {specific_data = data})
+	assert(same(copy.parameters, source.parameters) and same(copy.alert_parameters, source.alert_parameters))
+	local cb = behavior("LuaProgrammableSpeakerControlBehavior", {
+		parameters = {playback_volume = 0}, circuit_parameters = {instrument_id = 1},
+	})
+	local settings = Scanner.extract_control_behavior(entity("programmable-speaker", cb))
+	assert(settings.speaker_parameters == nil and settings.circuit_parameters.instrument_id == 1)
+end
+print("PASS speaker playback and signal settings belong to the entity, independently of the circuit")
+
 local function turret(slots, dense, slot_error)
 	return {
 		valid = true, name = "railgun-turret", type = "ammo-turret",

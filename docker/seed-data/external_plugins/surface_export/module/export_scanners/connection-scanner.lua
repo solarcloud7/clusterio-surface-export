@@ -179,7 +179,6 @@ function ConnectionScanner.extract_control_behavior(entity)
   end
 
   if entity.type == "programmable-speaker" then
-    data.speaker_parameters = safe_get("parameters")
     data.circuit_parameters = safe_get("circuit_parameters")
   end
 

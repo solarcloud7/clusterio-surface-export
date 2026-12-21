@@ -740,12 +740,11 @@ EntityHandlers["agricultural-tower"] = function(entity)
 end
 
 EntityHandlers["programmable-speaker"] = function(entity)
-  local data = {}
-
-  local alert_parameters = GameUtils.safe_get(entity, "alert_parameters")
-  if alert_parameters ~= nil then
-    data.alert_parameters = alert_parameters
-  end
+  -- Playback belongs to the entity even when it has no circuit behavior.
+  local data = {
+    speaker_parameters = GameUtils.safe_get(entity, "parameters"),
+    alert_parameters = GameUtils.safe_get(entity, "alert_parameters"),
+  }
 
   return next(data) and data or nil
 end

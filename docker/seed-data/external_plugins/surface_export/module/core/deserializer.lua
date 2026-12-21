@@ -191,6 +191,7 @@ local SIMPLE_RESTORE_RULES = {
   { field = "send_to_orbit_automatically", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "use_transitional_requests", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "alert_parameters", safecall = true, types = { ["programmable-speaker"] = true } },
+  { field = "speaker_parameters", prop = "parameters", safecall = true, types = { ["programmable-speaker"] = true } },
   { field = "linked_belt_type", safecall = true, types = { ["linked-belt"] = true } },
   { field = "link_id", safecall = true, types = { ["linked-container"] = true } },
   { field = "override_logistic_mode", safecall = true, types = { ["infinity-container"] = true } },
@@ -1309,6 +1310,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
   end
 
+  -- Compatibility with earlier files. Current speaker settings live in specific_data.
   safe_set("parameters", cb_data.speaker_parameters)
   
   if entity_data.specific_data then
