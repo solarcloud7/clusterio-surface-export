@@ -26,6 +26,36 @@ local function same(a, b)
 end
 
 do
+    local writer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()
+    local restore_env = setmetatable({require = function(name)
+        if name:find("core/deserializer", 1, true) then return writer end
+        return {}
+    end}, {__index = env})
+    local hands = assert(loadfile(root .. "import_phases/active_state_restoration.lua", "t", restore_env))()
+    local function round_trip(name, prop, amount, kind)
+        local stack = fake_stack(name, {health=0.75, [prop]=amount}, {}, {prototype={type=kind}})
+        local saved = scanner.extract_inserter_held_item({valid=true, held_stack=stack})
+        assert(saved[prop] == amount and saved.health == 0.75)
+        local slot = {valid_for_read=false}
+        slot.set_stack = function(item)
+            assert(not slot.valid_for_read and item[prop] == nil)
+            slot.name, slot.count, slot.valid_for_read = item.name, item.count, true
+            slot.health, slot[prop] = 1, 10
+            return true
+        end
+        local records = {{entity_id=1, specific_data={held_item=saved}}}
+        local map = {{valid=true, type="inserter", held_stack=slot}}
+        local restored, failed = hands.restore_held_items_only(records, map)
+        assert(restored == 1 and failed == 0 and slot[prop] == amount and slot.health == 0.75)
+        assert(hands.restore_held_items_only(records, map) == 0)
+    end
+    round_trip("hand-ammo", "ammo", 7, "ammo")
+    round_trip("hand-ammo", "ammo", 3, "ammo")
+    round_trip("hand-repair", "durability", 150, "repair-tool")
+    print("PASS held stacks retain per-item ammunition, health and durability through placement")
+end
+
+do
     local plate = {health = 1}
     local off = {durability = true, ammo = true, custom_description = true}
     for i = 1, 3 do

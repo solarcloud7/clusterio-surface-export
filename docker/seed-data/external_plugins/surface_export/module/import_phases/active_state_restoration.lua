@@ -14,14 +14,15 @@ local function restore_inserter_held(entity, entity_data)
     if not (sd and sd.held_item and entity.held_stack) then return 0, 0 end
     local want = sd.held_item.count or 1
     local have = entity.held_stack.valid_for_read and entity.held_stack.count or 0
-    if have >= want then return have, 0 end
-    local ok, err = pcall(function() entity.held_stack.set_stack(sd.held_item) end)
-    if not ok then
+    -- Never overwrite an occupied hand on the activation pass. The transfer
+    -- verdict must see any incomplete placement, including a short stack.
+    if have > 0 then return have, math.max(0, want - have) end
+    local ok, placed, err = pcall(Deserializer.place_stack, entity.held_stack, sd.held_item)
+    if not ok or not placed then
         log(string.format("[Import] Failed to restore held item '%s' x%d for inserter: %s",
-            sd.held_item.name or "?", want, tostring(err)))
+            sd.held_item.name or "?", want, tostring(ok and err or placed)))
     end
     local got = entity.held_stack.valid_for_read and entity.held_stack.count or 0
-    if got < have then got = have end
     return got, math.max(0, want - got)
 end
 

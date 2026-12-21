@@ -365,11 +365,7 @@ function InventoryScanner.extract_inserter_held_item(entity)
 
   local held_stack = entity.held_stack
   if held_stack and held_stack.valid_for_read then
-    return {
-      name = held_stack.name,
-      count = held_stack.count,
-      quality = held_stack.quality and held_stack.quality.name or Util.QUALITY_NORMAL
-    }
+    return extract_item_properties(held_stack)
   end
 
   return nil
