@@ -233,7 +233,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.OperationTimingEvent, async (event: messages.OperationTimingEvent) => {
 			this.txLogger.acceptTiming(event.record);
 		});
-		this.c.handle(messages.PlatformExportEvent, this.handlePlatformExport.bind(this));
+		this.c.handle(messages.PlatformExportEvent, this.receivePlatformExport.bind(this));
 		this.c.handle(messages.ListExportsRequest, this.handleListExportsRequest.bind(this));
 		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
 		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
@@ -395,6 +395,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async onShutdown() {
+		this.publishExport = undefined;
 		if (this.recoveryTimer) clearInterval(this.recoveryTimer);
 		this.orchestrator.stop();
 		this.gatewayConfig?.stop();
@@ -449,6 +450,38 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 	}
 
+	// Payload retention can be as low as one. Keep recent delivery attempts separate
+	// so a late push or recovery read cannot announce an evicted snapshot again.
+	private readonly announcedExports = new Set<string>();
+	private publishExport?: (source: InstanceRecord, name: string, data: Record<string, never>) => Promise<void>;
+
+	readonly chatRelayV1 = {
+		events: [{
+			name: "export_finished",
+			label: "Surface export finished",
+			description: "Announce when the controller saves a space platform export.",
+			message: "Surface export finished",
+			sample: {},
+		}],
+		subscribe: (emit: NonNullable<ControllerPlugin["publishExport"]>) => {
+			this.publishExport = emit;
+			return () => {
+				if (this.publishExport === emit) this.publishExport = undefined;
+			};
+		},
+	};
+
+	async receivePlatformExport(event: messages.PlatformExportEvent, src: lib.Address) {
+		// Clusterio checks that the sending host owns src. Bind the payload to that address
+		// before it can claim the canonical slot used by both push and cache recovery.
+		if (src.type !== lib.Address.instance || src.id !== event.instanceId) {
+			this.logger.warn("Ignored platform export with mismatched sender");
+			return;
+		}
+		await this.handlePlatformExport(event);
+	}
+
+	// The orchestrator also calls this after verifying a retained export's job and epoch.
 	async handlePlatformExport(event: messages.PlatformExportEvent) {
 		const id = makeCanonicalTransferId(event.instanceId, event.exportId);
 		return timingContext.run(this.txLogger.clock(id), () => timed("Artifact receipt and storage", "inclusive", () => this.handlePlatformExportMeasured(event)));
@@ -481,8 +514,26 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (Number.isFinite(maxStorage) && this.platformStorage.size > maxStorage) {
 				this.cleanupOldExports(maxStorage);
 			}
-			await timed("Artifact storage write", "inclusive", () => this.persistStorage());
+			const publish = this.publishExport;
+			const source = publish && this.c.instances.get(event.instanceId);
+			const host = source?.config.get("instance.assigned_host");
+			const saved = await timed("Artifact storage write", "inclusive", () => this.persistStorage());
 			this.subscriptions.queueTreeBroadcast("player");
+			if (saved && publish && source && this.platformStorage.has(canonicalExportId)) {
+				// Never put user-provided platform names, artifact data or paths on Discord.
+				void Promise.resolve().then(() => {
+					if (publish !== this.publishExport || this.c.instances.get(event.instanceId) !== source
+						|| source.status !== "running" || source.config.get("instance.is_template")
+						|| !source.config.get("surface_export.load_plugin") || host == null
+						|| source.config.get("instance.assigned_host") !== host || !this.c.hosts.get(host)?.connected) return;
+					if (this.announcedExports.has(canonicalExportId)) return;
+					this.announcedExports.add(canonicalExportId);
+					if (this.announcedExports.size > 1024) {
+						this.announcedExports.delete(this.announcedExports.values().next().value!);
+					}
+					return publish(source, "export_finished", {});
+				}).catch(() => this.logger.warn("Surface export announcement unavailable"));
+			}
 		} catch (err: unknown) {
 			this.logger.error(`Error handling platform export: ${getErrorMessage(err)}`);
 		}

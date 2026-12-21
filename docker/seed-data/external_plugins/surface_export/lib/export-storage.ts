@@ -64,12 +64,13 @@ export async function persistStoredExports(state: ExportStorageState) {
 			+ "and the file is being preserved as-is. This session's changes will not survive restart. "
 			+ "Repair or move the file and restart the controller to re-enable persistence.",
 		);
-		return;
+		return false;
 	}
 	try {
 		const payload = JSON.stringify(Array.from(state.platformStorage.values()), null, 2);
 		await enqueueWrite(state.storagePath, () => writeOutputFile(state.storagePath, payload));
 		state.consecutiveStorageWriteFailures = 0;
+		return true;
 	} catch (err: unknown) {
 		state.consecutiveStorageWriteFailures = (state.consecutiveStorageWriteFailures ?? 0) + 1;
 		const run = state.consecutiveStorageWriteFailures;
@@ -79,5 +80,6 @@ export async function persistStoredExports(state: ExportStorageState) {
 				+ "Check free space and permissions on the database directory."
 			: "";
 		state.logger.error(`Failed to persist Surface Export storage: ${getErrorMessage(err)}.${suffix}`);
+		return false;
 	}
 }

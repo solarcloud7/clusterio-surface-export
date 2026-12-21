@@ -2104,7 +2104,7 @@ export interface IControllerPlugin {
 		emitTransferUpdate(transfer: ActiveTransfer): void;
 		queueTreeBroadcast(forceName?: string): void;
 	};
-	persistStorage(): Promise<void>;
+	persistStorage(): Promise<boolean>;
 }
 
 export type ExportVerification = {
