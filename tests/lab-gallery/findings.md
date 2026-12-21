@@ -1,0 +1,488 @@
+# Transfer investigations
+
+These findings describe specific Factorio 2.1.25 experiments. Use the matching
+run in `ci-artifacts/handoff.md` for current evidence. On a fresh checkout,
+the CI artifact `gallery-evidence` contains the observations when available.
+
+## What the same-save reader missed
+
+Offline replay used `verify-lMlO6I` at `97da526d` and `verify-zOLWBD` at
+`0811fe91`. The [retained excerpts](reference-witnesses.json) come from the
+second run's decoded `reference/original.jsonl` (raw SHA-256
+`e0df567c9f5cf164aa45d6b5d1030e205177d64512267be5b56bb9971da1bee6`).
+The [controls](reference-coverage.test.mjs) exercise the same reconciliation
+as the Gallery reference runner. [Replay instructions](../README.md#independent-observation-coverage).
+
+Both originals had all 371,880 expected direct attribute paths. The cryogenic
+plant at (174.5, −1.5) read zero crafting progress on both original and arrival.
+Removing that reading from both copies in memory left both fixture checks
+passing and the path invisible to the pairwise comparison. Checking each
+copy independently identified exactly that omitted attribute in each world.
+
+The full 2.1.25 runtime API marks three SignalID members as required that
+were absent in every one of the twelve unmodified samples.
+
+| Parent | Absent member | Recorded children |
+|---|---|---:|
+| Decider at (62.5, 27), `parameters.outputs[1]` | `signal` | 2 |
+| Speaker at (202.5, 82.5), `alert_parameters` | `icon_signal_id` | 3 |
+| Same speaker, `parameters` | `volume_signal_id` | 4 |
+
+Those counts agree with the keys enumerated. Neither historical run recorded
+direct access. All three missing members remain unresolved in those runs.
+
+### Direct signal measurements
+
+In `verify-SX4o5I`, [Gallery](reference-capture.lua) read each field directly
+and enumerated the same parent table. Both original worlds on both readings,
+the resident and the arrival returned nil and omitted all three keys. On the
+released disposable arrival the [controls](signal-controls.mjs) assigned
+virtual signals A, B and C respectively. Direct access, enumeration and the
+ordinary observer agreed with both speaker switches off and again with them
+on. Clearing the selections restored nil and absent keys with the switches
+on and again with them off. See `reference/signals.json` and the narrow
+[original and configured excerpts](signal-witnesses.json). The configured
+signals did not cross a transfer.
+
+Coverage records a required signal as `confirmedUnset` only for the exact
+probed field on the matching entity when direct access succeeded with nil
+and the enumeration agrees. A missing or failed probe leaves the absent
+member unresolved. The API pin and requirement count are unchanged.
+The first attempt, `verify-L474fA`, stopped before configuration when
+Gallery found copper ore in the slot that originally held copper bacteria.
+The later run passed that check. The cause of the first discrepancy is open.
+
+### Configured signal transfer
+
+In `verify-6DKok0` the speaker and decider selections were stable across
+two samples per world. Both speaker switches were on. After release,
+Gallery measured the arrival and resident together at destination tick
+63291358, before any deliberate changes to the arrival.
+
+| Setting | Original | Arrival | Resident before | Resident after |
+|---|---|---|---|---|
+| Decider output | A | A | D | D |
+| Speaker alert icon | B | B | E | E |
+| Speaker volume signal | C | **unset** | F | F |
+| Volume controlled by signal | on | **off** | on | on |
+| Show alert | on | on | on | on |
+
+All six selections were virtual signals. The arriving speaker at
+(202.5, 82.5) returned nil for `parameters.volume_signal_id`. Enumeration
+and the raw capture agreed. The resident retained its original speaker and
+decider units. Neither world's two pre-transfer readings showed a change to
+these settings. See `reference/signal-transfer.json`, `original-vs-arrival.json`
+and `twin-vs-reference.json`. The production validator reported success in
+`import.json`. The [Gallery assertion](signal-controls.mjs) failed after
+`ownership.json` confirmed source deletion and destination release.
+
+The pinned API puts the volume settings on `LuaEntity.parameters`. The
+[speaker handler](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua#L742)
+reads only the entity's alert settings. The
+[speaker parameter scan](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L181)
+and [restore](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua#L1312)
+use the control behavior. The first experiment did not measure the intermediate
+payload. The following trace isolates the omission.
+
+### Speaker export and source deletion
+
+Run `verify-N3150K` repeated the configured transfer with [read-only observations](speaker-trace.lua)
+in the [disposable module](speaker-trace.mjs). Keep the worlds' tick counters
+separate. Both initial readings of each world agreed on the five speaker and
+decider settings above. The arrival and resident reproduced the same outcomes.
+
+* **Source** — `reference/speaker-source.jsonl`. At tick 63292006 speaker
+  45937 returned C and true. After the entity handler, `specific_data` held
+  alert settings and energy only. `get_control_behavior()` returned nil.
+  The [control scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L63)
+  returned early. The complete scanner record omitted both volume fields.
+  That record matched the pre-encoding, encoded and decoded records. The
+  encoded document contained the alert key but neither volume key. Immediately
+  before deletion the source still returned C and true at tick 63292233.
+* **Destination** — `reference/speaker-destination.jsonl`. Speaker 125940
+  began with nil and false. Restoring the entity restored icon B. The volume
+  fields remained nil and false through validation at tick 63290959, hold
+  verification and activation. The resident kept F and true.
+* **Why the transfer proceeded** — Both [entity checks](../../docker/seed-data/external_plugins/surface_export/module/validators/entity-flags.lua#L175)
+  skipped this untagged speaker. Its verification entry was absent. The
+  [aggregate comparison](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L374)
+  matched items, fluids and tiles. The [additional checks](../../docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua#L525)
+  also passed. The [controller](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L830)
+  took the success branch, verified the [hold](../../docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua#L255)
+  and [requested deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L910)
+  after checking lineage. These checks did not compare speaker settings.
+  `import.json` records success and `ownership.json` confirms deletion and release.
+  Gallery failed afterward with `arrival volume_signal_id cleared`.
+
+The trace is opt-in. Set `SX_GALLERY_SPEAKER_TRACE=1` for
+`npm run gallery -- --reference` to collect the two JSONL files. Ordinary
+Gallery retains its configured signal assertion without staging the probes.
+The later wired experiment below tested a speaker with a control behavior.
+
+### Circuit-driven speaker volume and reload
+
+After the playback fixes in `e97044c9` and `9d8fccdb`, Gallery run
+`verify-1G7JZW` connected each speaker to its own constant combinator on
+the collision pair. The separate fresh pair kept its unwired speaker.
+Both games ran Factorio 2.1.25. The [circuit readings](speaker-circuit.lua)
+and [checks](speaker-circuit.mjs) use a separate trigger T and keep the
+unselected signal at 97. The selected signal was C on the incoming platform
+and F on the resident. The trigger responded at a constant input of 20 and
+remained fulfilled with volume input zero. After saving, both inputs were
+changed to 11 with the trigger off. Loading the named destination save restored
+37 and 63 with both triggers on, before any further driver writes.
+
+The [full client check](speaker-audio.mjs) loaded copies of four server
+saves with the test observation mod. It measured the output of the game
+with the listener at each speaker. Each cell below is the RMS level in
+a 300 ms window during the triggered alarm. Lower means quieter.
+
+| Platform | 90 | 20 | 0 | 20 | 90 |
+|---|---:|---:|---:|---:|---:|
+| Source | 0.162 | 0.044 | 0.008 | 0.049 | 0.230 |
+| Arrival | 0.172 | 0.049 | 0.008 | 0.041 | 0.232 |
+| Arrival after reload | 0.174 | 0.035 | 0.008 | 0.045 | 0.210 |
+| Resident before | 0.219 | 0.043 | 0.008 | 0.052 | 0.235 |
+| Resident after | 0.210 | 0.045 | 0.007 | 0.045 | 0.274 |
+| Resident after reload | 0.247 | 0.033 | 0.007 | 0.031 | 0.243 |
+
+The largest pre-trigger background reading was 0.0093. Every speaker
+responded to its selected signal before transfer, after transfer and after
+reload. The repeated readings vary. This establishes the level response for
+one alarm, local playback, red wire and this save. It leaves exact gain,
+other instruments and connected multiplayer audio untested. See
+`reference/collision/delivery/{ownership,speaker-circuit,speaker-audio}.json`
+under the run directory and the [reproduction steps](../README.md#wired-speaker-and-client-audio).
+
+### Remaining limits
+
+The original had 43,738 unknown readings. Of these, 13,128 failed item reads
+had a negative capability flag. They remain unknown. The two missing statistics
+class names account for four readings and the invalid logistic network for 46.
+The method name and return-type screen identified 174 query candidates without
+a result path on encountered classes. Their relevance and safety require review.
+The 24 observed transport lines were empty, 24 ghost inventory queries returned
+nil and the two real machines that reported progress were idle. These readings
+cannot establish preservation of moving cargo, ghost contents or an active craft.
+Coverage of these snapshots cannot establish safety before source deletion.
+
+## Occupied inserter hands
+
+Each inserter should arrive with its own stack and the same ammunition.
+The resident should keep its original stacks. Unknown or unequal required
+state should prevent source deletion.
+
+### Transfer protection
+
+The [stack capture](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361)
+and [placement](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L11)
+paths now use the inventory item routines. Transfer schema 2.8 carries
+[a separate reading for each hand](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-hand.lua).
+Update both servers before transferring a platform with inserters.
+An empty hand requires a valid stack reporting false for occupancy.
+Missing readings and mismatches prevent approval.
+
+In the focused Gallery run `hands-ONOqxf` the arrival kept 7 and 3 rounds.
+Changing the first magazine back to 10, exchanging the two full magazines
+and failing a destination ammunition read each passed the 12/12 item count
+and failed entity validation. Only the failed read reported unavailable
+measurement. Each refusal left the original intact and unlocked, the
+destination copy absent and the resident unchanged.
+
+Run `npm run verify` with `SX_GALLERY_HAND_TRACE=1` for the full suite
+including the hand assertions. Inspect `reference/hands.json` alongside
+`hands-source.jsonl` and `hands-destination.jsonl`. The additional tool
+case requires two normal repair packs to retain different durability.
+These checks cover stationary scripted hands. Timing of moving hands,
+perishables and nested item metadata need their own engine evidence.
+
+### Original failures
+
+On Factorio 2.1.25 at `dddeec59` with local Gallery probes, the two
+script-disabled electric inserters at (4.5, −1.5) and (4.5, 1.5) held
+one rare firearm magazine and one normal piercing magazine respectively.
+Each case used a fresh pair of starter platforms on the same-save hosts.
+Both originals were stable before transfer. The source still held its
+original stacks immediately before deletion. Each resident was unchanged
+when read on the same tick as its arrival.
+
+| Case | Original | Immediately restored | At validation and after release | Validation | Source |
+|---|---|---|---|---|---|
+| Full control | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Passed | Deleted |
+| Partially spent | Firearm 7, piercing 3 | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Passed | Deleted |
+| Deliberate swap | Firearm 10, piercing 10 | Firearm 10, piercing 10 | Piercing 10, firearm 10 | Passed | Deleted |
+
+In `hands-wUq1F0`, transfer 154 gained ten rounds without any injected
+fault. The live hands still read 7 and 3 beside the first
+[serialized records](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361).
+Those records, the encoded document and decoded held items contained only
+name, count and quality. Both magazines were full immediately after
+[restoration](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L12).
+
+In transfer 155 only, the disposable probe used `swap_stack` after correct
+restoration and before validation. Both wrong hands persisted through the
+hold and release. This demonstrates a missed fault. It does not show that
+normal transfer spontaneously swaps hands.
+
+All three [destination counts](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L205)
+matched by item and quality, 12/12 including ten foundation items. Each
+inserter's separate verification record covered only its two lane flags.
+The [held capacity fixture](manifest.json#L1103) overstates what those
+aggregate checks establish about individual hands. Moving arms, natural
+pickup, stacks larger than one, other metadata and force differences
+remain untested by these trials.
+
+The original focused run retained all three
+trials and failed the separate copper-bacteria witness. In `hands-hSCx5G`
+the source chest already changed from bacteria to ore between ticks
+63292132 and 63292951, spanning its measured spoil tick 63292589 before
+transfer. This does not establish when the arrival changed in other runs.
+
+## Configured inserter filters
+
+### Transfer protection
+
+The scanner and setter now preserve omitted quality, explicit quality and
+the comparison operator. The [validator](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-filters.lua)
+reads filter enablement, mode, count and each slot from the original
+inserter independently of serialization. It compares the payload and
+the restored inserter against that reading. Update both servers before
+transferring inserters. Schema 2.9 includes this evidence alongside the
+hand readings. Older transfers with inserters lack the required proof.
+
+In focused Gallery run `filters-htl0pd` the fresh feed produced the same
+deliveries on the arrival and resident as on both originals. All three
+filters stayed unchanged from restoration through release. The deletion
+receipt matched the original and its surface was gone.
+
+| Disposable fault | Gate that refused | Observation |
+|---|---|---|
+| Changed any-quality to normal-only after correct restoration | Destination | Slot 1 quality differed |
+| Failed the read of occupied slot 1 after correct restoration | Destination | Measurement unavailable |
+| Failed the scanner read of empty slot 5 | Source | Export stopped before encoding |
+
+Both destination refusals still counted 28/28 items. All three refusals
+left the original intact and unlocked, its resident counterpart unchanged,
+no incoming copy and no deletion receipt. The probe leaves production
+verdicts untouched.
+
+Run `npm run verify` with `SX_GALLERY_FILTER_TRACE=1`. See
+`reference/filters.json`, `filters-changed.json`, `filters-unreadable.json`
+and `filters-source.json` with their respective `-source.jsonl` and
+`-destination.jsonl` readings. The engine trials exercise one whitelist
+entry on each of three electric inserters. Sparse slots, a blacklist
+and a quality inequality have Lua coverage. Their in-game behavior
+and circuit-driven filters remain unverified.
+
+### Original failures
+
+At `e87f2140` the previous reference inserter had filtering disabled and five
+empty slots. In local Gallery run `filters-mMSfnT` the [probe](filter-trace.lua)
+created a powered starter platform over Nauvis in each world. Each arm had
+one iron-plate whitelist entry in slot 1. Each input had one plate of each
+quality and one normal copper plate. Both originals gave the same results
+before transfer. After release the probe added the same batch to both
+platforms on one tick without resetting the filters or clearing the chests.
+
+| Slot on source | Both originals and untouched resident moved | Arrival moved from fresh batch |
+|---|---|---|
+| Quality omitted | All five grades of iron | Normal iron only |
+| Normal, = | Normal iron only | Normal iron only |
+| Rare, = | Rare iron only | Normal iron only |
+
+No arm moved copper. The rare arm also delivered its previously rejected
+normal plate by the first arrival reading. This tripped the initial
+unchanged-chest assertion. [Replay](filter-trace.mjs) accounts for that
+plate separately and checks every item in both batches. The original run
+remains failed. No transfer fault was injected.
+
+In `reference/filters-source.jsonl`, beside the live reads of nil, string
+`normal` and string `rare`, the [scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L270)
+wrote normal for all three. It looks for a quality object's name and
+defaults to normal. Encoding and decoding preserved the scanner output.
+The [setter](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua#L1457)
+also defaults absent quality to normal, but received explicit normal here.
+
+In `reference/filters-destination.jsonl` all three read normal equality
+before validation, during hold and at release. Verification recorded the
+two pickup lanes and hand per arm, with no expected slots. Validation
+passed with matching counts by quality (28/28 including ten foundation
+items). `reference/filters.json` records the deletion receipt, absent source
+surface and matching live arrival. The loss affects routing even when all
+items survive. Other modes, multiple occupied slots, inequalities, circuit
+control and failed reads remain open.
+
+## Burner inserter fuel after release
+
+The empty burner inserter at (118.5, 54.5) should arrive ready at pickup
+with its remaining fuel. The resident should keep its own state. In Gallery
+`verify-uPX9XR` on Factorio 2.1.25 both originals had 483,440 J of wood
+remaining, 2,560 J of heat and a hand one tile north. The source stayed
+there through the last read before deletion. The resident remained there.
+
+The payload retained 483,440 J through encoding and decoding. At creation
+the new hand was only 0.69921875 tiles north. The fuel and heat were restored
+in that tick. The hand stayed short through validation, hold and release
+(destination tick 63,291,072). Starting one tick later the arm extended and
+used 1,750 J each tick for eight ticks. It reached pickup with 469,440 J and
+stayed there through release +120 and the later arrival read. Heat stayed
+at 2,560 J. No item was held and the spare fuel slot was empty.
+
+On an empty surface a fresh inserter given the same charge reproduced the
+motion and fuel use without a transfer. Disabling a second arm for 100 ticks
+delayed both by 100 ticks. A third stayed disabled and spent nothing.
+Recharging and reactivating the first arm at pickup cost nothing further.
+This supports repeated extension as the cost. Comparing remaining fuel at
+validation alone would miss it. Preservation of the arm state is unresolved.
+This case does not establish the cost for a moving or loaded arm.
+
+Set `SX_GALLERY_BURNER_TRACE=1` for `npm run gallery -- --reference`.
+See `reference/burner-comparison.json`, `burner-source.jsonl` and
+`burner-destination.jsonl` in the run. The clocks are local to each world.
+
+## Surface conditions and blueprint placement
+
+Set `SX_GALLERY_SURFACE_TRACE=1` for `npm run gallery -- --reference`.
+The distinct-tag pair checks the same empty foundation at (19.5, 4.5)
+on both originals, the resident and the released arrival. The blueprint
+uses normal mode. Each temporary ghost is read back and removed in the
+same tick. The owner clarified on 2026-12-21 that permission to place a
+new entity is a separate game rule. Preserve what was already installed,
+including by a mod, and leave the resident intact. Record the placement
+difference without requiring an exemption. The transfer itself uses only
+read probes, including the first destination hold verification before
+[source deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L887).
+
+On Factorio 2.1.25 the burner inserter requires pressure of at least 10.
+Both original platforms read 0 and ignored surface conditions. Both
+accepted the burner blueprint. The held copy enforced surface conditions
+and rejected the blueprint placement check. Validation passed and the
+source was deleted. The released copy produced no burner ghost. The
+resident still produced one. Switching the flag on each platform after
+release reversed the outcome and switching it back restored the baseline.
+The electric inserter blueprint worked throughout. The script placement
+check stayed true even on the restricted copy.
+
+See `reference/surface-{source,destination}.jsonl` and
+`reference/surface-comparison.json`. This measures placing a ghost in
+one special save. Completion of construction and recipe execution are untested.
+
+### Starter platforms and already installed hardware
+
+At the commit that banked the fixture, `f9e994e7`, the generator in
+`tests/instruments/one-of-each/build-staging.mjs` names the platform on
+line 24 and explicitly sets `s.ignore_surface_conditions=true` on line 309.
+The archived August 16 save has the exemption on this fixture and the
+omnibus. The omnibus already had it on July 22. How that platform got
+the exemption remains unknown. These readings were taken on 2.1.25.
+
+Use `SX_GALLERY_SURFACE_TRACE=1` with `npm run gallery` for the ship
+census and two extra disposable transfers. See `surface-controls.json`.
+In `verify-l5D65J`, test-v3 and The COMMON man 2.5 enforced surface checks
+on both sides. The omnibus arrived with checks enabled and both burners
+present. Fresh player-force platforms over Nauvis started with a standard
+starter pack. The first pair had no additional machinery. In the second
+pair a script added a burner and two chests without changing the rules.
+At pressure zero all four originals and both released copies rejected
+the burner blueprint and accepted the electric inserter blueprint.
+
+The installed burner delivered a plate on each original. The transferred
+burner retained its settings and delivered another plate, as did the
+resident. The arrival had about 12,900.05 J less fuel and 1,099.95 J less
+stored heat. After the second delivery heat matched and the full 14,000 J
+difference was in fuel. The same deficit occurs with ordinary surface
+checks enabled. The earlier [arm trace](#burner-inserter-fuel-after-release)
+measured the movement on a different fixture. These controls use the
+runtime starter-pack API and scripted placement. They do not establish
+every player launch path or the behavior of other mods.
+
+## Name tags
+
+At `4e1ea13e` the arrival kept both labels while the existing platform lost
+them. Assigning one tag to two walls cleared it on the first wall. At `804c8793`
+the unchanged pair refused the collision and kept both original owners. With
+distinct labels on the resident, both platforms kept their labels after transfer.
+The [same-save case](reference.mjs) reads each wall and loader, checks ownership
+and compares platform and surface identities. It does not exercise a later reload.
+
+## Ghost requests
+
+A ghost can arrive with no requests. [Gallery](state-cases.mjs) clears one
+ghost’s requests at a time before validation. At `804c8793` both transfers
+refused, the sources unlocked with requests intact and the copies were discarded.
+Compare `negative/gallery.log` with the [post-release controls](reference-controls.mjs).
+Changing an already released copy tests detection only.
+
+## Hub deliveries to Nauvis
+
+**Treat zero-count construction requests as meaningful state.** At `81728348`
+the hub kept all 100 normal refined concrete before transfer and sent all 100
+to Nauvis after transfer. Recreating just the automatic zero for that item
+on the transferred hub kept all 100 aboard again. The pad received 100 stone
+bricks in every 3,600-tick window. [Genhis explains the planet delivery rule
+on the Factorio forum](https://forums.factorio.com/viewtopic.php?t=122929#p645954).
+
+The [Gallery delivery test](hub-delivery.mjs) uses [live inventory readings](hub-delivery.lua)
+and checks that omitting either automatic zero refuses the transfer, unlocks
+the original and discards the copy. See `reference/collision/delivery/` in the
+Gallery evidence. This measures a stationary platform above Nauvis. The delivery
+experiment covers refined concrete, while the assembling machine check covers refusal.
+
+One raw difference remains. The saved zeros reported `request_from="all"`.
+Factorio omitted this field on the recreated zeros. In a follow-up on 2.1.25,
+renewing both construction orders on the resident and transferred platforms
+produced a minimum of 1 and `request_from="all"` on both. Canceling the orders
+left both hubs at zero with the field absent. This does not establish behavior
+for other routing settings or travel between planets.
+
+## Turret orientation and numbers
+
+The [engine probe](engine-observations.mjs) at `804c8793` accepted an orientation
+write on the artillery turret and read back zero. The relative turret orientation
+read back 0.312345683574676513671875 for input 0.31234567. See `reference/engine.json`.
+This establishes setter behavior under those conditions, not transfer support.
+
+The owner-supplied transcript (SHA-256
+`00DE5BC0962B7A9AFF438AEF79A571C152602F089FF76BC66B110AF30C1D6BB1`,
+lines 605 and 798–821) reported the relative orientation surviving reload.
+For 256 matching inputs it reported 44 differences with native encoding,
+253 with the fallback, 46 with the proposed formatter and zero with reference
+JSON. Near completion, a craft that rounded up delivered a gear on tick 1
+instead of tick 60. The original input vector and raw logs were unavailable.
+These are historical reports, not rates for the current build.
+
+Gallery uses a different 64-value sample and a [30-tick unpowered interval](crafting-observation.lua).
+Check `reference/crafting.json` for actual ingredients, progress and delivery.
+Keep the two experiments separate. A small numeric change can cross an engine
+boundary. No blanket tolerance follows from these observations.
+
+## Destination forces
+
+Owner decision, 2026-12-20: **"a transfer should never change the destination
+world's forces."** The owner added "forces can be a phase 2 if we ever fix this
+repo to deployment."
+
+Agent's reading, unconfirmed: the fix waits for that phase too. The import and
+both fixtures below are unchanged and still conflict with the decision.
+
+At `97da526d` the refused name tag collision recorded the destination's `neutral`
+force raised from 0 to 11 `bulk_inserter_capacity_bonus` and from 0 to 3
+`inserter_stack_size_bonus`. The three later imports into that world recorded no
+raise, so the values outlived the refusal. A fresh pair recorded the same raise on
+its successful transfer. See `forceDataMismatches` in `reference/collision/import.json`
+and `reference/import.json`. This is the importer's own record. Only `neutral` was
+observed and the effect on resident machines is unmeasured. The
+[same-save reader](reference-reader.lua) does not follow forces.
+
+Since `f7d497dd` the
+[import](../../docker/seed-data/external_plugins/surface_export/module/core/import-pipeline.lua)
+copies the exporting force's two bonuses onto the destination before validation
+when the source value is higher. The current form, from `8e0591a5`, applies this to
+every force that owns a payload entity. Nothing lowers them.
+[`force-bonus-held`](manifest.json) still requires the raise and
+`inserter-held-capacity` still describes it as the law.
+
+Open questions. Without the raise, does a destination with a lower bonus refuse a
+full inserter hand or lose items? The same import also calls `unlock_space_location`
+for its parking location on the destination force, and the hold hides the arriving
+surface until release. Neither has been classified against this decision.

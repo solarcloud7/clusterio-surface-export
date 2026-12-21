@@ -108,8 +108,19 @@ test("a later focused pass cannot clear a failed or interrupted full run on the 
 		assert.match(render(status), /npm run verify -- --all/);
 		assert.doesNotMatch(render(status), /npm run dashboard/);
 	}
-	assert.match(render("passed"), /npm run dashboard/);
+	assert.match(render("passed"), /same-save comparison/);
 	assert.doesNotMatch(render("failed", { ...source, sourceSha256: "older" }), /npm run verify -- --all/);
+});
+
+test("a matching comparison puts unresolved player behavior ahead of merge administration", () => {
+	const run = { source, status: "passed", checks: [], directory: "verify-example" };
+	const summary = handoff(source, run, offline, [], {
+		review: { owner: true, changed: [] }, reference: { lines: ["Owner retained"], next: "Check missing hub requests." },
+	});
+	assert.match(summary, /Owner retained/);
+	assert.match(summary, /Check missing hub requests\./);
+	assert.ok(summary.indexOf("Check missing hub requests.") < summary.indexOf("Owner review required"));
+	assert.doesNotMatch(summary, /npm run dashboard/);
 });
 
 test("refresh after either outcome and retain the primary failure if the report also fails", async () => {

@@ -26,6 +26,36 @@ local function same(a, b)
 end
 
 do
+    local writer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()
+    local restore_env = setmetatable({require = function(name)
+        if name:find("core/deserializer", 1, true) then return writer end
+        return {}
+    end}, {__index = env})
+    local hands = assert(loadfile(root .. "import_phases/active_state_restoration.lua", "t", restore_env))()
+    local function round_trip(name, prop, amount, kind)
+        local stack = fake_stack(name, {health=0.75, [prop]=amount}, {}, {prototype={type=kind}})
+        local saved = scanner.extract_inserter_held_item({valid=true, held_stack=stack})
+        assert(saved[prop] == amount and saved.health == 0.75)
+        local slot = {valid_for_read=false}
+        slot.set_stack = function(item)
+            assert(not slot.valid_for_read and item[prop] == nil)
+            slot.name, slot.count, slot.valid_for_read = item.name, item.count, true
+            slot.health, slot[prop] = 1, 10
+            return true
+        end
+        local records = {{entity_id=1, specific_data={held_item=saved}}}
+        local map = {{valid=true, type="inserter", held_stack=slot}}
+        local restored, failed = hands.restore_held_items_only(records, map)
+        assert(restored == 1 and failed == 0 and slot[prop] == amount and slot.health == 0.75)
+        assert(hands.restore_held_items_only(records, map) == 0)
+    end
+    round_trip("hand-ammo", "ammo", 7, "ammo")
+    round_trip("hand-ammo", "ammo", 3, "ammo")
+    round_trip("hand-repair", "durability", 150, "repair-tool")
+    print("PASS held stacks retain per-item ammunition, health and durability through placement")
+end
+
+do
     local plate = {health = 1}
     local off = {durability = true, ammo = true, custom_description = true}
     for i = 1, 3 do
@@ -54,5 +84,21 @@ do
         "per-stack values were not read for a supported attribute, or another item's unsupported attribute leaked across names")
     local tool = scanner.extract_item_properties(fake_stack("repair-pack", {durability = 0.25, health = 1}, {ammo = true, custom_description = true}))
     assert(tool.durability == 0.25 and tool.ammo == nil)
-    print("PASS attribute values stay per stack while the throw outcome is per item name")
+    print("PASS attribute values stay per stack")
+end
+
+do
+    local ammo = {prototype = {type = "ammo"}}
+    local failed = fake_stack("piercing-rounds-magazine", {}, {ammo = true}, ammo)
+    assert(not pcall(scanner.extract_item_properties, failed), "unknown rounds cannot ship as a full magazine")
+    local next_stack = fake_stack("piercing-rounds-magazine", {ammo = 3}, {}, ammo)
+    assert(scanner.extract_item_properties(next_stack).ammo == 3, "an earlier read error suppressed a later reading")
+    local tool = fake_stack("repair-pack", {durability = 300}, {}, {prototype = {type = "repair-tool"}})
+    assert(not pcall(scanner.verify_item_state, tool, {durability = 150}), "a no-op durability write was accepted")
+    local bp = fake_stack("blueprint", {}, {}, {is_blueprint = true, export_stack = function() error("unavailable") end})
+    assert(not pcall(scanner.extract_item_properties, bp), "a failed blueprint read became a blank stack")
+    for _,key in ipairs({"grid", "spoil_percent"}) do
+        local item = fake_stack("modular-armor", {health=1}, {[key]=true})
+        assert(not pcall(scanner.extract_item_properties, item), "failed " .. key .. " read became default state")
+    end
 end

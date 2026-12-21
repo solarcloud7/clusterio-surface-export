@@ -23,7 +23,7 @@ local function item_kind(stack)
     labelled = stack.is_item_with_label,
     with_inventory = stack.is_item_with_inventory,
     with_entity_data = stack.prototype.type == "item-with-entity-data",
-    throws = {},
+    ammo = stack.prototype.type == "ammo",
   }
   item_kinds[stack.name] = kind
   return kind
@@ -42,21 +42,24 @@ local function extract_item_properties(stack)
   local kind = item_kind(stack)
 
   if kind.exportable then
-    local call_success, call_return = pcall(function() return stack.export_stack() end)
-    if not call_success then log(string.format("[inventory-scanner] export_stack failed on %s: %s", stack.name, tostring(call_return))) end
-    if call_success and call_return then
-      item_entry.export_string = call_return
-    end
+    item_entry.export_string = stack.export_stack()
+    assert(type(item_entry.export_string) == "string", "Unreadable item export for " .. stack.name)
   end
 
   for _, key in ipairs(OPTIONAL_READS) do
-    if not kind.throws[key] then
-      -- intentional probe; failure expected once per item name, no log
+    if key == "ammo" and kind.ammo then
+      local rounds = stack.ammo
+      assert(type(rounds) == "number", "Unreadable ammunition on " .. stack.name)
+      item_entry.ammo = rounds
+    else
+      -- Optional members may throw on inapplicable stacks. Never cache a failed read.
       local read_success, value = pcall(read_attribute, stack, key)
       if not read_success then
-        kind.throws[key] = true
-        log(string.format("[inventory-scanner] %s does not support %s (%s); later stacks of it skip this read",
-          stack.name, key, tostring(value)))
+        if key == "health" or key == "grid" or key == "spoil_percent"
+            or (key == "custom_description" and stack.is_item_with_tags)
+            or (key == "durability" and (stack.prototype.type == "repair-tool" or stack.prototype.type == "tool")) then
+          error("Unreadable " .. key .. " on " .. stack.name .. ": " .. tostring(value))
+        end
       elseif key == "grid" then
         if value and value.equipment then
           item_entry.grid = InventoryScanner.extract_equipment_grid(value)
@@ -75,7 +78,7 @@ local function extract_item_properties(stack)
         allow_manual_change = stack.allow_manual_label_change
       }
     end)
-    if not label_success then log(string.format("[inventory-scanner] read item label failed on %s: %s", stack.name, tostring(label_data))) end
+    if not label_success then error("Unreadable label on " .. stack.name .. ": " .. tostring(label_data)) end
     if label_success and label_data then
       item_entry.label = label_data
     end
@@ -101,8 +104,7 @@ local function extract_item_properties(stack)
     if entity_data_ok then
       item_entry.entity_data = entity_data_values
     else
-      log(string.format("[inventory-scanner] item entity-data read failed on %s: %s",
-        stack.name, tostring(entity_data_values)))
+      error("Unreadable packed entity data on " .. stack.name .. ": " .. tostring(entity_data_values))
     end
   end
 
@@ -121,6 +123,15 @@ local function values_equal(a, b)
     if a[key] == nil then return false end
   end
   return true
+end
+
+function InventoryScanner.verify_item_state(stack, expected)
+  local actual = extract_item_properties(stack)
+  for field, value in pairs(expected) do
+    if not values_equal(value, actual[field]) then
+      error("Belt stack readback differs for " .. stack.name .. "." .. field)
+    end
+  end
 end
 
 function InventoryScanner.new_item_state_cache()
@@ -354,11 +365,7 @@ function InventoryScanner.extract_inserter_held_item(entity)
 
   local held_stack = entity.held_stack
   if held_stack and held_stack.valid_for_read then
-    return {
-      name = held_stack.name,
-      count = held_stack.count,
-      quality = held_stack.quality and held_stack.quality.name or Util.QUALITY_NORMAL
-    }
+    return extract_item_properties(held_stack)
   end
 
   return nil

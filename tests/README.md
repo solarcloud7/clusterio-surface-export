@@ -1,5 +1,140 @@
 # Tests
 
+Use the [verification checklist](verification-checklist.md) to plan a behavioral test
+or review the evidence for a change.
+
+## Which evidence answers the question?
+
+| Question | Existing Gallery command | Evidence |
+|---|---|---|
+| What changed on the incoming and existing platforms? | `npm run gallery -- --reference` | Start with `reference/review.md` in the printed run directory. |
+| Do the named cases survive the trip and return? | `npm run gallery` | `properties.json` and `gallery.log` for the control. |
+| Does a specific loss prevent source deletion? | `npm run gallery -- --negative` | Both the control and `negative/gallery.log`, including each ghost refusal. |
+
+Check existing evidence before running a new experiment. The reference comparison
+shares the Gallery build in transfer verification, `npm run verify -- --all` and CI.
+Paths below are relative to `reference/`. A successful reference command means the observations,
+fixture checks and deliberate changes completed. It leaves fidelity open for review.
+
+Both games load the same [pinned save](lab-gallery/reference-save.json). First,
+the identical wall and loader tags must cause a refusal. See `collision/comparison.json`
+for both original owners, the unlocked source and the absence of an extra platform.
+Once the resident has distinct tags, the same disposable pair tests two independent
+speaker losses. In `collision/volume_signal_id/` and `collision/volume_controlled_by_signal/`,
+`comparison.json` records the restored copy before and after the injected change,
+the actual refusal, both originals and rollback. The staged change only touches
+the live destination speaker immediately before the production entity checks.
+For the successful transfer the runner starts two fresh games from that save and
+gives only the resident wall and loader distinct tags before measuring. `tags.json`
+records the owners on both sides of that transfer when the checks reach that stage.
+
+Gallery also sets distinct decider output, speaker alert icon and speaker
+volume signals in both games. `signal-setup.json` records the write attempts.
+The runner checks both sets of selections twice before requesting transfer.
+`signal-transfer.json` compares each platform with its own original using direct
+reads, enumeration and the ordinary observer before the post-release controls.
+Its playback readings include volumes of 0.375 on the source and 0.625 on the
+resident, local playback, polyphony and signal control enabled.
+See the [configured signal findings](lab-gallery/findings.md#configured-signal-transfer).
+
+The reader uses attributes from the pinned API plus selected getters. It reads each
+original twice, transfers one platform, then reads the released copy and resident
+on the same destination tick. The resident can change during transfer. Review its
+changes separately, even when the incoming copy matches the source.
+
+The six linked comparisons keep changes to identifiers, clocks and moving values.
+No drift is automatically forgiven. `comparison.json` records failed reads by
+reason and sample. A type error alone cannot establish that state is unsupported.
+The manifest lists absent prototypes. An empty belt cannot demonstrate belt cargo
+preservation. The raw `.jsonl` batches retain exact numeric parts for
+[`readSample`](lab-gallery/reference-diff.mjs).
+
+### Wired speaker and client audio
+
+The reference run uses the existing collision pair for the wired speaker.
+Before the successful hub delivery transfer, Gallery connects a constant
+combinator to each speaker. The incoming speaker selects C and the resident
+selects F. The unselected signal stays at 97. T controls the note separately.
+Gallery reads the actual red network, the speaker input, power, circuit settings
+and trigger state in both originals, after delivery, and after restarting
+the destination with the named save. It changes both drivers to 11 with T off
+after saving. The first read after loading must find 37 and 63 with T on before
+any driver write. See `reference/collision/delivery/speaker-circuit.json`.
+The separate fresh pair still exercises a speaker without a circuit behavior.
+
+The headless server cannot measure sound. For local audio evidence use
+the existing full Linux client testkit with its matching client volume.
+Run the following from the checkout in PowerShell, substituting the directory
+name printed by Gallery for `verify-XXXXXX`.
+
+```powershell
+$env:SX_GALLERY_SPEAKER_SAVES='1'
+try { npm run gallery -- --reference } finally { Remove-Item Env:SX_GALLERY_SPEAKER_SAVES }
+node tools/tests/testkit/cli.mjs client speaker verify-XXXXXX
+```
+
+The optional saves stay under `ci-artifacts/client/`. The testkit checks
+their hashes and opens isolated copies with its observation mod. With the
+listener at each speaker the mod changes only the driver slots. SDL writes
+stereo samples to disk without using the computer's speakers or microphone.
+Each client records its own game log, `work/edges.jsonl` and `work/sdlaudio.raw`.
+
+`speaker-audio.json` beside the circuit evidence records the 90, 20, 0, 20,
+90 sequence with the note triggered independently each time. The test
+compares the RMS signal level 150–450 ms after each trigger with the
+same interval before it. The gaps exclude the trigger boundary and buffer
+timing jitter. Zero must stay within twice the maximum background RMS.
+Both 20 readings must exceed twice the louder of zero and background.
+Both 90 readings must exceed twice the louder 20 reading. These separation
+checks allow for variation in the alarm and ambient sound. They test a
+repeatable change in volume, without assuming exact gain or digital silence.
+
+### Independent observation coverage
+
+The [reconciliation](lab-gallery/reference-coverage.mjs) checks each original
+and resident sample before the successful transfer attempt, then each final
+sample separately. Missing expected observation paths fail the reference check.
+Read failures, ambiguous types and unexplained missing members remain open in
+`coverage.json` and `review.md`. For the [three measured signals](lab-gallery/findings.md#direct-signal-measurements),
+a successful direct nil and matching enumeration in that snapshot support
+`confirmedUnset`. Without direct evidence the missing field stays in `nested`.
+The coverage summary reports the two counts separately. A measurement
+pass leaves preservation unresolved. The production deletion decision is unchanged.
+See `coverage-incomplete.json` if reconciliation stopped the check.
+
+Run the offline controls with `node --test tests/lab-gallery/reference-coverage.test.mjs`.
+The small [retained excerpts](lab-gallery/reference-witnesses.json) are always tested.
+To replay both older runs and the live signal controls from local artifacts, use PowerShell
+with the run directories containing `verification.json` and `reference/`.
+
+```powershell
+$env:SX_GALLERY_REPLAY = 'ci-artifacts/verify-lMlO6I;ci-artifacts/verify-zOLWBD;ci-artifacts/verify-SX4o5I'
+try { node --test tests/lab-gallery/reference-coverage.test.mjs }
+finally { Remove-Item Env:SX_GALLERY_REPLAY }
+```
+
+The replay uses private copies for evidence corruption checks. It never upgrades
+an old run to current evidence. See [findings](lab-gallery/findings.md) for the
+historical inputs and limits. When repinning Factorio, retain the exact full
+Wube `runtime-api.json` under `tests/lab-gallery/` and update the SHA-256 in
+`reference-coverage.mjs` alongside the reader's compact index. Review changed
+obligations and preserve the historical controls.
+
+### Other same-save evidence
+
+`controls.json` records deliberate changes **after** release and a simulated read
+failure. `engine.json` and `crafting.json` describe separate engine experiments
+with their own inputs and power schedule. Their results apply to those conditions.
+Use `../verification.json` and `fixture.json` to identify the code and archive.
+
+`drift.json` groups incoming and resident paths against the last completed local
+comparison or the cached main branch observations in CI. The archive and engine
+must match. Without a comparable run, differences are unpaired. `observations.json`
+keeps the measured differences and read failures. Only a current readable match
+can show that a previous difference disappeared. No group grants an exemption.
+
+## Verification and handoff
+
 Run `npm run doctor` for a read-only check of prerequisites, engine versions,
 Gallery save hashes, local build freshness, container health and the loaded
 development modules. Use `-- --offline` to omit the daemon and server probes
@@ -43,6 +178,8 @@ Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.
 These redacted local notes survive refreshes until replaced or cleared with
 `--clear`. Keep credentials out of notes. A focused run remains distinct from
 the last full run. Check the checkout match before relying on earlier results.
+The handoff highlights the latest matching comparison and its open questions.
+The [investigation history](lab-gallery/findings.md) travels with the checkout.
 
 | Directory or runner | Scope |
 |---|---|
@@ -96,20 +233,60 @@ local verification check the recorded observations, chest and ownership in
 exits successfully. Unimplemented wanted properties stay visible as unknown.
 Machine activity can change the other ships' totals between runs.
 
-## Transfer support
+## Reading the existing dashboard and targeted checks
 
-Run `npm run dashboard` and open [the local editor](http://127.0.0.1:3199/).
+Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
+**Round trip** shows the platform, inserter and chest at each checkpoint.
+**Broken restore** shows the isolated rejection test from the same run.
+If a measured change stops the trip, the dashboard shows the failure at that
+checkpoint. Later checkpoints stay unknown. A run without a rejection test
+cannot reuse a previous run’s result.
+The simulation buttons recheck edited copies in memory. The protection section
+uses real refusals from the same run. Run `npm run gallery -- --negative` and
+select **Refresh** to record both kinds of evidence.
+
+The local board reports transfer fixtures as pending. A full control run checks
+the five-plate rejection, the round trip, and one extra platform carrying the
+[historical cases](lab-gallery/preservation.mjs). Gallery creates that temporary
+platform from [known values](lab-gallery/state-cases.lua) and reads the live
+properties again before export and after arrival. The two prototype screens
+measure applicability only. The saved book has one page and the saved planner
+has empty filters. The temporary platform exercises two distinct pages and
+a steel chest filter. The log reports the shared transfer time and both
+batched reads, including communication with the game.
+
+Matching a fixture establishes the observed outcome on that engine and mod set.
+**Detecting loss after arrival and preventing source deletion are separate claims.**
+The negative run changes each inserter lane separately, swaps magazine rounds
+in a steel chest and interrupts a slot read. Each fault must cause a refusal.
+It also removes the loader tag from the temporary export. Gallery follows the
+queued job on the source and records its reason, lock and platform state in
+`negative/transfer-failure.json`. This expected export refusal occurs before
+import. A matching destination report is required for the other cases.
+
+The same temporary platform carries two assembler ghosts with different module
+requests and a chest proxy requesting ten plates. The control checks all three
+after arrival. The negative run clears each ghost's requests in a separate
+transfer and reads the other ghost before validation. Each attempt must refuse
+that specific loss, leave the original unlocked with its requests intact and
+discard the copy. The proxy serves as a control. Transfers with entity ghosts
+require a destination that understands payload schema `2.4.0` or later.
+Tagged transfers require `2.5.0`, including those with ghosts.
+
+Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived or
-excluded properties. Save writes only edited rows to
+excluded properties. Pending edits stay visible under every filter. Save writes
+all highlighted rows to
 [`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
 The recovery used the original ledger at `74b004c3` and kept later decisions
 through `2107d46e`. Filter by **Changed decisions or API** to review differences.
 
-Run `npm run support` to regenerate `ci-artifacts/support.md`. Gallery also
-writes a report beside its verification record. Both views use the same
+Run `npm run support` to regenerate `ci-artifacts/support.md`. The acceptance
+run also writes a report beside its verification record. Both views use the same
 API index, decisions, explicit Lua mappings and local readings. A passing
 contract applies to its named fixture and engine version. Missing, changed
-or incomplete evidence leaves verification unknown. Refresh after a run.
+or incomplete evidence leaves verification unknown. Name tag claims require the
+same-save readings. A checklist decision cannot establish transfer fidelity.
 
 **Manual runner only.** Outside the private and GitHub-hosted runs, the raw Gallery suite replaces both worlds with the saves in the
 [manifest](lab-gallery/manifest.json). Run it on disposable instances only.

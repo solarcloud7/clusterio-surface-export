@@ -160,17 +160,23 @@ local function capture_unit(job, state, record, unit, cache, seen, sweeping)
 						state.merged = state.merged + 1
 					end
 				else
+					local metadata = InventoryScanner.capture_item_state(stack, cache)
 					seen[uid] = gi
 					pending[#pending + 1] = { gi = gi, li = li, position = math.floor((it.position or 0) * 256 + 0.5),
-						slot = { n = name, q = quality, ct = count, st = BeltRestoration.belt_item_state(stack, cache) } }
+						slot = { n = name, q = quality, ct = count, st = metadata } }
 				end
+			else
+				error("Unreadable stack on belt " .. tostring(unit.id), 0)
 			end
 		end
 		if #items > 0 then lines_out[#lines_out + 1] = { line = li, items = items } end
 		lines[#lines + 1] = line
 	end
 	if #lines_out > 0 or not sweeping then
-		SourceCargoIntegrity.record(job.census, entity, { entity_id = entity_data.entity_id, specific_data = { items = lines_out } }, nil, sweeping)
+		SourceCargoIntegrity.record(job.census, entity, {
+			entity_id = entity_data.entity_id, name = entity_data.name, type = entity_data.type,
+			name_tag = entity_data.name_tag, specific_data = { items = lines_out },
+		}, nil, sweeping)
 	end
 	for _, entry in ipairs(pending) do
 		local g = state.groups[root_of(state, entry.gi)]
@@ -198,11 +204,7 @@ function SourceBeltCargo.step(job, budget)
 	if not state or state.done then return true end
 	local _, record = owned_record(job, state)
 	state.callbacks = state.callbacks + 1
-	local cache_ok, cache = pcall(InventoryScanner.new_item_state_cache)
-	if not cache_ok then
-		log(string.format("[BeltRestoration] item-state cache unavailable (%s) — this callback's slots ship stateless", tostring(cache)))
-		cache = nil
-	end
+	local cache = assert(InventoryScanner.new_item_state_cache(), "No belt item-state cache")
 	local seen = {}
 	local ok, err = pcall(function()
 		if not state.sweeping then
@@ -221,8 +223,8 @@ function SourceBeltCargo.step(job, budget)
 	Util.pcall_warn("[BeltRestoration] item-state cache release", function()
 		InventoryScanner.release_item_state_cache(cache)
 	end)
-	for uid in pairs(seen) do state.cleared[uid] = true end
 	if not ok then error(err, 0) end
+	for uid in pairs(seen) do state.cleared[uid] = true end
 	return state.done
 end
 
@@ -327,7 +329,7 @@ local function restore_record(lock_data, label, surface, options)
 		return false, string.format("%d belt(s) whose cargo was captured are no longer on the platform (%d stack(s) / %d item(s) captured from them); /belt-cargo restore-present places the rest",
 			missing_belts, missing_slots, missing_items)
 	end
-	local ok, placed, unplaced, anomalies = pcall(BeltRestoration.restore_side_groups, groups, entity_map, label)
+	local ok, placed, unplaced, anomalies, _, stats = pcall(BeltRestoration.restore_side_groups, groups, entity_map, label)
 	if not ok then
 		record.attempt = { tick = game.tick, error = tostring(placed) }
 		return false, tostring(placed)
@@ -337,6 +339,10 @@ local function restore_record(lock_data, label, surface, options)
 			unplaced, missing_items, anomalies, placed)
 		record.attempt = { tick = game.tick, placed = placed, error = reason }
 		return false, reason
+	end
+	if not stats or stats.failed ~= 0 or stats.declined ~= 0 or stats.unmatched ~= 0 or stats.merge_discarded ~= 0 then
+		record.attempt = { tick = game.tick, placed = placed, error = "Belt stack state restoration incomplete" }
+		return false, record.attempt.error
 	end
 	local census = "capture was still in progress, so only the per-group check applies"
 	if record.complete then

@@ -54,7 +54,8 @@ local function restore_item_scalar_properties(stack, item_data)
     stack.spoil_percent = item_data.spoil_percent
   end
   if item_data.label and stack.is_item_with_label then
-    stack.label = item_data.label.text
+    -- An unlabelled stack reads nil, but the setter accepts only strings.
+    if item_data.label.text ~= nil then stack.label = item_data.label.text end
     if item_data.label.color then
       stack.label_color = item_data.label.color
     end
@@ -181,7 +182,6 @@ local SIMPLE_RESTORE_RULES = {
   { field = "spoil_priority", prop = "inserter_spoil_priority", safecall = true },
   { field = "filter", prop = "splitter_filter", safecall = true,
     types = { ["splitter"] = true, ["lane-splitter"] = true } },
-  { field = "pickup_from_right_lane", present = true, safecall = true, types = { ["inserter"] = true } },
   { field = "loader_filter_mode", safecall = true, types = { ["loader"] = true, ["loader-1x1"] = true } },
   { field = "loader_belt_stack_size_override", safecall = true,
     types = { ["loader"] = true, ["loader-1x1"] = true } },
@@ -191,6 +191,7 @@ local SIMPLE_RESTORE_RULES = {
   { field = "send_to_orbit_automatically", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "use_transitional_requests", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "alert_parameters", safecall = true, types = { ["programmable-speaker"] = true } },
+  { field = "speaker_parameters", prop = "parameters", safecall = true, types = { ["programmable-speaker"] = true } },
   { field = "linked_belt_type", safecall = true, types = { ["linked-belt"] = true } },
   { field = "link_id", safecall = true, types = { ["linked-container"] = true } },
   { field = "override_logistic_mode", safecall = true, types = { ["infinity-container"] = true } },
@@ -427,7 +428,12 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity_data.name_tag ~= nil then
-    local ok, err = pcall(function() entity.name_tag = entity_data.name_tag end)
+    -- Assigning an occupied tag silently strips its owner, even on another
+    -- surface. Never take it, even temporarily. The transfer gate checks ownership.
+    local ok, err = pcall(function()
+      local owner = game.get_entity_by_tag(entity_data.name_tag)
+      if owner == nil then entity.name_tag = entity_data.name_tag end
+    end)
     if not ok then log("[Deserializer] name_tag restore failed for " .. entity.name .. ": " .. tostring(err)) end
   end
 
@@ -1304,6 +1310,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
   end
 
+  -- Compatibility with earlier files. Current speaker settings live in specific_data.
   safe_set("parameters", cb_data.speaker_parameters)
   
   if entity_data.specific_data then
@@ -1447,7 +1454,7 @@ local function restore_slot_filters(entity, entity_data)
       local success, err = pcall(function()
         entity.set_filter(filter.index, {
           name = filter.name,
-          quality = filter.quality or Util.QUALITY_NORMAL,
+          quality = filter.quality,
           comparator = filter.comparator
         })
       end)

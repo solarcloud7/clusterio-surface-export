@@ -5,7 +5,21 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { preservationInventory } from "../lab-gallery/preservation.mjs";
 import { allRows, applyDecisions, coverageOffline, loadTriage, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+
+test("historical cases and current decisions remain distinct from measured fixture results", () => {
+	const report = coverageOffline({ evidence: [] });
+	const rows = preservationInventory(allRows(report));
+	const prior = rows.filter(r => r.origin.includes("config-attrs/case.mjs:") && r.group !== "existing behavior");
+	assert.equal(new Set(prior.map(r => r.property)).size, 32);
+	assert.ok(prior.every(r => r.decision && r.decision !== "review decision"));
+	assert.equal(prior.filter(r => r.group === "applicability").length, 2);
+	assert.equal(rows.filter(r => r.group === "reclassified").length, 6);
+	assert.ok(rows.every(r => r.rule && r.origin && r.implementation && r.verification === "unknown"));
+	const measured = preservationInventory(allRows(report), new Map([["Gallery/gate-item-loss", "passed"]]));
+	assert.deepEqual(measured.filter(r => r.verification === "passed").map(r => r.property), ["gate-item-loss"]);
+});
 
 const cli = fileURLToPath(new URL("../../tools/tests/testkit/cli.mjs", import.meta.url));
 

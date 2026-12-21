@@ -5,20 +5,75 @@ local NEWEST_KNOWN = "2.1"
 
 VersionCompat.PAYLOAD_SCHEMA_VERSION = "2.0.0"
 VersionCompat.FURNACE_SCHEMA_VERSION = "2.1.0"
-VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION = "2.2.0"
+-- A 2.2 reader only checks the left lane. Never let it commit a newer transfer.
+VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION = "2.3.0"
+-- A 2.3 destination can release ghosts without checking their requests.
+VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION = "2.4.0"
+-- Older readers may steal a tag from an existing destination platform.
+VersionCompat.NAME_TAG_SCHEMA_VERSION = "2.5.0"
+-- A 2.5 destination can release a hub without its automatic zero requests.
+VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION = "2.6.0"
+-- A 2.6 reader can approve a speaker without checking its playback settings.
+VersionCompat.SPEAKER_SCHEMA_VERSION = "2.7.0"
+-- A 2.7 reader counts held cargo without verifying the individual hands.
+VersionCompat.HAND_SCHEMA_VERSION = "2.8.0"
+-- A 2.8 destination checks the hand but can release a changed filter.
+VersionCompat.FILTER_SCHEMA_VERSION = "2.9.0"
 
-function VersionCompat.check_payload_schema(payload)
+function VersionCompat.transfer_schema(readings)
+  local version = VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
+  for _, reading in pairs(readings) do
+    if type(reading) == "table" then
+      if reading.hand or reading.filters then return VersionCompat.FILTER_SCHEMA_VERSION end
+      if reading.speaker then version = VersionCompat.SPEAKER_SCHEMA_VERSION end
+    end
+  end
+  return version
+end
+
+function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  if got == VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION then
+  local filters = got == VersionCompat.FILTER_SCHEMA_VERSION
+  local speakers = filters or got == VersionCompat.HAND_SCHEMA_VERSION or got == VersionCompat.SPEAKER_SCHEMA_VERSION
+  if speakers or got == VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
+      or got == VersionCompat.NAME_TAG_SCHEMA_VERSION or got == VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
+      or got == VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION or got == "2.2.0" then
     local readings = type(payload.verification) == "table" and payload.verification.entity_flags
-    if type(readings) ~= "table" or not next(readings) then
+    if type(readings) ~= "table" or (got == "2.2.0" and not next(readings)) then
       return false, "Missing source entity settings. Export again."
     end
-  elseif got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION then
+    if transferring and ((got ~= VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION and not speakers)
+        or type(payload.platform) ~= "table" or type(payload.platform.construction_requests) ~= "table") then
+      return false, "Missing source construction requests. Update both servers and export again."
+    end
+    if transferring and not filters then
+      for _, record in ipairs(payload.entities or {}) do
+        if record.type == "inserter" then
+          return false, "Missing source inserter filter readings. Update both servers and export again."
+        end
+        if not speakers and record.type == "programmable-speaker" then
+          return false, "Missing source speaker settings. Update both servers and export again."
+        end
+      end
+    end
+    if got == VersionCompat.NAME_TAG_SCHEMA_VERSION then
+      for _, reading in pairs(readings) do
+        if type(reading) == "table" and type(reading.name_tag) == "string" and reading.name_tag ~= "" then return true end
+      end
+      return false, "Missing source name tags. Export again."
+    elseif got == VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION then
+      for _, reading in pairs(readings) do
+        if type(reading) == "table" and type(reading.ghost) == "table" then return true end
+      end
+      return false, "Missing source ghost requests. Export again."
+    end
+  elseif transferring or (got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION) then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
-      VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION)
+      VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION, VersionCompat.NAME_TAG_SCHEMA_VERSION,
+      VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION,
+      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION)
   end
   return true, nil
 end

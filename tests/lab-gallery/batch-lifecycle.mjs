@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { createSaveSession } from "./save-session.mjs";
 import { startPatchedSave } from "./start-patched-save.mjs";
 import { probeCluster, compareWorlds, evaluateRuntime, expectedModuleVersion } from "../../tools/tests/cluster-readiness.mjs";
@@ -7,6 +7,8 @@ import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } fr
 import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
 import { requireColumns } from "../../tools/shared/ctl-table.mjs";
 import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { redactDiagnostic } from "../../tools/shared/diagnostics.mjs";
 
 export { CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
 export const { docker, ctl, rcon, lua, instanceIds, instance, instanceName, instanceDir, locate } = developmentCluster;
@@ -211,6 +213,48 @@ export function readContainerJson(host, path) {
 	return JSON.parse(docker(["exec", HOSTS[host].container, "cat", path]));
 }
 
+// Watch the exact export job. A source refusal never produces a destination report.
+export async function transferPlatform(io, source, index, destinationId, label, timeoutMs = 240_000) {
+	const destination = source === 1 ? 2 : 1;
+	if (![1, 2].includes(source) || ![index, destinationId].every(Number.isSafeInteger)) throw new Error("Invalid transfer target");
+	const marker = io.dropMarker(destination, label);
+	const baseline = io.transferFailureLines()?.length;
+	const reply = io.rcon(source, `/transfer-platform ${index} ${destinationId}`);
+	const job = reply.match(/Export queued: ([A-Za-z0-9_.-]+)\s*$/m)?.[1];
+	if (!job) throw new Error("Export did not confirm a queued job. " + redactDiagnostic(reply));
+	const deadline = Date.now() + timeoutMs;
+	let lastReadError;
+	do {
+		for (const path of io.filesNewerThanMarker(destination, marker, "debug_import_result_*.json")) {
+			try {
+				const result = io.readContainerJson(destination, path);
+				if (result.transfer_id?.endsWith(":" + job)) return result;
+			} catch (error) { lastReadError = error.message; }
+		}
+		const status = io.lua(source, `
+			local r=(storage.async_job_results or {})["${job}"]
+			local p=game.forces.player.platforms[${index}]
+			return {job=r and r.job_id,failed=r and r.failed,reason=r and r.error,
+				present=p~=nil and p.valid,locked=(storage.locked_platforms or {})[${index}]~=nil,tick=game.tick}
+		`.replace(/\s+/g, " "));
+		if (status.error) lastReadError = status.error;
+		if (status.job === job && status.failed === true) {
+			const reason = redactDiagnostic(String(status.reason ?? "reason unavailable"));
+			const diagnosis = { stage: "export", source, index, destinationId, job, reason,
+				present: status.present, locked: status.locked, tick: status.tick };
+			io.recordFailure(diagnosis);
+			throw Object.assign(new Error(`Export ${job} refused on Game ${source}. ${reason}. Platform ${index} present=${status.present}, locked=${status.locked}`), { diagnosis });
+		}
+		if (baseline !== undefined) {
+			const failure = io.transferFailureLines()?.slice(baseline).find(line => line.includes(job));
+			if (failure) throw new Error("Transfer failed before a matching import report. " + redactDiagnostic(failure));
+		}
+		await io.sleep(1500);
+	} while (Date.now() < deadline);
+	throw new Error(`No matching import report for ${job} on Game ${destination} within ${timeoutMs} ms. Ownership unknown.` +
+		(lastReadError ? " Last read failed. " + redactDiagnostic(lastReadError) : ""));
+}
+
 export function assertLegacySaveJournal(host, journal) {
 	if (journal?.v !== 1 || typeof journal.id !== "string" || !journal.id
 		|| !Array.isArray(journal.retirements) || journal.retirements.length !== 0) {
@@ -237,7 +281,7 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		if (failures.length) throw new Error(JSON.stringify(failures));
 		return probes;
 	};
-	const session = createSaveSession({
+	const snapshotIO = {
 		preflight() {
 			for (const host of [1, 2]) {
 				assertLeaseClean(host, preflightState(host), "before snapshot");
@@ -251,8 +295,9 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 			writeFileSync(`${REPO_ROOT}ci-artifacts/${markerPrefix}-save-session-${stamp}.json`, JSON.stringify(record, null, 2));
 		},
 		save(host, name) {
-			const result = lua(host, `game.server_save('${name.slice(0, -4)}'); return {success=true}`);
+			const result = lua(host, `game.server_save('${name.slice(0, -4)}'); return {success=true,tick=game.tick}`);
 			if (!result.success) throw new Error(`Snapshot request failed: ${result.error}`);
+			return result.tick;
 		},
 		async confirm(host, name) {
 			const deadline = performance.now() + 120000;
@@ -282,7 +327,41 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 			if (changes.length) throw new Error(changes.join("; "));
 			for (const host of [1, 2]) assertLeaseClean(host, preflightState(host), "restored snapshot");
 		},
-	}, snapshots);
+	};
+	const session = createSaveSession(snapshotIO, snapshots);
+
+	// A reference run owns both disposable worlds. Never rewind a development
+	// instance or its journal. Use the same snapshot checks as the paired runner.
+	async function referenceSnapshot(host, phase) {
+		if (!/^sx-gallery-[a-f0-9]{16}$/.test(process.env.SX_GALLERY_PROJECT ?? "") ||
+			process.env.SX_GALLERY_SCENARIO !== "reference") throw new Error("Requires a private Gallery reference pair");
+		if (![1, 2].includes(host) || !["source", "resident", "transferred", "reloaded"].includes(phase)) throw new Error("Invalid checkpoint");
+		const name = `speaker-${stamp}-${phase}.zip`;
+		snapshotIO.preflight();
+		const tick = snapshotIO.save(host, name);
+		await snapshotIO.confirm(host, name);
+		const checkpoint = { name, tick };
+		if (process.env.SX_GALLERY_SPEAKER_SAVES === "1") {
+			const dir = join(REPO_ROOT, "ci-artifacts/client", stamp, "saves");
+			mkdirSync(dir, { recursive: true });
+			const file = join(dir, name);
+			docker(["cp", HOSTS[host].container + ":" + instancePath(host, "saves/" + name), file]);
+			checkpoint.sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
+		}
+		return checkpoint;
+	}
+
+	async function reloadReferenceDestination(afterSave) {
+		const snapshot = await referenceSnapshot(2, "transferred");
+		const { name } = snapshot;
+		await afterSave(snapshot);
+		snapshotIO.preflight();
+		await snapshotIO.reload(2, name);
+		const loaded = loadedSave(2);
+		if (loaded !== name) throw new Error(`Expected ${name}, loaded ${loaded}`);
+		snapshotIO.preflight();
+		return loaded;
+	}
 
 	async function loadGoldenPair(manifest, phase) {
 		// Golden saves predate platform identities. They may only bootstrap against a fresh
@@ -338,31 +417,11 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		}
 	}
 
-	async function waitForImportResult(host, marker, timeoutMs = 240_000) {
-		const deadline = Date.now() + timeoutMs;
-		let lastReadError;
-		const failuresBefore = transferFailureLines();
-		const baseline = failuresBefore ? failuresBefore.length : null;
-		while (Date.now() < deadline) {
-			const fresh = filesNewerThanMarker(host, marker, "debug_import_result_*.json");
-			if (fresh.length) {
-				try { return { path: fresh.at(-1), result: readContainerJson(host, fresh.at(-1)) }; }
-				catch (error) { lastReadError = error; }
-			}
-			if (baseline !== null) {
-				const now = transferFailureLines();
-				if (now && now.length > baseline) {
-					const added = now.slice(baseline);
-					throw new Error(`transfer FAILED before any import reached host ${host} — waiting for a `
-						+ `debug_import_result it can never produce. The source instance reported:\n  `
-						+ added.map(l => (l.match(/"message":"([^"]+)"/) || [null, l])[1]).join("\n  "));
-				}
-			}
-			await sleep(3000);
+	function recordFailure(diagnosis) {
+		if (process.env.SX_GALLERY_EVIDENCE) {
+			const path = join(dirname(process.env.SX_GALLERY_EVIDENCE), "transfer-failure.json");
+			writeFileSync(path, JSON.stringify(diagnosis, null, 2) + "\n");
 		}
-		throw new Error(`no fresh debug_import_result on host ${host} within ${timeoutMs} ms` +
-			(lastReadError ? ` (last read attempt failed: ${lastReadError.message})` : "")
-			+ (baseline === null ? " (could not read the controller log to check for a refused transfer)" : ""));
 	}
 
 	async function restoreLivePair(results, boundaryErrors) {
@@ -391,6 +450,7 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		exportIdFloor, bumpExportIdCounter, recoveryEpoch,
 		sanitizePlatformName, makeExportJobId, canonicalTransferId,
 		predictCanonicalIds, fetchTransferSummaries, checkTransferIdCollisions,
-		loadGoldenPair, dropMarker, filesNewerThanMarker, waitForImportResult, restoreLivePair,
+		loadGoldenPair, referenceSnapshot, reloadReferenceDestination, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure, restoreLivePair,
+		transfer(source, index, destinationId, label) { return transferPlatform(this, source, index, destinationId, label); },
 	};
 }

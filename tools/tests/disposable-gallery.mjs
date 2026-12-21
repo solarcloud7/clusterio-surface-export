@@ -1,8 +1,9 @@
 // requires: isolated node and web output from verify, Docker Compose 2.24+ and pwsh
 // produces: a private two-host project for one run, a Gallery log and teardown on success or failure
 // does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
+import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
@@ -10,6 +11,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { createClusterTransport } from "../shared/cluster-transport.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
+import { loadIndex } from "./testkit/api-oracle.mjs";
+import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
+import { stageBurnerTrace } from "../../tests/lab-gallery/burner-trace.mjs";
+import { stageHandTrace } from "../../tests/lab-gallery/hand-trace.mjs";
+import { stageFilterTrace } from "../../tests/lab-gallery/filter-trace.mjs";
+import { stageStarterControls, stageSurfaceTrace } from "../../tests/lab-gallery/surface-trace.mjs";
 
 export function copySeedFiles(root, seed) {
 	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
@@ -114,14 +121,95 @@ export function breakRestoration(lua) {
   local fault = storage.sx_gallery_target
   if fault and entity.name == "burner-inserter" and data.pickup_from_left_lane == false
       and math.abs(entity.position.x - fault.x) <= 0.6 and math.abs(entity.position.y - fault.y) <= 0.6 then
-    assert(entity.pickup_from_left_lane == false)
-    entity.pickup_from_left_lane = true
-    assert(entity.pickup_from_left_lane == true)
+    local field = "pickup_from_"..fault.mode.."_lane"
+    assert(entity[field] == data[field])
+    entity[field] = not data[field]
+    assert(entity[field] ~= data[field])
     storage.sx_gallery_fault_count = storage.sx_gallery_fault_count + 1
   end`);
 }
 
-export async function gallery(buildDir, negative = false, dist = join(buildDir, "surface_export/dist")) {
+function stageTwins(seed, reference) {
+	const module = join(seed, "external_plugins/surface_export/module");
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_SPEAKER_TRACE === "1") stageSpeakerTrace(module);
+	if (!reference.distinctResidentTags) {
+		// Damage just the restored entity, after normal restoration. Leave the
+		// payload, independent source reading and production decision intact.
+		const completion = join(module, "core/import-completion.lua");
+		const code = readFileSync(completion, "utf8");
+		const check = "local detail, unknown = EntityFlags.check_destination(";
+		assert.equal(code.split(check).length, 2);
+		writeFileSync(completion, code.replace(check, `if storage.sx_speaker_fault then
+				local field = storage.sx_speaker_fault
+				storage.sx_speaker_fault = nil
+				local found = job.target_surface.find_entities_filtered{name="programmable-speaker"}
+				assert(#found == 1)
+				local speaker = found[1]
+				local before = speaker.parameters
+				local changed = speaker.parameters
+				if field == "volume_signal_id" then changed.volume_signal_id = nil
+				else assert(field == "volume_controlled_by_signal") changed.volume_controlled_by_signal = false end
+				speaker.parameters = changed
+				local after = speaker.parameters
+				storage.sx_speaker_observed = {id=job.transfer_id, field=field, tick=game.tick,
+					unit=speaker.unit_number, surface=speaker.surface.index, before=before, after=after,
+					unset=after.volume_signal_id == nil}
+			end
+			` + check));
+		// Omit one order from the staged restore only. Preserve the source reading and real verdict.
+		const path = join(module, "core/construction-requests.lua");
+		const src = readFileSync(path, "utf8");
+		const marker = "  local orders = {}";
+		assert.equal(src.split(marker).length, 2);
+		writeFileSync(path, src.replace(marker, marker + `
+  if storage.sx_omit_zero then
+    local keep = {}
+    for _, id in ipairs(zeros) do
+      if id.name ~= storage.sx_omit_zero then keep[#keep + 1] = id end
+    end
+    assert(#keep == #zeros - 1)
+    zeros = keep
+    storage.sx_omit_zero = nil
+  end`));
+	}
+	const api = ["return {"];
+	for (const [name, members] of Object.entries(loadIndex().classes)) {
+		const fields = Object.keys(members).filter(k => members[k].kind === "attribute" && members[k].read);
+		api.push(`  ["${name}"]={${fields.sort().map(k => JSON.stringify(k)).join(",")}},`);
+	}
+	writeFileSync(join(module, "reference-api.lua"), api.join("\n") + "\n}\n");
+	for (const file of ["reference-reader.lua", "reference-capture.lua", "crafting-observation.lua"]) {
+		cpSync(join(REPO_ROOT, "tests/lab-gallery", file), join(module, file));
+	}
+	const remote = join(module, "interfaces/remote-interface.lua");
+	const src = readFileSync(remote, "utf8");
+	const marker = "    lifecycle_setup =";
+	assert.equal(src.split(marker).length, 2);
+	const crafting = 'local craft = require("modules/surface_export/crafting-observation")\n';
+	writeFileSync(remote, crafting + 'local capture = require("modules/surface_export/reference-capture")\n'
+		+ src.replace(marker, "    gallery_reference = capture, gallery_crafting = craft,\n" + marker));
+	const control = join(module, "control.lua");
+	const handlers = readFileSync(control, "utf8");
+	const tick = "[e.on_tick] = function()";
+	assert.equal(handlers.split(tick).length, 2);
+	writeFileSync(control, crafting + handlers.replace(tick, tick + "\n\t\tcraft(true)"));
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_BURNER_TRACE === "1") stageBurnerTrace(module);
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_HAND_TRACE === "1") stageHandTrace(module);
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_FILTER_TRACE === "1") stageFilterTrace(module);
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_SURFACE_TRACE === "1") stageSurfaceTrace(module);
+	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
+	const hosts = seededInstances();
+	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);
+	for (const { host, instance, seededSaves } of hosts) {
+		assert.equal(seededSaves.length, 1);
+		const path = join(seed, "hosts", host, instance, seededSaves[0]);
+		writeFileSync(path, bytes);
+		assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex").toUpperCase(), reference.sha256);
+	}
+}
+
+export async function gallery(buildDir, negative = false, dist = join(buildDir, "surface_export/dist"), reference) {
+	assert.ok(!reference || !negative);
 	const dir = negative ? join(buildDir, "negative") : buildDir;
 	if (negative) mkdirSync(dir);
 	const project = "sx-gallery-" + randomBytes(8).toString("hex");
@@ -141,9 +229,53 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
 	try {
 		stage(seed, dist);
+		if (!negative && !reference && process.env.SX_GALLERY_SURFACE_TRACE === "1") {
+			stageStarterControls(join(seed, "external_plugins/surface_export/module"));
+		}
+		if (reference) {
+			stageTwins(seed, reference);
+			env.SX_GALLERY_SCENARIO = "reference";
+			writeFileSync(join(dir, "fixture.json"), JSON.stringify(reference, null, 2) + "\n");
+		}
 		if (negative) {
+			const validator = join(seed, "external_plugins/surface_export/module/validators/entity-flags.lua");
+			const code = readFileSync(validator, "utf8");
+			const marker = "  local slots = {}";
+			assert.equal(code.split(marker).length, 2);
+			writeFileSync(validator, code.replace(marker, marker + `
+  local f = storage.sx_gallery_target
+  if f and (f.mode == "swap" or f.mode == "missing") and math.abs(entity.position.x - f.x) <= 0.6
+      and math.abs(entity.position.y - f.y) <= 0.6 then
+    assert(inv[47].ammo == 7 and inv[48].ammo == 3)
+    storage.sx_gallery_fault_count = storage.sx_gallery_fault_count + 1
+    if f.mode == "missing" then error("injected magazine read failure") end
+    inv[47].ammo, inv[48].ammo = inv[48].ammo, inv[47].ammo
+    storage.sx_gallery_swap = {inv[47].ammo, inv[48].ammo}
+  end`));
 			const path = join(seed, "external_plugins/surface_export/module/core/deserializer.lua");
 			writeFileSync(path, breakRestoration(readFileSync(path, "utf8")));
+			const moduleDir = join(seed, "external_plugins/surface_export/module");
+			// Exercise an export that ends before a destination report exists.
+			const scanner = join(moduleDir, "export_scanners/entity-scanner.lua");
+			const scan = readFileSync(scanner, "utf8");
+			const tag = '  local name_tag = GameUtils.safe_get(entity, "name_tag")';
+			assert.equal(scan.split(tag).length, 2);
+			writeFileSync(scanner, scan.replace(tag, tag + `
+  if storage.sx_omit_loader_tag == 0 and name_tag == "fixture-loader" then
+    name_tag = nil
+    storage.sx_omit_loader_tag = 1
+  end`));
+			const completion = join(moduleDir, "core/import-completion.lua");
+			const original = readFileSync(completion, "utf8");
+			const check = "local detail, unknown = EntityFlags.check_destination(";
+			assert.equal(original.split(check).length, 2, "Expected one pre-commit check");
+			const fault = readFileSync(join(REPO_ROOT, "tests/lab-gallery/ghost-fault.lua"), "utf8");
+			writeFileSync(completion, original.replace(check, () => fault + "\n" + check));
+			cpSync(join(REPO_ROOT, "tests/lab-gallery/recovery.lua"), join(moduleDir, "gallery-recovery.lua"));
+			const remote = join(moduleDir, "interfaces/remote-interface.lua");
+			writeFileSync(remote, 'local gallery_recovery = require("modules/surface_export/gallery-recovery")\n'
+				+ readFileSync(remote, "utf8").replace("    lifecycle_setup =",
+					'    gallery_recovery = gallery_recovery,\n    lifecycle_setup ='));
 		}
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });

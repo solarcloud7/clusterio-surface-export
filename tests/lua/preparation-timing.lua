@@ -9,6 +9,7 @@ local function scenario(side, fault)
     local force = {valid = true, name = "player", platforms = {}, get_surface_hidden = function() return false end,
         set_surface_hidden = function(_, hidden) assert(hidden == true) end}
     local hub = {valid = true, name = "space-platform-hub", position = {x = 0, y = 0},
+        request_missing_construction_materials = false, get_requester_point = function() return {sections = {}} end,
         get_inventory = function() return {clear = function() called("clear") end} end}
     local entities = {hub}
     local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end}
@@ -22,6 +23,7 @@ local function scenario(side, fault)
     end
     local schedule = {records = {}}
     local modules = {
+        ["core/construction-requests"] = dofile(root .. "core/construction-requests.lua"),
         ["utils/operation-timing"] = timing,
 		["core/source-recovery"] = {platform_uid = function() return "fixture:3" end, export_job_id = function(counter, name) return string.format("%03d_%s_test-epoch", counter, name) end},
         ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return fault == "crossing" and 1 or 0 end,
@@ -108,6 +110,7 @@ do
     local unlocks, completions, diagnostic = {}, {}, nil
     local function empty() return {} end
     local modules = {
+        ["utils/version-compat"] = dofile(root .. "utils/version-compat.lua"),
         ["utils/operation-timing"] = {start = noop, stop = noop, fail = noop, finish = noop,
             scope = function(_, _, fn, ...) return fn(...) end},
         ["utils/phase-profiler"] = {start = noop, discard = noop},

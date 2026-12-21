@@ -68,7 +68,7 @@ local function scenario(options)
     end}
     cache["core/deserializer"] = {
         create_entity = function() mark("beacon"); return {valid = true, type = "beacon"} end,
-        new_item_state_session = function() return {applied = 0, failed = 0, declined = 0} end,
+        new_item_state_session = function() return {applied = 0, failed = 0, declined = options.declined and 1 or 0} end,
         release_item_state_session = noop,
         restore_deferred_control_behavior = function() return 0 end,
         restore_inventories = function(entity)
@@ -103,7 +103,8 @@ local function scenario(options)
         attribute_lines = function() return {} end,
         validate_side_groups = function() return true end,
         restore_side_groups = function()
-            mark("belt_batch"); return 1, 0, options.beltFailure and 1 or 0
+            mark("belt_batch"); return 1, 0, options.beltFailure and 1 or 0, 0,
+                {applied = 0, failed = 0, unmatched = 0, declined = 0, merge_discarded = 0}
         end,
     }
     cache["import_phases/entity_state_restoration"] = {restore_all = function() mark("state") end}
@@ -146,7 +147,8 @@ local function scenario(options)
     local job = {job_id = "test", type = "import", started_tick = 100, current_index = 0,
         platform_name = "test", total_entities = 2, metrics = {}, tiles_to_place = {},
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
-        entity_map = {[1] = {valid = true, type = "inserter", disabled_by_script = true}},
+        entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true,
+            position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
         entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter"},
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
@@ -185,6 +187,10 @@ local function scenario(options)
         job.target_platform.hub = {valid = true, unit_number = 401}
         env.storage.source_recovery_surface_epochs = {[8] = "fixture-epoch"}
     end
+    job.platform_data.platform.construction_requests = {enabled = false, size = 0, zeros = {}}
+    job.target_platform.hub = job.target_platform.hub or {}
+    job.target_platform.hub.request_missing_construction_materials = false
+    job.target_platform.hub.get_requester_point = function() return {sections = {}} end
     if options.largeInventory then
         for _, ed in ipairs(job.entities_to_create) do
             local items = {}; for i = 1, 600 do items[i] = {name = "iron-plate", count = i} end
@@ -197,8 +203,14 @@ local function scenario(options)
     local inserter = job.entities_to_create[1]
     inserter.specific_data = inserter.specific_data or {}
     if options.flagFailure ~= "unmeasured" then
-        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false}}
+        job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false, pickup_from_right_lane = true,
+            filters = {count=0, enabled=false, mode=false, slots={}},
+            hand = {name="inserter", position={x=1.5,y=0.5}, occupied=false}}}
     end
+    inserter.specific_data.pickup_from_right_lane = true
+    inserter.specific_data.use_filters = false
+    job.entity_map[1].use_filters, job.entity_map[1].filter_slot_count = false, 0
+    job.entity_map[1].pickup_from_right_lane = true
     if options.flagFailure ~= "missing" then
         inserter.specific_data.pickup_from_left_lane = options.flagFailure == "changed"
     end
@@ -293,8 +305,11 @@ local function scenario(options)
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
     end
-    if options.reject or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure then
+    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure then
         assert(result.validation.success == false)
+        if options.declined then
+            assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
+        end
         if options.flagFailure then
             assert(result.validation.mismatchDetails:find("pickup_from_left_lane"))
             assert(#eventTicks("hold") == 0 and #eventTicks("activate") == 0)
@@ -360,6 +375,7 @@ local function scenario(options)
 end
 
 scenario({label = "transfer"})
+scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})
 end

@@ -1,0 +1,214 @@
+{
+	"original": {
+		"sample": {
+			"tick": 63291845,
+			"surface": 2,
+			"index": 72,
+			"signals": {
+				"decider": 45905,
+				"speaker": 45937,
+				"show_alert": false,
+				"volume_controlled_by_signal": false,
+				"signal": {
+					"direct": {
+						"kind": "nil"
+					},
+					"pairs": {
+						"present": false,
+						"keys": [
+							"copy_count_from_input",
+							"networks"
+						]
+					}
+				},
+				"icon_signal_id": {
+					"direct": {
+						"kind": "nil"
+					},
+					"pairs": {
+						"present": false,
+						"keys": [
+							"alert_message",
+							"show_alert",
+							"show_on_map"
+						]
+					}
+				},
+				"volume_signal_id": {
+					"direct": {
+						"kind": "nil"
+					},
+					"pairs": {
+						"present": false,
+						"keys": [
+							"allow_polyphony",
+							"playback_mode",
+							"playback_volume",
+							"volume_controlled_by_signal"
+						]
+					}
+				}
+			}
+		},
+		"rows": [
+			["platform.index","value",72],
+			["platform.surface.index","value",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].unit_number","value",45905],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.object_name","value","LuaDeciderCombinatorControlBehavior"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters","table",3],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions","table",1],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1]","table",5],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].comparator","value","<"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].compare_type","value","or"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].constant","value",0],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].first_signal_networks","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].first_signal_networks.green","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].first_signal_networks.red","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].second_signal_networks","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].second_signal_networks.green","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].second_signal_networks.red","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.else_outputs","table",0],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs","table",1],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1]","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].copy_count_from_input","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].networks","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].networks.green","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].networks.red","value",true],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters","table",3],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.alert_message","value",""],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.show_alert","value",false],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.show_on_map","value",true],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].object_name","value","LuaEntity"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters","table",4],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.allow_polyphony","value",false],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.playback_mode","value","local"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.playback_volume","value",1],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.volume_controlled_by_signal","value",false],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].unit_number","value",45937]
+		]
+	},
+	"signals-configured": {
+		"sample": {
+			"tick": 63292221,
+			"surface": 5,
+			"index": 165,
+			"signals": {
+				"decider": 125856,
+				"speaker": 125940,
+				"show_alert": false,
+				"volume_controlled_by_signal": false,
+				"signal": {
+					"direct": {
+						"kind": "table",
+						"value": {
+							"type": "virtual",
+							"name": "signal-A"
+						}
+					},
+					"pairs": {
+						"present": true,
+						"value": {
+							"type": "virtual",
+							"name": "signal-A"
+						},
+						"keys": [
+							"copy_count_from_input",
+							"networks",
+							"signal"
+						]
+					}
+				},
+				"icon_signal_id": {
+					"direct": {
+						"kind": "table",
+						"value": {
+							"type": "virtual",
+							"name": "signal-B"
+						}
+					},
+					"pairs": {
+						"present": true,
+						"value": {
+							"type": "virtual",
+							"name": "signal-B"
+						},
+						"keys": [
+							"alert_message",
+							"icon_signal_id",
+							"show_alert",
+							"show_on_map"
+						]
+					}
+				},
+				"volume_signal_id": {
+					"direct": {
+						"kind": "table",
+						"value": {
+							"type": "virtual",
+							"name": "signal-C"
+						}
+					},
+					"pairs": {
+						"present": true,
+						"value": {
+							"type": "virtual",
+							"name": "signal-C"
+						},
+						"keys": [
+							"allow_polyphony",
+							"playback_mode",
+							"playback_volume",
+							"volume_controlled_by_signal",
+							"volume_signal_id"
+						]
+					}
+				}
+			}
+		},
+		"rows": [
+			["platform.index","value",165],
+			["platform.surface.index","value",5],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].unit_number","value",125856],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.object_name","value","LuaDeciderCombinatorControlBehavior"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters","table",3],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions","table",1],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1]","table",5],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].comparator","value","<"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].compare_type","value","or"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].constant","value",0],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].first_signal_networks","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].first_signal_networks.green","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].first_signal_networks.red","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].second_signal_networks","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].second_signal_networks.green","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.conditions[1].second_signal_networks.red","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.else_outputs","table",0],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs","table",1],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1]","table",3],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].copy_count_from_input","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].networks","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].networks.green","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].networks.red","value",true],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].signal","table",2],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].signal.name","value","signal-A"],
+			["entity[\"decider-combinator/decider-combinator@62.5,27\"].get_control_behavior.parameters.outputs[1].signal.type","value","virtual"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters","table",4],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.alert_message","value",""],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.icon_signal_id","table",2],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.icon_signal_id.name","value","signal-B"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.icon_signal_id.type","value","virtual"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.show_alert","value",false],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].alert_parameters.show_on_map","value",true],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].object_name","value","LuaEntity"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters","table",5],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.allow_polyphony","value",false],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.playback_mode","value","local"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.playback_volume","value",1],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.volume_controlled_by_signal","value",false],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.volume_signal_id","table",2],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.volume_signal_id.name","value","signal-C"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].parameters.volume_signal_id.type","value","virtual"],
+			["entity[\"programmable-speaker/programmable-speaker@202.5,82.5\"].unit_number","value",125940]
+		]
+	}
+}

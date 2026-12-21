@@ -12,6 +12,21 @@ export function chestProbe() {
 			if s.valid_for_read then
 				local row={slot=i,name=s.name,quality=s.quality.name,count=s.count}
 				if s.name=="firearm-magazine" then row.rounds=s.ammo end
+				if s.name=="piercing-rounds-magazine" then row.rounds=s.ammo end
+				if s.name=="repair-pack" then row.durability=s.durability end
+				if s.name=="blueprint" then row.label=s.label row.layout=s.get_blueprint_entities() end
+				if s.name=="blueprint-book" then
+					local pages=s.get_inventory(defines.inventory.item_main)
+					row.pages={}
+					for j=1,#pages do
+						local page=pages[j]
+						if page.valid_for_read then row.pages[#row.pages+1]={slot=j,label=page.label,layout=page.get_blueprint_entities()} end
+					end
+				end
+				if s.name=="deconstruction-planner" then
+					row.planner={entities=s.entity_filters,tiles=s.tile_filters,entityMode=s.entity_filter_mode,
+						tileMode=s.tile_filter_mode,trees=s.trees_and_rocks_only}
+				end
 				if s.name=="power-armor-mk2" then
 					row.grid={}
 					for _,e in ipairs(s.grid.equipment) do
@@ -36,7 +51,13 @@ export function validateChest(rows, fixture, source) {
 		assert.ok(typeof item.name === "string" && item.name && typeof item.quality === "string" && item.quality,
 			"unknown item or quality");
 		assert.ok(Number.isSafeInteger(item.count) && item.count > 0, "unknown item count");
-		if (item.name === "firearm-magazine") assert.ok(Number.isSafeInteger(item.rounds) && item.rounds > 0, "unknown rounds");
+		if (["firearm-magazine", "piercing-rounds-magazine"].includes(item.name)) {
+			assert.ok(Number.isSafeInteger(item.rounds) && item.rounds > 0, "unknown rounds");
+		}
+		if (item.name === "repair-pack") assert.ok(Number.isFinite(item.durability), "unknown durability");
+		if (item.name === "blueprint") assert.ok(item.label && item.layout?.length, "unknown layout");
+		if (item.name === "blueprint-book") assert.ok(item.pages?.length && item.pages.every(p => p.label && p.layout?.length));
+		if (item.name === "deconstruction-planner") assert.ok(item.planner?.entities && item.planner.tiles);
 		if (item.name === "power-armor-mk2") {
 			assert.ok(item.grid && typeof item.grid === "object" && !Array.isArray(item.grid), "unknown armor grid");
 			for (const [position, equipment] of Object.entries(item.grid)) {

@@ -199,8 +199,11 @@ local function lifecycle_teardown(fixture_id)
   if record then
     local platform = record.scratch_name and platform_by_name(record.scratch_name)
     if platform then
-      GameUtils.delete_platform(platform)
-      deleted = true
+      deleted = GameUtils.delete_platform(platform)
+      if not deleted then
+        LifecycleEngine.cleanup(record.ctx)
+        return { ok = false, error = "Scratch platform deletion failed", deletedScratch = false }
+      end
     end
     LifecycleEngine.cleanup(record.ctx)
     runs_store()[fixture_id] = nil

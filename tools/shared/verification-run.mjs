@@ -8,6 +8,9 @@ import requirements from "../../tests/lab-gallery/requirements.json" with { type
 import { rejectionCheckpoints } from "../../tests/lab-gallery/roundtrip.mjs";
 import { galleryVerdict } from "../../tests/lab-gallery/verdict.mjs";
 import { loadIndex } from "../tests/testkit/api-oracle.mjs";
+import fixture from "../../tests/lab-gallery/reference-save.json" with { type: "json" };
+
+import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
 
 function assessGallery(dir, check) {
 	try {
@@ -28,6 +31,10 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 		status: "incomplete", checks: plan.map(name => ({ name, status: "pending" })),
 	};
 	for (const check of run.checks) {
+		if (check.name === "reference") {
+			check.engine = loadIndex().application_version;
+			check.archive = fixture.sha256;
+		}
 		if (!["gallery", "negative"].includes(check.name)) continue;
 		check.required = check.name === "negative" ? { ...requirements, checkpoints: rejectionCheckpoints } : requirements;
 		check.engine = loadIndex().application_version;
@@ -43,6 +50,7 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 		const start = Date.now();
 		const folder = check.name === "negative" ? join(dir, "negative") : dir;
 		try {
+			if (check.name === "reference" && existsSync(join(dir, "reference"))) throw new Error("Reference needs a fresh directory");
 			if (check.name === "negative" && !run.checks.some(c => c.name === "gallery" && c.status === "passed")) {
 				throw new Error("The negative case needs a passing control");
 			}
@@ -59,18 +67,25 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 				}
 				throw error;
 			}
+			if (check.name === "reference") {
+				check.evidence = readReferenceEvidence(dir, check.engine, source);
+				console.log(check.evidence.coverage);
+				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
+				for (const claim of check.evidence.claims) console.log(claim.verification, claim.behavior);
+			}
 			if (check.required) {
 				check.evidence = assessGallery(folder, check);
 				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
 			}
 			check.status = "passed";
 		} catch (error) {
+			if (check.name === "reference") check.evidence ??= { verification: "unknown", reason: error.message };
 			check.status = "failed";
 			run.status = "failed";
 			throw error;
 		} finally {
 			check.elapsedMs = Date.now() - start;
-			if (check.required && check.status === "failed") {
+			if ((check.required || check.name === "reference") && check.status === "failed") {
 				try {
 					if (identify().sourceSha256 !== source.sourceSha256) run.status = "source changed";
 				} catch (error) {

@@ -26,24 +26,103 @@ local counter=loadmod('validators/cargo-counter')
 local verification=loadmod('validators/verification')
 local accumulator=loadmod('export_scanners/source-cargo-integrity')
 do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local function settings(controlled, name)
+  return {playback_volume=0.375,playback_mode='local',allow_polyphony=false,
+   volume_controlled_by_signal=controlled,volume_signal_id=name and {type='virtual',name=name}}
+ end
+ local speaker={valid=true,type='programmable-speaker',name='programmable-speaker'}
+ local data={}
+ local record={entity_id=43,type=speaker.type,name=speaker.name,specific_data=data}
+ local readings={}
+ local function capture(controlled, name)
+  readings={}
+  speaker.parameters=settings(controlled,name)
+  data.speaker_parameters=settings(controlled,name)
+  assert(not flags.capture_source(speaker,record,readings))
+  assert(readings.entity_43 and readings.entity_43.speaker,'untagged speaker must be independently measured')
+ end
+ local function check(field,expectedUnknown)
+  local detail,unknown=flags.check_destination({record},{[43]=speaker},readings)
+  if not field then assert(not detail,detail);return end
+  assert(detail and detail:find(field,1,true) and unknown==expectedUnknown,tostring(detail))
+ end
+ capture(false,nil)
+ check()
+ speaker.parameters.volume_signal_id={name='iron-plate'}
+ check('volume_signal_id',false)
+ capture(false,'signal-C')
+ check()
+ capture(true,'signal-C')
+ check()
+ for _,field in ipairs({'volume_signal_id','volume_controlled_by_signal','playback_mode','playback_volume','allow_polyphony'}) do
+  speaker.parameters=settings(true,'signal-C')
+  speaker.parameters[field]=({volume_controlled_by_signal=false,playback_mode='global',playback_volume=0,allow_polyphony=true})[field]
+  check(field,false)
+ end
+ for k,v in pairs({name='signal-F',type='item',quality='rare'}) do
+  speaker.parameters=settings(true,'signal-C')
+  speaker.parameters.volume_signal_id[k]=v
+  check('volume_signal_id',false)
+ end
+ speaker.parameters=settings(true,'signal-C')
+ data.speaker_parameters.volume_signal_id.name='signal-F'
+ speaker.parameters.volume_signal_id.name='signal-F'
+ check('volume_signal_id',false) -- payload and live agree with each other only
+ data.speaker_parameters=nil
+ local detail,unknown=flags.capture_source(speaker,record,{})
+ assert(detail and unknown)
+ check('payload',true)
+ capture(true,'signal-C')
+ speaker.parameters.volume_controlled_by_signal=nil
+ check('volume_controlled_by_signal',true)
+ speaker.parameters=nil
+ setmetatable(speaker,{__index=function(_,key) if key=='parameters' then error('unreadable') end end})
+ check('unreadable',true)
+ detail,unknown=flags.capture_source(speaker,record,{})
+ assert(detail and unknown)
+ capture(true,'signal-C')
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+  platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=='2.7.0' and compat.check_payload_schema(payload,true))
+ payload.schema_version=compat.transfer_schema({})
+ assert(payload.schema_version=='2.6.0' and not compat.check_payload_schema(payload,true))
+ payload.entities={}
+ payload.verification.entity_flags={}
+ assert(compat.check_payload_schema(payload,true))
+ readings.entity_43.speaker.volume_signal_id=nil
+ check('volume_signal_id',true)
+ readings={}
+ check('source',true)
+end
+do
  local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
-  get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false}
+  use_filters=false,filter_slot_count=0,
+  position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
+  get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
  local function census(value)
   local state=accumulator.new({segments={}})
   accumulator.record(state,inserter,{entity_id=7,name=inserter.name,type=inserter.type,
-   specific_data={pickup_from_left_lane=value}})
+   specific_data={pickup_from_left_lane=value,pickup_from_right_lane=true,use_filters=false}})
   return accumulator.verdict(state),state.entity_flags
  end
  local verified,readings=census(false)
  assert(verified.ok and readings.entity_7.pickup_from_left_lane==false)
  local flags=loadmod('validators/entity-flags')
- local record={entity_id=7,type='inserter',specific_data={pickup_from_left_lane=false}}
+ local record={entity_id=7,name=inserter.name,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true,use_filters=false}}
  assert(not flags.check_destination({record},{[7]=inserter},readings))
+ inserter.pickup_from_right_lane=false
+ assert(flags.check_destination({record},{[7]=inserter},readings):find("pickup_from_right_lane"))
+ inserter.pickup_from_right_lane=true
  assert(flags.check_destination({},{},readings), 'missing destination record passed')
  assert(flags.check_destination({record,record},{[7]=inserter},readings), 'duplicate destination passed')
  local compat=dofile(root..'utils/version-compat.lua')
  assert(not compat.check_payload_schema({schema_version='2.2.0',verification={}}))
  assert(compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags=readings}}))
+ assert(compat.check_payload_schema({schema_version='2.3.0',verification={entity_flags={}}}))
+ assert(not compat.check_payload_schema({schema_version='2.3.0',verification={}}))
+ assert(not compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags={}}}))
  local omitted=census(nil)
  assert(not omitted.ok and not omitted.measurementAvailable and omitted.flagError:find('pickup_from_left_lane'))
  local flipped=census(true)
@@ -54,8 +133,225 @@ do
  assert(not unreadable.ok and not unreadable.measurementAvailable and unreadable.flagError:find('injected read error'))
  print('PASS source refuses omitted, flipped or unreadable inserter state even with no cargo')
 end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
+  prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
+ local arm={valid=true,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
+  use_filters=false,filter_slot_count=0,
+  pickup_from_left_lane=true,pickup_from_right_lane=false}
+ local data={pickup_from_left_lane=true,pickup_from_right_lane=false,use_filters=false,held_item=scanner.extract_inserter_held_item(arm)}
+ local record={entity_id=9,type="inserter",name="inserter",specific_data=data}
+ local readings={}
+ assert(not flags.capture_source(arm,record,readings))
+ local function check(field,unknown)
+  local reason,missing=flags.check_destination({record},{[9]=arm},readings)
+  if not field then assert(not reason,reason);return end
+  assert(reason and reason:find(field,1,true) and missing==unknown,tostring(reason))
+ end
+ check()
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+  platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=="2.9.0" and compat.check_payload_schema(payload,true))
+ assert(compat.transfer_schema({{speaker={}},{hand={occupied=false}}})=="2.9.0")
+ payload.schema_version="2.8.0"
+ assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
+ payload.schema_version="2.7.0"
+ assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
+ stack.ammo=10
+ check("live.ammo",false)
+ data.held_item.ammo=10
+ check("payload.ammo",false) -- a matching payload and destination still disagree with the original
+ data.held_item.ammo=nil
+ check("payload.ammo",true)
+ local detail,unknown=flags.capture_source(arm,record,{})
+ assert(detail and unknown)
+ data.held_item.ammo=7
+ stack.ammo=nil
+ setmetatable(stack,{__index=function(_,k) if k=="ammo" then error("unavailable ammunition") end end})
+ check("unavailable ammunition",true)
+ detail,unknown=flags.capture_source(arm,record,{})
+ assert(detail and unknown)
+ stack.ammo=7
+ for _,field in ipairs({"health","spoil_percent","quality","valid_for_read"}) do
+  local saved=stack[field];stack[field]=nil;check("unreadable",true);stack[field]=saved
+ end
+ stack.valid_for_read=false
+ check("occupancy",false)
+ stack.valid_for_read=true
+ arm.position={x=2.5,y=2.5}
+ check("owner",false)
+ arm.position={x=1.5,y=2.5}
+ readings.entity_9.hand=nil
+ check("source hand",true)
+ print("PASS independent held stack, metadata, owner, unknown reads and transfer schema")
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local slots={{name="iron-plate"},nil,{name="iron-plate",quality="rare",comparator="≥"}}
+ local arm={valid=true,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
+  pickup_from_left_lane=true,pickup_from_right_lane=true,filter_slot_count=3,use_filters=true,
+  inserter_filter_mode="blacklist",get_filter=function(i) return slots[i] end}
+ local record={entity_id=9,type="inserter",name="inserter",specific_data={pickup_from_left_lane=true,
+  pickup_from_right_lane=true,use_filters=true,filter_mode="blacklist"},
+  entity_filters={{index=3,name="iron-plate",quality="rare",comparator="≥"},{index=1,name="iron-plate"}}}
+ local readings={}
+ assert(not flags.capture_source(arm,record,readings))
+ local function check(field,unknown)
+  local reason,missing=flags.check_destination({record},{[9]=arm},readings)
+  if not field then assert(not reason,reason);return end
+  assert(reason and reason:find(field,1,true) and missing==unknown,tostring(reason))
+ end
+ check()
+ local original=readings.entity_9.filters
+ assert(original.slots[1].quality==false and original.slots[2]==false)
+ slots[1].quality="normal"
+ check("slot 1 live quality",false)
+ record.entity_filters[2].quality="normal"
+ check("slot 1 payload quality",false) -- a matching payload and arrival still differ from the witness
+ slots[1].quality=nil
+ assert(flags.capture_source(arm,record,{}):find("payload quality"))
+ record.entity_filters[2].quality=nil
+ slots[2]=slots[1];check("slot 2 live occupancy",false);slots[2]=nil
+ slots[3].comparator="=";check("live comparator",false);slots[3].comparator="≥"
+ slots[3].name="copper-plate";check("live name",false);slots[3].name="iron-plate"
+ arm.use_filters=false;check("use_filters",false);arm.use_filters=true
+ arm.inserter_filter_mode="whitelist";check("filter_mode",false);arm.inserter_filter_mode="blacklist"
+ record.specific_data.filter_mode=nil;check("filter_mode",true);record.specific_data.filter_mode="blacklist"
+ arm.filter_slot_count=2;check("filter_slot_count",false);arm.filter_slot_count=3
+ record.entity_filters[1].index=1;check("duplicate",true);record.entity_filters[1].index=3
+ original.slots[2]=nil;check("missing source reading",true);original.slots[2]=false
+ original.slots[1].quality=nil;check("missing source reading",true);original.slots[1].quality=false
+ readings.entity_9.filters=nil;check("missing source filter",true);readings.entity_9.filters=original
+ record.filter_read_error="failed initial read"
+ local reason,unknown=flags.capture_source(arm,record,{})
+ assert(unknown and reason:find("failed initial read"))
+ record.filter_read_error=nil
+ arm.get_filter=function(i) if i==2 then error("failed empty slot") end return slots[i] end
+ check("failed empty slot",true)
+ reason,unknown=flags.capture_source(arm,record,{})
+ assert(unknown and reason:find("failed empty slot"))
+ print("PASS independent inserter filters, occupied and empty slots, mismatches and unknown reads")
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local wall={valid=true,name='stone-wall',type='wall',name_tag='original'}
+ local record={entity_id=9,type=wall.type,name=wall.name}
+ local readings={}
+ local detail,unknown=flags.capture_source(wall,record,readings)
+ assert(detail and unknown, 'source omitted a live name tag')
+ record.name_tag=wall.name_tag
+ assert(not flags.capture_source(wall,record,readings))
+ local payload={schema_version='2.5.0',verification={entity_flags=readings}}
+ assert(compat.check_payload_schema(payload))
+ local function check() return flags.check_destination({record},{[9]=wall},readings) end
+ env.game.get_entity_by_tag=function(tag)assert(tag=='original') return wall end
+ assert(not check())
+ env.game.get_entity_by_tag=function()return {} end
+ detail,unknown=check()
+ assert(detail:find('collision') and not unknown, 'tag owned by another entity passed')
+ env.game.get_entity_by_tag=function()error('lookup failed')end
+ detail,unknown=check()
+ assert(detail:find('lookup failed') and unknown)
+ env.game.get_entity_by_tag=nil
+ record.name_tag=nil
+ detail,unknown=check()
+ assert(detail and unknown, 'tag omitted from payload passed')
+ wall.name_tag=nil
+ setmetatable(wall,{__index=function(_,key)if key=='name_tag'then error('read failed')end end})
+ detail,unknown=flags.capture_source(wall,record,{})
+ assert(detail:find('read failed') and unknown)
+ record.name_tag='original'
+ readings.entity_9.name_tag=nil
+ assert(not compat.check_payload_schema(payload))
+ detail,unknown=check()
+ assert(detail and unknown, 'missing source name-tag evidence passed')
+ print('PASS name tags require a source reading and the expected live owner')
+end
+do
+ local requests = loadmod('core/construction-requests')
+ local compat = dofile(root..'utils/version-compat.lua')
+ local old = {schema_version='2.3.0',verification={entity_flags={}}}
+ assert(compat.check_payload_schema(old) and not compat.check_payload_schema(old,true),
+  'a legacy file can be imported but cannot authorize source deletion')
+ local definesBefore = env.defines
+ env.defines = {logistic_section_type={request_missing_materials_controlled=3}}
+ local section = {type=3,active=true,filters_count=1}
+ local hub = {request_missing_construction_materials=true,get_requester_point=function()return {sections={section}} end}
+ local function slot(quality)
+  return {value={name='iron-plate',quality=quality,comparator='='},min=0}
+ end
+ section.get_slot=function()return slot('rare') end
+ local source = assert(requests.capture(hub))
+ local job={target_platform={valid=true,hub=hub},platform_data={platform={construction_requests=source}}}
+ assert(not requests.check(job))
+ section.get_slot=function()return slot('normal') end
+ local detail,unknown = requests.check(job)
+ assert(detail:find('iron%-plate/rare') and not unknown, 'different quality accepted')
+ section.get_slot=function()error('failed slot read')end
+ assert(not requests.capture(hub))
+ detail,unknown=requests.check(job)
+ assert(detail and unknown,'failed read accepted as empty')
+ section.filters_count=0
+ job.platform_data.platform.construction_requests = assert(requests.capture(hub))
+ assert(not requests.check(job),'measured empty set rejected')
+ job.platform_data.platform.construction_requests=nil
+ detail,unknown=requests.check(job)
+ assert(detail and unknown,'missing source reading accepted as empty')
+ env.defines = definesBefore
+ print('PASS automatic zero requests distinguish quality, failed reads and measured empty sets')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local a={name="speed-module",quality="normal",count=1}
+ local b={name="efficiency-module",quality="uncommon",count=1}
+ local ghost={valid=true,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
+  item_requests={a,b},insert_plan={{},{}}}
+ local record={entity_id=8,type=ghost.type,specific_data={ghost_name=ghost.ghost_name,insert_plan=ghost.insert_plan}}
+ local readings={}
+ assert(not flags.capture_source(ghost,record,readings))
+ local function check() return flags.check_destination({record},{[8]=ghost},readings) end
+ local function refused(unknown)
+  local detail,unavailable=check()
+  assert(detail and unavailable==unknown,'expected ghost refusal with unavailable='..tostring(unknown))
+ end
+ assert(compat.check_payload_schema({schema_version='2.4.0',verification={entity_flags=readings}}))
+ assert(not compat.check_payload_schema({schema_version='2.4.0',verification={entity_flags={entity_7={pickup_from_left_lane=true}}}}))
+ ghost.item_requests={b,a}
+ assert(not check(),'equivalent requests reordered by the engine')
+ ghost.position.x=14.5
+ refused(false)
+ ghost.position.x=9.5
+ for _,replacement in ipairs({
+  {name=a.name,quality="rare",count=1}, {name=a.name,quality=a.quality,count=2},
+  {name="productivity-module",quality=a.quality,count=1},
+ }) do
+  ghost.item_requests={b,replacement}
+  refused(false)
+ end
+ ghost.item_requests=nil
+ refused(true)
+ local err,unknown=flags.capture_source(ghost,record,{})
+ assert(err and unknown,'missing source requests treated as empty')
+ ghost.item_requests={}
+ refused(false)
+ readings.entity_8.ghost.requests[1].quality=nil
+ refused(true)
+ readings={}
+ refused(true)
+ ghost.insert_plan={}
+ record.specific_data.insert_plan=nil
+ assert(not flags.capture_source(ghost,record,readings) and not check(),'an observed empty plan must transfer')
+ ghost.item_requests={a}
+ refused(false)
+ print('PASS each ghost retains its own requests, including quality and count, or refuses a missing or changed reading')
+end
 local validation=loadmod('validators/transfer-validation')
 local entity={valid=true,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
+env.defines={inventory={chest=1}}
 local inventory={{valid_for_read=true,prototype={type='item'},name='iron-plate',count=10,quality={name='normal'}}}
 inventory.get_contents=function()return {{name='iron-plate',count=inventory[1].count,quality='normal'}}end
 inventory.valid=true;inventory.is_empty=function()return false end
@@ -103,6 +399,28 @@ assert(sum(counter.count_entity_fluids(fluid_entity,fluid_state))==0)
 fluid_entity.get_fluid_segment_fluid=function()error('injected fluid read failure')end
 assert(not pcall(counter.count_entity_fluids,fluid_entity,{counted_segments={}}))
 print('PASS quality, inventory alias, belt, held, ground and shared-fluid quantity reads')
+do
+ local flags=loadmod("validators/entity-flags")
+ local function magazine(n) return {valid_for_read=true,name="firearm-magazine",quality={name="rare"},count=1,ammo=n} end
+ local inv={magazine(7),magazine(3),valid=true}
+ local chest={valid=true,type="container",name="steel-chest",get_inventory=function()return inv end}
+ local items={}
+ for i,stack in ipairs(inv) do items[i]={slot=i,name=stack.name,count=1,quality="rare",ammo=stack.ammo} end
+ local rec={entity_id=12,type=chest.type,name=chest.name,specific_data={inventories={{items=items}}}}
+ local readings={}
+ assert(not flags.capture_source(chest,rec,readings))
+ local function check() return flags.check_destination({rec},{[12]=chest},readings) end
+ assert(not check())
+ inv[1].ammo,inv[2].ammo=3,7
+ assert(check():find("ammo"),"equal totals hid swapped rounds")
+ inv[1].ammo,inv[2].ammo=7,3
+ items[1].ammo=3
+ assert(check() and flags.capture_source(chest,rec,{}),"payload change escaped comparison")
+ items[1].ammo=7
+ inv[1].ammo=nil
+ local detail,unknown=check()
+ assert(detail and unknown,"unknown rounds cannot pass")
+end
 local original=scanner.extract_all_inventories
 scanner.extract_all_inventories=function()return {}end
 local data={entity_id=1,name=entity.name,type=entity.type,specific_data={inventories=scanner.extract_all_inventories(entity)}}
@@ -116,7 +434,10 @@ entity.get_max_inventory_index=function()error('injected engine read failure')en
 acc=accumulator.new({segments={}});accumulator.record(acc,entity,data);assert(not accumulator.verdict(acc).ok)
 print('PASS source read error + empty serialized quantity: cargo integrity rejects')
 entity.get_max_inventory_index=function()return 1 end
+entity.name_tag,data.name_tag='belt-sweep','belt-sweep'
 acc=accumulator.new({segments={}});accumulator.record(acc,entity,data);accumulator.record(acc,entity,data,nil,true)
+assert(acc.entity_flags.entity_1.name_tag=='belt-sweep' and not acc.flag_error,'belt sweep invalidated the first tag reading')
+entity.name_tag,data.name_tag=nil,nil
 local repeat_totals=accumulator.verdict(acc).totals
 assert(repeat_totals.physical_items['iron-plate']==20,'a repeat read must still add the cargo it read')
 print('PASS a repeat read of the same entity adds its cargo')
@@ -139,6 +460,8 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_h
  end
  fluid_result={count=0,write_rejected=rejected}
  local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,inventory_overflow_losses=iol}
+ job.platform_data.platform={construction_requests={enabled=false,size=0,zeros={}}}
+ job.target_platform={valid=true,hub={request_missing_construction_materials=false,get_requester_point=function()return {sections={}}end}}
  job.test_forced_entity_failure=forced_hook
  captured=nil
  local good,err

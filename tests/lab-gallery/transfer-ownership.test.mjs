@@ -1,6 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { waitForOwnership } from "./transfer-ownership.mjs";
+import { transferPlatform } from "./batch-lifecycle.mjs";
+
+test("a source refusal reports the exact queued job without waiting for an import or trusting another job", async () => {
+	let saved;
+	const io = {
+		dropMarker: () => "start", transferFailureLines: () => [],
+		rcon: () => "[2/2] ✓ Export queued: 123_test\n",
+		filesNewerThanMarker: () => ["another"], readContainerJson: () => ({ transfer_id: "3:122_other" }),
+		lua: () => ({ job: "123_test", failed: true, present: true, locked: false, reason: "missing name_tag" }),
+		recordFailure: d => { saved = d; }, sleep: () => assert.fail("waited for an impossible import"),
+	};
+	await assert.rejects(transferPlatform(io, 1, 72, 4, "tag"), /123_test.*missing name_tag.*present=true, locked=false/);
+	assert.equal(saved.stage, "export");
+	io.rcon = () => "Transfer failed: platform missing";
+	await assert.rejects(transferPlatform(io, 1, 72, 4, "tag"), /platform missing/);
+});
 
 const sent = { index: 10, name: "ship", source: 1, destination: 2,
 	result: { transfer_id: "123:example", platform_name: "ship", validation_success: true } };

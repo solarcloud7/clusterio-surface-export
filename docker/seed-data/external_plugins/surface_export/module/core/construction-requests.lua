@@ -1,0 +1,116 @@
+-- An automatic request with a minimum of zero still blocks deliveries to a planet.
+-- Manual sections have a different lifetime and cannot represent this state.
+local Requests = {}
+
+local function read(hub)
+  local enabled = hub.request_missing_construction_materials
+  assert(type(enabled) == "boolean", "missing auto-request setting")
+  local point = assert(hub.get_requester_point(), "missing hub requester")
+  local zeros, found = {}, false
+  for _, section in pairs(point.sections) do
+    if section.type == defines.logistic_section_type.request_missing_materials_controlled then
+      assert(not found and section.active, "unexpected automatic section")
+      found = true
+      for i = 1, section.filters_count do
+        local slot = section.get_slot(i)
+        local value = slot.value
+        assert(value and value.name and value.quality and type(slot.min) == "number", "incomplete construction request")
+        if slot.min == 0 then
+          -- The saved hub reported "all". Both hubs omit request_from on cancellation
+          -- and report "all" again on renewed demand. Other routing is unverified.
+          assert(value.comparator == "=" and not slot.max and not slot.import_from
+            and not slot.minimum_delivery_count and (slot.request_from == nil or slot.request_from == "all"),
+            "unsupported zero request")
+          zeros[#zeros + 1] = {name = value.name, quality = value.quality}
+        end
+      end
+    end
+  end
+  assert(enabled == found, "automatic section disagrees with hub setting")
+  return {enabled = enabled, size = #zeros, zeros = zeros}
+end
+
+function Requests.capture(hub)
+  local ok, result = pcall(read, hub)
+  if ok then return result end
+  return nil, "Hub construction requests unreadable: " .. tostring(result)
+end
+
+local function valid(source)
+  if type(source) ~= "table" or type(source.enabled) ~= "boolean" or type(source.zeros) ~= "table"
+      or source.size ~= #source.zeros or (not source.enabled and source.size > 0) then return false end
+  local count = 0
+  for i, id in pairs(source.zeros) do
+    if type(i) ~= "number" or i < 1 or i > source.size or i % 1 ~= 0 then return false end
+    if type(id) ~= "table" or type(id.name) ~= "string" or type(id.quality) ~= "string" then return false end
+    count = count + 1
+  end
+  return count == source.size
+end
+
+-- The engine owns this section. Register a single temporary order on the new,
+-- empty hub with logistics disabled. Cancel it next tick, before any cargo,
+-- real order or ghost is restored. No manual request or physical item is added.
+local function begin(hub, zeros)
+  local point = hub.get_requester_point()
+  assert(point.enabled and not hub.item_request_proxy and hub.get_inventory(defines.inventory.hub_main).is_empty(),
+    "expected an empty starter hub")
+  point.enabled = false
+  assert(point.enabled == false, "could not disable hub logistics")
+  hub.request_missing_construction_materials = true
+  local orders = {}
+  for _, id in ipairs(zeros) do
+    orders[#orders + 1] = {id = id, items = {in_inventory = {{inventory = defines.inventory.hub_main, stack = 0, count = 1}}}}
+  end
+  return assert(hub.surface.create_entity{name = "item-request-proxy", target = hub,
+    force = hub.force, position = hub.position, modules = orders}, "could not register construction requests")
+end
+
+local function cancel(hub, proxy)
+  local point = hub.get_requester_point()
+  assert(point.enabled == false and proxy.valid and proxy.proxy_target == hub, "temporary hub order changed")
+  assert(proxy.destroy() and not proxy.valid and not hub.item_request_proxy, "could not cancel temporary hub order")
+  point.enabled = true
+  assert(point.enabled, "could not restore hub logistics")
+end
+
+function Requests.restore(job)
+  local source = job.platform_data.platform.construction_requests
+  if not valid(source) or source.size == 0 then return end
+  local phase = job.construction_proxy and cancel or begin
+  local ok, result = pcall(phase, job.target_platform.hub, job.construction_proxy or source.zeros)
+  if not ok then
+    job.construction_error = tostring(result)
+    log("[Import] Hub construction request restoration failed: " .. job.construction_error)
+    return
+  end
+  job.construction_proxy = result
+  return result ~= nil
+end
+
+function Requests.check(job)
+  local source = job.platform_data.platform and job.platform_data.platform.construction_requests
+  if not valid(source) then return "Missing or incomplete source construction requests", true end
+  if job.construction_error or job.construction_proxy then
+    return "Hub construction request restoration failed: " .. (job.construction_error or "pending order"), true
+  end
+  local actual, err = Requests.capture(job.target_platform and job.target_platform.valid and job.target_platform.hub)
+  if not actual then return err, true end
+  if actual.enabled ~= source.enabled then return "Hub auto-request setting changed", false end
+  local remaining = {}
+  for _, id in ipairs(actual.zeros) do
+    local by_quality = remaining[id.name] or {}
+    by_quality[id.quality] = (by_quality[id.quality] or 0) + 1
+    remaining[id.name] = by_quality
+  end
+  for _, id in ipairs(source.zeros) do
+    local by_quality = remaining[id.name]
+    if not by_quality or (by_quality[id.quality] or 0) == 0 then
+      return "Missing zero construction request: " .. id.name .. "/" .. id.quality, false
+    end
+    by_quality[id.quality] = by_quality[id.quality] - 1
+  end
+  if actual.size ~= source.size then return "Unexpected zero construction request on destination hub", false end
+end
+
+return Requests

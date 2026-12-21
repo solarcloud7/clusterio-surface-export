@@ -5,6 +5,17 @@ import { mkdtempSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changes, selectChecks } from "../../tools/tests/verify.mjs";
+import { readRun, recordChecks } from "../../tools/shared/verification-run.mjs";
+
+test("an exited runner without both same-save observations cannot pass verification", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "verify-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const source = { head: "revision", sourceSha256: "source" };
+	await assert.rejects(recordChecks(dir, ["reference"], { reference() {} }, source, () => source));
+	const run = readRun(dir);
+	assert.equal(run.status, "failed");
+	assert.equal(run.checks[0].evidence.verification, "unknown");
+});
 
 test("the review plan includes branch commits, staged removals, local edits and new files", t => {
 	const dir = mkdtempSync(join(tmpdir(), "verify-"));
@@ -59,6 +70,6 @@ test("the restoration gate and its observer require the real control before the 
 		module + "core/import-completion.lua", module + "export_scanners/source-cargo-integrity.lua",
 		"tests/lab-gallery/requirements.json", "tests/lab-gallery/verdict.mjs", "tools/tests/testkit/property-evidence.mjs",
 		"tools/tests/ci-gallery.mjs", ".github/workflows/ci.yml"]) {
-		assert.deepEqual(selectChecks([path]).slice(-2), ["gallery", "negative"]);
+		assert.deepEqual(selectChecks([path]).slice(-3), ["gallery", "negative", "reference"]);
 	}
 });

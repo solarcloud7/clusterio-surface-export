@@ -1,8 +1,12 @@
+local GameUtils = require("modules/surface_export/utils/game-utils")
+local check_hand = require("modules/surface_export/validators/inserter-hand")
+local check_filters = require("modules/surface_export/validators/inserter-filters")
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
   table.insert(by_type[kind], field)
 end
+for _, fields in pairs(by_type) do table.sort(fields) end
 local EntityFlags = {}
 
 -- Read back from the engine independently of safe_get and the setter. A required
@@ -36,21 +40,233 @@ local function compare(entity, record, field, source, capture)
   if capture then source[field] = actual end
 end
 
+-- Read both worlds from the same live slot API. Do not infer rounds from stack
+-- counts or assume the serializer included every occupied magazine slot.
+local function read_magazines(entity)
+  local inv = entity.get_inventory(defines.inventory.chest)
+  assert(inv and inv.valid, "unreadable chest")
+  local slots = {}
+  for i = 1, #inv do
+    local stack = inv[i]
+    if stack.valid_for_read and stack.name == "firearm-magazine" then
+      local rounds = stack.ammo
+      assert(type(rounds) == "number", "missing rounds in slot " .. i)
+      slots["slot_" .. i] = { ammo = rounds, quality = stack.quality.name, count = stack.count }
+    end
+  end
+  return slots
+end
+
+local function check_magazines(entity, record, source, capture)
+  local ok, live = pcall(read_magazines, entity)
+  if not ok then return "LuaItemStack.ammo unreadable: " .. tostring(live), true end
+  local payload = {}
+  for _, inventory in ipairs(record.specific_data and record.specific_data.inventories or {}) do
+    for _, stack in ipairs(inventory.items or {}) do
+      if stack.name == "firearm-magazine" then
+        local key = "slot_" .. tostring(stack.slot)
+        if not stack.slot or payload[key] or type(stack.ammo) ~= "number" then
+          return "LuaItemStack.ammo missing or ambiguous in payload", true
+        end
+        payload[key] = stack
+      end
+    end
+  end
+  if capture then source.magazines = live end
+  if not source or type(source.magazines) ~= "table" then return "Missing source magazine readings", true end
+  for key, item in pairs(source.magazines) do
+    local actual, saved = live[key], payload[key]
+    if not actual or not saved then return "Missing magazine " .. key, true end
+    for _, field in ipairs({"quality", "count", "ammo"}) do
+      if item[field] == nil or saved[field] ~= item[field] then
+        return "Magazine " .. key .. " " .. field .. " differs from source in payload", item[field] == nil
+      end
+      if actual[field] ~= item[field] then
+        return "LuaItemStack." .. field .. " " .. key .. " differs: payload=" .. tostring(item[field])
+          .. " live=" .. tostring(actual[field]), false
+      end
+    end
+  end
+  for key in pairs(live) do if not source.magazines[key] then return "Unmeasured magazine " .. key, true end end
+  for key in pairs(payload) do if not source.magazines[key] then return "Unexpected magazine " .. key, true end end
+end
+
+-- The restore writes insert_plan. Read the requests the engine actually exposes
+-- on this ghost, independently of the writable plan and of other ghosts.
+local function valid_request(item)
+  return type(item) == "table" and type(item.name) == "string" and type(item.quality) == "string"
+    and type(item.count) == "number" and item.count > 0 and item.count % 1 == 0
+end
+
+local function read_ghost(entity)
+  local items = {}
+  for _, item in pairs(entity.item_requests) do
+    local quality = item.quality
+    if type(quality) ~= "string" then quality = quality.name end
+    local row = { name = item.name, quality = quality, count = item.count }
+    assert(valid_request(row), "invalid request")
+    items[#items + 1] = row
+  end
+  table.sort(items, function(a, b)
+    if a.name ~= b.name then return a.name < b.name end
+    if a.quality ~= b.quality then return a.quality < b.quality end
+    return a.count < b.count
+  end)
+  -- Match the position precision used when placing an exported entity.
+  local pos = GameUtils.round_position(entity.position, 2)
+  return { name = entity.ghost_name, x = pos.x, y = pos.y, plan = #entity.insert_plan, requests = items, size = #items }
+end
+
+local function check_ghost(entity, record, source, capture)
+  local label = "LuaEntity.item_requests on entity-ghost #" .. tostring(record.entity_id)
+  if not (entity and entity.valid and entity.type == "entity-ghost" and record.type == entity.type) then
+    return label .. " has no matching live ghost", true
+  end
+  local ok, live = pcall(read_ghost, entity)
+  if not ok then return label .. " unreadable: " .. tostring(live), true end
+  local data = record.specific_data
+  if type(data) ~= "table" or type(data.ghost_name) ~= "string" or type(live.name) ~= "string" then
+    return label .. " missing ghost identity", true
+  end
+  if capture then source.ghost = live end
+  local original = type(source) == "table" and source.ghost
+  if type(original) ~= "table" or type(original.name) ~= "string" or type(original.plan) ~= "number"
+      or type(original.x) ~= "number" or type(original.y) ~= "number"
+      or type(original.requests) ~= "table" or original.size ~= table_size(original.requests) then
+    return label .. " missing source reading", true
+  end
+  for i = 1, original.size do
+    if not valid_request(original.requests[i]) then return label .. " incomplete source request", true end
+  end
+  if data.ghost_name ~= original.name or live.name ~= original.name or live.x ~= original.x or live.y ~= original.y then
+    return label .. " changed ghost or position", false
+  end
+  if live.size ~= original.size then
+    return label .. " differs: source=" .. original.size .. " live=" .. live.size, false
+  end
+  for i, item in ipairs(live.requests) do
+    local wanted = original.requests[i]
+    if item.name ~= wanted.name or item.quality ~= wanted.quality or item.count ~= wanted.count then
+      return label .. " differs for " .. wanted.name .. "/" .. wanted.quality, false
+    end
+  end
+  if live.plan ~= original.plan then return label .. " changed insert plan length", false end
+  if (original.plan > 0 or data.insert_plan ~= nil) and type(data.insert_plan) ~= "table" then
+    return label .. " missing insert plan", true
+  end
+  if data.insert_plan and #data.insert_plan ~= original.plan then return label .. " changed plan in payload", false end
+end
+
+local function check_tag(entity, record, source)
+  local label = "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  local tag = type(source) == "table" and source.name_tag
+  if type(tag) ~= "string" or tag == "" or record.name_tag ~= tag then
+    return label .. " missing or inconsistent source tag", true
+  end
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
+    return label .. " has no matching live entity", true
+  end
+  local ok, owner, actual = pcall(function() return game.get_entity_by_tag(tag), entity.name_tag end)
+  if not ok then return label .. " ownership unreadable: " .. tostring(owner), true end
+  if owner ~= nil and owner ~= entity then
+    return label .. " collision: " .. tag .. " belongs to another entity", false
+  end
+  if owner ~= entity or actual ~= tag then return label .. " was not restored", false end
+end
+
+-- Snapshot the live parameters separately from the scanner. Only a successful
+-- nil read means unset. Keep the signal even when volume control is disabled.
+local speaker_fields = {"volume_signal_id", "volume_controlled_by_signal", "playback_volume", "playback_mode", "allow_polyphony"}
+local function speaker_settings(p)
+  assert(type(p) == "table", "missing parameters")
+  local id = p.volume_signal_id
+  local signal = "unset"
+  if id ~= nil then
+    assert(type(id) == "table" and type(id.name) == "string" and id.name ~= "", "invalid volume_signal_id")
+    assert(id.type == nil or (type(id.type) == "string" and id.type ~= ""), "invalid volume_signal_id type")
+    assert(id.quality == nil or (type(id.quality) == "string" and id.quality ~= ""), "invalid volume_signal_id quality")
+    signal = string.format("%q/%q/%q", id.type or "", id.name, id.quality or "")
+  end
+  assert(type(p.volume_controlled_by_signal) == "boolean", "missing volume_controlled_by_signal")
+  assert(type(p.playback_volume) == "number", "missing playback_volume")
+  assert(type(p.playback_mode) == "string", "missing playback_mode")
+  assert(type(p.allow_polyphony) == "boolean", "missing allow_polyphony")
+  return {
+    volume_signal_id = signal, volume_controlled_by_signal = p.volume_controlled_by_signal,
+    playback_volume = p.playback_volume, playback_mode = p.playback_mode, allow_polyphony = p.allow_polyphony,
+  }
+end
+
+local function check_speaker(entity, record, source, capture)
+  local owner = " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  if not (entity and entity.valid and entity.type == "programmable-speaker"
+      and record.type == entity.type and record.name == entity.name) then
+    return "No matching live speaker" .. owner, true
+  end
+  local ok, live = pcall(function() return speaker_settings(entity.parameters) end)
+  if not ok then return "LuaEntity.parameters unreadable" .. owner .. ": " .. tostring(live), true end
+  local saved, payload = pcall(function() return speaker_settings(record.specific_data.speaker_parameters) end)
+  if not saved then return "Missing or invalid speaker payload" .. owner .. ": " .. tostring(payload), true end
+  if capture then source.speaker = live end
+  local original = type(source) == "table" and source.speaker
+  for _, field in ipairs(speaker_fields) do
+    local label = "LuaEntity.parameters." .. field .. owner
+    if type(original) ~= "table" or type(original[field]) ~= type(live[field]) then
+      return label .. " has no independent source reading", true
+    end
+    if original[field] ~= payload[field] then return label .. " differs from source in payload", false end
+    if original[field] ~= live[field] then
+      return label .. " differs: source=" .. tostring(original[field]) .. " live=" .. tostring(live[field]), false
+    end
+  end
+end
+
 local function check(entity, record, readings, capture, seen)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
-  if not fields then return end
+  local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
+  local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
+  local tag = record.name_tag
+  if capture then
+    -- A failed safe_get in the scanner must not turn into an absent tag.
+    local ok, actual = pcall(function() return entity.name_tag end)
+    if not ok then return "LuaEntity.name_tag unreadable: " .. tostring(actual), true end
+    if actual ~= tag then
+      return "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id) .. " differs from source", true
+    end
+  end
+  local key = "entity_" .. tostring(record.entity_id)
+  local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
+  local speaker = record.type == "programmable-speaker" or (entity and entity.valid and entity.type == "programmable-speaker")
+    or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
+  if not fields and not chest and not ghost and not tagged and not speaker then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
-  local key = "entity_" .. record.entity_id
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
-    readings[key] = {}
+    readings[key] = {name_tag = tag}
   else
     if seen[key] then return "Duplicate destination identity " .. key, true end
     seen[key] = true
   end
-  for _, field in ipairs(fields) do
+  if tagged and not capture then
+    local detail, unknown = check_tag(entity, record, readings[key])
+    if detail then return detail, unknown end
+  end
+  if speaker then return check_speaker(entity, record, readings[key], capture) end
+  if ghost then return check_ghost(entity, record, readings[key], capture) end
+  if chest then
+    if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then
+      return "Missing or mismatched steel chest", true
+    end
+    return check_magazines(entity, record, readings[key], capture)
+  end
+  for _, field in ipairs(fields or {}) do
     local detail, unknown = compare(entity, record, field, readings[key], capture)
     if detail then return detail, unknown end
+  end
+  if record.type == "inserter" or (readings[key] and readings[key].hand) then
+    local detail, unknown = check_hand(entity, record, readings[key], capture)
+    if detail then return detail, unknown end
+    return check_filters(entity, record, readings[key], capture)
   end
 end
 

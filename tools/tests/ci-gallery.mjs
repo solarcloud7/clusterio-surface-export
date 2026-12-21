@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
-import { executePlan } from "./verify.mjs";
+import { executePlan, galleryChecks, referencePair } from "./verify.mjs";
 import { gallery } from "./disposable-gallery.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
@@ -13,10 +13,12 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== 
 const artifacts = join(REPO_ROOT, "ci-artifacts");
 mkdirSync(artifacts, { recursive: true });
 const dir = mkdtempSync(join(artifacts, "verify-"));
-await executePlan(dir, sourceIdentity(REPO_ROOT), ["gallery", "negative"], {
+const dist = join(REPO_ROOT, "docker/seed-data/external_plugins/surface_export/dist");
+await executePlan(dir, sourceIdentity(REPO_ROOT), galleryChecks, {
 	gallery: () => execFileSync(process.execPath, ["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"], {
 		cwd: REPO_ROOT, stdio: "inherit", env: { ...process.env, SX_GALLERY_EVIDENCE: join(dir, "properties.json") },
 	}),
 	// The private pair stages the same built plugin as the hosted control.
-	negative: () => gallery(dir, true, join(REPO_ROOT, "docker/seed-data/external_plugins/surface_export/dist")),
+	negative: () => gallery(dir, true, dist),
+	reference: () => referencePair(dir, dist),
 });

@@ -11,6 +11,7 @@ local EntityCreation = require("modules/surface_export/import_phases/entity_crea
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
@@ -168,6 +169,11 @@ local function restore_belt_batch(job)
 					job.metrics.belt_state_failed = r_state.failed
 					job.metrics.belt_state_merge_discarded = r_state.merge_discarded
 					job.metrics.belt_state_declined = r_state.declined
+				end
+				if not r_state or r_state.failed ~= 0 or r_state.declined ~= 0
+					or r_state.unmatched ~= 0 or r_state.merge_discarded ~= 0 then
+					job.metrics.belt_restore_error = "Belt stack state restoration incomplete"
+					anomalies = anomalies + 1
 				end
 				progress.cursor = progress.cursor + 1
 				more_belts = unplaced == 0 and anomalies == 0 and progress.cursor <= #progress.batches
@@ -387,6 +393,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			fluid_counts = copy_counts(job.platform_data.verification.fluid_counts),
 			tiles = job.tiles_to_place,
 		}
+		local injected_item_loss
 		do
 			local _cfg2 = storage.surface_export_config
 			if _cfg2 and _cfg2.debug_mode and _cfg2.test_force_item_loss and _cfg2.test_force_item_loss > 0 then
@@ -430,6 +437,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 						end
 					end
 				end
+				injected_item_loss = { name = best and best.name, removed = removed }
 				log(string.format("[TEST HOOK] Forced item loss: removed %d %s (quality=%s) from destination (requested %d)",
 					removed, best and best.name or "?", best and best.quality or "?", n_want))
 			end
@@ -482,6 +490,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			{ strict = true, segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
 		)
 
+		if injected_item_loss then result.injectedItemLoss = injected_item_loss end
 		local _cfg = storage.surface_export_config
 		if _cfg and _cfg.debug_mode and _cfg.test_force_validation_failure then
 			_cfg.test_force_validation_failure = nil
@@ -505,9 +514,18 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
+		if job.platform_data._standaloneImport ~= true and job.metrics then
+			local writes = { failed = job.metrics.inventory_state_failed, declined = job.metrics.inventory_state_declined }
+			result.exportStringWrites = writes
+			if success and ((writes.failed or 0) > 0 or (writes.declined or 0) > 0) then
+				success, result.success, result.failedStage = false, false, "items"
+				result.mismatchDetails = "An inventory export string could not be restored"
+			end
+		end
 		if success and job.platform_data._standaloneImport ~= true then
 			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
 				job.platform_data.verification.entity_flags)
+			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			if detail then
 				success = false
 				result.success = false

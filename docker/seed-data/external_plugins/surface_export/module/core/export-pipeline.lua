@@ -14,6 +14,7 @@ local PayloadEncoder = require("modules/surface_export/utils/payload-encoder")
 local SectionCodec = require("modules/surface_export/utils/section-codec")
 local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local clusterio_api = require("modules/clusterio/api")
 local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local TransactionHistory = require("modules/surface_export/utils/transaction-history")
@@ -196,6 +197,15 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	end
 
 
+	local construction_requests
+	if destination_instance_id then
+		local read_error
+		construction_requests, read_error = ConstructionRequests.capture(platform.hub)
+		if not construction_requests then
+			Timing.finish(job_id, "failed")
+			return nil, read_error
+		end
+	end
 	local lock_opts = {
 		kind = (destination_instance_id or resolution) and "transfer" or "export",
 		job_id = job_id,
@@ -283,6 +293,7 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 				force = force_name,
 				paused = platform.paused == true,
 				schedule = platform_schedule,
+				construction_requests = construction_requests,
 				gateway_target = gateway_target,
 				route_stop = route_stop,
 			},
@@ -385,6 +396,7 @@ local function capture_belts_atomically(job)
 			job.export_data.belt_side_groups = side_groups
 			log(string.format("[Export] Belt side partition: %d side groups captured (same tick)", #side_groups))
 		elseif not sg_ok then
+			if job.destination_instance_id then error("Belt metadata unavailable: " .. tostring(side_groups), 0) end
 			log("[Export] WARNING: capture_side_groups threw: " .. tostring(side_groups)
 				.. " — payload carries NO side partition; a belt-bearing import will REFUSE it (no legacy fallback exists)")
 		end
@@ -421,10 +433,10 @@ local function prepare_completion(job, staged_belts)
 		item_counts = item_counts,
 		fluid_counts = fluid_counts,
 	}
-	-- An older destination can acknowledge cargo without checking the inserter setting.
-	if job.destination_instance_id and next(job.census.entity_flags or {}) then
-		job.export_data.verification.entity_flags = job.census.entity_flags
-		job.export_data.schema_version = VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
+	if job.destination_instance_id then
+		-- A peer must distinguish a measured empty set from a missing hub reading.
+		job.export_data.verification.entity_flags = job.census.entity_flags or {}
+		job.export_data.schema_version = VersionCompat.transfer_schema(job.export_data.verification.entity_flags)
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)

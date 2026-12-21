@@ -3,7 +3,7 @@
 // produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
 // does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -49,8 +49,21 @@ export function selectChecks(files, all = false) {
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
 		// Callers can disable rejection even if the property mapping is unchanged.
-		...(integration ? ["gallery", "negative"] : []),
+		...(integration ? galleryChecks : []),
 	];
+}
+
+export const galleryChecks = ["gallery", "negative", "reference"];
+
+export async function referencePair(dir, dist = join(dir, "surface_export/dist")) {
+	const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
+	const root = join(dir, "reference");
+	mkdirSync(root);
+	const collision = join(root, "collision");
+	mkdirSync(collision);
+	const { gallery } = await import("./disposable-gallery.mjs");
+	await gallery(collision, false, dist, fixture);
+	await gallery(root, false, dist, { ...fixture, distinctResidentTags: true });
 }
 
 function run(command, args, cwd = REPO_ROOT) {
@@ -75,6 +88,7 @@ function checks(dir) {
 		},
 		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
 		negative: async () => (await import("./disposable-gallery.mjs")).gallery(dir, true),
+		reference: () => referencePair(dir),
 		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
@@ -87,10 +101,16 @@ export async function executePlan(dir, source, plan, tasks) {
 		await recordChecks(dir, plan, tasks, source, undefined, full);
 		completed = true;
 	} finally {
-		if (plan.includes("gallery")) {
+		if (plan.includes("gallery") || plan.includes("reference")) {
 			try {
 				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
 				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
+				if (completed && plan.includes("reference")) {
+					// Only publish a completed comparison from an unchanged checkout.
+					const tmp = join(dir, "history.tmp");
+					copyFileSync(join(dir, "reference/observations.json"), tmp);
+					renameSync(tmp, join(dir, "../gallery-history.json"));
+				}
 			} catch (error) {
 				try {
 					const file = join(dir, "verification.json");
@@ -122,8 +142,10 @@ export async function withHandoff(verify, refresh) {
 
 async function main() {
 	const { values } = parseArgs({ options: {
+		reference: { type: "boolean" },
 		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
+	if (values.reference && (!values.gallery || values.negative)) throw new Error("Use npm run gallery -- --reference");
 	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
@@ -132,7 +154,7 @@ async function main() {
 	if (values.base && review.unavailable) throw new Error(review.unavailable + " Check --base or use --all.");
 	const full = values.all || !!review.unavailable;
 	const files = full || values.gallery ? [] : changes(REPO_ROOT, values.base);
-	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, full);
+	const plan = values.gallery ? ["plugin", "web", values.reference ? "reference" : "gallery"] : selectChecks(files, full);
 	if (values.negative) plan.push("negative");
 	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });

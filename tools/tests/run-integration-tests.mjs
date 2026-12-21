@@ -149,6 +149,11 @@ const interrupted = results.filter((r) => r.status === "interrupted");
 const skippedRuns = results.filter((r) => r.status === "skip");
 const passed = results.filter((r) => r.status === "pass");
 const skipFailure = ciSkipFailure(skippedRuns.map((s) => s.name));
+if (process.env.SX_GALLERY_PROJECT && process.env.SX_GALLERY_SCENARIO === "reference"
+	&& tests.length === 1 && passed[0]?.name === "gallery-suite") {
+	console.log("Gallery observations complete. Review comparison.json for differences and unknowns. No fidelity verdict.");
+	process.exit(0);
+}
 const LABEL = { pass: "PASS", fail: "FAIL", skip: "SKIP", interrupted: "INTR" };
 console.log(`\n${"=".repeat(60)}\n  Integration suite summary\n${"=".repeat(60)}`);
 for (const r of results) console.log(`  ${LABEL[r.status]}  ${r.name}  (${r.durationS}s)${r.reason ? `  —  ${r.reason}` : ""}`);

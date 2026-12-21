@@ -3,6 +3,7 @@ local clusterio_api = require("modules/clusterio/api")
 local Deserializer = require("modules/surface_export/core/deserializer")
 local Util = require("modules/surface_export/utils/util")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local TileRestoration = require("modules/surface_export/import_phases/tile_restoration")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
@@ -202,7 +203,8 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		tostring(platform_data.factorio_version), tostring(source_bucket), tostring(runtime_bucket)))
 	platform_data = VersionCompat.migrate(platform_data, source_bucket, runtime_bucket)
 
-	local schema_ok, schema_err = VersionCompat.check_payload_schema(platform_data)
+	local transferring = not parsed_data._standaloneImport and (platform_data._transferId or parsed_data._transferId) ~= nil
+	local schema_ok, schema_err = VersionCompat.check_payload_schema(platform_data, transferring)
 	if not schema_ok then
 		log("[Import Queue] REFUSED payload: " .. tostring(schema_err))
 		if pending_job then
@@ -666,8 +668,13 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 		return false
 	end
 
-	if not job.hub_mapped then
+	if job.construction_proxy then
+		ConstructionRequests.restore(job)
+	elseif not job.hub_mapped then
 		Timing.scope(job.job_id, "hub_mapping", PlatformHubMapping.process, job)
+		if job.transfer_id and not job.platform_data._standaloneImport and ConstructionRequests.restore(job) then
+			return false
+		end
 	end
 
 	if not job.beacons_placed and job.tiles_placed then
