@@ -15,6 +15,7 @@ import { loadIndex } from "./testkit/api-oracle.mjs";
 import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
 import { stageBurnerTrace } from "../../tests/lab-gallery/burner-trace.mjs";
 import { stageHandTrace } from "../../tests/lab-gallery/hand-trace.mjs";
+import { stageFilterTrace } from "../../tests/lab-gallery/filter-trace.mjs";
 import { stageStarterControls, stageSurfaceTrace } from "../../tests/lab-gallery/surface-trace.mjs";
 
 export function copySeedFiles(root, seed) {
@@ -194,6 +195,7 @@ function stageTwins(seed, reference) {
 	writeFileSync(control, crafting + handlers.replace(tick, tick + "\n\t\tcraft(true)"));
 	if (reference.distinctResidentTags && process.env.SX_GALLERY_BURNER_TRACE === "1") stageBurnerTrace(module);
 	if (reference.distinctResidentTags && process.env.SX_GALLERY_HAND_TRACE === "1") stageHandTrace(module);
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_FILTER_TRACE === "1") stageFilterTrace(module);
 	if (reference.distinctResidentTags && process.env.SX_GALLERY_SURFACE_TRACE === "1") stageSurfaceTrace(module);
 	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
 	const hosts = seededInstances();

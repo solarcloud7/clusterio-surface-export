@@ -238,6 +238,49 @@ the source chest already changed from bacteria to ore between ticks
 63292132 and 63292951, spanning its measured spoil tick 63292589 before
 transfer. This does not establish when the arrival changed in other runs.
 
+## Configured inserter filters
+
+At `e87f2140` the previous reference inserter had filtering disabled and five
+empty slots. In local Gallery run `filters-mMSfnT` the [probe](filter-trace.lua)
+created a powered starter platform over Nauvis in each world. Each arm had
+one iron-plate whitelist entry in slot 1. Each input had one plate of each
+quality and one normal copper plate. Both originals gave the same results
+before transfer. After release the probe added the same batch to both
+platforms on one tick without resetting the filters or clearing the chests.
+
+| Slot on source | Both originals and untouched resident moved | Arrival moved from fresh batch |
+|---|---|---|
+| Quality omitted | All five grades of iron | Normal iron only |
+| Normal, = | Normal iron only | Normal iron only |
+| Rare, = | Rare iron only | Normal iron only |
+
+No arm moved copper. The rare arm also delivered its previously rejected
+normal plate by the first arrival reading. This tripped the initial
+unchanged-chest assertion. [Replay](filter-trace.mjs) accounts for that
+plate separately and checks every item in both batches. The original run
+remains failed. No transfer fault was injected.
+
+In `reference/filters-source.jsonl`, beside the live reads of nil, string
+`normal` and string `rare`, the [scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L270)
+wrote normal for all three. It looks for a quality object's name and
+defaults to normal. Encoding and decoding preserved the scanner output.
+The [setter](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua#L1457)
+also defaults absent quality to normal, but received explicit normal here.
+
+In `reference/filters-destination.jsonl` all three read normal equality
+before validation, during hold and at release. Verification recorded the
+two pickup lanes and hand per arm, with no expected slots. Validation
+passed with matching counts by quality (28/28 including ten foundation
+items). `reference/filters.json` records the deletion receipt, absent source
+surface and matching live arrival. The loss affects routing even when all
+items survive. Other modes, multiple occupied slots, inequalities, circuit
+control and failed reads remain open.
+
+Run the distinct-tag Gallery reference with `SX_GALLERY_FILTER_TRACE=1`.
+The probe reports preservation separately from successful measurement.
+Can an independent per-slot comparison prevent deletion when the restored
+filter differs or a required read fails?
+
 ## Burner inserter fuel after release
 
 The empty burner inserter at (118.5, 54.5) should arrive ready at pickup

@@ -9,6 +9,7 @@ import { speakerCircuit } from "./speaker-circuit.mjs";
 import { collectBurnerTrace } from "./burner-trace.mjs";
 import { surfaceTrace } from "./surface-trace.mjs";
 import { observeHands } from "./hand-trace.mjs";
+import { observeFilters } from "./filter-trace.mjs";
 import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import {
@@ -309,6 +310,11 @@ export async function runReference(cluster, ids, dir) {
 	}
 	const report = {};
 	const hands = process.env.SX_GALLERY_HAND_TRACE === "1";
+	const filters = process.env.SX_GALLERY_FILTER_TRACE === "1";
+	async function inserterTrials() {
+		if (hands) await observeHands(cluster, ids, dir);
+		if (filters) await observeFilters(cluster, ids, dir);
+	}
 	const surface = process.env.SX_GALLERY_SURFACE_TRACE === "1" && surfaceTrace(cluster, dir);
 	const samples = {};
 	const snapshots = {};
@@ -343,11 +349,11 @@ export async function runReference(cluster, ids, dir) {
 			try {
 				checkFixture(readings[key], key.startsWith("twin") ? resident : fixture);
 			} catch (error) {
-				// No transfer has started. The fresh hand platforms are independent
+				// No transfer has started. The fresh inserter platforms are independent
 				// of this fixture, even if a perishable has already spoiled.
-				if (hands) {
+				if (hands || filters) {
 					console.error(error.message);
-					await observeHands(cluster, ids, dir);
+					await inserterTrials();
 				}
 				throw error;
 			}
@@ -418,9 +424,9 @@ export async function runReference(cluster, ids, dir) {
 		checkSignalTransfer(signals, setupSignals);
 		checkPlayback(playback);
 		save("Comparisons recorded. Checking the fixture and controls.");
-		// Preserve the independent hand trials even if a perishable in the
+		// Preserve the independent inserter trials even if a perishable in the
 		// captured fixture has already changed. Still check both frozen maps.
-		if (hands) await observeHands(cluster, ids, dir);
+		await inserterTrials();
 		// Check the frozen maps now. Preserve failures while collecting the
 		// independent signal controls on the already released copy.
 		function signalControls() {
@@ -475,6 +481,7 @@ export async function runReference(cluster, ids, dir) {
 		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history) + coverageReview(coverage) +
 			(hands ? "\n[Occupied hands](hands.json) records preservation separately from validation and source deletion.\n" : "") +
+			(filters ? "\n[Inserter filters](filters.json) compares filter slots, actual deliveries and ownership.\n" : "") +
 			(surface ? "\n[Surface conditions](surface-comparison.json) compares placement before transfer, during hold and after release.\n" : "") +
 			(burner ? "\n[Burner trace](burner-comparison.json) compares both originals, restoration, release and arm movement with separate controls.\n" : "") +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
