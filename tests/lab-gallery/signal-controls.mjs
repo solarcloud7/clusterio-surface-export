@@ -86,7 +86,7 @@ export function checkSignals(sample, configured, enabled, expected = incoming) {
 	}
 }
 
-function writeSignals(cluster, host, index, configured, enabled, names) {
+function writeSignals(cluster, host, index, configured, enabled, names, volume) {
 	assert.ok(Number.isSafeInteger(index));
 	return cluster.lua(host, `
 		local surface=game.forces.player.platforms[${index}].surface
@@ -115,6 +115,7 @@ function writeSignals(cluster, host, index, configured, enabled, names) {
 		end)
 		attempt("volume_signal_id",function()
 			local p=s.parameters
+			${volume === undefined ? "" : `p.playback_volume=${volume} p.allow_polyphony=true`}
 			p.volume_controlled_by_signal=${enabled}
 			p.volume_signal_id=id("${names.volume_signal_id}")
 			s.parameters=p
@@ -125,9 +126,28 @@ function writeSignals(cluster, host, index, configured, enabled, names) {
 
 export function seedSignals(cluster, sourceIndex, residentIndex) {
 	return {
-		source: writeSignals(cluster, 1, sourceIndex, true, true, incoming),
-		resident: writeSignals(cluster, 2, residentIndex, true, true, resident),
+		source: writeSignals(cluster, 1, sourceIndex, true, true, incoming, 0.375),
+		resident: writeSignals(cluster, 2, residentIndex, true, true, resident, 0.625),
 	};
+}
+
+// Compare all playback fields in the ordinary raw observer, including the
+// non-default values that a freshly placed speaker cannot supply by accident.
+export function readPlayback(rows) {
+	return Object.fromEntries(["playback_volume", "allow_polyphony", "playback_mode", "volume_controlled_by_signal"]
+		.map(field => [field, rows.get(speaker + ".parameters." + field)]));
+}
+
+export function checkPlayback(playback) {
+	for (const [early, before, after, volume] of [
+		["sourceEarly", "original", "arrival", 0.375], ["twinEarly", "twin", "reference", 0.625],
+	]) {
+		const original = playback[before];
+		assert.deepEqual(original, { playback_volume: ["value", volume], allow_polyphony: ["value", true],
+			playback_mode: ["value", "local"], volume_controlled_by_signal: ["value", true] });
+		assert.deepEqual(playback[early], original, before + " playback drift");
+		assert.deepEqual(playback[after], original, after + " playback settings");
+	}
 }
 
 export function checkSignalOriginals(baseline, setup) {

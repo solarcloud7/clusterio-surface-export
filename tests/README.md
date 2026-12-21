@@ -19,6 +19,11 @@ fixture checks and deliberate changes completed. It leaves fidelity open for rev
 Both games load the same [pinned save](lab-gallery/reference-save.json). First,
 the identical wall and loader tags must cause a refusal. See `collision/comparison.json`
 for both original owners, the unlocked source and the absence of an extra platform.
+Once the resident has distinct tags, the same disposable pair tests two independent
+speaker losses. In `collision/volume_signal_id/` and `collision/volume_controlled_by_signal/`,
+`comparison.json` records the restored copy before and after the injected change,
+the actual refusal, both originals and rollback. The staged change only touches
+the live destination speaker immediately before the production entity checks.
 For the successful transfer the runner starts two fresh games from that save and
 gives only the resident wall and loader distinct tags before measuring. `tags.json`
 records the owners on both sides of that transfer when the checks reach that stage.
@@ -28,6 +33,8 @@ volume signals in both games. `signal-setup.json` records the write attempts.
 The runner checks both sets of selections twice before requesting transfer.
 `signal-transfer.json` compares each platform with its own original using direct
 reads, enumeration and the ordinary observer before the post-release controls.
+Its playback readings include volumes of 0.375 on the source and 0.625 on the
+resident, local playback, polyphony and signal control enabled.
 See the [configured signal findings](lab-gallery/findings.md#configured-signal-transfer).
 
 The reader uses attributes from the pinned API plus selected getters. It reads each

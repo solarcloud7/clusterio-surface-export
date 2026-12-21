@@ -7,7 +7,7 @@ import fixture from "./reference-save.json" with { type: "json" };
 import witnesses from "./reference-witnesses.json" with { type: "json" };
 import signalWitnesses from "./signal-witnesses.json" with { type: "json" };
 import { differences, readSample } from "./reference-diff.mjs";
-import { checkSignals, checkSignalTransfer, compareSignals, observeSignals } from "./signal-controls.mjs";
+import { checkPlayback, checkSignals, checkSignalTransfer, compareSignals, observeSignals, readPlayback } from "./signal-controls.mjs";
 import { reconcile } from "./reference-coverage.mjs";
 import { checkFixture } from "./reference-controls.mjs";
 import { coverageRecord, coverageReview, inspectSample, readReferenceEvidence, snapshotKeys } from "./reference-evidence.mjs";
@@ -265,10 +265,12 @@ for (const dir of process.env.SX_GALLERY_REPLAY?.split(delimiter).filter(Boolean
 		const probes = existsSync(join(root, "signals.json")) && json("signals");
 		const transfer = existsSync(join(root, "signal-transfer.json")) && json("signal-transfer");
 		const baseline = {};
+		const playback = {};
 		for (const key of snapshotKeys) {
 			const rows = inspectSample(root, key, samples[key], snapshots);
 			if (transfer) {
 				baseline[key] = observeSignals(samples[key], rows);
+				playback[key] = readPlayback(rows);
 				assert.deepEqual(baseline[key], transfer.baseline[key]);
 			} else if (probes) {
 				assert.deepEqual(samples[key].signals, probes.baseline[key].signals);
@@ -284,6 +286,10 @@ for (const dir of process.env.SX_GALLERY_REPLAY?.split(delimiter).filter(Boolean
 			// Preserve the live failure and identify the affected owner and field
 			// before requiring artifacts produced only by a successful transfer check.
 			checkSignalTransfer(baseline, transfer.setup);
+			if (transfer.playback) {
+				assert.deepEqual(playback, transfer.playback);
+				checkPlayback(playback);
+			}
 			for (const key of snapshotKeys) assert.deepEqual(snapshots[key].confirmedUnset, []);
 		}
 		assert.ok(coverageReview(report).includes(transfer ? "0 signals confirmed unset" :

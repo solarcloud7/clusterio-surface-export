@@ -35,9 +35,9 @@ export function stageSpeakerTrace(module) {
 			'  speakerTrace.payload("encoded_document", json_string, job.job_id, {sectioned=job.compressed_sections ~= nil})'],
 	]);
 	instrument("validators/entity-flags", [
-		["  if not fields and not chest and not ghost and not tagged then return end",
+		["  if not fields and not chest and not ghost and not tagged and not speaker then return end",
 			'  speakerTrace.entity(capture and "source_flags" or "destination_flags", entity, record, ' +
-			'{has_fields=fields ~= nil, chest=chest, ghost=ghost, tagged=tagged, measured=readings[key] ~= nil})', true],
+			'{has_fields=fields ~= nil, chest=chest, ghost=ghost, tagged=tagged, speaker=speaker, measured=readings[key] ~= nil})', true],
 	]);
 	instrument("core/import-pipeline", [
 		['Timing.start(job_id, "compatibility_checks")',

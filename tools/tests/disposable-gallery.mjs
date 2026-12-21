@@ -129,6 +129,29 @@ function stageTwins(seed, reference) {
 	const module = join(seed, "external_plugins/surface_export/module");
 	if (reference.distinctResidentTags && process.env.SX_GALLERY_SPEAKER_TRACE === "1") stageSpeakerTrace(module);
 	if (!reference.distinctResidentTags) {
+		// Damage just the restored entity, after normal restoration. Leave the
+		// payload, independent source reading and production decision intact.
+		const completion = join(module, "core/import-completion.lua");
+		const code = readFileSync(completion, "utf8");
+		const check = "local detail, unknown = EntityFlags.check_destination(";
+		assert.equal(code.split(check).length, 2);
+		writeFileSync(completion, code.replace(check, `if storage.sx_speaker_fault then
+				local field = storage.sx_speaker_fault
+				storage.sx_speaker_fault = nil
+				local found = job.target_surface.find_entities_filtered{name="programmable-speaker"}
+				assert(#found == 1)
+				local speaker = found[1]
+				local before = speaker.parameters
+				local changed = speaker.parameters
+				if field == "volume_signal_id" then changed.volume_signal_id = nil
+				else assert(field == "volume_controlled_by_signal") changed.volume_controlled_by_signal = false end
+				speaker.parameters = changed
+				local after = speaker.parameters
+				storage.sx_speaker_observed = {id=job.transfer_id, field=field, tick=game.tick,
+					unit=speaker.unit_number, surface=speaker.surface.index, before=before, after=after,
+					unset=after.volume_signal_id == nil}
+			end
+			` + check));
 		// Omit one order from the staged restore only. Preserve the source reading and real verdict.
 		const path = join(module, "core/construction-requests.lua");
 		const src = readFileSync(path, "utf8");

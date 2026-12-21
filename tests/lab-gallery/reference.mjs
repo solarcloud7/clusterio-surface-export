@@ -9,6 +9,7 @@ import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
 import {
 	challengeSignals, checkSignalOriginals, checkSignalTransfer, compareSignals, observeSignals, seedSignals,
+	checkPlayback, readPlayback,
 } from "./signal-controls.mjs";
 import { decode, readSample, differences, review } from "./reference-diff.mjs";
 import { inspectSample, coverageRecord, coverageReview } from "./reference-evidence.mjs";
@@ -175,6 +176,57 @@ async function verifyTagRefusal(cluster, ids, dir, fixture, a, b) {
 	console.log("Tag collision refused. Both original tag owners preserved on each platform. Copy discarded.");
 }
 
+async function verifySpeakerRefusals(cluster, ids, dir, fixture, a, b) {
+	const setup = seedSignals(cluster, a.subject.index, b.subject.index);
+	function read(host, subject, name) {
+		const result = cluster.lua(host, `
+			local surface=game.forces.player.platforms[${subject.index}].surface
+			local found=surface.find_entities_filtered{name="programmable-speaker"}
+			assert(#found==1)
+			local e=found[1]
+			return {unit=e.unit_number,surface=surface.index,parameters=e.parameters,alert=e.alert_parameters}
+		`.replace(/\s+/g, " "));
+		assert.equal(result.surface, subject.surface, result.error);
+		assert.ok(Number.isSafeInteger(result.unit));
+		assert.equal(result.parameters.volume_signal_id.name, name);
+		assert.equal(result.parameters.volume_controlled_by_signal, true);
+		return result;
+	}
+	const pair = () => ({ source: read(1, a.subject, "signal-C"), resident: read(2, b.subject, "signal-F") });
+	for (const field of ["volume_signal_id", "volume_controlled_by_signal"]) {
+		const fault = join(dir, field);
+		mkdirSync(fault);
+		const before = pair();
+		record(fault, "baseline", { setup, before });
+		const armed = cluster.lua(2, `storage.sx_speaker_observed=nil storage.sx_speaker_fault="${field}" return {armed=storage.sx_speaker_fault}`);
+		assert.equal(armed.armed, field);
+		const result = await requestTransfer(cluster, ids, fault, a.subject);
+		const observed = cluster.lua(2, "return storage.sx_speaker_observed or {}");
+		record(fault, "injection", observed);
+		assert.equal(result.validation_success, false);
+		const verdict = result.validation_result;
+		const rollback = await verifyRollback(cluster, fixture, a, b);
+		const after = pair();
+		record(fault, "comparison", { id: result.transfer_id, reason: verdict.mismatchDetails, before, observed, after, rollback });
+		assert.equal(observed.id, result.transfer_id);
+		assert.equal(observed.field, field);
+		assert.notEqual(observed.surface, before.resident.surface);
+		assert.deepEqual(observed.before, before.source.parameters);
+		const damaged = { ...observed.before };
+		if (field === "volume_signal_id") delete damaged.volume_signal_id;
+		else damaged.volume_controlled_by_signal = false;
+		assert.equal(observed.unset, field === "volume_signal_id");
+		assert.deepEqual(observed.after, damaged);
+		assert.equal(verdict.failedStage, "entities");
+		assert.equal(verdict.measurementAvailable, true);
+		assert.ok(!verdict.cleanup_failed && !verdict.destinationPreserved);
+		assert.ok(verdict.mismatchDetails.startsWith(
+			`LuaEntity.parameters.${field} on programmable-speaker #${before.source.unit} differs: source=`), verdict.mismatchDetails);
+		assert.deepEqual(after, before);
+		console.log("Refused loss of", field, "source intact and unlocked, resident unchanged, copy discarded");
+	}
+}
+
 async function verifyRollback(cluster, fixture, a, b) {
 	const deadline = Date.now() + 60000;
 	const rollback = {};
@@ -230,6 +282,7 @@ export async function runReference(cluster, ids, dir) {
 	for (const key of ["wall", "loader"]) assert.equal(residentTags[key].unit, originalTags[key].unit);
 	if (!fixture.distinctResidentTags) {
 		// Reuse the collision worlds. Keep pad setup and extra cargo out of the pristine comparison.
+		await verifySpeakerRefusals(cluster, ids, dir, fixture, a, b);
 		const delivery = join(dir, "delivery");
 		mkdirSync(delivery);
 		return verifyHubDelivery(cluster, a.subject.index, {
@@ -266,10 +319,12 @@ export async function runReference(cluster, ids, dir) {
 		assert.ok(samples.original.tick > samples.sourceEarly.tick && samples.twin.tick > samples.twinEarly.tick);
 		const readings = {};
 		const signals = {};
+		const playback = {};
 		for (const [key, sample] of Object.entries(samples)) {
 			assert.equal(sample.surface, a.subject.surface);
 			readings[key] = inspectSample(dir, key, sample, snapshots);
 			signals[key] = observeSignals(sample, readings[key]);
+			playback[key] = readPlayback(readings[key]);
 			checkFixture(readings[key], key.startsWith("twin") ? resident : fixture);
 		}
 		report.sourceDrift = compare(dir, readings, "sourceEarly", "original");
@@ -310,6 +365,7 @@ export async function runReference(cluster, ids, dir) {
 		for (const key of ["reference", "arrival"]) {
 			readings[key] = inspectSample(dir, key, samples[key], snapshots);
 			signals[key] = observeSignals(samples[key], readings[key]);
+			playback[key] = readPlayback(readings[key]);
 		}
 		const coverage = coverageRecord(source, snapshots);
 		record(dir, "coverage", coverage);
@@ -317,7 +373,7 @@ export async function runReference(cluster, ids, dir) {
 		report.transfer = compare(dir, readings, "original", "arrival", earlier);
 		report.sameTick = compare(dir, readings, "reference", "arrival", earlier);
 		const comparisons = compareSignals(signals);
-		record(dir, "signal-transfer", { setup: setupSignals, baseline: signals, comparisons });
+		record(dir, "signal-transfer", { setup: setupSignals, baseline: signals, comparisons, playback });
 		for (const row of comparisons) console.log(row.after, row.field, row.first, row.last, row.status);
 		// Preserve intermediate readings before the deliberate fidelity assertion
 		// can stop this disposable run. Keep each world's clock separate.
@@ -328,6 +384,7 @@ export async function runReference(cluster, ids, dir) {
 			}
 		}
 		checkSignalTransfer(signals, setupSignals);
+		checkPlayback(playback);
 		save("Comparisons recorded. Checking the fixture and controls.");
 		// Check the frozen maps now. Preserve failures while collecting the
 		// independent signal controls on the already released copy.
