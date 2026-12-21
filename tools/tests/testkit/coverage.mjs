@@ -261,7 +261,8 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 		});
 	}
 
-	const report = { mode: "offline", pin, classes, byClass, live: null };
+	const report = { mode: "offline", pin, classes, byClass, live: null,
+		observationCoverage: readings.tags?.coverage ?? "Independent observation coverage is unknown." };
 	return { ...report, preservation: preservationInventory(allRows(report), results) };
 }
 
@@ -395,6 +396,7 @@ export function renderChecklist(report) {
 	lines.push("");
 	lines.push("OPEN means undecided. The checklist records decisions independently of implementation and verification.");
 	lines.push("Mapped means an explicit Lua mapping exists. Unknown means this report has no qualifying evidence.");
+	lines.push("", report.observationCoverage);
 	lines.push("", "## Measured contracts", "");
 	for (const row of allRows(report).filter(r => r.contract)) {
 		if (row.claims) {

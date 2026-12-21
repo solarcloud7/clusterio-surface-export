@@ -195,7 +195,7 @@ if (record) {
 	metadata.push(record.head.slice(0, 8) + (record.dirty ? " + local edits" : ""));
 	metadata.push(new Date(record.started).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
 }
-byId("record").textContent = metadata.join(" · ");
+byId("record").textContent = metadata.join(" · ") + " — " + model.observationCoverage;
 byId("refresh").onclick = () => location.reload();
 for (const button of scenes) button.onclick = () => showScene(button.dataset.scene);
 coverage();

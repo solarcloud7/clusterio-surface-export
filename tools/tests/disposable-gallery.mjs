@@ -12,6 +12,7 @@ import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { createClusterTransport } from "../shared/cluster-transport.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
 import { loadIndex } from "./testkit/api-oracle.mjs";
+import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
 
 export function copySeedFiles(root, seed) {
 	const files = execFileSync("git", ["ls-files", "--cached", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
@@ -126,6 +127,7 @@ export function breakRestoration(lua) {
 
 function stageTwins(seed, reference) {
 	const module = join(seed, "external_plugins/surface_export/module");
+	if (reference.distinctResidentTags && process.env.SX_GALLERY_SPEAKER_TRACE === "1") stageSpeakerTrace(module);
 	if (!reference.distinctResidentTags) {
 		// Omit one order from the staged restore only. Preserve the source reading and real verdict.
 		const path = join(module, "core/construction-requests.lua");

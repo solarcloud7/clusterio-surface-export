@@ -7,7 +7,11 @@ import { residentNames } from "./name-tags.mjs";
 import { verifyHubDelivery } from "./hub-delivery.mjs";
 import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture } from "./reference-controls.mjs";
+import {
+	challengeSignals, checkSignalOriginals, checkSignalTransfer, compareSignals, observeSignals, seedSignals,
+} from "./signal-controls.mjs";
 import { decode, readSample, differences, review } from "./reference-diff.mjs";
+import { inspectSample, coverageRecord, coverageReview } from "./reference-evidence.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
 function record(dir, name, data) {
@@ -243,11 +247,15 @@ export async function runReference(cluster, ids, dir) {
 	}
 	const report = {};
 	const samples = {};
+	const snapshots = {};
+	const source = JSON.parse(readFileSync(join(dir, "../verification.json"))).source;
 	function save(status, complete = false) {
 		const counts = Object.fromEntries(Object.entries(report).map(([key, { changes, ...stats }]) => [key, stats]));
 		record(dir, "comparison", { status, complete, report: counts, samples });
 	}
 	try {
+		const setupSignals = seedSignals(cluster, a.subject.index, b.subject.index);
+		record(dir, "signal-setup", setupSignals);
 		Object.assign(samples, {
 			...capture(cluster, dir, 1, { sourceEarly: a.subject.index }),
 			...capture(cluster, dir, 2, { twinEarly: b.subject.index }),
@@ -257,14 +265,17 @@ export async function runReference(cluster, ids, dir) {
 		record(dir, "samples", samples);
 		assert.ok(samples.original.tick > samples.sourceEarly.tick && samples.twin.tick > samples.twinEarly.tick);
 		const readings = {};
+		const signals = {};
 		for (const [key, sample] of Object.entries(samples)) {
 			assert.equal(sample.surface, a.subject.surface);
-			readings[key] = readSample(dir, key, sample);
+			readings[key] = inspectSample(dir, key, sample, snapshots);
+			signals[key] = observeSignals(sample, readings[key]);
 			checkFixture(readings[key], key.startsWith("twin") ? resident : fixture);
 		}
 		report.sourceDrift = compare(dir, readings, "sourceEarly", "original");
 		report.twinDrift = compare(dir, readings, "twinEarly", "twin");
 		report.startingDifferences = compare(dir, readings, "original", "twin");
+		checkSignalOriginals(signals, setupSignals);
 		const earlier = new Set(Object.values(report).flatMap(r => r.changes.map(c => c.path)));
 		delete readings.sourceEarly;
 		delete readings.twinEarly;
@@ -296,13 +307,43 @@ export async function runReference(cluster, ids, dir) {
 		assert.equal(samples.reference.surface, b.subject.surface);
 		assert.equal(samples.arrival.surface, arrival.surface);
 		record(dir, "samples", samples);
-		for (const key of ["reference", "arrival"]) readings[key] = readSample(dir, key, samples[key]);
+		for (const key of ["reference", "arrival"]) {
+			readings[key] = inspectSample(dir, key, samples[key], snapshots);
+			signals[key] = observeSignals(samples[key], readings[key]);
+		}
+		const coverage = coverageRecord(source, snapshots);
+		record(dir, "coverage", coverage);
 		report.resident = compare(dir, readings, "twin", "reference", earlier);
 		report.transfer = compare(dir, readings, "original", "arrival", earlier);
 		report.sameTick = compare(dir, readings, "reference", "arrival", earlier);
+		const comparisons = compareSignals(signals);
+		record(dir, "signal-transfer", { setup: setupSignals, baseline: signals, comparisons });
+		for (const row of comparisons) console.log(row.after, row.field, row.first, row.last, row.status);
+		// Preserve intermediate readings before the deliberate fidelity assertion
+		// can stop this disposable run. Keep each world's clock separate.
+		if (process.env.SX_GALLERY_SPEAKER_TRACE === "1") {
+			for (const [host, world] of [[1, "source"], [2, "destination"]]) {
+				const file = cluster.instancePath(host, "script-output/gallery-speaker.jsonl");
+				cluster.docker(["cp", HOSTS[host].container + ":" + file, join(dir, "speaker-" + world + ".jsonl")]);
+			}
+		}
+		checkSignalTransfer(signals, setupSignals);
 		save("Comparisons recorded. Checking the fixture and controls.");
-		checkFixture(readings.arrival, fixture);
-		checkFixture(readings.reference, resident);
+		// Check the frozen maps now. Preserve failures while collecting the
+		// independent signal controls on the already released copy.
+		function signalControls() {
+			challengeSignals(cluster, arrival.index, dir, signals,
+				key => capture(cluster, dir, 2, { [key]: arrival.index })[key],
+				data => record(dir, "signals", data));
+		}
+		try {
+			checkFixture(readings.arrival, fixture);
+			checkFixture(readings.reference, resident);
+		} catch (error) {
+			try { signalControls(); }
+			catch (controlError) { console.error("Signal controls also failed", controlError); }
+			throw error;
+		}
 		const residentAfter = tagOwners(cluster, 2, b.subject.index, resident.readings);
 		const arrivedTags = tagOwners(cluster, 2, arrival.index, fixture.readings);
 		record(dir, "tags", { sourceTags, residentTags, residentAfter, arrivedTags });
@@ -321,6 +362,7 @@ export async function runReference(cluster, ids, dir) {
 			return readSample(dir, "altered", altered);
 		});
 		record(dir, "controls", controls);
+		signalControls();
 		const engine = await observeEngine(cluster);
 		record(dir, "engine", engine);
 		assert.equal(engine.engine, a.mods.base, engine.unknown);
@@ -337,9 +379,16 @@ export async function runReference(cluster, ids, dir) {
 		} while (Date.now() < deadline);
 		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
 		save("Measurements complete. Differences and unknowns require review.", true);
-		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history));
+		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history) + coverageReview(coverage) +
+			"\n[Signal transfer](signal-transfer.json) compares the arrival with the source and the resident with its original. " +
+			"Both speaker switches were enabled. The decider output, alert icon and volume signals were " +
+			"A, B, C on the incoming platform and D, E, F on the resident before and after transfer.\n\n" +
+			"[Signal controls](signals.json) compare direct indexing, pairs and Gallery on the same tick. " +
+			"Unset fields read nil and were absent from enumeration. All three configured virtual signals were observed " +
+			"with the speaker switches both off and on in separate post-release controls.\n");
 		console.log("Review the measured differences in", join(dir, "review.md"));
 	} catch (error) {
+		record(dir, "coverage-incomplete", { source, snapshots, error: error.message });
 		save("Incomplete. " + error.message);
 		throw error;
 	}

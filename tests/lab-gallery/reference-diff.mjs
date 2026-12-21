@@ -22,11 +22,11 @@ function reason(message) {
 	return "other";
 }
 
-export function readSample(dir, key, sample) {
+export function readSample(dir, key, sample, bytes = readFileSync(join(dir, key + ".jsonl"))) {
 	const map = new Map();
 	const stats = { nil: 0, table: 0, value: 0, reference: 0, unknown: 0 };
 	const reasons = new Map();
-	for (const batch of readFileSync(join(dir, key + ".jsonl"), "utf8").trimEnd().split("\n")) {
+	for (const batch of bytes.toString("utf8").trimEnd().split("\n")) {
 		for (const row of JSON.parse(batch)) {
 			const [path, kind, raw] = row;
 			assert.ok(Array.isArray(row) && row.length === (kind === "nil" ? 2 : 3), "Malformed reading in " + key);

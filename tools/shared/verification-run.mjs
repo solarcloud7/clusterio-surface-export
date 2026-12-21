@@ -10,7 +10,7 @@ import { galleryVerdict } from "../../tests/lab-gallery/verdict.mjs";
 import { loadIndex } from "../tests/testkit/api-oracle.mjs";
 import fixture from "../../tests/lab-gallery/reference-save.json" with { type: "json" };
 
-import { readTagEvidence } from "../../tests/lab-gallery/name-tags.mjs";
+import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
 
 function assessGallery(dir, check) {
 	try {
@@ -68,7 +68,8 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 				throw error;
 			}
 			if (check.name === "reference") {
-				check.evidence = readTagEvidence(dir, check.engine);
+				check.evidence = readReferenceEvidence(dir, check.engine, source);
+				console.log(check.evidence.coverage);
 				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
 				for (const claim of check.evidence.claims) console.log(claim.verification, claim.behavior);
 			}

@@ -99,6 +99,7 @@ function pageModel(classes, richDocs) {
 	};
 	return {
 		pin: report.pin, revision: revision(triage),
+		observationCoverage: report.observationCoverage,
 		classes: report.classes,
 		transfer: transferEvidence(readings, report.pin),
 		groups: report.byClass.map(cls => ({

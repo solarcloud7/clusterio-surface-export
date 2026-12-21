@@ -3,6 +3,39 @@
 local read = require("modules/surface_export/reference-reader")
 local api = require("modules/surface_export/reference-api")
 
+-- Read the very same table two ways, before JSON can erase a nil. Keep this
+-- separate from the reader so an enumeration bug cannot supply both answers.
+local function signal(parent, key)
+    local ok, direct = pcall(function() return parent[key] end)
+    local seen, enumerated, keys = false, nil, {}
+    local walked, failure = pcall(function()
+        for k,v in pairs(parent) do
+            keys[#keys+1] = k
+            if k == key then seen, enumerated = true, v end
+        end
+        table.sort(keys)
+    end)
+    local result = {direct={kind=type(direct), value=direct}, pairs={present=seen, value=enumerated, keys=keys}}
+    if not ok then result.direct = {kind="unknown", error=tostring(direct)} end
+    if not walked then result.pairs = {error=tostring(failure)} end
+    return result
+end
+
+local function signals(surface)
+    local function one(name)
+        local found = surface.find_entities_filtered{name=name}
+        assert(#found == 1, name)
+        return found[1]
+    end
+    local decider, speaker = one("decider-combinator"), one("programmable-speaker")
+    local output = decider.get_control_behavior().parameters.outputs[1]
+    local alert, volume = speaker.alert_parameters, speaker.parameters
+    return {decider=decider.unit_number, speaker=speaker.unit_number,
+        show_alert=alert.show_alert, volume_controlled_by_signal=volume.volume_controlled_by_signal,
+        signal=signal(output, "signal"), icon_signal_id=signal(alert, "icon_signal_id"),
+        volume_signal_id=signal(volume, "volume_signal_id")}
+end
+
 local function exact(n)
     if n >= -2147483648 and n <= 2147483647 and n % 1 == 0 then return n end
     if n ~= n or math.abs(n) == math.huge then return nil end
@@ -37,7 +70,9 @@ return function(indices)
             if #batch == 2000 then flush() end
         end)
         if #batch > 0 then flush() end
-        results[#results+1] = {index=index, surface=p.surface.index, tick=game.tick, rows=count}
+        local ok, observed = pcall(signals, p.surface)
+        results[#results+1] = {index=index, surface=p.surface.index, tick=game.tick, rows=count,
+            signals=ok and observed or {unknown=tostring(observed)}}
     end
     return {samples=results, witnesses={exact(1 - 2^-52), exact(1 - 2^-53), exact(2^53 - 1)}}
 end

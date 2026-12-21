@@ -4,6 +4,134 @@ These findings describe specific Factorio 2.1.25 experiments. Use the matching
 run in `ci-artifacts/handoff.md` for current evidence. On a fresh checkout,
 the CI artifact `gallery-evidence` contains the observations when available.
 
+## What the same-save reader missed
+
+Offline replay used `verify-lMlO6I` at `97da526d` and `verify-zOLWBD` at
+`0811fe91`. The [retained excerpts](reference-witnesses.json) come from the
+second run's decoded `reference/original.jsonl` (raw SHA-256
+`e0df567c9f5cf164aa45d6b5d1030e205177d64512267be5b56bb9971da1bee6`).
+The [controls](reference-coverage.test.mjs) exercise the same reconciliation
+as the Gallery reference runner. [Replay instructions](../README.md#independent-observation-coverage).
+
+Both originals had all 371,880 expected direct attribute paths. The cryogenic
+plant at (174.5, −1.5) read zero crafting progress on both original and arrival.
+Removing that reading from both copies in memory left both fixture checks
+passing and the path invisible to the pairwise comparison. Checking each
+copy independently identified exactly that omitted attribute in each world.
+
+The full 2.1.25 runtime API marks three SignalID members as required that
+were absent in every one of the twelve unmodified samples.
+
+| Parent | Absent member | Recorded children |
+|---|---|---:|
+| Decider at (62.5, 27), `parameters.outputs[1]` | `signal` | 2 |
+| Speaker at (202.5, 82.5), `alert_parameters` | `icon_signal_id` | 3 |
+| Same speaker, `parameters` | `volume_signal_id` | 4 |
+
+Those counts agree with the keys enumerated. Neither historical run recorded
+direct access. All three missing members remain unresolved in those runs.
+
+### Direct signal measurements
+
+In `verify-SX4o5I`, [Gallery](reference-capture.lua) read each field directly
+and enumerated the same parent table. Both original worlds on both readings,
+the resident and the arrival returned nil and omitted all three keys. On the
+released disposable arrival the [controls](signal-controls.mjs) assigned
+virtual signals A, B and C respectively. Direct access, enumeration and the
+ordinary observer agreed with both speaker switches off and again with them
+on. Clearing the selections restored nil and absent keys with the switches
+on and again with them off. See `reference/signals.json` and the narrow
+[original and configured excerpts](signal-witnesses.json). The configured
+signals did not cross a transfer.
+
+Coverage records a required signal as `confirmedUnset` only for the exact
+probed field on the matching entity when direct access succeeded with nil
+and the enumeration agrees. A missing or failed probe leaves the absent
+member unresolved. The API pin and requirement count are unchanged.
+The first attempt, `verify-L474fA`, stopped before configuration when
+Gallery found copper ore in the slot that originally held copper bacteria.
+The later run passed that check. The cause of the first discrepancy is open.
+
+### Configured signal transfer
+
+In `verify-6DKok0` the speaker and decider selections were stable across
+two samples per world. Both speaker switches were on. After release,
+Gallery measured the arrival and resident together at destination tick
+63291358, before any deliberate changes to the arrival.
+
+| Setting | Original | Arrival | Resident before | Resident after |
+|---|---|---|---|---|
+| Decider output | A | A | D | D |
+| Speaker alert icon | B | B | E | E |
+| Speaker volume signal | C | **unset** | F | F |
+| Volume controlled by signal | on | **off** | on | on |
+| Show alert | on | on | on | on |
+
+All six selections were virtual signals. The arriving speaker at
+(202.5, 82.5) returned nil for `parameters.volume_signal_id`. Enumeration
+and the raw capture agreed. The resident retained its original speaker and
+decider units. Neither world's two pre-transfer readings showed a change to
+these settings. See `reference/signal-transfer.json`, `original-vs-arrival.json`
+and `twin-vs-reference.json`. The production validator reported success in
+`import.json`. The [Gallery assertion](signal-controls.mjs) failed after
+`ownership.json` confirmed source deletion and destination release.
+
+The pinned API puts the volume settings on `LuaEntity.parameters`. The
+[speaker handler](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua#L742)
+reads only the entity's alert settings. The
+[speaker parameter scan](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L181)
+and [restore](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua#L1312)
+use the control behavior. The first experiment did not measure the intermediate
+payload. The following trace isolates the omission.
+
+### Speaker export and source deletion
+
+Run `verify-N3150K` repeated the configured transfer with [read-only observations](speaker-trace.lua)
+in the [disposable module](speaker-trace.mjs). Keep the worlds' tick counters
+separate. Both initial readings of each world agreed on the five speaker and
+decider settings above. The arrival and resident reproduced the same outcomes.
+
+* **Source** — `reference/speaker-source.jsonl`. At tick 63292006 speaker
+  45937 returned C and true. After the entity handler, `specific_data` held
+  alert settings and energy only. `get_control_behavior()` returned nil.
+  The [control scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L63)
+  returned early. The complete scanner record omitted both volume fields.
+  That record matched the pre-encoding, encoded and decoded records. The
+  encoded document contained the alert key but neither volume key. Immediately
+  before deletion the source still returned C and true at tick 63292233.
+* **Destination** — `reference/speaker-destination.jsonl`. Speaker 125940
+  began with nil and false. Restoring the entity restored icon B. The volume
+  fields remained nil and false through validation at tick 63290959, hold
+  verification and activation. The resident kept F and true.
+* **Why the transfer proceeded** — Both [entity checks](../../docker/seed-data/external_plugins/surface_export/module/validators/entity-flags.lua#L175)
+  skipped this untagged speaker. Its verification entry was absent. The
+  [aggregate comparison](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L374)
+  matched items, fluids and tiles. The [additional checks](../../docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua#L525)
+  also passed. The [controller](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L830)
+  took the success branch, verified the [hold](../../docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua#L255)
+  and [requested deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L910)
+  after checking lineage. These checks did not compare speaker settings.
+  `import.json` records success and `ownership.json` confirms deletion and release.
+  Gallery failed afterward with `arrival volume_signal_id cleared`.
+
+The trace is opt-in. Set `SX_GALLERY_SPEAKER_TRACE=1` for
+`npm run gallery -- --reference` to collect the two JSONL files. Ordinary
+Gallery retains its configured signal assertion without staging the probes.
+Whether a configured speaker with a control behavior follows the same path
+remains untested.
+
+### Remaining limits
+
+The original had 43,738 unknown readings. Of these, 13,128 failed item reads
+had a negative capability flag. They remain unknown. The two missing statistics
+class names account for four readings and the invalid logistic network for 46.
+The method name and return-type screen identified 174 query candidates without
+a result path on encountered classes. Their relevance and safety require review.
+The 24 observed transport lines were empty, 24 ghost inventory queries returned
+nil and the two real machines that reported progress were idle. These readings
+cannot establish preservation of moving cargo, ghost contents or an active craft.
+Coverage of these snapshots cannot establish safety before source deletion.
+
 ## Name tags
 
 At `4e1ea13e` the arrival kept both labels while the existing platform lost

@@ -14,7 +14,7 @@ import { allRows, coverageOffline } from "./testkit/coverage.mjs";
 import { faultEvidence } from "./testkit/property-evidence.mjs";
 import { scopeReview } from "./scope-review.mjs";
 import { diagnose } from "./doctor.mjs";
-import { readTagEvidence } from "../../tests/lab-gallery/name-tags.mjs";
+import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
 
 const clean = text => redactDiagnostic(text).replace(/[\r\n]+/g, " ");
 const link = (r, name, file) => "[" + name + "](" + r.directory + "/" + file + ")";
@@ -25,11 +25,12 @@ export function referenceSummary(dir, run, current, pin) {
 	const check = run.checks.find(c => c.name === "reference");
 	if (run.status !== "passed" || check?.status !== "passed" || check.engine !== pin || !check.evidence?.sha256) return;
 	const root = join(dir, run.directory);
-	const evidence = readTagEvidence(root, pin, check.evidence.sha256);
+	const evidence = readReferenceEvidence(root, pin, run.source, check.evidence.sha256);
 	if (evidence.verification !== "passed") throw new Error(evidence.reason);
 	const drift = JSON.parse(readFileSync(join(root, "reference/drift.json")));
 	if (!matches({ source: drift.source }, current)) throw new Error("Comparison belongs to another revision");
 	const lines = [link(run, "Same-save review", "reference/review.md"),
+		evidence.coverage, link(run, "Observation coverage", "reference/coverage.json"),
 		...evidence.claims.map(c => "- " + c.behavior + " — " + c.verification),
 		"- " + ["tags.json", "collision/comparison.json", "drift.json", "engine.json", "crafting.json"]
 			.map(file => link(run, file, "reference/" + file)).join(" · ")];

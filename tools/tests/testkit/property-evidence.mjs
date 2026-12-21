@@ -7,7 +7,8 @@ import { sourceIdentity } from "../../shared/verification-evidence.mjs";
 import requirements from "../../../tests/lab-gallery/requirements.json" with { type: "json" };
 
 import { compareProperties, galleryVerdict } from "../../../tests/lab-gallery/verdict.mjs";
-import { readTagEvidence, tagClaims } from "../../../tests/lab-gallery/name-tags.mjs";
+import { tagClaims } from "../../../tests/lab-gallery/name-tags.mjs";
+import { readReferenceEvidence } from "../../../tests/lab-gallery/reference-evidence.mjs";
 
 const unknown = reason => ({ verification: "unknown", reason });
 
@@ -79,7 +80,7 @@ export function galleryEvidence(pin, {
 		const reference = run.checks.find(c => c.name === "reference");
 		if (run.status === "passed" && reference?.status === "passed" && reference.evidence?.sha256 &&
 			reference.engine === pin && source.head === run.source.head) {
-			try { tags = readTagEvidence(folder, pin, reference.evidence.sha256); }
+			try { tags = readReferenceEvidence(folder, pin, run.source, reference.evidence.sha256); }
 			catch (error) { tags.reason = error.message; }
 		}
 		if (!check) return missing("No Gallery control in this run");

@@ -21,7 +21,14 @@ the identical wall and loader tags must cause a refusal. See `collision/comparis
 for both original owners, the unlocked source and the absence of an extra platform.
 For the successful transfer the runner starts two fresh games from that save and
 gives only the resident wall and loader distinct tags before measuring. `tags.json`
-records the owners on both sides of that transfer.
+records the owners on both sides of that transfer when the checks reach that stage.
+
+Gallery also sets distinct decider output, speaker alert icon and speaker
+volume signals in both games. `signal-setup.json` records the write attempts.
+The runner checks both sets of selections twice before requesting transfer.
+`signal-transfer.json` compares each platform with its own original using direct
+reads, enumeration and the ordinary observer before the post-release controls.
+See the [configured signal findings](lab-gallery/findings.md#configured-signal-transfer).
 
 The reader uses attributes from the pinned API plus selected getters. It reads each
 original twice, transfers one platform, then reads the released copy and resident
@@ -34,6 +41,39 @@ reason and sample. A type error alone cannot establish that state is unsupported
 The manifest lists absent prototypes. An empty belt cannot demonstrate belt cargo
 preservation. The raw `.jsonl` batches retain exact numeric parts for
 [`readSample`](lab-gallery/reference-diff.mjs).
+
+### Independent observation coverage
+
+The [reconciliation](lab-gallery/reference-coverage.mjs) checks each original
+and resident sample before the successful transfer attempt, then each final
+sample separately. Missing expected observation paths fail the reference check.
+Read failures, ambiguous types and unexplained missing members remain open in
+`coverage.json` and `review.md`. For the [three measured signals](lab-gallery/findings.md#direct-signal-measurements),
+a successful direct nil and matching enumeration in that snapshot support
+`confirmedUnset`. Without direct evidence the missing field stays in `nested`.
+The coverage summary reports the two counts separately. A measurement
+pass leaves preservation unresolved. The production deletion decision is unchanged.
+See `coverage-incomplete.json` if reconciliation stopped the check.
+
+Run the offline controls with `node --test tests/lab-gallery/reference-coverage.test.mjs`.
+The small [retained excerpts](lab-gallery/reference-witnesses.json) are always tested.
+To replay both older runs and the live signal controls from local artifacts, use PowerShell
+with the run directories containing `verification.json` and `reference/`.
+
+```powershell
+$env:SX_GALLERY_REPLAY = 'ci-artifacts/verify-lMlO6I;ci-artifacts/verify-zOLWBD;ci-artifacts/verify-SX4o5I'
+try { node --test tests/lab-gallery/reference-coverage.test.mjs }
+finally { Remove-Item Env:SX_GALLERY_REPLAY }
+```
+
+The replay uses private copies for evidence corruption checks. It never upgrades
+an old run to current evidence. See [findings](lab-gallery/findings.md) for the
+historical inputs and limits. When repinning Factorio, retain the exact full
+Wube `runtime-api.json` under `tests/lab-gallery/` and update the SHA-256 in
+`reference-coverage.mjs` alongside the reader's compact index. Review changed
+obligations and preserve the historical controls.
+
+### Other same-save evidence
 
 `controls.json` records deliberate changes **after** release and a simulated read
 failure. `engine.json` and `crafting.json` describe separate engine experiments
