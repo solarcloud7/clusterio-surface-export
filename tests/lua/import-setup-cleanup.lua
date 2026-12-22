@@ -150,6 +150,14 @@ assert(successful_id and successful.env.storage.async_jobs[successful_id] and su
 assert(not successful.env.storage.async_jobs[successful_id].setup_cleanup)
 print('PASS successful setup queues normally and never attempts deletion')
 
+local ordered,records=fixture(nil,'false'),payload('ordered')
+for i,kind in ipairs({'item-request-proxy','entity-ghost','container','entity-ghost','inserter'}) do records.entities[i]={entity_id=i,type=kind} end
+local ordered_id=assert(ordered.load('core/import-pipeline').queue(records,'fixture','player','RCON'))
+local ids={}
+for i,record in ipairs(ordered.env.storage.async_jobs[ordered_id].entities_to_create) do ids[i]=record.entity_id end
+assert(table.concat(ids,' ')=='3 5 2 4 1','a machine placed after a ghost deletes the ghost, and a proxy needs its target: '..table.concat(ids,' '))
+print('PASS ghosts are created after machines and before item request proxies')
+
 local unbuilt=fixture('before_surface','success')
 unbuilt.load('core/import-pipeline').queue(payload('unbuilt'),'fixture','player','RCON')
 local _,unbuilt_job=next(unbuilt.env.storage.async_jobs)

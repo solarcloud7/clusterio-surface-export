@@ -53,7 +53,7 @@ local function scenario(options)
     end}
     cache["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
-        script_enabled = GameUtils.script_enabled, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
+        script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
 		go_live = function() mark("release"); return true end,
@@ -236,6 +236,25 @@ local function scenario(options)
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
+    if options.ghosts then
+        table.insert(job.entities_to_create, {entity_id = 4, name = "entity-ghost", type = "entity-ghost",
+            specific_data = {ghost_name = "lab", insert_plan = {}, ghost_settings = {blueprint = {name = "saved"}}}})
+        local groups = {"existing"}
+        job.force_name = "player"
+        env.game.forces.player = {get_logistic_groups = function() return groups end,
+            delete_logistic_group = function(name) mark("sweep " .. name) end}
+        job.entity_map[4] = {valid = true, type = "entity-ghost", force = env.game.forces.player, get_logistic_point = noop,
+            ghost_name = "lab", position = {x = 3, y = 4}, item_requests = {}, insert_plan = {}, settings = "none"}
+        cache["utils/ghost-settings"] = {
+            write = function(ghost, settings)
+                mark("ghosts"); ghost.settings = settings.blueprint.name; groups = {"existing", "pasted"}
+            end,
+            read = function(ghost) return {blueprint = {name = ghost.settings}} end,
+            texts = function(settings) return settings.blueprint end}
+        job.platform_data.verification.entity_flags.entity_4 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
+            ghost_settings = {name = options.ghosts == "lost" and "other" or "saved"}}
+        job.entity_map[1].get_logistic_point = noop
+    end
     if options.largeInventory then
         -- A running speed beacon raises the limit from 1,778 to 40,000 J. An efficiency beacon lowers it to that.
         local heat, stopped = 0, true
@@ -349,6 +368,16 @@ local function scenario(options)
         assert(result.validation.success == false and #eventTicks("hold") == 0)
         assert(result.validation.mismatchDetails:find("LuaEntity.energy on accumulator #3", 1, true))
     end
+    if options.ghosts then
+        before("fluids", "ghosts"); before("ghosts", "validate")
+        assert(eventTicks("ghosts")[1] == eventTicks("validate")[1], "a held platform could act on a removal mark before the check")
+        assert(#eventTicks("sweep existing") == 0, "a refusal deleted a request group of the destination")
+        assert(#eventTicks("sweep pasted") == (options.ghosts == "lost" and 1 or 0), tostring(result.validation.mismatchDetails))
+        if options.ghosts == "lost" then
+            assert(result.validation.success == false and #eventTicks("hold") == 0)
+            assert(result.validation.mismatchDetails:find("Ghost setting name on entity-ghost #4 differs: source=other", 1, true), result.validation.mismatchDetails)
+        else assert(result.validation.success, tostring(result.validation.mismatchDetails)) end
+    end
     if options.largeInventory then
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
@@ -356,7 +385,7 @@ local function scenario(options)
         local stored = assert(options.stagedHold.burner_heat[1], "the hold cannot restore the heat on release")
         assert(stored.entity == job.entity_map[1] and stored.heat == 30000)
     end
-    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" then
+    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or options.ghosts == "lost" then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -428,6 +457,8 @@ end
 scenario({label = "transfer"})
 scenario({label = "a charge gained during preparation is undone before validation and handed to the hold", storedEnergy = "kept"})
 scenario({label = "refuse a charge that differs from the original", storedEnergy = "lost"})
+scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
+scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
 scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})

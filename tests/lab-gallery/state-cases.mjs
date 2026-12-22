@@ -257,11 +257,22 @@ export function checkStateRefusals(proof, pin, used) {
 export const expectedState = {
 	hub_requests: "section  x1 true, section  x2 true, 1 iron-plate normal = 100 200 nauvis all 50, 3 copper-plate rare = 5 none any default default, "
 		+ "section gallery-requests x1 true, 1 stone normal = 7 none any default default",
-	hub_automatic_requests: "assembling-machine-3 normal 2, efficiency-module uncommon 1, iron-plate normal 10, "
-		+ "productivity-module rare 2, speed-module normal 1",
+	hub_automatic_requests: "assembling-machine-3 normal 3, asteroid-collector normal 1, constant-combinator normal 1, "
+		+ "decider-combinator normal 1, display-panel normal 1, efficiency-module uncommon 1, gun-turret normal 1, inserter normal 1, "
+		+ "iron-plate normal 10, lab normal 1, productivity-module rare 2, speed-module normal 1, splitter normal 1, turbo-loader normal 1, underground-belt normal 1",
 	ghost_a_requests: ["assembling-machine-3", 2, "efficiency-module/uncommonx1,speed-module/normalx1"],
 	ghost_b_requests: ["assembling-machine-3", 1, "productivity-module/rarex2"],
 	proxy_requests: [true, 1, "iron-plate/normalx10"],
+	ghost_settings: {
+		machine: ["electronic-circuit", "rare"],
+		inserter: [true, "blacklist", ["iron-plate any any", "empty", "steel-plate rare >", "empty"], 2, false, true],
+		loader: ["output", "blacklist", ["empty", "iron-plate rare >", "empty", "empty"]],
+		splitter: ["iron-plate rare >", "none", "left"], collector: ["empty", "empty", "oxide-asteroid-chunk", "empty"],
+		constants: [false, " 1 iron-plate rare 42,  3 signal-A normal -7, gallery-signals 1 coal normal 9"],
+		decider: ["signal-A", ">", 3, "iron-plate", 5, "fixture-decider"], turret: ["small-metallic-asteroid", true],
+		tunnel: ["output", 4],
+		panel: ["fixture-panel", "iron-plate", true], lab: "Unbuilt lab",
+	},
 	inserter_filter_mode: [true, "blacklist"], inserter_filters: ["iron-plate any any", "empty", "steel-plate rare >", "copper-plate normal ="],
 	held_stack: ["firearm-magazine", "rare", 1, 7],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
@@ -311,6 +322,9 @@ const losses = [
 	{ field: "handRefusal", key: "sx_gallery_hand", name: "heldMagazine", transfer: "lost-rounds",
 		before: 7, after: 10,
 		refusal: /^LuaEntity\.held_stack on bulk-inserter #\d+ live\.ammo differs$/ },
+	{ field: "recipeRefusal", key: "sx_gallery_ghost_recipe", name: "ghostRecipe", transfer: "lost-ghost-recipe",
+		before: "electronic-circuit", after: "iron-gear-wheel",
+		refusal: /^Ghost setting recipe on entity-ghost #\d+ differs: source=electronic-circuit live=iron-gear-wheel$/ },
 	{ field: "fuelRefusal", key: "sx_gallery_fuel", name: "burnerFuel", transfer: "lost-fuel",
 		before: 1234567.890625, after: 1234566.890625,
 		refusal: /^LuaBurner\.remaining_burning_fuel on burner-inserter #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },

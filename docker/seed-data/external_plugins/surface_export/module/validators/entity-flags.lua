@@ -2,6 +2,7 @@ local GameUtils = require("modules/surface_export/utils/game-utils")
 local check_hand = require("modules/surface_export/validators/inserter-hand")
 local check_filters = require("modules/surface_export/validators/inserter-filters")
 local LogisticRequests = require("modules/surface_export/validators/logistic-requests")
+local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
@@ -156,6 +157,35 @@ local function check_ghost(entity, record, source, capture)
     return label .. " missing insert plan", true
   end
   if data.insert_plan and #data.insert_plan ~= original.plan then return label .. " changed plan in payload", false end
+end
+
+-- Every setting the game would write into a blueprint of the ghost.
+local function check_ghost_settings(entity, record, source, capture)
+  local owner = " on entity-ghost #" .. tostring(record.entity_id)
+  local ok, live = pcall(function() return GhostSettings.texts(GhostSettings.read(entity)) end)
+  if not ok then return "Ghost settings" .. owner .. " unreadable: " .. tostring(live), true end
+  local saved = record.specific_data.ghost_settings
+  if type(saved) ~= "table" or type(saved.blueprint) ~= "table" then
+    return "Ghost settings" .. owner .. " missing from the payload", true
+  end
+  saved = GhostSettings.texts(saved)
+  if capture then source.ghost_settings = live end
+  local original = source.ghost_settings
+  if type(original) ~= "table" or type(original.name) ~= "string" then
+    return "Ghost settings" .. owner .. " missing source reading", true
+  end
+  local function show(value) return value and value:sub(1, 200) or "nothing" end
+  for _, side in ipairs({ { "payload", saved }, { "live", live } }) do
+    local name, texts = side[1], side[2]
+    for _, fields in ipairs({ original, texts }) do
+      for field in pairs(fields) do
+        if original[field] ~= texts[field] then
+          return "Ghost setting " .. field .. owner .. " differs: source=" .. show(original[field])
+            .. " " .. name .. "=" .. show(texts[field]), false
+        end
+      end
+    end
+  end
 end
 
 local function check_tag(entity, record, source)
@@ -488,12 +518,17 @@ local function check(entity, record, readings, capture, seen, heat)
     local detail, unknown = check_energy(entity, record, readings[key], capture)
     if detail then return detail, unknown end
   end
+  if ghost then
+    local detail, unknown = check_ghost(entity, record, readings[key], capture)
+    if detail then return detail, unknown end
+    detail, unknown = check_ghost_settings(entity, record, readings[key], capture)
+    if detail then return detail, unknown end
+  end
   for _, kind in ipairs(kinds) do
     local detail, unknown = check_required(kind, entity, record, readings[key], capture, heat)
     if detail then return detail, unknown end
   end
   if speaker then return check_speaker(entity, record, readings[key], capture) end
-  if ghost then return check_ghost(entity, record, readings[key], capture) end
   if chest then
     if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then
       return "Missing or mismatched steel chest", true

@@ -81,6 +81,10 @@ local function payload_has(entity_data, key)
 end
 
 function BlueprintDiff.covered(entity_data, field, entity_type)
+    -- A ghost's record holds its blueprint except the wires.
+    if entity_type == "entity-ghost" and field ~= "wires" and payload_has(entity_data, "ghost_settings") then
+        return true
+    end
     local by_type = entity_type and BlueprintDiff.TYPE_ALIASES[entity_type]
     local scoped = by_type and by_type[field]
     if scoped ~= nil then

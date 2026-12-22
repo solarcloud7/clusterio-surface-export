@@ -603,11 +603,48 @@ an arithmetic combinator wired to itself or a latch of two deciders, starts empt
 copy. This is read from the code and has not been reproduced. A filter held by such memory
 would be lost, and only the inserter check would notice.
 
-**Ghosts lose settings (open).** The export saves a ghost's name, quality, item requests
-and circuit settings. It does not save an assembling machine ghost's recipe, the filters
-of an inserter, loader, splitter or collector ghost, or a constant combinator ghost's
-signals, and nothing compares them. An offline trial confirmed a ghost can hold a recipe
-and inserter filters. The loss itself is read from the code and has not been reproduced.
+## Ghost settings
+
+On 2026-12-22 a real Gallery transfer with the unfixed plugin passed and stripped nine of
+ten configured ghosts. An assembling machine lost its recipe. The inserter, loader, splitter and
+collector lost their filters, the constant combinator its signals, the decider its
+description, the turret its priorities and the display panel its text and icon. Only the
+lab's name arrived. With the fix all ten arrived unchanged. Review then found that a ghost of
+a tunnel exit became an entrance, because the end of an underground belt is fixed when the
+ghost is created. The import now creates it with the saved end, and the test ship has one.
+
+The export now saves the game's own blueprint of each ghost, and the import pastes it onto
+the copy in the tick of the final check. Before the original is deleted, the game's
+blueprint of the copy is compared field by field with a separate reading of the original.
+Payload schema `2.15.0` stops an older server from skipping that.
+
+Offline 2.1.25 trials on 2026-12-22 set these limits:
+
+- **Kinds.** 141 kinds of ghost were copied without a recipe, facing north. Only a storage
+  chest differed, by its filter, and chests cannot be built on a platform. The plugin finds
+  six kinds, such as elevated rails, only with its larger second box.
+- **Recipes, directions and flips.** 32 kinds of machine were copied in all four directions,
+  flipped and not, each with a fluid recipe if it has one. All 256 copies matched.
+- **Left out of blueprints.** An inserter's two pickup lanes are saved separately.
+- **Ghosts on a machine marked for removal.** The game ignores a paste until the machine is
+  marked, and cancelling the mark deletes the ghost. The marks under a ghost are saved,
+  restored and compared.
+- **Placing a machine on a ghost deletes the ghost.** Ghosts are now created after machines.
+- **Shared signal groups.** A paste joins an existing group and leaves its contents alone.
+  The check then refuses if they differ from the original's.
+
+**A built constant combinator can change the destination (open).** In the same trials,
+adding a section with the name of an existing group and setting a slot changed the other
+combinator in that group from 7 to 99. The import does this for a built constant
+combinator, so an arriving ship can overwrite a group of the destination world. The calls
+were measured offline. No transfer has reproduced it.
+
+**Groups left behind by a late refusal (open).** A refusal by the check deletes the request
+groups its import created. If the controller refuses later, while the copy is held, the
+copy is discarded and the new groups stay on the destination. This is read from the code.
+
+**Removal and upgrade marks (open).** The import does not restore marks on machines that
+have no ghost on top. This is read from the code and has not been reproduced.
 
 ## Differences the ledger cannot hold
 

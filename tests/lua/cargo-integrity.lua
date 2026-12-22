@@ -626,6 +626,127 @@ do
  env.defines = definesBefore
  print('PASS automatic zero requests distinguish quality, failed reads and measured empty sets')
 end
+local function deep(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=deep(v) end return c end
+-- One ghost whose blueprint is the given record. A paste writes the pasted record back.
+local function blueprints(ghost,record,others)
+ local state={record=record,inventories=0}
+ ghost.bounding_box,ghost.force={},'player'
+ ghost.surface=ghost.surface or {ignore_surface_conditions=false,find_entities_filtered=function()return others or {} end}
+ env.defines={build_mode={forced=2}}
+ env.game.create_inventory=function()
+  state.inventories=state.inventories+1
+  local pasted
+  return {destroy=function()state.inventories=state.inventories-1 end,{set_stack=noop,
+   create_blueprint=function(options)
+    local reach=options.area[2][1]-ghost.position.x
+    return {{},reach>=(state.offset or 0) and ghost or {}}
+   end,
+   get_blueprint_entities=function()
+    local entity=deep(state.record);entity.entity_number,entity.position,entity.wires=2,{x=1,y=2},{{1,1,2,1}}
+    return {{name='wooden-chest'},entity}
+   end,
+   set_blueprint_entities=function(list)assert(#list==1);pasted=deep(list[1])end,
+   build_blueprint=function(options)
+    assert(ghost.surface.ignore_surface_conditions and options.build_mode==2 and options.raise_built==false)
+    if state.fail then error('paste failed')end
+    if state.under and not state.under.to_be_deconstructed() then return {} end
+    pasted.entity_number,pasted.position=nil,nil
+    state.record=pasted
+    return {ghost,state.floor}
+   end}}
+ end
+ return state
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local settings=loadmod('utils/ghost-settings')
+ local definesBefore=env.defines
+ local function machine(name,x,marked)
+  local m={name=name,type='container',position={x=x,y=3},marks=0}
+  m.to_be_deconstructed=function()return marked end
+  m.order_deconstruction=function()marked=true;m.marks=m.marks+1 end
+  return m
+ end
+ local function original()return {name='assembling-machine-3',recipe='electronic-circuit',recipe_quality='rare',
+  control_behavior={circuit_enabled=true,circuit_condition={constant=1/3,comparator='>'}}}end
+ local ghost={valid=true,get_logistic_point=noop,type='entity-ghost',ghost_name='assembling-machine-3',ghost_type='inserter',position={x=9.5,y=7.5},
+  item_requests={},insert_plan={},pickup_from_left_lane=false,pickup_from_right_lane=true}
+ local state=blueprints(ghost,original(),{machine('steel-chest',9.5,true),machine('steel-chest',10.5,false),{type='tile-ghost'}})
+ local saved=settings.read(ghost)
+ assert(saved.blueprint.entity_number==nil and saved.blueprint.position==nil and saved.blueprint.wires==nil and state.inventories==0)
+ assert(saved.removals['steel-chest 9.50 3.00'] and count(saved.removals)==1 and saved.pickup_from_left_lane==false)
+ local record={entity_id=8,type='entity-ghost',specific_data={ghost_name=ghost.ghost_name,insert_plan={},ghost_settings=deep(saved)}}
+ local readings={}
+ local detail,unknown=flags.capture_source(ghost,record,readings)
+ assert(not detail,detail)
+ local function check(text,expected)
+  detail,unknown=flags.check_destination({record},{[8]=ghost},readings)
+  if not text then assert(not detail,detail);return end
+  assert(detail and detail:find(text,1,true) and (unknown==true)==expected,detail or 'a changed ghost was approved')
+ end
+ check()
+ state.offset=2;check() -- a shape that does not cover its own position
+ state.offset=9;check('no blueprint entry was found for this ghost',true)
+ state.offset=nil
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=='2.15.0' and compat.check_payload_schema(payload,true))
+ payload.schema_version='2.14.0'
+ local accepted,reason=compat.check_payload_schema(payload,true)
+ assert(not accepted and reason:find('ghost setting',1,true) and compat.check_payload_schema(payload,false))
+ state.record.recipe='iron-gear-wheel'
+ check('Ghost setting recipe on entity-ghost #8 differs: source=electronic-circuit live=iron-gear-wheel',false)
+ state.record.recipe=nil
+ check('source=electronic-circuit live=nothing',false)
+ state.record=original();state.record.bar=4
+ check('Ghost setting bar on entity-ghost #8 differs: source=nothing live=4',false)
+ state.record=original();state.record.control_behavior.circuit_condition.constant=0.33333
+ check('Ghost setting control_behavior',false)
+ state.record=original();ghost.pickup_from_left_lane=true
+ check('Ghost setting pickup_from_left_lane on entity-ghost #8 differs: source=false live=true',false)
+ ghost.pickup_from_left_lane=false
+ record.specific_data.ghost_settings.blueprint.recipe='iron-gear-wheel'
+ check('source=electronic-circuit payload=iron-gear-wheel',false)
+ assert(flags.capture_source(ghost,record,{}):find('payload=iron-gear-wheel',1,true),'the source approved a payload with another recipe')
+ record.specific_data.ghost_settings=nil
+ check('missing from the payload',true)
+ detail,unknown=flags.capture_source(ghost,record,{})
+ assert(detail and unknown,'a ghost whose settings could not be saved was approved')
+ record.specific_data.ghost_settings=deep(saved)
+ readings.entity_8.ghost_settings=nil
+ check('missing source reading',true)
+ readings={};assert(not flags.capture_source(ghost,record,readings))
+ local find=ghost.surface.find_entities_filtered
+ ghost.surface.find_entities_filtered=function()error('read failed')end
+ check('read failed',true)
+ ghost.surface.find_entities_filtered=find
+
+ -- The copy starts bare, on the same two chests, neither of them marked.
+ local marked,beside=machine('steel-chest',9.5,false),machine('steel-chest',10.5,false)
+ local copy={valid=true,get_logistic_point=noop,type='entity-ghost',ghost_name=ghost.ghost_name,ghost_type='inserter',position=ghost.position,item_requests={},insert_plan={},
+  pickup_from_left_lane=true,pickup_from_right_lane=true,controls=0,filters={}}
+ copy.get_or_create_control_behavior=function()copy.controls=copy.controls+1 end
+ copy.set_filter=function(i,name)copy.filters[i]=name end
+ state=blueprints(copy,{name=ghost.ghost_name},{marked,beside})
+ state.floor={valid=true,destroy=function()state.swept=true end}
+ local function live() return flags.check_destination({record},{[8]=copy},readings) end
+ state.under=marked -- the game skips the paste until this machine is marked
+ assert(live(),'a bare copy was approved')
+ settings.write(copy,record.specific_data.ghost_settings)
+ assert(not live(),live())
+ assert(marked.marks==1 and beside.marks==0,'the wrong machine was marked for removal')
+ assert(state.swept and state.inventories==0 and copy.controls==1 and copy.surface.ignore_surface_conditions==false)
+ state.fail=true
+ assert(not pcall(settings.write,copy,record.specific_data.ghost_settings))
+ assert(copy.surface.ignore_surface_conditions==false and state.inventories==0,'a failed paste left the surface or inventory changed')
+ state.fail=false
+ settings.write(copy,{blueprint={name='asteroid-collector',['chunk-filter']={{index=3,name='oxide-asteroid-chunk'}}}})
+ assert(copy.filters[3]=='oxide-asteroid-chunk')
+ state.record=nil;state.fail=true
+ settings.write(copy,{blueprint={name='steel-chest',quality='rare',direction=4}})
+ env.defines=definesBefore
+ print('PASS each ghost keeps every setting of its blueprint, its lanes and the removals under it, or refuses the transfer')
+end
 do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
@@ -635,6 +756,8 @@ do
   item_requests={a,b},insert_plan={{},{}}}
  local record={entity_id=8,type=ghost.type,specific_data={ghost_name=ghost.ghost_name,insert_plan=ghost.insert_plan}}
  local readings={}
+ blueprints(ghost,{name=ghost.ghost_name})
+ record.specific_data.ghost_settings=loadmod('utils/ghost-settings').read(ghost)
  assert(not flags.capture_source(ghost,record,readings))
  local function check() return flags.check_destination({record},{[8]=ghost},readings) end
  local function refused(unknown)

@@ -338,9 +338,9 @@ function Deserializer.create_entity(surface, entity_data)
     if entity_data.specific_data.ghost_quality then
       params.quality = entity_data.specific_data.ghost_quality
     end
-    if entity_data.specific_data.loader_type then
-      params.type = entity_data.specific_data.loader_type
-    end
+    -- The blueprint also gives the end of an underground or linked belt, which cannot be changed later.
+    local settings = entity_data.specific_data.ghost_settings
+    params.type = entity_data.specific_data.loader_type or (settings and settings.blueprint.type)
   elseif entity_data.type == "tile-ghost" and entity_data.specific_data then
     params.inner_name = entity_data.specific_data.ghost_name
   end

@@ -97,6 +97,18 @@ do
         fault.after = found[1].get_filter(3).quality
     end
 end
+-- Give the unbuilt machine another recipe after its settings were pasted.
+do
+    local fault = storage.sx_gallery_ghost_recipe
+    if fault then
+        local found = job.target_surface.find_entities_filtered{ghost_name="assembling-machine-3",position={8.5,-4.5},radius=0.1}
+        assert(#found == 1)
+        fault.count = fault.count + 1
+        fault.before = found[1].get_recipe().name
+        found[1].set_recipe("iron-gear-wheel","rare")
+        fault.after = found[1].get_recipe().name
+    end
+end
 -- Refill the magazine the inserter holds. The item count stays the same.
 do
     local fault = storage.sx_gallery_hand

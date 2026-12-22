@@ -1,6 +1,7 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
 
 local EntityHandlers = {}
@@ -774,7 +775,16 @@ EntityHandlers["entity-ghost"] = function(entity)
   if entity.quality and entity.quality.name ~= GameUtils.QUALITY_NORMAL then
     data.ghost_quality = entity.quality.name
   end
-  
+
+  -- Without these the check before a transfer's deletion refuses.
+  local ok, settings = pcall(GhostSettings.read, entity)
+  if ok then
+    data.ghost_settings = settings
+  else
+    log(string.format("[Export] Settings of the %s ghost at (%.1f, %.1f) are unreadable: %s",
+      tostring(entity.ghost_name), entity.position.x, entity.position.y, tostring(settings)))
+  end
+
   return data
 end
 

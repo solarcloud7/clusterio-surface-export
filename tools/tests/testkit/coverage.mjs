@@ -130,6 +130,7 @@ export function unmarkTriage({ class: className, attribute }) {
 // Several readings can be required for a single historical contract.
 const additionalCases = new Map([
 	["LuaEntity.item_requests", ["ghost_a_requests", "ghost_b_requests", "proxy_requests"]],
+	["LuaEntity.ghost_name / settings", ["ghost_settings"]],
 	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests"]],
 	["LuaEntity.energy", ["stored_energy"]],
 	["LuaEntity.backer_name", ["backer_name"]],
@@ -196,6 +197,7 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 		for (const f of transferScenarios(manifest).run) results.set("Gallery/" + f.id, "passed");
 		if (readings.fault?.verification === "passed") {
 			results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
+			results.set("existing behavior/LuaEntity.ghost_name / settings refusal", "passed");
 			for (const property of refusedLosses.keys()) results.set("existing behavior/" + property + " / refusal", "passed");
 		}
 		for (const field of [...magazineFields, ...additionalCases.keys()]) {

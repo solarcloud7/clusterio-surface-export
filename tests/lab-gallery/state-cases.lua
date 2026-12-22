@@ -10,7 +10,7 @@ if create then
     p = game.forces.player.create_space_platform{name=name,planet="nauvis",starter_pack="space-platform-starter-pack"}
     p.apply_starter_pack()
     local tiles = {}
-    for x=4,36 do for y=-1,24 do
+    for x=4,36 do for y=-11,24 do
         tiles[#tiles+1]={name="space-platform-foundation",position={x,y}}
     end end
     p.surface.set_tiles(tiles)
@@ -80,6 +80,18 @@ for x=0.5,15.5,3 do at("solar-panel",x,22.5) end
 -- With power this combinator switches its signal on and off, so the copy's loader filter never holds still.
 local blinker,switched = at("decider-combinator",22,22.5,{direction=defines.direction.east}),at("express-loader",19.5,23)
 local splitter,collector = at("splitter",19,14.5),at("asteroid-collector",29,12,{direction=defines.direction.east})
+-- Unbuilt machines with settings. The platform has none of the items, so none gets built.
+local function ghost(proto,x,y,params)
+    params=params or {}
+    params.inner_name=proto
+    return at("entity-ghost",x,y,params)
+end
+local plans={machine=ghost("assembling-machine-3",0.5,-4.5),inserter=ghost("inserter",3.5,-4.5),
+    loader=ghost("turbo-loader",6.5,-5,{type="output"}),splitter=ghost("splitter",10,-4.5),
+    constants=ghost("constant-combinator",13.5,-4.5),decider=ghost("decider-combinator",16.5,-5),
+    tunnel=ghost("underground-belt",4.5,-8.5,{type="output",direction=defines.direction.east}),
+    turret=ghost("gun-turret",20,-5),panel=ghost("display-panel",23.5,-4.5),lab=ghost("lab",0.5,-8.5),
+    collector=ghost("asteroid-collector",29,-4,{direction=defines.direction.east})}
 local inv = box.get_inventory(defines.inventory.chest)
 local packed,book = inv[1],inv[2]
 local defaults = {}
@@ -146,6 +158,32 @@ if create then
     beacon.get_module_inventory().insert{name="efficiency-module-3",count=2}
     beacon.disabled_by_script=true
     burners[4].burner.heat=30000
+    plans.machine.set_recipe("electronic-circuit","rare")
+    plans.inserter.use_filters,plans.inserter.inserter_filter_mode=true,"blacklist"
+    plans.inserter.set_filter(1,{name="iron-plate"})
+    plans.inserter.set_filter(3,{name="steel-plate",quality="rare",comparator=">"})
+    plans.inserter.inserter_stack_size_override=2
+    plans.inserter.pickup_from_left_lane=false
+    plans.loader.loader_filter_mode="blacklist"
+    plans.loader.set_filter(2,{name="iron-plate",quality="rare",comparator=">"})
+    plans.splitter.splitter_filter={name="iron-plate",quality="rare",comparator=">"}
+    plans.splitter.splitter_output_priority="left"
+    plans.collector.set_filter(3,"oxide-asteroid-chunk")
+    local constants=plans.constants.get_or_create_control_behavior()
+    constants.enabled=false
+    local own=constants.get_section(1) or constants.add_section()
+    own.set_slot(1,{value={type="item",name="iron-plate",quality="rare",comparator="="},min=42})
+    own.set_slot(3,{value={type="virtual",name="signal-A",quality="normal",comparator="="},min=-7})
+    constants.add_section("gallery-signals").set_slot(1,{value={type="item",name="coal",quality="normal",comparator="="},min=9})
+    plans.decider.get_or_create_control_behavior().parameters={conditions={{first_signal={type="virtual",name="signal-A"},comparator=">",constant=3}},
+        outputs={{signal={type="item",name="iron-plate"},copy_count_from_input=false,constant=5}}}
+    plans.decider.combinator_description="fixture-decider"
+    plans.turret.set_priority_target(1,"small-metallic-asteroid")
+    plans.turret.ignore_unprioritised_targets=true
+    plans.panel.display_panel_text="fixture-panel"
+    plans.panel.display_panel_icon={type="item",name="iron-plate"}
+    plans.panel.display_panel_always_show=true
+    plans.lab.backer_name="Unbuilt lab"
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
@@ -226,6 +264,36 @@ local function hand(entity)
     if not stack.valid_for_read then return {"nothing","none",0,0} end
     return {stack.name,id(stack.quality),stack.count,stack.is_ammo and stack.ammo or 0}
 end
+-- Read each setting from the ghost itself. The plugin reads the game's blueprint of it.
+local function planned()
+    local q=plans
+    local recipe,grade=q.machine.get_recipe()
+    local signals={}
+    local constants=q.constants.get_control_behavior()
+    for _,section in pairs(constants and constants.sections or {}) do
+        for i=1,section.filters_count do
+            local f=section.get_slot(i)
+            if f.value then signals[#signals+1]=table.concat({section.group,i,f.value.name,f.value.quality,f.min}," ") end
+        end
+    end
+    local rules=q.decider.get_control_behavior()
+    local rule=rules and rules.parameters.conditions[1]
+    local result=rules and rules.parameters.outputs[1]
+-- The game raises on an empty list.
+    local listed,target=pcall(q.turret.get_priority_target,1)
+    local icon=q.panel.display_panel_icon
+    return {machine={recipe and id(recipe) or "none",grade and id(grade) or "none"},
+        inserter={q.inserter.use_filters,q.inserter.inserter_filter_mode or "none",slots(q.inserter),q.inserter.inserter_stack_size_override,
+            q.inserter.pickup_from_left_lane,q.inserter.pickup_from_right_lane},
+        loader={q.loader.loader_type,q.loader.loader_filter_mode or "none",slots(q.loader)},
+        splitter={wanted(q.splitter.splitter_filter),q.splitter.splitter_input_priority,q.splitter.splitter_output_priority},
+        collector=slots(q.collector),constants={constants and constants.enabled or false,table.concat(signals,", ")},
+        decider={rule and rule.first_signal and id(rule.first_signal.name) or "none",rule and rule.comparator or "none",rule and rule.constant or 0,
+            result and result.signal and id(result.signal.name) or "none",result and result.constant or 0,q.decider.combinator_description},
+        tunnel={q.tunnel.belt_to_ground_type,q.tunnel.direction},
+        turret={listed and target and id(target) or "none",q.turret.ignore_unprioritised_targets},
+        panel={q.panel.display_panel_text,icon and id(icon) or "none",q.panel.display_panel_always_show},lab=q.lab.backer_name}
+end
 -- The plan length and the requested items are separate observations.
 -- Only a successful read of zero requests produces the empty string.
 local function pending(entity,subject)
@@ -282,7 +350,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     power={charge=accumulator.energy,capacity=accumulator.electric_buffer_size,sun=p.surface.solar_power_multiplier,shared=p.surface.has_global_electric_network},values={
     hub_requests=hubRows,hub_automatic_requests=hubAutomatic,
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
-    proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),
+    proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),ghost_settings=planned(),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
     inserter_filter_mode={arm.use_filters,arm.inserter_filter_mode},inserter_filters=slots(arm),held_stack=hand(arm),
     backer_name={lab.backer_name,radar.backer_name},platform_name=p.hub.surface.platform.name,

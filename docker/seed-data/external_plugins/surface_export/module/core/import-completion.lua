@@ -13,6 +13,7 @@ local TransferValidation = require("modules/surface_export/validators/transfer-v
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
 local Util = require("modules/surface_export/utils/util")
@@ -258,6 +259,28 @@ function ImportCompletion.run_phase1(job)
 	log(string.format("[Import] Phase 1 complete (tick %d). Inventory restore scheduled for tick %d", game.tick, job.pending_beacon_tick))
 end
 
+-- A held platform still removes marked machines, so this runs in the tick of the final check.
+local function restore_ghost_settings(job, entities_to_create, entity_map)
+	local ghosts = {}
+	for _, record in ipairs(entities_to_create) do
+		local settings = record.type == "entity-ghost" and record.specific_data and record.specific_data.ghost_settings
+		local ghost = settings and entity_map[record.entity_id]
+		if ghost and ghost.valid then ghosts[#ghosts + 1] = { entity = ghost, settings = settings } end
+	end
+	if #ghosts == 0 then return end
+	local force, known = ghosts[1].entity.force, {}
+	for _, name in pairs(force.get_logistic_groups()) do known[name] = true end
+	for _, ghost in ipairs(ghosts) do
+		local ok, err = pcall(GhostSettings.write, ghost.entity, ghost.settings)
+		if not ok then log("[Import] Ghost settings were not restored: " .. tostring(err)) end
+	end
+	-- A paste can create a request group. A refused import deletes the groups it created.
+	job.created_logistic_groups = job.created_logistic_groups or {}
+	for _, name in pairs(force.get_logistic_groups()) do
+		if not known[name] then table.insert(job.created_logistic_groups, name) end
+	end
+end
+
 local function ran_on_original(job, id)
 	local states = job.frozen_states or {}
 	local ran = states[id]
@@ -402,6 +425,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
 	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
 	local burner_heat = restore_burner_heat(entities_to_create, entity_map, job.running_beacons or {})
+	restore_ghost_settings(job, entities_to_create, entity_map)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")

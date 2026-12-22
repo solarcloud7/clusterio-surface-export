@@ -115,6 +115,14 @@ local function blueprint_diff_selftest()
 		"we capture loader_type for loader ghosts only — a ghost underground-belt's direction is NOT "
 		.. "captured, and the entity-ghost alias must not paper over that")
 
+	local ghost_settings = BlueprintDiff.findings_for(
+		{ name = "arithmetic-combinator", recipe = "iron-plate", wires = { { 1, 1, 2, 1 } } },
+		{ entity_id = 27, type = "entity-ghost", specific_data = { ghost_settings = { blueprint = {} } } },
+		"entity-ghost", { x = 0, y = 0 }, 27)
+	check("ghost_settings_cover_everything_but_wires",
+		#ghost_settings == 1 and properties(ghost_settings).wires == true,
+		"a ghost's wires are saved with everyone else's, so losing them must still be reported")
+
 	local structural = BlueprintDiff.findings_for(
 		{ name = "steel-chest", position = { x = 1, y = 1 }, direction = 2, entity_number = 7 },
 		{ entity_id = 6 }, "container", { x = 0, y = 0 }, 6)
