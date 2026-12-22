@@ -8,6 +8,7 @@ import { galleryEvidence } from "./property-evidence.mjs";
 import { tagClaims } from "../../../tests/lab-gallery/name-tags.mjs";
 import { history, inventoryTable, preservationInventory } from "../../../tests/lab-gallery/preservation.mjs";
 import { transferScenarios } from "../../../tests/lab-gallery/item-loss.mjs";
+import { differingMembers } from "../../../tests/lab-gallery/reference-diff.mjs";
 import manifest from "../../../tests/lab-gallery/manifest.json" with { type: "json" };
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
@@ -139,6 +140,11 @@ const additionalCases = new Map([
 	["defines.inventory.character_corpse", ["corpse_loot"]],
 ]);
 
+const magazineFields = ["LuaItemStack.ammo", "LuaItemStack.durability"];
+// The fields Gallery reads on its test ship for one API member.
+export const testShipFields = property => additionalCases.get(property) ??
+	(magazineFields.includes(property) || history.some(h => h.property === property) ? [property.split(".")[1]] : []);
+
 // Must-keep properties with a demonstrated arrival and a demonstrated refusal.
 const refusedLosses = new Map([
 	["LuaLogisticSection.filters", {
@@ -174,7 +180,7 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 			results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
 			for (const property of refusedLosses.keys()) results.set("existing behavior/" + property + " / refusal", "passed");
 		}
-		for (const field of ["LuaItemStack.ammo", "LuaItemStack.durability", ...additionalCases.keys()]) {
+		for (const field of [...magazineFields, ...additionalCases.keys()]) {
 			results.set("existing behavior/" + field, "passed");
 		}
 		for (const entry of history) {
@@ -538,6 +544,32 @@ export function renderChecklist(report) {
 		}
 	}
 	return lines.join("\n");
+}
+
+// What one run's comparison found different on arrival, with any ruling.
+export function arrivalDifferences(runDirectory, triage = loadTriage()) {
+	const rows = JSON.parse(readFileSync(path.join(runDirectory, "reference/original-vs-arrival.json"), "utf8"));
+	return { rows, members: differingMembers(rows, new Map(triage.map(e => [e.class + "." + e.attribute, e]))) };
+}
+
+// The list that has to reach zero, with names wherever someone has to act.
+export function remaining(report, members) {
+	const rows = allRows(report), key = r => r.class + "." + r.attribute;
+	const open = rows.filter(r => r.disposition === null), kept = rows.filter(r => r.disposition === "track");
+	const unruled = members?.filter(m => !m.ruling).map(m => m.member) ?? [];
+	const pending = kept.filter(r => r.verification !== "passed");
+	const moved = members?.filter(m => m.ruling === "track").map(m => m.member) ?? [];
+	const counts = [...Map.groupBy(open, r => r.class)].map(([name, list]) => name + " " + list.length).join(", ");
+	return [
+		"To decide " + new Set([...unruled, ...open.map(key)]).size + (members ? "" : " or more"),
+		"- " + (members ? unruled.length + " of " + members.length + " differences on arrival" + (unruled.length ? " (" + unruled.join(", ") + ")" : "")
+			: "Differences on arrival are unknown. No finished comparison."),
+		"- " + open.length + " writable properties" + (counts ? " (" + counts + ")" : ""),
+		"Must keep " + kept.length + ", proven " + (kept.length - pending.length),
+		...pending.map(r => "- " + key(r) + " — " + r.verification),
+		...(moved.length ? ["- " + moved.length + " also differ on arrival. Check each against its ruling (" + moved.join(", ") + ")"] : []),
+		"Deferred " + rows.filter(r => r.disposition === "defer").length,
+	];
 }
 
 export function summarize(report) {

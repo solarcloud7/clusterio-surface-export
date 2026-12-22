@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { preservationInventory } from "../lab-gallery/preservation.mjs";
-import { allRows, applyDecisions, coverageOffline, loadTriage, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { allRows, applyDecisions, coverageOffline, loadTriage, remaining, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 
 test("historical cases and current decisions remain distinct from measured fixture results", () => {
 	const report = coverageOffline({ evidence: [] });
@@ -19,6 +19,17 @@ test("historical cases and current decisions remain distinct from measured fixtu
 	assert.ok(rows.every(r => r.rule && r.origin && r.implementation && r.verification === "unknown"));
 	const measured = preservationInventory(allRows(report), new Map([["Gallery/gate-item-loss", "passed"]]));
 	assert.deepEqual(measured.filter(r => r.verification === "passed").map(r => r.property), ["gate-item-loss"]);
+});
+
+test("the short summary counts an open item once and names whatever is not proven", () => {
+	const row = (attribute, disposition, verification = "unknown") => ({ class: "LuaEntity", attribute, disposition, verification });
+	const report = { byClass: [{ universal: [row("orientation", null), row("speed", null), row("energy", "track", "passed"),
+		row("name", "track", "failed"), row("bonus", "defer")], subclassSections: [] }] };
+	const members = [{ member: "LuaEntity.orientation", ruling: null }, { member: "entity", ruling: null }, { member: "LuaEntity.energy", ruling: "track" }];
+	assert.deepEqual(remaining(report, members), ["To decide 3", "- 2 of 3 differences on arrival (LuaEntity.orientation, entity)",
+		"- 2 writable properties (LuaEntity 2)", "Must keep 2, proven 1", "- LuaEntity.name — failed",
+		"- 1 also differ on arrival. Check each against its ruling (LuaEntity.energy)", "Deferred 1"]);
+	assert.deepEqual(remaining(report).slice(0, 2), ["To decide 2 or more", "- Differences on arrival are unknown. No finished comparison."]);
 });
 
 const cli = fileURLToPath(new URL("../../tools/tests/testkit/cli.mjs", import.meta.url));

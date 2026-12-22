@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import { REPO_ROOT } from "./seeded-instances.mjs";
@@ -11,6 +12,24 @@ import { loadIndex } from "../tests/testkit/api-oracle.mjs";
 import fixture from "../../tests/lab-gallery/reference-save.json" with { type: "json" };
 
 import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
+
+// Show a group's output and keep a copy, so the handoff can say why it failed.
+export function runLogged(log, command, args, options = {}) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(command, args, { cwd: REPO_ROOT, ...options, stdio: ["ignore", "pipe", "pipe"] });
+		child.on("error", reject);
+		for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
+			try {
+				appendFileSync(log, chunk);
+				process.stdout.write(chunk);
+			} catch (error) {
+				child.kill();
+				reject(error);
+			}
+		});
+		child.on("close", code => code === 0 ? resolve() : reject(new Error("Failed with exit " + code + ". See " + log)));
+	});
+}
 
 function assessGallery(dir, check) {
 	try {
@@ -59,7 +78,11 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 				await tasks[check.name]();
 			} catch (error) {
 				if (check.required) {
-					try { check.evidence = assessGallery(folder, check); }
+					try {
+						check.evidence = assessGallery(folder, check);
+						// Without measurements, the only cause is the error that stopped the run.
+						if (!check.observationSha256) check.evidence.reason = error.message + " — " + check.evidence.reason;
+					}
 					catch (problem) {
 						console.error("Gallery evidence unavailable", problem.message);
 						check.evidence = { verification: "unknown", reason: "Evidence could not be evaluated" };

@@ -2,14 +2,15 @@
 // produces: a private two-host project for one run, a Gallery log and teardown on success or failure
 // does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { createClusterTransport } from "../shared/cluster-transport.mjs";
+import { runLogged } from "../shared/verification-run.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
 import { loadIndex } from "./testkit/api-oracle.mjs";
 import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
@@ -29,8 +30,16 @@ export function copySeedFiles(root, seed) {
 	}
 }
 
+// Evidence is matched by file contents. A file these servers never received must not become part of it.
+export function requireTrackedSeed(root) {
+	const files = execFileSync("git", ["ls-files", "--others", "--exclude-standard", "-z", "--", "controller", "hosts"], { cwd: root, encoding: "utf8" });
+	const names = files.split("\0").filter(Boolean);
+	assert.ok(!names.length, "Gallery copies only tracked server files. Add or ignore " + names.join(", "));
+}
+
 function stage(seed, dist) {
 	const root = join(REPO_ROOT, "docker/seed-data");
+	requireTrackedSeed(root);
 	copySeedFiles(root, seed);
 	cpSync(dist, join(seed, "external_plugins/surface_export/dist"),
 		{ recursive: true, preserveTimestamps: true });
@@ -93,22 +102,9 @@ export async function runProject(compose, test, events = process) {
 }
 
 function runSuite(env, dir, signal) {
-	const log = join(dir, "gallery.log");
-	return new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, ["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
-			{ cwd: REPO_ROOT, env: { ...env, CI: "true", SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal, stdio: ["ignore", "pipe", "pipe"] });
-		child.on("error", reject);
-		for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => {
-			try {
-				appendFileSync(log, chunk);
-				process.stdout.write(chunk);
-			} catch (error) {
-				child.kill();
-				reject(error);
-			}
-		});
-		child.on("close", code => code === 0 ? resolve() : reject(new Error("Gallery failed. See " + log)));
-	});
+	return runLogged(join(dir, "gallery.log"), process.execPath,
+		["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
+		{ env: { ...env, CI: "true", SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal });
 }
 
 // Mutate only the temporary module staged by gallery(). Record actual executions in the destination world.

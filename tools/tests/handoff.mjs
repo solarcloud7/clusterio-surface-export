@@ -1,25 +1,149 @@
 #!/usr/bin/env node
 // requires: a Git checkout and optionally prior local verification runs
 // produces: ci-artifacts/handoff.md with source identity, evidence, owner review and diagnostics
+//           With --run or --property it only prints why that run failed or what it read.
 // does not: publish notes, unlock sources or contact the running cluster in offline mode
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, stripVTControlCharacters } from "node:util";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { latestRun, readRun } from "../shared/verification-run.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { redactDiagnostic } from "../shared/diagnostics.mjs";
-import { allRows, coverageOffline, loadTriage } from "./testkit/coverage.mjs";
+import { allRows, arrivalDifferences, coverageOffline, testShipFields } from "./testkit/coverage.mjs";
 import { faultEvidence } from "./testkit/property-evidence.mjs";
 import { scopeReview } from "./scope-review.mjs";
 import { diagnose } from "./doctor.mjs";
 import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
-import { differingMembers } from "../../tests/lab-gallery/reference-diff.mjs";
+import { apiMember, differences, readSample } from "../../tests/lab-gallery/reference-diff.mjs";
+import { history } from "../../tests/lab-gallery/preservation.mjs";
+import { releasedCharge } from "../../tests/lab-gallery/state-cases.mjs";
 
 const clean = text => redactDiagnostic(text).replace(/[\r\n]+/g, " ");
 const link = (r, name, file) => "[" + name + "](" + r.directory + "/" + file + ")";
-const matches = (r, current) => !!current.sourceSha256 && r.source.head === current.head && r.source.sourceSha256 === current.sourceSha256;
+// The fingerprint covers every source file, so a commit that changes no file keeps its evidence.
+const matches = (r, current) => !!current.sourceSha256 && r.source.sourceSha256 === current.sourceSha256;
+const clip = text => text.length > 240 ? text.slice(0, 240) + "…" : text;
+
+// Start at the clearest sign of failure. Without one, the end of the output is the best there is.
+export function failureText(log) {
+	let text = stripVTControlCharacters(log).replaceAll("\r", "");
+	// PowerShell errors arrive as XML when a test captures them.
+	if (text.includes("_x000D__x000A_")) {
+		text = text.replace(/_x001B_\[[\d;]*m/g, "").replaceAll("_x000D__x000A_", "\n").replace(/<\/?\w+(?:\s[^<>]*)?>/g, "");
+	}
+	const thrown = /^[ \t]*\w*Error(?: \[\w+\])?: /m, tests = /^✖ failing tests:/m, step = /^[ \t]+FAIL[ \t]/m, lua = /^lua[\d.]*: /m;
+	const sign = [tests, /^lint[:-][\w-]+(?!.*\b(?:OK|SKIPPED|note)\b)|— FAILED\b/m, lua, thrown, step,
+		/^\S*\/\S+\n(?:\s+\d+:\d+\s.*\n)*?\s+\d+:\d+\s+error\s|\berror TS\d+/m].find(s => s.test(text));
+	const from = (part, pattern) => part.slice(part.lastIndexOf("\n", part.search(pattern)) + 1);
+	let part = sign ? from(text, sign) : text;
+	const names = sign === tests ? part.match(/^✖ (?!failing tests:).*$/gm) ?? [] : [];
+	// A file that never loaded printed its error where it ran, just before its own name.
+	if (names.length && !thrown.test(part)) part = text.slice(0, text.indexOf(names[0])).split(/^\s*[✔✖].*$/m).at(-1) + "\n" + part;
+	if (names.length && thrown.test(part)) part = from(part, thrown);
+	// A thrown error ends at its stack. What follows is cleanup, and the suite's own summary ends its steps.
+	if (sign === thrown || names.length) part = part.split(/\n\s+at /)[0];
+	// Lua nests one location per caller. Give each its own line so the last, the cause, is not cut off.
+	if (sign === lua) part = part.split(/^stack traceback:/m)[0].replace(/(?<!^lua[\d.]*): (?=\S+\.lua:\d+: )/gm, ":\n  ");
+	if (sign === step) part = part.split(/^=== /m)[0].replace(/^\s+PASS\s.*$/gm, "");
+	const lines = part.split("\n").filter(line => line.trim() && !/^\s+at /.test(line));
+	return { found: !!sign, lines: [...(names.length ? [names.length + " failing", ...names.slice(0, 6)] : []),
+		...(sign ? lines.slice(0, 12) : lines.slice(-12))].map(line => clip(redactDiagnostic(line))) };
+}
+
+export function whyFailed(root, run) {
+	const lines = [];
+	for (const check of run.checks.filter(c => c.status === "failed")) {
+		lines.push("**" + check.name + "** failed" + (check.evidence ? " — " + clip(clean(check.evidence.reason)) : ""), "");
+		// The reference group plays two pairs. The second one starts only after the first has passed.
+		const file = { gallery: "gallery.log", negative: "negative/gallery.log",
+			reference: existsSync(join(root, "reference/gallery.yml")) ? "reference/gallery.log" : "reference/collision/gallery.log" }[check.name] ?? check.name + ".log";
+		if (!existsSync(join(root, file))) { lines.push("No output was kept for this group.", ""); continue; }
+		const { found, lines: text } = failureText(readFileSync(join(root, file), "utf8"));
+		lines.push((found ? "From `" : "No failure found in the output. The end of `") + file + "`", "", "```text", ...text, "```", "");
+	}
+	if (!lines.length) lines.push(run.status === "passed" ? "Every listed group passed." : "No group failed. The result is **" + run.status + "**.", "");
+	return lines;
+}
+
+// Gallery's own test ship, read just before the transfer and just after release.
+function stateReadings(root) {
+	const file = join(root, "properties.json");
+	const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).state ?? {} : {};
+	const { before, after } = state;
+	if (!before?.values || !after?.values) return [];
+	const show = value => value === undefined ? "not read" : JSON.stringify(value);
+	// Two fields count the prototypes that could have a setting. That is not a reading of the setting.
+	const counts = history.filter(h => h.group === "applicability").map(h => h.property.split(".")[1]);
+	const rows = [...new Set([...Object.keys(before.values), ...Object.keys(after.values)])].filter(field => !counts.includes(field))
+		.map(field => ({ field, before: show(before.values[field]), after: show(after.values[field]) }));
+	if (before.power) {
+		// The arrival is already charging when it is read. The suite compares its charge at release.
+		let charge;
+		try { charge = show(releasedCharge(state)); }
+		catch (error) { charge = "unknown (" + error.message + ")"; }
+		rows.push({ field: "stored_energy", before: show(before.power.charge), after: charge });
+	}
+	return rows;
+}
+
+const show = reading => !reading ? "not read" : reading[0] === "nil" ? "nil" : reading[0] === "value" ? JSON.stringify(reading[1]) :
+	reading[0] === "unknown" ? "unknown (" + reading[1] + ")" : reading[0] + " " + reading[1];
+
+// Look up one API member, such as LuaEntity.energy, or any part of a reading's path.
+export function readings(root, query, limit = 12) {
+	const lines = [];
+	const member = /^Lua\w+\.\w+$/.test(query) && query.split(".")[1];
+	const file = join(root, "reference/samples.json");
+	const samples = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+	for (const [title, first, second] of [["Original → arrival", "original", "arrival"], ["Resident before → after", "twin", "reference"]]) {
+		if (!samples[first] || !samples[second]) continue;
+		const [a, b] = [first, second].map(key => readSample(join(root, "reference"), key, samples[key]));
+		const wanted = path => member ? path.includes("." + member) && apiMember(path, a, b) === query : path.includes(query);
+		const rows = [];
+		differences(a, b, row => { if (wanted(row.path)) rows.push(row); }, true);
+		const seen = new Set(rows.map(r => r.path));
+		for (const [path, before] of a) if (!seen.has(path) && wanted(path)) rows.push({ path, status: "equal", before, after: before });
+		if (!rows.length) continue;
+		const order = ["changed", "missing", "added", "equal", "unknown"];
+		const groups = Map.groupBy(rows, r => r.status);
+		lines.push(title + " — " + order.filter(s => groups.has(s)).map(s => groups.get(s).length + " " + s).join(", "));
+		// Everything is counted above. A long list shows what differs, then the original's own values.
+		const sorted = order.flatMap(s => groups.get(s) ?? []).filter(r => rows.length <= limit || !["equal", "unknown"].includes(r.status) ||
+			(first === "original" && r.status === "equal" && r.before[0] !== "nil"));
+		for (const { path, status, before, after } of sorted.slice(0, limit)) {
+			lines.push("- " + status + " " + path + " " + clip(show(before)) + (status === "equal" ? "" : " → " + clip(show(after))));
+		}
+		if (rows.length > Math.min(limit, sorted.length)) lines.push("- " + (rows.length - Math.min(limit, sorted.length)) + " not listed");
+		lines.push("");
+	}
+	// For a member, only the fields the suite reads for it. A similar name is a different reading.
+	const own = stateReadings(root).filter(r => member ? testShipFields(query).includes(r.field) : r.field.includes(query));
+	if (own.length) lines.push("Gallery test ship", ...own.map(r => "- " + r.field + " " + clip(r.before) + (r.before === r.after ? " (equal)" : " → " + clip(r.after))), "");
+	return lines;
+}
+
+// Questions about finished runs. Nothing is written.
+export function inspectRun(dir, { run: name, property }, current) {
+	const has = file => r => existsSync(join(dir, r.directory, file));
+	const pair = has("reference/samples.json"), ship = has("properties.json");
+	// A Gallery run reads only its test ship. Add the last run that compared the whole save.
+	const runs = name ? [readRun(join(dir, basename(name)))]
+		: property ? [latestRun(dir, r => pair(r) || ship(r)), latestRun(dir, pair)] : [latestRun(dir)];
+	const picked = runs.filter((r, i) => r && runs.findIndex(other => other?.directory === r.directory) === i);
+	if (!picked.length) throw new Error("No recorded run to inspect");
+	let any = false;
+	const lines = picked.flatMap(run => {
+		const root = join(dir, run.directory);
+		const found = property ? readings(root, property) : whyFailed(root, run);
+		any ||= found.length > 0;
+		return [run.directory + " — " + run.status + ", started " + run.started + " on " + run.source.head.slice(0, 8) +
+			(matches(run, current) ? ". The files match this checkout." : ". The files have changed since."), "",
+		...(found.length ? found : ["No reading matches " + property + ". That leaves its value unknown.", ""])];
+	});
+	return { found: any, lines };
+}
 
 export function referenceSummary(dir, run, current, pin) {
 	if (!run || !matches(run, current)) return;
@@ -46,8 +170,7 @@ export function referenceSummary(dir, run, current, pin) {
 				link(run, "the comparison", "reference/review.md") + " and establish the player impact.";
 		}
 	}
-	const rows = JSON.parse(readFileSync(join(root, "reference/original-vs-arrival.json")));
-	const members = differingMembers(rows, new Map(loadTriage().map(e => [e.class + "." + e.attribute, e])));
+	const { rows, members } = arrivalDifferences(root);
 	lines.push("- " + members.filter(m => !m.ruling).length + " of " + members.length + " API members that differ on arrival have no owner ruling");
 	const missing = rows.find(r => r.status === "missing" && r.path.includes(".filters["));
 	if (missing) next ??= "Compare hub requests by item, quality and count before and after transfer. Determine whether " +
@@ -61,7 +184,8 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 		"", "Checkout `" + current.head + "` (" + (current.dirty ? "uncommitted changes" : "clean") + ")",
 		"", "Objective — " + (objective ? clean(objective) : "Preserve the incoming platform and existing worlds, or refuse safely."),
 		"", "[Earlier investigations and limits](../tests/lab-gallery/findings.md)", "",
-		...(context.reference?.lines ?? ["No matching, verified same-save comparison available."]), ""];
+		...(context.reference?.lines ?? ["No matching, verified same-save comparison available."]), "",
+		...(context.failure?.length ? ["## Why the last run did not pass", "", ...context.failure] : [])];
 	const nextAt = lines.length;
 	lines.push("## Verification", "");
 	if (historyError) lines.push("History unavailable — " + clean(historyError), "");
@@ -163,8 +287,9 @@ export async function writeHandoff(options = { offline: true }) {
 		const prior = latestRun(dir, r => r.checks.some(c => c.name === "reference") && matches(r, current));
 		reference = referenceSummary(dir, prior, current, report?.pin);
 	} catch (error) { historyError = error.message; }
+	const failure = run && run.status !== "passed" ? whyFailed(join(dir, run.directory), run) : [];
 	const summary = handoff(current, run, doctor, notes.issues, {
-		full, review, report, artifacts, historyError, fault, objective: notes.objective, reference,
+		full, failure, review, report, artifacts, historyError, fault, objective: notes.objective, reference,
 	});
 	writeFileSync(file, summary);
 	console.log(summary.split("## Verification")[0].trimEnd());
@@ -174,7 +299,11 @@ export async function writeHandoff(options = { offline: true }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const { values } = parseArgs({ options: {
 		offline: { type: "boolean" }, issue: { type: "string", multiple: true }, objective: { type: "string" },
-		base: { type: "string" }, clear: { type: "boolean" },
+		base: { type: "string" }, clear: { type: "boolean" }, run: { type: "string" }, property: { type: "string" },
 	} });
-	await writeHandoff(values);
+	if (values.run || values.property) {
+		const { found, lines } = inspectRun(join(REPO_ROOT, "ci-artifacts"), values, sourceIdentity(REPO_ROOT));
+		console.log(lines.join("\n").trimEnd());
+		process.exitCode = found ? 0 : 1;
+	} else await writeHandoff(values);
 }

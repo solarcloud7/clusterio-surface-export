@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// requires: a subcommand and its arguments. Check needs a Git checkout. Probe, inspect and log without --from-file, check --live and coverage --live need the running development cluster. Mutation --lua needs Docker and committed sources. Mutation --file needs Docker and a clean main working tree. Client needs Docker and the testkit client image's requirements.
-// produces: the subcommand's report on stdout; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; live inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
+// requires: a subcommand and its arguments. Check needs a Git checkout. Probe, inspect and log without --from-file, check --live and coverage --live need the running development cluster. Probe --offline needs Docker, the Gallery engine cache and the host image instead. Mutation --lua needs Docker and committed sources. Mutation --file needs Docker and a clean main working tree. Client needs Docker and the testkit client image's requirements.
+// produces: the subcommand's report on stdout; probe --offline answers Lua questions from a disposable copy of a save; coverage status counts what is left on the ledger; exit 0 on a pass, 1 on a failed check, absent payload field or surviving mutant, 2 on a usage error or a query path that does not resolve; mutation --file rewrites the target file in the working tree for the run and restores it; live inspect and check --live remove and rewrite an export file in host script-output through the live game; coverage mark and unmark write coverage-triage.json
 // does not: prove that a field present in an export payload survives restoration, show skipped anchor checks as passed (check without --live still exits 0 with them skipped), or choose between several matching debug dumps without --newest
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { testkit } from "./index.mjs";
 import { probeProperty } from "./live-probe.mjs";
@@ -81,8 +81,25 @@ async function cmdInspect() {
 }
 
 async function cmdProbe() {
+	if (flag("--offline")) {
+		const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+			offline: { type: "boolean" }, save: { type: "string" }, wait: { type: "string", default: "0" },
+		} });
+		const wait = Number(values.wait);
+		if (!positionals.length || !(wait >= 0 && wait <= 60)) {
+			fail("usage: probe --offline [--save <file.zip>] [--wait <seconds between questions>] <lua or file.lua> [...]\n"
+				+ "  e.g. probe --offline \"return game.tick\"");
+		}
+		const { ask } = await import("../../../tests/lab-gallery/reference-save.mjs");
+		if (values.save) console.log("Loaded with the base game, Space Age and surfexp_gateways only. Factorio removed anything from other mods.");
+		const answers = await ask(positionals.map(q => q.endsWith(".lua") ? readFileSync(q, "utf8") : q), { save: values.save, wait });
+		for (const a of answers) {
+			console.log("tick " + a.tick + (a.ok ? " " : " FAILED ") + (a.value === undefined ? "(nothing returned)" : JSON.stringify(a.value, null, 2)));
+		}
+		process.exit(answers.length === positionals.length && answers.every(a => a.ok) ? 0 : 1);
+	}
 	const [platform, target] = rest.filter(a => !a.startsWith("--"));
-	if (!platform || !target) fail("usage: probe <platform> <entity>@<x>,<y>:<dotted.path> [--host N]");
+	if (!platform || !target) fail("usage: probe <platform> <entity>@<x>,<y>:<dotted.path> [--host N]\n       probe --offline <lua or file.lua> [...]");
 	const host = Number(valueOf("--host") || 1);
 	const result = probeProperty({ platform, target, host });
 	console.log(JSON.stringify(result, null, 2));
@@ -237,6 +254,31 @@ async function cmdCoverage() {
 			? markTriage({ class: target[1], attribute: target[2], disposition: rest[2], reason: rest[3] })
 			: unmarkTriage({ class: target[1], attribute: target[2] });
 		console.log(result.message);
+		return;
+	}
+	if (rest[0] === "status") {
+		if (rest.length > 1) fail("usage: coverage status");
+		const { arrivalDifferences, coverageOffline, remaining } = await import("./coverage.mjs");
+		const { galleryEvidence } = await import("./property-evidence.mjs");
+		const { loadIndex } = await import("./api-oracle.mjs");
+		const { latestRun } = await import("../../shared/verification-run.mjs");
+		const { sourceIdentity } = await import("../../shared/verification-evidence.mjs");
+		const { REPO_ROOT } = await import("../../shared/seeded-instances.mjs");
+		const { join } = await import("node:path");
+		const artifacts = join(REPO_ROOT, "ci-artifacts");
+		const run = existsSync(artifacts) ? latestRun(artifacts, r => r.full && r.status === "passed") : undefined;
+		if (!run) {
+			console.log(remaining(coverageOffline()).join("\n") + "\nNo full run has passed on this computer.");
+			return;
+		}
+		// Today's rulings against the last full pass, named so nobody reads it as today's files.
+		const runDirectory = join(artifacts, run.directory);
+		const gallery = galleryEvidence(loadIndex().application_version, { runDirectory, current: run.source });
+		console.log(remaining(coverageOffline({ gallery }), arrivalDifferences(runDirectory).members).join("\n"));
+		console.log("Evidence " + run.directory + ", started " + run.started +
+			(sourceIdentity(REPO_ROOT).sourceSha256 === run.source.sourceSha256 ? ". The files match this checkout." : ". The files have changed since."));
+		const newest = latestRun(artifacts, r => r.checks.some(c => ["gallery", "negative", "reference"].includes(c.name)));
+		if (newest.started > run.started && newest.status !== "passed") console.log("A newer run, " + newest.directory + ", did not pass (" + newest.status + ").");
 		return;
 	}
 	const VALUE_FLAGS = new Set(["--class", "--per-type", "--host", "--md", "--json"]);

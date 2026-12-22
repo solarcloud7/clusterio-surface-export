@@ -79,7 +79,7 @@ export function galleryEvidence(pin, {
 		const folder = runDirectory ?? join(artifacts, run.directory);
 		const reference = run.checks.find(c => c.name === "reference");
 		if (run.status === "passed" && reference?.status === "passed" && reference.evidence?.sha256 &&
-			reference.engine === pin && source.head === run.source.head) {
+			reference.engine === pin) {
 			try { tags = readReferenceEvidence(folder, pin, run.source, reference.evidence.sha256); }
 			catch (error) { tags.reason = error.message; }
 		}

@@ -11,6 +11,20 @@ or review the evidence for a change.
 | Do the named cases survive the trip and return? | `npm run gallery` | `properties.json` and `gallery.log` for the control. |
 | Does a specific loss prevent source deletion? | `npm run gallery -- --negative` | Both the control and `negative/gallery.log`, including each ghost refusal. |
 
+These commands answer common questions from existing evidence or a disposable game.
+
+| Question | Command |
+|---|---|
+| Why did a run fail? | `npm run handoff -- --run verify-XXXXXX` |
+| What did the last runs read for one property? | `npm run handoff -- --property LuaEntity.energy` or any part of a path |
+| What is left to decide or prove? | `node tools/tests/testkit/cli.mjs coverage status` |
+| How does the game behave? | `node tools/tests/testkit/cli.mjs probe --offline "return game.tick"` |
+
+The offline probe takes Lua or `.lua` files, asks them in order in one private copy of
+the reference save and discards it. Use `--wait` to let time pass between questions and
+`--save` for another save, which loses anything from mods other than Space Age and the
+gateway mod. It shows what the engine does, not what a transfer keeps.
+
 Check existing evidence before running a new experiment. The reference comparison
 shares the Gallery build in transfer verification, `npm run verify -- --all` and CI.
 Paths below are relative to `reference/`. A successful reference command means the observations,
@@ -172,6 +186,7 @@ checks skip live anchors. The command stops at the first failing group.
 Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
 the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
+Each group's output is kept beside it, and a failed run's cause leads the handoff.
 Local verification refreshes this offline after success or failure. Use
 `npm run handoff -- --offline` to refresh it manually without a cluster probe.
 Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.

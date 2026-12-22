@@ -515,12 +515,14 @@ were not measured.
 ## Differences the ledger cannot hold
 
 Owner decision, 2026-12-22, on two differences between the original and the arrival of
-the same-save pair. Neither has to match.
+the same-save pair. Neither has to match. The owner then set creatures aside: "I honestly
+wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests it".
 
 - **Three demolisher effects.** The arrival has a `big-demolisher-trail-lower`,
   `big-demolisher-trail-upper` and `big-demolisher-ash-cloud-trail` that the original
   lacks. In an offline trial, placing a demolisher created exactly these three. Extra
-  entities have no API member to rule on.
+  entities have no API member to rule on. The trails are scorch marks. The 2.1.25 game
+  data gives the ash cloud two minutes, slows its enemies inside it and damages robots.
 - **The direction a fish faces.** In the same trial each new fish faced a random way. The
   member is `LuaEntity.orientation`, which also covers turrets and vehicles. It stays
   open in the ledger because the decision was only about fish.

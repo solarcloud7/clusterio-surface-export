@@ -235,7 +235,7 @@ const losses = [
 ];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.
-function releasedCharge({ after, power }) {
+export function releasedCharge({ after, power }) {
 	assert.ok(Number.isSafeInteger(power?.released) && Number.isSafeInteger(power.tick) &&
 		power.released <= after.tick && after.tick < power.tick, "Missing charge times");
 	const { charge, capacity, sun, shared } = after.power ?? {};

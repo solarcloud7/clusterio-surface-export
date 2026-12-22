@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
-import { recordChecks } from "../shared/verification-run.mjs";
+import { recordChecks, runLogged } from "../shared/verification-run.mjs";
 import { writeHandoff } from "./handoff.mjs";
 import { comparisonBase, scopeReview } from "./scope-review.mjs";
 
@@ -66,30 +66,24 @@ export async function referencePair(dir, dist = join(dir, "surface_export/dist")
 	await gallery(root, false, dist, { ...fixture, distinctResidentTags: true });
 }
 
-function run(command, args, cwd = REPO_ROOT) {
-	execFileSync(command, args, { cwd, stdio: "inherit" });
-}
-
-export function build(target, dir, name = "surface_export") {
-	run("pwsh", ["-NoProfile", "-File", "tools/clusterio/build-plugin.ps1",
-		"-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
-}
-
 function checks(dir) {
+	const run = (group, command, args) => runLogged(join(dir, group + ".log"), command, args);
+	const build = (group, target, name = "surface_export") => run(group, "pwsh", ["-NoProfile", "-File",
+		"tools/clusterio/build-plugin.ps1", "-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
 	return {
-		integrity: () => run(process.execPath, ["tools/tests/testkit/cli.mjs", "check"]),
-		repository: () => run(process.execPath, ["--test", "tests/**/*.test.mjs"]),
-		lint: () => build("lint", dir),
-		plugin: () => build("test", dir),
-		web: () => build("web", dir),
-		pause: () => {
-			build("lint", dir, "cluster_pause");
-			build("test", dir, "cluster_pause");
+		integrity: () => run("integrity", process.execPath, ["tools/tests/testkit/cli.mjs", "check"]),
+		repository: () => run("repository", process.execPath, ["--test", "tests/**/*.test.mjs"]),
+		lint: () => build("lint", "lint"),
+		plugin: () => build("plugin", "test"),
+		web: () => build("web", "web"),
+		pause: async () => {
+			await build("pause", "lint", "cluster_pause");
+			await build("pause", "test", "cluster_pause");
 		},
 		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
 		negative: async () => (await import("./disposable-gallery.mjs")).gallery(dir, true),
 		reference: () => referencePair(dir),
-		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
+		lua: () => run("lua", "pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
 }

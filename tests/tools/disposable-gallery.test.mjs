@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
-import { breakRestoration, copySeedFiles, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
+import { breakRestoration, copySeedFiles, requireTrackedSeed, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
 
 test("staging respects added and deleted plugin files without copying unrelated services", t => {
 	const root = mkdtempSync(join(tmpdir(), "sx-stage-"));
@@ -32,6 +32,9 @@ test("staging respects added and deleted plugin files without copying unrelated 
 	assert.ok(!existsSync(join(out, plugin, "old.lua")));
 	assert.ok(!existsSync(join(out, "external_plugins/other")));
 	assert.ok(!existsSync(join(out, "controller/private.txt")));
+	assert.throws(() => requireTrackedSeed(root), /Add or ignore controller\/private\.txt/);
+	git("add", "controller");
+	requireTrackedSeed(root);
 });
 
 test("only a unique pair of running servers is linked, in seed order", () => {
