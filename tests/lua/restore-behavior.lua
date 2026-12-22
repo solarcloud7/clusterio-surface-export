@@ -164,4 +164,92 @@ test("constant combinator logistic filter metadata survives capture and restorat
   end
 end)
 
+test("hand-set requests keep every setting, and any loss refuses the transfer", function()
+  local Scanner = dofile(root .. "export_scanners/connection-scanner.lua")
+  local Requests = dofile(root .. "validators/logistic-requests.lua")
+  -- The engine returns an empty slot with no members and a location as an object.
+  local function hub(groups, sections)
+    local point = setmetatable({logistic_member_index = 0, sections = sections or {}},
+      {__index = function(self, key) return key == "sections_count" and #self.sections or nil end})
+    function point.add_section(group)
+      local section = {is_manual = true, group = group or "", multiplier = 1, active = true, filters_count = 0, slots = groups[group] or {}}
+      function section.get_slot(i) return section.slots[i] or {} end
+      function section.set_slot(i, filter)
+        local copy = {}
+        for key, value in pairs(filter) do copy[key] = value end
+        if copy.import_from then copy.import_from = {name = copy.import_from} end
+        section.slots[i] = copy
+        section.filters_count = math.max(section.filters_count, i)
+      end
+      for i in pairs(section.slots) do section.filters_count = math.max(section.filters_count, i) end
+      if group then groups[group] = section.slots end
+      point.sections[#point.sections + 1] = section
+      return section
+    end
+    function point.remove_section(i) table.remove(point.sections, i) return true end
+    local made = entity("space-platform-hub", 1)
+    made.force = {get_logistic_groups = function() local names = {} for name in pairs(groups) do names[#names + 1] = name end return names end}
+    made.get_logistic_point = function(index) if index then return point end return {point} end
+    return made, point
+  end
+  local function item(name, quality) return {type = "item", name = name, quality = quality or "normal", comparator = "="} end
+  local source, original = hub({})
+  original.add_section()
+  local wanted = original.add_section()
+  wanted.set_slot(1, {value = item("iron-plate"), min = 100, max = 200, import_from = "nauvis", request_from = "all", minimum_delivery_count = 50})
+  wanted.set_slot(3, {value = item("copper-plate", "rare"), min = 5})
+  wanted.multiplier, wanted.active = 2.5, false
+  original.add_section("shared").set_slot(2, {value = item("stone"), min = 7, request_from = "all"})
+  -- The section the game builds has its own order and is checked elsewhere.
+  table.insert(original.sections, 1, {is_manual = false, filters_count = 1, get_slot = function() error("not a hand-set request") end})
+  local record = {entity_id = 1, name = source.name, logistic_sections = Scanner.extract_logistic_sections(source)}
+  local reading = assert(Requests.read(source, record))
+  local function arrive(groups)
+    local copy, point = hub(groups or {}, {})
+    point.add_section()
+    Deserializer.restore_logistic_sections(copy, record)
+    return copy, point
+  end
+  local copy, point = arrive()
+  local detail = Requests.check(copy, record, reading)
+  assert(not detail, detail)
+  local slot = point.sections[2].get_slot(1)
+  assert(slot.request_from == "all" and slot.minimum_delivery_count == 50 and slot.import_from.name == "nauvis")
+  local function refuses(text, unknown, alter)
+    local damaged, live = arrive()
+    alter(live, damaged)
+    local reason, missing = Requests.check(damaged, record, reading)
+    assert(reason and reason:find(text, 1, true) and missing == unknown, text .. ": " .. tostring(reason))
+  end
+  for field, value in pairs({request_from = "planet", minimum_delivery_count = 49, min = 99, max = 201}) do
+    refuses("slot 1 " .. field, false, function(p) p.sections[2].slots[1][field] = value end)
+    if field ~= "min" then refuses("slot 1 " .. field, false, function(p) p.sections[2].slots[1][field] = nil end) end
+  end
+  refuses("slot 1 import_from", false, function(p) p.sections[2].slots[1].import_from = nil end)
+  refuses("slot 3 quality", false, function(p) p.sections[2].slots[3].value = item("copper-plate") end)
+  refuses("slot 3 name", false, function(p) p.sections[2].slots[3].value = item("iron-ore", "rare") end)
+  refuses("slot index", false, function(p) local s = p.sections[2] s.slots[2], s.slots[3] = s.slots[3], nil end)
+  refuses("size", false, function(p) p.sections[2].slots[3] = nil end)
+  refuses("multiplier", false, function(p) p.sections[2].multiplier = 1 end)
+  refuses("active", false, function(p) p.sections[2].active = true end)
+  refuses("group", false, function(p) p.sections[3].group = "other" end)
+  refuses("section count", false, function(p) table.remove(p.sections) end)
+  refuses("incomplete slot", true, function(p) p.sections[2].slots[1] = {min = 100} end)
+  refuses("lost read", true, function(p) p.sections[2].get_slot = function() error("lost read") end end)
+  refuses("no matching live entity", true, function(_, entity) entity.valid = false end)
+  detail, slot = Requests.check(copy, record, nil)
+  assert(detail and slot == true, "missing source reading accepted")
+  -- A group that already exists keeps the destination's requests. Different ones refuse.
+  local shared = {}
+  hub(shared).get_logistic_point(0).add_section("shared").set_slot(2, {value = item("stone"), min = 7, request_from = "all"})
+  assert(not Requests.check(arrive(shared), record, reading), "an identical shared group was refused")
+  shared.shared[2].min = 8
+  detail = Requests.check(arrive(shared), record, reading)
+  assert(detail and detail:find("slot 2 min", 1, true), tostring(detail))
+  assert(shared.shared[2].min == 8, "the destination's group was changed")
+  source.get_logistic_point = function() error("lost point") end
+  reading, detail = Requests.read(source, record)
+  assert(not reading and detail:find("lost point", 1, true), "failed source read accepted as no requests")
+end)
+
 print(string.format("Lua restore behavior: %d/%d passed", passed, passed))

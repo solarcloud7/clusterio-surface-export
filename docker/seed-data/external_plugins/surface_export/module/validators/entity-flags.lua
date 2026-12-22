@@ -1,6 +1,7 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local check_hand = require("modules/surface_export/validators/inserter-hand")
 local check_filters = require("modules/surface_export/validators/inserter-filters")
+local LogisticRequests = require("modules/surface_export/validators/logistic-requests")
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
@@ -235,20 +236,34 @@ local function check(entity, record, readings, capture, seen)
     end
   end
   local key = "entity_" .. tostring(record.entity_id)
+  local requests
+  if capture then
+    -- Ask every entity. The scanner omits a point it could not read.
+    local failure
+    requests, failure = LogisticRequests.read(entity, record)
+    if not requests then return failure, true end
+    if #requests == 0 then requests = nil end
+  else
+    requests = type(readings[key]) == "table" and readings[key].requests or record.logistic_sections
+  end
   local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
   local speaker = record.type == "programmable-speaker" or (entity and entity.valid and entity.type == "programmable-speaker")
     or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
-  if not fields and not chest and not ghost and not tagged and not speaker then return end
+  if not fields and not chest and not ghost and not tagged and not speaker and not requests then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
-    readings[key] = {name_tag = tag}
+    readings[key] = {name_tag = tag, requests = requests}
   else
     if seen[key] then return "Duplicate destination identity " .. key, true end
     seen[key] = true
   end
   if tagged and not capture then
     local detail, unknown = check_tag(entity, record, readings[key])
+    if detail then return detail, unknown end
+  end
+  if requests and not capture then
+    local detail, unknown = LogisticRequests.check(entity, record, type(readings[key]) == "table" and readings[key].requests)
     if detail then return detail, unknown end
   end
   if speaker then return check_speaker(entity, record, readings[key], capture) end

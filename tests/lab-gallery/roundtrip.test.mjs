@@ -78,7 +78,7 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 function stateSample(engine) {
 	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
 		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
-	return { engine, index: 8, tick: 800000, ms: 100, defaults, values: {
+	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1, values: {
 		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
 		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,
 		use_transitional_requests: false, saved_request_from_buffers: true, saved_set_requests: true,
@@ -157,6 +157,9 @@ function fault(file) {
 	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
 		sourceRefusal: { unit: 25, source: 1, index: 8, stage: "export", present: true, locked: false,
 			reason: "LuaEntity.name_tag on turbo-loader #25 differs from source", after: { n: 1, unit: 25 } },
+		groupRefusal: { original: { ...sample, tick: sample.tick + 5 }, stage: "entities", available: true, group: { present: true, filters: 0 },
+			ownership: { ...ownership, index: 8, transfer: "group", from: { ...ownership.from, platform: 8 } },
+			mismatch: "LuaLogisticSection.filters on space-platform-hub #30 section 3 size differs: source=1 live=0" },
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
@@ -203,6 +206,10 @@ test("Gallery requires the complete physical round trip even when the runner ret
 		/ghost_b_requests changed from/, "failed");
 	await run(d => { delete d.state.after.values.ghost_a_requests[2]; }, /Missing ghost_a_requests/, "unknown");
 	await run(d => { d.state.after.values.proxy_requests[0] = false; }, /proxy_requests changed from/, "failed");
+	// Hand-set hub requests lost their source and minimum delivery on a transfer that passed.
+	await run(d => { d.state.after.values.hub_requests = d.state.after.values.hub_requests.replace("all 50", "default default"); },
+		/hub_requests changed from/, "failed");
+	await run(d => { d.state.before.vacant = 0; }, /state cases/, "unknown");
 	for (const damage of [d => { delete d.state; }, d => { delete d.state.armed.defaults.saved_set_requests; },
 		d => { d.state.before.values.loader_filter_mode.pop(); }, d => { d.state.after.values.book.pop(); },
 		d => { d.state.after.values.direction = 0; }, d => { delete d.state.after.values.mining_drill_filter_mode; },
@@ -268,6 +275,10 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
 		d => { delete d.state.sourceRefusal; }, d => { d.state.sourceRefusal.after.unit++; },
 		d => { d.state.sourceRefusal.locked = true; }, d => { d.state.sourceRefusal.reason = "unrelated"; },
+		d => { delete d.state.groupRefusal; }, d => { d.state.groupRefusal.group.filters = 1; },
+		d => { d.state.groupRefusal.group.present = false; }, d => { d.state.groupRefusal.ownership.from.locked = true; },
+		d => { d.state.groupRefusal.original.values.hub_requests = ""; }, d => { d.state.groupRefusal.mismatch = "other refusal"; },
+		d => { d.state.groupRefusal.ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { d.state.refusals.pop(); }, d => { d.state.refusals[1].fault.count = 0; },
 		d => { d.state.refusals[1].ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { d.state.refusals[1].mismatch = "other refusal"; },
@@ -336,6 +347,12 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	const currentReport = report(saved);
 	const ghostProtection = result => result.preservation.find(row => row.property === "LuaEntity.item_requests / refusal");
 	assert.equal(ghostProtection(currentReport).verification, "passed");
+	const hubRequests = result => allRows(result).find(r => r.class === "LuaLogisticSection" && r.attribute === "filters").verification;
+	assert.equal(hubRequests(currentReport), "passed");
+	assert.equal(hubRequests(report({ properties: [], control: saved.control })), "unknown", "an arrival alone does not prove a refusal");
+	const lostRequest = structuredClone(saved.control.data);
+	lostRequest.state.after.values.hub_automatic_requests = "";
+	assert.equal(hubRequests(report({ properties: [], control: galleryVerdict(lostRequest, pin), fault: saved.fault })), "failed");
 	const tag = allRows(currentReport).find(r => r.attribute === "name_tag");
 	assert.equal(tag.verification, "unknown", "the control had no occupied destination");
 	assert.equal(tag.claims.find(c => c.behavior.includes("empty destination")).verification, "passed");

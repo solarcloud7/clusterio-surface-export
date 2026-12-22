@@ -17,6 +17,11 @@ function prepareState(cluster, pin, record) {
 		return { ...r, ms: Math.round(performance.now() - start) };
 	};
 	const armed = read(1, true);
+	// The game keeps a cancelled request until the platform leaves, then empties its slot.
+	const travel = cluster.lua(1, `local p for _,x in pairs(game.forces.player.platforms) do if x.name=="gallery-preservation" then p=x end end
+		local g=p.surface.find_entities_filtered{name="entity-ghost",ghost_name="transport-belt"} assert(#g==1 and g[1].destroy())
+		p.space_location="vulcanus" p.space_location="nauvis" return {at=p.space_location.name}`.replace(/\s+/g, " "));
+	assert.equal(travel.at, "nauvis", travel.error);
 	const before = read(1);
 	const proof = { armed, before, destination };
 	record(proof);
@@ -60,8 +65,20 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 	record(proof);
 	checkSourceRefusal(proof);
 	step("refusal.sourceTag", true, proof.sourceRefusal.reason + ", original tag owner retained and unlocked");
-	proof.refusals = [];
 	const used = new Set();
+	// The destination already has this group without the request. Writing it would change that world.
+	const group = action => cluster.lua(2, `local f=game.forces.player local g=f.get_logistic_group("gallery-requests")
+		${action} return {present=g~=nil,filters=g and #g.filters}`.replace(/\s+/g, " "));
+	assert.equal(group('f.create_logistic_group("gallery-requests")').present, false);
+	const refused = await cluster.transfer(1, index, destinationId, "different-group");
+	proof.groupRefusal = { ownership: await waitForOwnership(cluster, { source: 1, destination: 2, index,
+		name: "gallery-preservation", result: refused, rollback: true }), original: read(1),
+	available: refused.validation_result.measurementAvailable, stage: refused.validation_result.failedStage,
+	mismatch: refused.validation_result.mismatchDetails, group: group('if g then f.delete_logistic_group("gallery-requests") end') };
+	record(proof);
+	checkGroupRefusal(proof, pin, used);
+	step("refusal.requestGroup", true, proof.groupRefusal.mismatch + ", source unchanged and unlocked, destination group unchanged");
+	proof.refusals = [];
 	for (const { field, x } of ghosts) {
 		for (const host of [1, 2]) {
 			const armed = cluster.lua(host, `storage.sx_gallery_ghost={count=0${host === 2 ? ",x=" + x : ""}} return {ok=true}`);
@@ -118,6 +135,20 @@ function checkGhostRefusal(proof, index, pin, used) {
 	assert.ok(row.original.tick > (previous ? previous.original : proof.before).tick, "Missing fresh source reading");
 }
 
+function checkGroupRefusal(proof, pin, used) {
+	const { ownership, original, available, stage, mismatch, group } = proof.groupRefusal ?? {};
+	assert.equal(stage, "entities");
+	assert.equal(available, true);
+	assert.match(mismatch, /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 size differs: source=1 live=0$/);
+	assert.deepEqual(group, { present: true, filters: 0 }, "The refused transfer changed the destination's request group");
+	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
+		settled(ownership, true), "Group refusal did not restore ownership");
+	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
+	used.add(ownership.transfer);
+	checkState({ ...proof, before: original }, pin, true);
+	assert.ok(original.tick > proof.before.tick, "Missing fresh source reading");
+}
+
 function checkSourceRefusal(proof) {
 	const row = proof.sourceRefusal;
 	assert.ok(Number.isSafeInteger(row?.unit) && row.unit > 0, "Missing tag owner");
@@ -133,11 +164,16 @@ function checkSourceRefusal(proof) {
 export function checkStateRefusals(proof, pin, used) {
 	checkState(proof, pin, true);
 	checkSourceRefusal(proof);
+	checkGroupRefusal(proof, pin, used);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }
 
 export const expectedState = {
+	hub_requests: "section  x1 true, section  x2 true, 1 iron-plate normal = 100 200 nauvis all 50, 3 copper-plate rare = 5 none any default default, "
+		+ "section gallery-requests x1 true, 1 stone normal = 7 none any default default",
+	hub_automatic_requests: "assembling-machine-3 normal 2, efficiency-module uncommon 1, iron-plate normal 10, "
+		+ "productivity-module rare 2, speed-module normal 1",
 	ghost_a_requests: ["assembling-machine-3", 2, "efficiency-module/uncommonx1,speed-module/normalx1"],
 	ghost_b_requests: ["assembling-machine-3", 1, "productivity-module/rarex2"],
 	proxy_requests: [true, 1, "iron-plate/normalx10"],
@@ -183,14 +219,18 @@ export function checkState(proof, pin, setup = false) {
 		assert.ok(Number.isSafeInteger(armed.values[key]) && armed.values[key] >= 0, key);
 		expected[key] = armed.values[key];
 	}
+	// The game has not listed the automatic requests when the creating call reads the hub.
+	const { hub_automatic_requests: automatic, ...fixed } = expected;
+	assert.equal(before.values.hub_automatic_requests, automatic);
+	assert.equal(before.vacant, 1, "Expected the emptied request slot of a platform that has travelled");
 	const age = Math.min(300000, Math.floor(destination.tick / 2));
 	assert.equal(armed.values.tick_grown, 400000);
 	assert.equal(armed.values.character_corpse_tick_of_death, age);
 	for (const row of [armed, before]) {
 		assert.equal(row.engine, pin);
 		assert.ok(Number.isSafeInteger(row.ms) && row.ms >= 0 && Number.isSafeInteger(row.tick));
-		const { tick_grown: growth, character_corpse_tick_of_death: elapsed, ...values } = row.values;
-		assert.deepEqual(values, expected);
+		const { tick_grown: growth, character_corpse_tick_of_death: elapsed, hub_automatic_requests: _, ...values } = row.values;
+		assert.deepEqual(values, fixed);
 		assert.ok(Number.isSafeInteger(growth) && growth <= 400000 && growth >= 340000, "remaining growth ticks");
 		assert.ok(Number.isSafeInteger(elapsed) && elapsed >= age && elapsed <= age + 60000, "elapsed death ticks");
 	}

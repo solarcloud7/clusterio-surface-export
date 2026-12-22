@@ -437,7 +437,34 @@ Factorio omitted this field on the recreated zeros. In a follow-up on 2.1.25,
 renewing both construction orders on the resident and transferred platforms
 produced a minimum of 1 and `request_from="all"` on both. Canceling the orders
 left both hubs at zero with the field absent. This does not establish behavior
-for other routing settings or travel between planets.
+for other routing settings.
+
+An offline 2.1.25 trial on 2026-12-22 moved the reference hub by script along
+`nauvis-vulcanus` and back. Zeros with and without `request_from` were both gone at
+the first reading after departure and did not return. Each left an empty slot,
+which `get_slot` returns as a table with no members. The engine drops empty slots
+at the end of the section and keeps those in front of a remaining request.
+
+## Hub requests set by hand
+
+Owner decision, 2026-12-22: **"Record and fix both"**, accepting this proposal.
+Requests set by hand keep everything, including order, `request_from` and minimum
+delivery size. Automatic requests keep item, quality and amount. Their order, and
+`request_from` on zero requests, need not match.
+
+Real transfers of the [temporary Gallery platform](state-cases.lua) at `0d506571`
+reproduced two faults. A platform that had visited Vulcanus was refused with
+"incomplete construction request", because the reader treated an emptied slot as a
+failed read (`verify-AfcbvE`). With that corrected, the transfer passed and deleted
+the original while a hand-set request lost `request_from="all"` and a minimum
+delivery of 50 (`verify-1DjPKd`). The scanner never recorded either field.
+
+The [request check](../../docker/seed-data/external_plugins/surface_export/module/validators/logistic-requests.lua)
+now reads every entity's hand-set sections on the source and compares them on
+arrival. The game shares a named group across a force, and the import keeps a group
+the destination already has. If its requests differ, the transfer now refuses and
+leaves that group unchanged. Before this check it passed with the destination's
+requests. The platform is moved by script, not flown with thrusters.
 
 ## Turret orientation and numbers
 

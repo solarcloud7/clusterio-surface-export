@@ -32,7 +32,7 @@ do
   return {playback_volume=0.375,playback_mode='local',allow_polyphony=false,
    volume_controlled_by_signal=controlled,volume_signal_id=name and {type='virtual',name=name}}
  end
- local speaker={valid=true,type='programmable-speaker',name='programmable-speaker'}
+ local speaker={valid=true,get_logistic_point=noop,type='programmable-speaker',name='programmable-speaker'}
  local data={}
  local record={entity_id=43,type=speaker.type,name=speaker.name,specific_data=data}
  local readings={}
@@ -97,7 +97,7 @@ do
  check('source',true)
 end
 do
- local inserter={valid=true,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
+ local inserter={valid=true,get_logistic_point=noop,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
   use_filters=false,filter_slot_count=0,
   position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
@@ -138,7 +138,7 @@ do
  local compat=dofile(root..'utils/version-compat.lua')
  local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
   prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
- local arm={valid=true,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
+ local arm={valid=true,get_logistic_point=noop,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
   use_filters=false,filter_slot_count=0,
   pickup_from_left_lane=true,pickup_from_right_lane=false}
  local data={pickup_from_left_lane=true,pickup_from_right_lane=false,use_filters=false,held_item=scanner.extract_inserter_held_item(arm)}
@@ -190,7 +190,7 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local slots={{name="iron-plate"},nil,{name="iron-plate",quality="rare",comparator="≥"}}
- local arm={valid=true,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
+ local arm={valid=true,get_logistic_point=noop,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
   pickup_from_left_lane=true,pickup_from_right_lane=true,filter_slot_count=3,use_filters=true,
   inserter_filter_mode="blacklist",get_filter=function(i) return slots[i] end}
  local record={entity_id=9,type="inserter",name="inserter",specific_data={pickup_from_left_lane=true,
@@ -237,7 +237,7 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
- local wall={valid=true,name='stone-wall',type='wall',name_tag='original'}
+ local wall={valid=true,get_logistic_point=noop,name='stone-wall',type='wall',name_tag='original'}
  local record={entity_id=9,type=wall.type,name=wall.name}
  local readings={}
  local detail,unknown=flags.capture_source(wall,record,readings)
@@ -269,6 +269,41 @@ do
  detail,unknown=check()
  assert(detail and unknown, 'missing source name-tag evidence passed')
  print('PASS name tags require a source reading and the expected live owner')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local filter={value={type='item',name='iron-plate',quality='normal',comparator='='},min=100,request_from='all'}
+ local section={is_manual=true,group='',multiplier=1,active=true,filters_count=1,get_slot=function()return filter end}
+ local chest={valid=true,type='logistic-container',name='requester-chest',
+  get_logistic_point=function()return {{logistic_member_index=0,sections={section}}} end}
+ -- The scanner leaves out a point it could not read, so the record alone proves nothing.
+ local record={entity_id=5,type=chest.type,name=chest.name}
+ local readings={}
+ assert(not flags.capture_source(chest,record,readings) and #readings.entity_5.requests==1)
+ local function check() return flags.check_destination({record},{[5]=chest},readings) end
+ assert(not check())
+ filter.request_from=nil
+ local detail,unknown=check()
+ assert(detail:find('slot 1 request_from differs: source=all live=false',1,true) and not unknown,detail)
+ filter.request_from='all'
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+  platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=='2.10.0' and compat.check_payload_schema(payload,true))
+ assert(compat.transfer_schema({{requests={}},{hand={occupied=false}},{speaker={}}})=='2.10.0')
+ record.logistic_sections={}
+ for _,older in ipairs({'2.6.0','2.7.0','2.8.0','2.9.0'}) do
+  payload.schema_version=older
+  local accepted,reason=compat.check_payload_schema(payload,true)
+  assert(not accepted and reason:find('logistic request',1,true) and compat.check_payload_schema(payload,false),older)
+ end
+ readings.entity_5.requests=nil
+ detail,unknown=check()
+ assert(detail:find('missing source reading',1,true) and unknown,'requests without a source reading passed')
+ chest.get_logistic_point=function()error('lost point')end
+ detail,unknown=flags.capture_source(chest,record,{})
+ assert(detail:find('lost point',1,true) and unknown,'failed source read passed')
+ print('PASS hand-set requests are measured on every entity and required by the transfer schema')
 end
 do
  local requests = loadmod('core/construction-requests')
@@ -318,7 +353,7 @@ do
  local compat=dofile(root..'utils/version-compat.lua')
  local a={name="speed-module",quality="normal",count=1}
  local b={name="efficiency-module",quality="uncommon",count=1}
- local ghost={valid=true,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
+ local ghost={valid=true,get_logistic_point=noop,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
   item_requests={a,b},insert_plan={{},{}}}
  local record={entity_id=8,type=ghost.type,specific_data={ghost_name=ghost.ghost_name,insert_plan=ghost.insert_plan}}
  local readings={}
@@ -360,7 +395,7 @@ do
  print('PASS each ghost retains its own requests, including quality and count, or refuses a missing or changed reading')
 end
 local validation=loadmod('validators/transfer-validation')
-local entity={valid=true,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
+local entity={valid=true,get_logistic_point=noop,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
 env.defines={inventory={chest=1}}
 local inventory={{valid_for_read=true,prototype={type='item'},name='iron-plate',count=10,quality={name='normal'}}}
 inventory.get_contents=function()return {{name='iron-plate',count=inventory[1].count,quality='normal'}}end
@@ -413,7 +448,7 @@ do
  local flags=loadmod("validators/entity-flags")
  local function magazine(n) return {valid_for_read=true,name="firearm-magazine",quality={name="rare"},count=1,ammo=n} end
  local inv={magazine(7),magazine(3),valid=true}
- local chest={valid=true,type="container",name="steel-chest",get_inventory=function()return inv end}
+ local chest={valid=true,get_logistic_point=noop,type="container",name="steel-chest",get_inventory=function()return inv end}
  local items={}
  for i,stack in ipairs(inv) do items[i]={slot=i,name=stack.name,count=1,quality="rare",ammo=stack.ammo} end
  local rec={entity_id=12,type=chest.type,name=chest.name,specific_data={inventories={{items=items}}}}

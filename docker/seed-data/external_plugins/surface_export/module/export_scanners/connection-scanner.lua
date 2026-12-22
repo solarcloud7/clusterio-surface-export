@@ -226,6 +226,8 @@ function ConnectionScanner.extract_logistic_sections(entity)
                 min = filter.min,
                 max = filter.max,
                 import_from = filter.import_from and filter.import_from.name or nil,
+                request_from = filter.request_from,
+                minimum_delivery_count = filter.minimum_delivery_count,
               })
             end
           end 

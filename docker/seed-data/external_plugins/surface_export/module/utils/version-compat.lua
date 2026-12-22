@@ -19,13 +19,19 @@ VersionCompat.SPEAKER_SCHEMA_VERSION = "2.7.0"
 VersionCompat.HAND_SCHEMA_VERSION = "2.8.0"
 -- A 2.8 destination checks the hand but can release a changed filter.
 VersionCompat.FILTER_SCHEMA_VERSION = "2.9.0"
+-- A 2.9 destination drops where a request is filled from and its minimum delivery.
+VersionCompat.REQUESTS_SCHEMA_VERSION = "2.10.0"
 
 function VersionCompat.transfer_schema(readings)
   local version = VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
   for _, reading in pairs(readings) do
     if type(reading) == "table" then
-      if reading.hand or reading.filters then return VersionCompat.FILTER_SCHEMA_VERSION end
-      if reading.speaker then version = VersionCompat.SPEAKER_SCHEMA_VERSION end
+      if reading.requests then return VersionCompat.REQUESTS_SCHEMA_VERSION end
+      if reading.hand or reading.filters then
+        version = VersionCompat.FILTER_SCHEMA_VERSION
+      elseif reading.speaker and version ~= VersionCompat.FILTER_SCHEMA_VERSION then
+        version = VersionCompat.SPEAKER_SCHEMA_VERSION
+      end
     end
   end
   return version
@@ -33,7 +39,8 @@ end
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  local filters = got == VersionCompat.FILTER_SCHEMA_VERSION
+  local requests = got == VersionCompat.REQUESTS_SCHEMA_VERSION
+  local filters = requests or got == VersionCompat.FILTER_SCHEMA_VERSION
   local speakers = filters or got == VersionCompat.HAND_SCHEMA_VERSION or got == VersionCompat.SPEAKER_SCHEMA_VERSION
   if speakers or got == VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
       or got == VersionCompat.NAME_TAG_SCHEMA_VERSION or got == VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION
@@ -46,9 +53,12 @@ function VersionCompat.check_payload_schema(payload, transferring)
         or type(payload.platform) ~= "table" or type(payload.platform.construction_requests) ~= "table") then
       return false, "Missing source construction requests. Update both servers and export again."
     end
-    if transferring and not filters then
+    if transferring and not requests then
       for _, record in ipairs(payload.entities or {}) do
-        if record.type == "inserter" then
+        if record.logistic_sections ~= nil then
+          return false, "Missing source logistic request readings. Update both servers and export again."
+        end
+        if not filters and record.type == "inserter" then
           return false, "Missing source inserter filter readings. Update both servers and export again."
         end
         if not speakers and record.type == "programmable-speaker" then
@@ -69,11 +79,11 @@ function VersionCompat.check_payload_schema(payload, transferring)
     end
   elseif transferring or (got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION) then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
       VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION, VersionCompat.NAME_TAG_SCHEMA_VERSION,
       VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION,
-      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION)
+      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION, VersionCompat.REQUESTS_SCHEMA_VERSION)
   end
   return true, nil
 end

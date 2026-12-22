@@ -129,6 +129,7 @@ export function unmarkTriage({ class: className, attribute }) {
 // Several readings can be required for a single historical contract.
 const additionalCases = new Map([
 	["LuaEntity.item_requests", ["ghost_a_requests", "ghost_b_requests", "proxy_requests"]],
+	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
@@ -149,7 +150,10 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 	if (readings.control?.verification === "passed") {
 		results.set("Gallery/gate-item-loss", "passed");
 		for (const f of transferScenarios(manifest).run) results.set("Gallery/" + f.id, "passed");
-		if (readings.fault?.verification === "passed") results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
+		if (readings.fault?.verification === "passed") {
+			results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
+			results.set("existing behavior/LuaLogisticSection.filters / refusal", "passed");
+		}
 		for (const field of ["LuaItemStack.ammo", "LuaItemStack.durability", ...additionalCases.keys()]) {
 			results.set("existing behavior/" + field, "passed");
 		}
@@ -257,6 +261,17 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 					row.verification = "passed";
 					row.implementation = "exercised";
 				}
+			}
+			if (className + "." + a.name === "LuaLogisticSection.filters") {
+				const status = suffix => results.get("existing behavior/LuaLogisticSection.filters" + suffix) ?? "unknown";
+				row.fixture = "gallery-preservation";
+				row.contract = "Keep every hand-set request exactly. Keep item, quality and amount of each automatic request.";
+				row.claims = [{ behavior: "Hand-set and automatic hub requests reached an empty destination after travel", verification: status("") },
+					{ behavior: "A destination group with different requests refused the transfer", verification: status(" / refusal") }];
+				row.evidence = row.claims.map(c => c.behavior + " — " + c.verification).join(". ");
+				const all = row.claims.map(c => c.verification);
+				row.verification = all.includes("failed") ? "failed" : row.api !== "review" && all.every(v => v === "passed") ? "passed" : "unknown";
+				if (row.verification === "passed") row.implementation = "exercised";
 			}
 			if (spec?.property === "LuaEntity.name_tag") {
 				row.fixture = "Gallery same-save pair";

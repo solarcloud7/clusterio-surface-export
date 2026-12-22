@@ -27,6 +27,9 @@ local function at(proto,x,y,params)
     assert(#matches==1, "missing or ambiguous "..proto.." at "..x..","..y)
     return matches[1]
 end
+-- A belt sorts before the other automatic requests. The suite cancels it once the game
+-- has listed them, then moves the platform. That leaves an empty slot in front.
+if create then assert(p.surface.create_entity{name="entity-ghost",inner_name="transport-belt",position={35.5,18.5},force="player"}) end
 local loader = at("turbo-loader",1.5,2,{direction=defines.direction.south})
 local short = at("loader-1x1",4.5,1.5)
 local chest = at("storage-chest",7.5,1.5)
@@ -122,6 +125,12 @@ if create then
     inv.set_bar(20)
     inv[3].set_stack{name="deconstruction-planner",count=1}
     inv[3].set_entity_filter(1,"steel-chest")
+    local wanted=assert(p.hub.get_requester_point().add_section())
+    wanted.set_slot(1,{value={type="item",name="iron-plate",quality="normal",comparator="="},min=100,max=200,import_from="nauvis",request_from="all",minimum_delivery_count=50})
+    wanted.set_slot(3,{value={type="item",name="copper-plate",quality="rare",comparator="="},min=5})
+    wanted.multiplier=2
+-- The game shares a named group's requests across the whole force.
+    p.hub.get_requester_point().add_section("gallery-requests").set_slot(1,{value={type="item",name="stone",quality="normal",comparator="="},min=7})
 end
 local function id(v)
     if type(v)=="string" then return v end
@@ -143,6 +152,27 @@ local function requests(v)
     local f=section.filters[1]
     return {v.trash_not_requested,#v.sections,section.multiplier,section.active,#section.filters,id(f.value.name),id(f.value.quality),f.min}
 end
+-- Requests set by hand keep their slots. The section the game builds from ghosts
+-- has its own order, so compare its items, qualities and amounts.
+local function hubRequests()
+    local rows,automatic,vacant={},{},0
+    for _,section in pairs(p.hub.get_requester_point().sections) do
+        if section.is_manual then rows[#rows+1]="section "..section.group.." x"..section.multiplier.." "..tostring(section.active) end
+        for i=1,section.filters_count do
+            local f=section.get_slot(i)
+            if not section.is_manual then
+                if next(f)==nil then vacant=vacant+1
+                else automatic[#automatic+1]=f.value.name.." "..f.value.quality.." "..f.min end
+            elseif f.value then
+                rows[#rows+1]=table.concat({i,f.value.name,f.value.quality,f.value.comparator,f.min,f.max or "none",
+                    f.import_from and id(f.import_from) or "any",f.request_from or "default",f.minimum_delivery_count or "default"}," ")
+            end
+        end
+    end
+    table.sort(automatic)
+    return table.concat(rows,", "),table.concat(automatic,", "),vacant
+end
+local hubRows,hubAutomatic,vacant=hubRequests()
 local function page(i)
     local stack=book.get_inventory(defines.inventory.item_main)[i]
     local rows=stack.get_blueprint_entities()
@@ -159,7 +189,8 @@ for _,proto in pairs(prototypes.entity) do
     if (proto.type=="loader" or proto.type=="loader-1x1") and proto.loader_adjustable_belt_stack_size then loaders=loaders+1 end
     if proto.type=="mining-drill" and proto.filter_count>0 then drills=drills+1 end
 end
-return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,values={
+return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,values={
+    hub_requests=hubRows,hub_automatic_requests=hubAutomatic,
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
     proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,

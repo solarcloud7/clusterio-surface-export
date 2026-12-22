@@ -1399,7 +1399,8 @@ function Deserializer.restore_logistic_sections(entity, entity_data)
                     if type(f) ~= "table" or type(f.value) ~= "table" then
                       log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", entity.name))
                     else
-                      local slot = { value = f.value, min = f.min, max = f.max, import_from = f.import_from }
+                      local slot = { value = f.value, min = f.min, max = f.max, import_from = f.import_from,
+                        request_from = f.request_from, minimum_delivery_count = f.minimum_delivery_count }
                       local slot_ok, slot_err = pcall(function() section.set_slot(f.index, slot) end)
                       if not slot_ok and f.import_from then
                         log(string.format("[Deserializer] set_slot with import_from='%s' failed on %s (%s) — retrying without import_from",

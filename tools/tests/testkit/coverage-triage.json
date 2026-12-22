@@ -929,6 +929,24 @@
 			"attribute": "spoil_percent",
 			"disposition": "track",
 			"reason": "Owner, 2026-12-21: \"item spoilage and stored energy must keep\". Normal ageing while the platform runs between two readings is not a transfer loss"
+		},
+		{
+			"class": "LuaLogisticSection",
+			"attribute": "filters",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. Requests a player sets by hand must keep everything: item, quality, amounts, order, request_from, import_from and minimum delivery size. In the hub section the game builds from ghosts, item, quality and amount must be kept. Its order and request_from on zero requests do not have to match. Both kinds of zero request were cleared on departure in an offline 2.1.25 trial."
+		},
+		{
+			"class": "LuaLogisticSection",
+			"attribute": "get_slot",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. The same requests as LuaLogisticSection.filters, read one slot at a time. That ruling decides what must be kept."
+		},
+		{
+			"class": "LuaLogisticPoint",
+			"attribute": "filters",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. The game compiles this list from the sections. LuaLogisticSection.filters decides what must be kept."
 		}
 	]
 }
