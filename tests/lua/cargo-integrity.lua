@@ -294,6 +294,16 @@ do
  assert(not requests.capture(hub))
  detail,unknown=requests.check(job)
  assert(detail and unknown,'failed read accepted as empty')
+ -- Leaving a planet empties a cancelled request in front of a remaining one.
+ section.filters_count=2
+ section.get_slot=function(i)return i==1 and {} or slot('rare') end
+ assert(not requests.check(job),'an emptied slot blocked the transfer')
+ for _,partial in ipairs({{min=0},{request_from='all'},{value={name='iron-plate'},min=1}}) do
+  section.get_slot=function(i)return i==1 and partial or slot('rare') end
+  assert(not requests.capture(hub),'partial slot accepted as empty')
+ end
+ section.get_slot=function(i)if i==2 then return slot('rare') end end
+ assert(not requests.capture(hub),'missing slot reading accepted as empty')
  section.filters_count=0
  job.platform_data.platform.construction_requests = assert(requests.capture(hub))
  assert(not requests.check(job),'measured empty set rejected')

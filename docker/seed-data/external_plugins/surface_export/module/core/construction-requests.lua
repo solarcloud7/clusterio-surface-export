@@ -13,8 +13,13 @@ local function read(hub)
       found = true
       for i = 1, section.filters_count do
         local slot = section.get_slot(i)
+        assert(type(slot) == "table", "unreadable construction request")
         local value = slot.value
-        assert(value and value.name and value.quality and type(slot.min) == "number", "incomplete construction request")
+        -- Leaving a planet clears the cancelled requests. The engine returns such a
+        -- slot with no members at all. Any partial slot is still unknown.
+        local vacant = next(slot) == nil
+        assert(vacant or (value and value.name and value.quality and type(slot.min) == "number"),
+          "incomplete construction request")
         if slot.min == 0 then
           -- The saved hub reported "all". Both hubs omit request_from on cancellation
           -- and report "all" again on renewed demand. Other routing is unverified.
