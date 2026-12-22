@@ -123,6 +123,11 @@ if create then
     chest.last_user=game.players[1]
     valve.valve_threshold_override=0.25
     arm.pickup_from_left_lane,arm.pickup_from_right_lane=false,false
+    arm.use_filters,arm.inserter_filter_mode=true,"blacklist"
+    arm.set_filter(1,{name="iron-plate"})
+    arm.set_filter(3,{name="steel-plate",quality="rare",comparator=">"})
+    arm.set_filter(4,{name="copper-plate",quality="normal",comparator="="})
+    assert(arm.held_stack.set_stack{name="firearm-magazine",quality="rare",count=1,ammo=7})
 -- A new inserter spends 2000 J extending its arm once it runs. Keep that out of the charge reading.
     arm.disabled_by_script=true
     lab.backer_name,radar.backer_name="Gallery lab","Gallery radar"
@@ -216,6 +221,11 @@ local function slots(entity)
     for i=1,4 do rows[i]=wanted(entity.get_filter(i)) end
     return rows
 end
+local function hand(entity)
+    local stack=entity.held_stack
+    if not stack.valid_for_read then return {"nothing","none",0,0} end
+    return {stack.name,id(stack.quality),stack.count,stack.is_ammo and stack.ammo or 0}
+end
 -- The plan length and the requested items are separate observations.
 -- Only a successful read of zero requests produces the empty string.
 local function pending(entity,subject)
@@ -274,6 +284,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
     proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
+    inserter_filter_mode={arm.use_filters,arm.inserter_filter_mode},inserter_filters=slots(arm),held_stack=hand(arm),
     backer_name={lab.backer_name,radar.backer_name},platform_name=p.hub.surface.platform.name,
     combinator_settings={settings(shift),settings(mask)},burner_fuel={fuel(burners[1]),fuel(burners[2]),fuel(burners[3]),fuel(burners[4])},
     loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode},loader_filters=slots(loader),

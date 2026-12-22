@@ -90,9 +90,8 @@ payload. The following trace isolates the omission.
 
 ### Speaker export and source deletion
 
-Run `verify-N3150K` repeated the configured transfer with [read-only observations](speaker-trace.lua)
-in the [disposable module](speaker-trace.mjs). Keep the worlds' tick counters
-separate. Both initial readings of each world agreed on the five speaker and
+Run `verify-N3150K` repeated the configured transfer with read-only observations
+in the disposable module. Keep the worlds' tick counters separate. Both initial readings of each world agreed on the five speaker and
 decider settings above. The arrival and resident reproduced the same outcomes.
 
 * **Source** — `reference/speaker-source.jsonl`. At tick 63292006 speaker
@@ -118,10 +117,8 @@ decider settings above. The arrival and resident reproduced the same outcomes.
   `import.json` records success and `ownership.json` confirms deletion and release.
   Gallery failed afterward with `arrival volume_signal_id cleared`.
 
-The trace is opt-in. Set `SX_GALLERY_SPEAKER_TRACE=1` for
-`npm run gallery -- --reference` to collect the two JSONL files. Ordinary
-Gallery retains its configured signal assertion without staging the probes.
-The later wired experiment below tested a speaker with a control behavior.
+The probe is [removed](#removed-trials). Gallery compares both speakers' signals
+on every reference run. The later wired experiment below tested a speaker with a control behavior.
 
 ### Circuit-driven speaker volume and reload
 
@@ -170,6 +167,18 @@ nil and the two real machines that reported progress were idle. These readings
 cannot establish preservation of moving cargo, ghost contents or an active craft.
 Coverage of these snapshots cannot establish safety before source deletion.
 
+## Removed trials
+
+Verification never ran the speaker, inserter hand, inserter filter, burner and
+surface condition trials. They were removed on 2026-12-22. Their code is in commit
+`f3eacde7` as `tests/lab-gallery/*-trace.{lua,mjs}`. The measurements in this file remain.
+
+The Gallery platform took over the inserter filter settings and the rounds in a held
+magazine. The reference run already checked the speaker signals. Nothing in the game now
+measures the fuel a burner inserter spends extending its arm, placement under surface
+conditions, or magazines exchanged between two hands. The owner accepted the first, ruled
+that placement is a separate game rule, and agreed to leave out the exchange.
+
 ## Occupied inserter hands
 
 Each inserter should arrive with its own stack and the same ammunition.
@@ -193,11 +202,10 @@ and failed entity validation. Only the failed read reported unavailable
 measurement. Each refusal left the original intact and unlocked, the
 destination copy absent and the resident unchanged.
 
-Run `npm run verify` with `SX_GALLERY_HAND_TRACE=1` for the full suite
-including the hand assertions. Inspect `reference/hands.json` alongside
-`hands-source.jsonl` and `hands-destination.jsonl`. The additional tool
-case requires two normal repair packs to retain different durability.
-These checks cover stationary scripted hands. Timing of moving hands,
+The trial is [removed](#removed-trials). The Gallery platform now carries a stopped
+inserter holding a rare magazine with 7 rounds. It must arrive that way, and
+refilling it on the copy must refuse the transfer. An additional case in the
+trial kept different durability on two normal repair packs. These checks cover stationary scripted hands. Timing of moving hands,
 perishables and nested item metadata need their own engine evidence.
 
 ### Original failures
@@ -270,18 +278,16 @@ left the original intact and unlocked, its resident counterpart unchanged,
 no incoming copy and no deletion receipt. The probe leaves production
 verdicts untouched.
 
-Run `npm run verify` with `SX_GALLERY_FILTER_TRACE=1`. See
-`reference/filters.json`, `filters-changed.json`, `filters-unreadable.json`
-and `filters-source.json` with their respective `-source.jsonl` and
-`-destination.jsonl` readings. The engine trials exercise one whitelist
-entry on each of three electric inserters. Sparse slots, a blacklist
-and a quality inequality have Lua coverage. Their in-game behavior remains unverified. For
-circuit-driven filters see [below](#loader-splitter-and-asteroid-collector-filters).
+The trial is [removed](#removed-trials). It used one whitelist entry on each of
+three electric inserters and measured what they moved. The Gallery platform now
+carries a blacklist with an empty slot, any quality and a quality inequality. All
+must arrive unchanged, and one changed quality must refuse the transfer. What such
+an inserter moves after arrival has not been measured. For circuit-driven filters see [below](#loader-splitter-and-asteroid-collector-filters).
 
 ### Original failures
 
 At `e87f2140` the previous reference inserter had filtering disabled and five
-empty slots. In local Gallery run `filters-mMSfnT` the [probe](filter-trace.lua)
+empty slots. In local Gallery run `filters-mMSfnT` the probe
 created a powered starter platform over Nauvis in each world. Each arm had
 one iron-plate whitelist entry in slot 1. Each input had one plate of each
 quality and one normal copper plate. Both originals gave the same results
@@ -296,9 +302,8 @@ platforms on one tick without resetting the filters or clearing the chests.
 
 No arm moved copper. The rare arm also delivered its previously rejected
 normal plate by the first arrival reading. This tripped the initial
-unchanged-chest assertion. [Replay](filter-trace.mjs) accounts for that
-plate separately and checks every item in both batches. The original run
-remains failed. No transfer fault was injected.
+unchanged-chest assertion. A later replay accounted for that plate separately
+and checked every item in both batches. The original run remains failed. No transfer fault was injected.
 
 In `reference/filters-source.jsonl`, beside the live reads of nil, string
 `normal` and string `rare`, the [scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L270)
@@ -340,16 +345,15 @@ This supports repeated extension as the cost. Comparing remaining fuel at
 validation alone would miss it. Preservation of the arm state is unresolved.
 This case does not establish the cost for a moving or loaded arm.
 
-Set `SX_GALLERY_BURNER_TRACE=1` for `npm run gallery -- --reference`.
-See `reference/burner-comparison.json`, `burner-source.jsonl` and
-`burner-destination.jsonl` in the run. The clocks are local to each world.
+The trial is [removed](#removed-trials). See `reference/burner-comparison.json` in
+that run. The clocks are local to each world. The owner accepted this cost on
+2026-12-22.
 
 ## Surface conditions and blueprint placement
 
-Set `SX_GALLERY_SURFACE_TRACE=1` for `npm run gallery -- --reference`.
-The distinct-tag pair checks the same empty foundation at (19.5, 4.5)
-on both originals, the resident and the released arrival. The blueprint
-uses normal mode. Each temporary ghost is read back and removed in the
+The trial is [removed](#removed-trials). It checked the same empty foundation at
+(19.5, 4.5) on both originals, the resident and the released arrival. The blueprint
+used normal mode. Each temporary ghost is read back and removed in the
 same tick. The owner clarified on 2026-12-21 that permission to place a
 new entity is a separate game rule. Preserve what was already installed,
 including by a mod, and leave the resident intact. Record the placement
@@ -380,9 +384,7 @@ The archived August 16 save has the exemption on this fixture and the
 omnibus. The omnibus already had it on July 22. How that platform got
 the exemption remains unknown. These readings were taken on 2.1.25.
 
-Use `SX_GALLERY_SURFACE_TRACE=1` with `npm run gallery` for the ship
-census and two extra disposable transfers. See `surface-controls.json`.
-In `verify-l5D65J`, test-v3 and The COMMON man 2.5 enforced surface checks
+A ship census and two extra disposable transfers followed. In `verify-l5D65J`, test-v3 and The COMMON man 2.5 enforced surface checks
 on both sides. The omnibus arrived with checks enabled and both burners
 present. Fresh player-force platforms over Nauvis started with a standard
 starter pack. The first pair had no additional machinery. In the second

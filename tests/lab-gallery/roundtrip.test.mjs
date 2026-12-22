@@ -188,6 +188,8 @@ function fault(file) {
 			"LuaArithmeticCombinatorControlBehavior.parameters.second_constant on arithmetic-combinator #33 differs: source=-7 live=-6"),
 		filterRefusal: lost("filter", 10, "rare", "normal",
 			"LuaEntity.filters on turbo-loader #35 differs: source=1:iron-plate/any/any 2:iron-plate/rare/= 4:copper-plate/uncommon/> live=1:iron-plate/any/any 2:iron-plate/normal/= 4:copper-plate/uncommon/>"),
+		armRefusal: lost("arm", 10, "rare", "normal", "Inserter filters on bulk-inserter #36 slot 3 live quality differs"),
+		handRefusal: lost("hand", 10, 7, 10, "LuaEntity.held_stack on bulk-inserter #36 live.ammo differs"),
 		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
 			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
@@ -343,7 +345,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
 		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
 		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
-		...["platformRefusal", "combinatorRefusal", "filterRefusal", "fuelRefusal"].flatMap(field => [
+		...["platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "fuelRefusal"].flatMap(field => [
 			d => { delete d.state[field]; }, d => { d.state[field].fault.count = 0; }, d => { d.state[field].fault.left = 1; },
 			d => { d.state[field].fault.after = d.state[field].fault.before; }, d => { d.state[field].mismatch = "other refusal"; },
 			d => { d.state[field].ownership.from.locked = true; },

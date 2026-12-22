@@ -6,10 +6,6 @@ import { observeEngine } from "./engine-observations.mjs";
 import { residentNames } from "./name-tags.mjs";
 import { verifyHubDelivery } from "./hub-delivery.mjs";
 import { speakerCircuit } from "./speaker-circuit.mjs";
-import { collectBurnerTrace } from "./burner-trace.mjs";
-import { surfaceTrace } from "./surface-trace.mjs";
-import { observeHands } from "./hand-trace.mjs";
-import { observeFilters } from "./filter-trace.mjs";
 import { compareHistory } from "./reference-history.mjs";
 import { challenge, checkFixture, earlierReading } from "./reference-controls.mjs";
 import {
@@ -311,13 +307,6 @@ export async function runReference(cluster, ids, dir) {
 		return circuit.afterDelivery(arrival);
 	}
 	const report = {};
-	const hands = process.env.SX_GALLERY_HAND_TRACE === "1";
-	const filters = process.env.SX_GALLERY_FILTER_TRACE === "1";
-	async function inserterTrials() {
-		if (hands) await observeHands(cluster, ids, dir);
-		if (filters) await observeFilters(cluster, ids, dir);
-	}
-	const surface = process.env.SX_GALLERY_SURFACE_TRACE === "1" && surfaceTrace(cluster, dir);
 	const samples = {};
 	const snapshots = {};
 	const source = JSON.parse(readFileSync(join(dir, "../verification.json"))).source;
@@ -328,10 +317,6 @@ export async function runReference(cluster, ids, dir) {
 	try {
 		const setupSignals = seedSignals(cluster, a.subject.index, b.subject.index);
 		record(dir, "signal-setup", setupSignals);
-		if (surface) {
-			const placement = surface.probe(1, a.subject.index, "original");
-			surface.probe(2, b.subject.index, "twin", false, placement);
-		}
 		Object.assign(samples, {
 			...capture(cluster, dir, 1, { sourceEarly: a.subject.index }),
 			...capture(cluster, dir, 2, { twinEarly: b.subject.index }),
@@ -348,17 +333,7 @@ export async function runReference(cluster, ids, dir) {
 			readings[key] = inspectSample(dir, key, sample, snapshots);
 			signals[key] = observeSignals(sample, readings[key]);
 			playback[key] = readPlayback(readings[key]);
-			try {
-				checkFixture(readings[key], key.startsWith("twin") ? resident : fixture, earlierReading(key, samples, readings));
-			} catch (error) {
-				// No transfer has started. The fresh inserter platforms are independent
-				// of this fixture, even if a perishable has already spoiled.
-				if (hands || filters) {
-					console.error(error.message);
-					await inserterTrials();
-				}
-				throw error;
-			}
+			checkFixture(readings[key], key.startsWith("twin") ? resident : fixture, earlierReading(key, samples, readings));
 		}
 		report.sourceDrift = compare(dir, readings, "sourceEarly", "original");
 		report.twinDrift = compare(dir, readings, "twinEarly", "twin");
@@ -395,13 +370,6 @@ export async function runReference(cluster, ids, dir) {
 		assert.equal(samples.reference.surface, b.subject.surface);
 		assert.equal(samples.arrival.surface, arrival.surface);
 		record(dir, "samples", samples);
-		// Preserve the surface trace before an unrelated fixture assertion
-		// can stop the run. Both independent snapshots are already on disk.
-		if (surface) {
-			surface.probe(2, b.subject.index, "resident", true);
-			surface.probe(2, arrival.index, "arrival", true);
-			surface.collect();
-		}
 		for (const key of ["reference", "arrival"]) {
 			readings[key] = inspectSample(dir, key, samples[key], snapshots);
 			signals[key] = observeSignals(samples[key], readings[key]);
@@ -415,20 +383,9 @@ export async function runReference(cluster, ids, dir) {
 		const comparisons = compareSignals(signals);
 		record(dir, "signal-transfer", { setup: setupSignals, baseline: signals, comparisons, playback });
 		for (const row of comparisons) console.log(row.after, row.field, row.first, row.last, row.status);
-		// Preserve intermediate readings before the deliberate fidelity assertion
-		// can stop this disposable run. Keep each world's clock separate.
-		if (process.env.SX_GALLERY_SPEAKER_TRACE === "1") {
-			for (const [host, world] of [[1, "source"], [2, "destination"]]) {
-				const file = cluster.instancePath(host, "script-output/gallery-speaker.jsonl");
-				cluster.docker(["cp", HOSTS[host].container + ":" + file, join(dir, "speaker-" + world + ".jsonl")]);
-			}
-		}
 		checkSignalTransfer(signals, setupSignals);
 		checkPlayback(playback);
 		save("Comparisons recorded. Checking the fixture and controls.");
-		// Preserve the independent inserter trials even if a perishable in the
-		// captured fixture has already changed. Still check both frozen maps.
-		await inserterTrials();
 		// Check the frozen maps now. Preserve failures while collecting the
 		// independent signal controls on the already released copy.
 		function signalControls() {
@@ -478,17 +435,9 @@ export async function runReference(cluster, ids, dir) {
 			await cluster.sleep(1000);
 		} while (Date.now() < deadline);
 		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
-		const burner = process.env.SX_GALLERY_BURNER_TRACE === "1";
-		if (burner) await collectBurnerTrace(cluster, dir, b.subject.index);
 		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history,
 			new Map(loadTriage().map(e => [e.class + "." + e.attribute, e]))) + coverageReview(coverage) +
-			(hands ? "\n[Occupied hands](hands.json) records preservation separately from validation and source deletion.\n" : "") +
-			(filters ? "\n[Inserter filters](filters.json) compares filter slots, actual deliveries and ownership. " +
-				"Check refusals for a [changed slot](filters-changed.json), [failed arrival read](filters-unreadable.json) " +
-				"and [failed source read](filters-source.json).\n" : "") +
-			(surface ? "\n[Surface conditions](surface-comparison.json) compares placement before transfer, during hold and after release.\n" : "") +
-			(burner ? "\n[Burner trace](burner-comparison.json) compares both originals, restoration, release and arm movement with separate controls.\n" : "") +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
 			"their inputs and trigger response after delivery, and the destination save and reload. " +
 			"Audio requires the separate full client check.\n" +

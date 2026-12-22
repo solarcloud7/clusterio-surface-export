@@ -176,7 +176,7 @@ const refusedLosses = new Map([
 		refusal: "One changed constant on the copy refused the transfer",
 	}],
 	["LuaBurner.remaining_burning_fuel", {
-		contract: "Keep the fuel being burned, what is left of it and the heat a locked machine still holds. A burner inserter may spend 14,000 J extending its arm after release.",
+		contract: "Keep the fuel being burned, what is left of it and the heat the machine held before the lock. A burner inserter may spend 14,000 J extending its arm after release.",
 		arrival: "A stopped burner inserter with coal, an empty one, a warm generator and a hot biochamber with modules arrived unchanged",
 		refusal: "One joule less of burning coal on the copy refused the transfer",
 	}],

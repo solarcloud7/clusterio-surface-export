@@ -85,6 +85,30 @@ do
         fault.after = found[1].get_filter(2).quality
     end
 end
+-- Make one inserter filter mean better than normal instead of better than rare.
+do
+    local fault = storage.sx_gallery_arm
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="bulk-inserter"}
+        assert(#found == 1)
+        fault.count = fault.count + 1
+        fault.before = found[1].get_filter(3).quality
+        found[1].set_filter(3, {name="steel-plate",quality="normal",comparator=">"})
+        fault.after = found[1].get_filter(3).quality
+    end
+end
+-- Refill the magazine the inserter holds. The item count stays the same.
+do
+    local fault = storage.sx_gallery_hand
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="bulk-inserter"}
+        assert(#found == 1)
+        fault.count = fault.count + 1
+        fault.before = found[1].held_stack.ammo
+        found[1].held_stack.ammo = 10
+        fault.after = found[1].held_stack.ammo
+    end
+end
 -- Give the lab another name after its own was restored.
 do
     local fault = storage.sx_gallery_name
