@@ -232,6 +232,21 @@ local function scenario(options)
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
+    if options.largeInventory then
+        -- A machine without its modules, or beside a running beacon, holds less heat.
+        local heat = 0
+        inserter.specific_data.burner = {remaining_burning_fuel = 0, heat = 30000}
+        job.platform_data.verification.entity_flags.entity_1.burner = {currently_burning = false, remaining_burning_fuel = 0, heat = 30000}
+        job.entity_map[1].get_logistic_point = noop
+        job.entity_map[1].burner = setmetatable({remaining_burning_fuel = 0}, {
+            __index = function(_, key) return key == "heat" and heat or nil end,
+            __newindex = function(_, key, value)
+                assert(key == "heat")
+                local filled = 0
+                for _, event in ipairs(events) do if event.name == "inventory" then filled = filled + 1 end end
+                heat = filled == 2 and job.entity_map[2].disabled_by_script and value or math.min(value, 1778)
+            end})
+    end
     if options.legacyWait then
         job.phase1_started, job.pending_beacon_tick = true, 103
     end
@@ -322,6 +337,7 @@ local function scenario(options)
     if options.largeInventory then
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
+        assert(result.validation.success and job.entity_map[1].burner.heat == 30000, "heat was cut to a lower limit")
     end
     if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" then
         assert(result.validation.success == false)

@@ -59,6 +59,22 @@ test("inventory bar restores its exact value and ignores absent inventories", fu
   assert(written == 7)
 end)
 
+test("a burner arrives with its own fuel, and without the wood a new one starts with", function()
+  local machine = entity("boiler", 1)
+  local function restore(burner)
+    machine.burner = { currently_burning = { name = "wood" }, remaining_burning_fuel = 500000 }
+    prototypes = { item = { coal = {} } }
+    Deserializer.restore_entity_state(machine, { specific_data = { burner = burner } })
+    return machine.burner
+  end
+  local arrived = restore({ remaining_burning_fuel = 0 })
+  assert(arrived.currently_burning == nil and arrived.remaining_burning_fuel == 0)
+  arrived = restore({ currently_burning = { name = "coal", quality = "rare" }, remaining_burning_fuel = 1234.5 })
+  assert(arrived.currently_burning.name == "coal" and arrived.currently_burning.quality == "rare")
+  assert(arrived.remaining_burning_fuel == 1234.5)
+  assert(#logs == 0, logs[1])
+end)
+
 test("one rejected display property does not prevent later false values restoring", function()
   local panel = setmetatable(entity("display-panel", 1), {
     __newindex = function(self, key, value)

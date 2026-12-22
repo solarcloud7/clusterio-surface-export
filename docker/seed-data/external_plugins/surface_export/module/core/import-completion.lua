@@ -340,6 +340,19 @@ local function restore_stored_energy(records, entity_map)
 	return stored
 end
 
+-- Modules and beacons change how much heat a machine can hold. By now the modules are in and the
+-- beacons are stopped, as they were when the original was read.
+local function restore_burner_heat(records, entity_map)
+	for _, record in ipairs(records) do
+		local heat = ((record.specific_data or {}).burner or {}).heat
+		local entity = heat and entity_map[record.entity_id]
+		if entity and entity.valid and entity.burner then
+			local ok, err = pcall(function() entity.burner.heat = heat end)
+			if not ok then log(string.format("[Import] Burner heat write failed for %s: %s", record.name, tostring(err))) end
+		end
+	end
+end
+
 function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics = job.metrics or {}
 	local entity_map = job.entity_map or {}
@@ -372,6 +385,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics.fluids_restored = fluids_result and fluids_result.count or 0
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
 	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
+	restore_burner_heat(entities_to_create, entity_map)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")

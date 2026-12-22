@@ -356,6 +356,103 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
+ local function copy(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=copy(v) end return c end
+ local function setup(entity,record)
+  entity.valid,entity.get_logistic_point,entity.name=true,noop,entity.type
+  record.entity_id,record.type,record.name=4,entity.type,entity.type
+  local readings={}
+  local detail=flags.capture_source(entity,record,readings)
+  assert(not detail,detail)
+  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+   platform={construction_requests={}},entities={record}}
+  assert(payload.schema_version=='2.13.0' and compat.check_payload_schema(payload,true),entity.type)
+  payload.schema_version='2.12.0'
+  local accepted,reason=compat.check_payload_schema(payload,true)
+  assert(not accepted and reason:find('platform name, burner or combinator',1,true) and compat.check_payload_schema(payload,false),entity.type)
+  local function check(text,expected)
+   local detail,unknown=flags.check_destination({record},{[4]=entity},readings)
+   if not text then assert(not detail,detail) return end
+   assert(detail and detail:find(text,1,true) and unknown==expected,text..': '..tostring(detail))
+  end
+  check()
+  return check,readings.entity_4
+ end
+
+ local platform,resident={name='Alpha'},{name='Beta'}
+ local hub={type='space-platform-hub',surface={platform=platform},force={platforms={platform,resident}}}
+ local record={}
+ local check,reading=setup(hub,record)
+ for _,name in ipairs({'Alpha #1','Beta',''}) do
+  platform.name=name;check('LuaSpacePlatform.name on space-platform-hub #4 differs: source=Alpha live='..name,false)
+ end
+ resident.name='Alpha'
+ platform.name='Alpha #12';check()
+ for _,name in ipairs({'Alpha two','Alpha #','Alpha #1x','Alpha#1'}) do
+  platform.name=name;check('differs: source=Alpha live='..name,false)
+ end
+ platform.name=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
+ reading.platform.name='';platform.name='Imported Platform #1';check('differs: source= live=Imported Platform #1',false)
+ platform.name='';check()
+ reading.platform.name='A.*%d';platform.name='Abc1 #1';resident.name='A.*%d';check('differs',false)
+ reading.platform=nil;platform.name='Alpha';check('missing source reading',true)
+
+ local params={operation='*',second_constant=0,first_signal_networks={red=true,green=true},second_signal_networks={red=true,green=true}}
+ local control={parameters=params}
+ local combinator={type='arithmetic-combinator',get_control_behavior=function() return control end}
+ record={control_behavior={parameters=copy(params)}}
+ check,reading=setup(combinator,record)
+ params.first_constant=0;check()
+ params.first_constant=1;check('parameters.first_constant on arithmetic-combinator #4 differs: source=false live=1',false)
+ params.first_constant=nil;params.second_constant=nil;check('second_constant on arithmetic-combinator #4 differs: source=0 live=false',false)
+ local full={operation='<<',first_signal={type='virtual',name='signal-A'},second_constant=-7,output_signal={name='iron-plate',quality='rare'},
+  first_signal_networks={red=true,green=false},second_signal_networks={red=true,green=true}}
+ for _,change in ipairs({
+  {'operation',function(p) p.operation='>>' end},{'first_signal',function(p) p.first_signal.name='signal-B' end},
+  {'first_signal',function(p) p.first_signal=nil p.first_constant=0 end},{'first_constant',function(p) p.first_constant=3 end},
+  {'first_signal_networks',function(p) p.first_signal_networks.green=true end},{'second_constant',function(p) p.second_constant=7 end},
+  {'second_signal',function(p) p.second_signal={name='coal'} end},{'second_signal_networks',function(p) p.second_signal_networks.red=false end},
+  {'output_signal',function(p) p.output_signal.quality=nil end},{'output_signal',function(p) p.output_signal=nil end},
+ }) do
+  control.parameters=copy(full);record={control_behavior={parameters=copy(full)}}
+  check=setup(combinator,record)
+  change[2](control.parameters);check('parameters.'..change[1]..' on arithmetic-combinator #4 differs: source=',false)
+  control.parameters=copy(full);change[2](record.control_behavior.parameters);check('parameters.'..change[1]..' on arithmetic-combinator #4 differs from source in payload',false)
+ end
+ control.parameters=copy(full);record={control_behavior={parameters=copy(full)}}
+ check,reading=setup(combinator,record)
+ control.parameters=nil;check('unreadable',true)
+ control.parameters=copy(full);control.parameters.first_signal_networks=nil;check('unreadable',true)
+ control.parameters=copy(full);record.control_behavior=nil;check('missing from the payload',true)
+ record.control_behavior={parameters=copy(full)};reading.arithmetic.output_signal=nil;check('output_signal on arithmetic-combinator #4 missing source reading',true)
+ record.control_behavior.parameters.second_constant=8
+ local detail,unknown=flags.capture_source(combinator,record,{})
+ assert(detail:find('second_constant on arithmetic-combinator #4 differs from source in payload',1,true) and not unknown)
+
+ local function prototype(name) return {name=name} end
+ local burner={currently_burning={name=prototype('coal'),quality=prototype('normal')},remaining_burning_fuel=483440.5,heat=640}
+ local boiler={type='boiler',burner=burner}
+ record={specific_data={burner={currently_burning={name='coal',quality='normal'},remaining_burning_fuel=483440.5,heat=640}}}
+ check,reading=setup(boiler,record)
+ burner.remaining_burning_fuel=469440.5;check('LuaBurner.remaining_burning_fuel on boiler #4 differs: source=483440.5 live=469440.5',false)
+ burner.remaining_burning_fuel=nil;check('unreadable',true)
+ burner.remaining_burning_fuel=483440.5;burner.heat=0;check('LuaBurner.heat on boiler #4 differs: source=640 live=0',false)
+ burner.heat=640;burner.currently_burning.quality=prototype('rare');check('currently_burning on boiler #4 differs: source=coal/normal live=coal/rare',false)
+ burner.currently_burning=nil;check('currently_burning on boiler #4 differs: source=coal/normal live=false',false)
+ burner.currently_burning={name=prototype('coal'),quality=prototype('normal')}
+ record.specific_data.burner.heat=nil;check('missing from the payload',true)
+ record.specific_data.burner.heat=1;check('LuaBurner.heat on boiler #4 differs from source in payload',false)
+ record.specific_data.burner=nil;check('missing from the payload',true)
+ record.specific_data.burner={currently_burning={name='coal',quality='normal'},remaining_burning_fuel=483440.5,heat=640}
+ reading.burner=nil;check('missing source reading',true)
+ burner.currently_burning=nil;burner.remaining_burning_fuel=0;record.specific_data.burner={remaining_burning_fuel=0,heat=640}
+ check=setup(boiler,record)
+ burner.currently_burning={name=prototype('wood'),quality=prototype('normal')};check('currently_burning on boiler #4 differs: source=false live=wood/normal',false)
+ boiler.valid=false;check('no matching live entity',true)
+ print('PASS platform names, arithmetic combinators and burners match the original or refuse the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
  local store={valid=true,get_logistic_point=noop,type='accumulator',name='accumulator',energy=3998050.0000001662}
  local record={entity_id=6,type=store.type,name=store.name,specific_data={energy=store.energy}}
  local readings={}

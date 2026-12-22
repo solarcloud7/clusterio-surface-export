@@ -66,6 +66,15 @@ at("small-electric-pole",3.5,12.5)
 at("solar-panel",5.5,12.5)
 -- The game gives each of these a random name when it is placed.
 local lab,radar = at("lab",25.5,14.5),at("radar",25.5,18.5)
+local shift,mask = at("arithmetic-combinator",8.5,12),at("arithmetic-combinator",11.5,12)
+-- A new burner inserter starts with free wood, so one that has burned everything can arrive with some.
+-- The generator keeps heat apart from its electricity. The biochamber holds 8,889 J without its modules
+-- and 24,000 J while the beacon runs.
+local burners = {at("burner-inserter",8.5,14.5),at("burner-inserter",12.5,14.5),
+    at("burner-generator",10.5,4.5,{direction=defines.direction.east}),at("biochamber",5.5,4.5)}
+-- Stopped, the beacon still draws 480 kW. These panels keep the accumulator charging after release.
+local beacon = at("beacon",1.5,4.5)
+for _,y in ipairs({2.5,6.5,10.5}) do at("solar-panel",-2.5,y) end
 local inv = box.get_inventory(defines.inventory.chest)
 local packed,book = inv[1],inv[2]
 local defaults = {}
@@ -98,8 +107,21 @@ if create then
 -- A new inserter spends 2000 J extending its arm once it runs. Keep that out of the charge reading.
     arm.disabled_by_script=true
     lab.backer_name,radar.backer_name="Gallery lab","Gallery radar"
--- Stopped, neither draws from the shared network after release.
-    lab.disabled_by_script,radar.disabled_by_script=true,true
+-- Stopped, none of these uses the shared network or its fuel after release.
+    for _,machine in pairs({lab,radar,shift,mask,burners[1],burners[2],burners[3],burners[4]}) do machine.disabled_by_script=true end
+    shift.get_control_behavior().parameters={first_signal={type="virtual",name="signal-A"},first_signal_networks={red=true,green=false},
+        second_constant=-7,operation="<<",output_signal={type="item",name="iron-plate",quality="rare"}}
+    mask.get_control_behavior().parameters={first_constant=11,second_signal={type="fluid",name="water"},second_signal_networks={red=false,green=true},
+        operation="XOR",output_signal={type="virtual",name="signal-B"}}
+    burners[1].burner.currently_burning={name="coal"}
+    burners[1].burner.remaining_burning_fuel=1234567.890625
+    burners[1].burner.heat=640
+    burners[2].burner.currently_burning=nil
+    burners[3].burner.heat=9000
+    burners[4].get_module_inventory().insert{name="productivity-module-3",count=4}
+    beacon.get_module_inventory().insert{name="efficiency-module-3",count=2}
+    beacon.disabled_by_script=true
+    burners[4].burner.heat=30000
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
@@ -153,6 +175,18 @@ local function id(v)
     return v.name
 end
 local function signal(v) return {v.type or "item",id(v.name),v.quality and id(v.quality) or "normal"} end
+local function settings(entity)
+    local q=entity.get_control_behavior().parameters
+    local function text(v) return v and table.concat(signal(v)," ") or "none" end
+    local function wires(n) return tostring(n.red).." "..tostring(n.green) end
+    return {text(q.first_signal),q.first_constant or "none",wires(q.first_signal_networks),q.operation,
+        text(q.second_signal),q.second_constant or "none",wires(q.second_signal_networks),text(q.output_signal)}
+end
+local function fuel(entity)
+    local b=entity.burner
+    local item=b.currently_burning
+    return {item and id(item.name).." "..id(item.quality) or "none",b.remaining_burning_fuel,b.heat}
+end
 -- The plan length and the requested items are separate observations.
 -- Only a successful read of zero requests produces the empty string.
 local function pending(entity,subject)
@@ -211,7 +245,8 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
     proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
-    backer_name={lab.backer_name,radar.backer_name},
+    backer_name={lab.backer_name,radar.backer_name},platform_name=p.hub.surface.platform.name,
+    combinator_settings={settings(shift),settings(mask)},burner_fuel={fuel(burners[1]),fuel(burners[2]),fuel(burners[3]),fuel(burners[4])},
     loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode}, name_tag={wall.name_tag,loader.name_tag},
     send_to_orbit_automatically=silo.send_to_orbit_automatically,use_transitional_requests=silo.use_transitional_requests,
     override_logistic_mode=infinity.override_logistic_mode==defines.logistic_mode.buffer,

@@ -38,7 +38,8 @@ function EntityHandlers.extract_entity_burner(entity)
   end
   return {
     currently_burning = currently_burning,
-    remaining_burning_fuel = burner.remaining_burning_fuel
+    remaining_burning_fuel = burner.remaining_burning_fuel,
+    heat = burner.heat
   }
 end
 

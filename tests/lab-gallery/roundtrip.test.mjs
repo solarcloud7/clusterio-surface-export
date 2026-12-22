@@ -156,6 +156,9 @@ function fault(file) {
 	const modulesA = [{ name: "speed-module", quality: "normal", count: 1 },
 		{ name: "efficiency-module", quality: "uncommon", count: 1 }];
 	const modulesB = [{ name: "productivity-module", quality: "rare", count: 2 }];
+	const lost = (transfer, later, before, after, mismatch) => ({ original: { ...sample, tick: sample.tick + later }, stage: "entities",
+		available: true, fault: { count: 1, before, after, left: 0 }, mismatch,
+		ownership: { ...ownership, index: 8, transfer, from: { ...ownership.from, platform: 8 } } });
 	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
 		sourceRefusal: { unit: 25, source: 1, index: 8, stage: "export", present: true, locked: false,
 			reason: "LuaEntity.name_tag on turbo-loader #25 differs from source", after: { n: 1, unit: 25 } },
@@ -163,13 +166,19 @@ function fault(file) {
 			ownership: { ...ownership, index: 8, transfer: "group", from: { ...ownership.from, platform: 8 } },
 			mismatch: "LuaLogisticSection.filters on space-platform-hub #30 section 3 size differs: source=1 live=0" },
 		energyRefusal: { original: { ...sample, tick: sample.tick + 6 }, stage: "entities", available: true,
-			fault: { count: 1, before: storedCharge, after: storedCharge - 1 },
+			fault: { count: 1, before: storedCharge, after: storedCharge - 1, left: 0 },
 			ownership: { ...ownership, index: 8, transfer: "energy", from: { ...ownership.from, platform: 8 } },
 			mismatch: "LuaEntity.energy on accumulator #31 differs: source=1234567.890625 live=1234566.890625" },
 		nameRefusal: { original: { ...sample, tick: sample.tick + 7 }, stage: "entities", available: true,
-			fault: { count: 1, before: "Gallery lab", after: "Someone else" },
+			fault: { count: 1, before: "Gallery lab", after: "Someone else", left: 0 },
 			ownership: { ...ownership, index: 8, transfer: "name", from: { ...ownership.from, platform: 8 } },
 			mismatch: "LuaEntity.backer_name on lab #32 differs: source=Gallery lab live=Someone else" },
+		platformRefusal: lost("platform", 8, "gallery-preservation", "gallery-preservation #7",
+			"LuaSpacePlatform.name on space-platform-hub #30 differs: source=gallery-preservation live=gallery-preservation #7"),
+		combinatorRefusal: lost("combinator", 9, -7, -6,
+			"LuaArithmeticCombinatorControlBehavior.parameters.second_constant on arithmetic-combinator #33 differs: source=-7 live=-6"),
+		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
+			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
@@ -222,6 +231,14 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	// A lab and a radar each arrived with a new random name.
 	await run(d => { d.state.after.values.backer_name[1] = "Hellberg"; }, /backer_name changed from/, "failed");
 	await run(d => { d.state.after.values.backer_name.pop(); }, /state cases/, "unknown");
+	await run(d => { d.state.after.values.platform_name += " #1"; }, /platform_name changed from/, "failed");
+	await run(d => { d.state.after.values.combinator_settings[0][5] = 7; }, /combinator_settings changed from/, "failed");
+	// An inserter with no fuel arrived with free wood, and a generator without its heat.
+	await run(d => { d.state.after.values.burner_fuel[1][0] = "wood normal"; }, /burner_fuel changed from/, "failed");
+	await run(d => { d.state.after.values.burner_fuel[2][2] = 0; }, /burner_fuel changed from/, "failed");
+	// Written before the modules are in, or while the beacon runs, heat is cut to a lower limit.
+	await run(d => { d.state.after.values.burner_fuel[3][2] = 8888.88888888889; }, /burner_fuel changed from/, "failed");
+	await run(d => { delete d.state.after.values.burner_fuel; }, /state cases/, "unknown");
 	await run(d => { d.state.before.vacant = 0; }, /state cases/, "unknown");
 	// The arrival charged while it was held, and could as well have drained.
 	for (const gained of [5500, -5500, 1]) {
@@ -308,6 +325,11 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
 		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
 		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
+		...["platformRefusal", "combinatorRefusal", "fuelRefusal"].flatMap(field => [
+			d => { delete d.state[field]; }, d => { d.state[field].fault.count = 0; }, d => { d.state[field].fault.left = 1; },
+			d => { d.state[field].fault.after = d.state[field].fault.before; }, d => { d.state[field].mismatch = "other refusal"; },
+			d => { d.state[field].ownership.from.locked = true; },
+		]),
 		d => { d.state.refusals.pop(); }, d => { d.state.refusals[1].fault.count = 0; },
 		d => { d.state.refusals[1].ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { d.state.refusals[1].mismatch = "other refusal"; },

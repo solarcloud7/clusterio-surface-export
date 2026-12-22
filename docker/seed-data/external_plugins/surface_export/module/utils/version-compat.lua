@@ -25,9 +25,14 @@ VersionCompat.REQUESTS_SCHEMA_VERSION = "2.10.0"
 VersionCompat.STORED_ENERGY_SCHEMA_VERSION = "2.11.0"
 -- A 2.11 source leaves out the names of labs, radars, roboports and locomotives.
 VersionCompat.BACKER_NAME_SCHEMA_VERSION = "2.12.0"
+-- A 2.12 destination releases a platform without checking its name, burners or arithmetic combinators.
+VersionCompat.BURNER_SCHEMA_VERSION = "2.13.0"
 
 -- Newest first. A payload needs the version of the newest kind of reading it carries.
 local version_by_reading = {
+  {"platform", VersionCompat.BURNER_SCHEMA_VERSION},
+  {"arithmetic", VersionCompat.BURNER_SCHEMA_VERSION},
+  {"burner", VersionCompat.BURNER_SCHEMA_VERSION},
   {"backer_name", VersionCompat.BACKER_NAME_SCHEMA_VERSION},
   {"energy", VersionCompat.STORED_ENERGY_SCHEMA_VERSION},
   {"requests", VersionCompat.REQUESTS_SCHEMA_VERSION},
@@ -48,7 +53,8 @@ end
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  local names = got == VersionCompat.BACKER_NAME_SCHEMA_VERSION
+  local burners = got == VersionCompat.BURNER_SCHEMA_VERSION
+  local names = burners or got == VersionCompat.BACKER_NAME_SCHEMA_VERSION
   local energy = names or got == VersionCompat.STORED_ENERGY_SCHEMA_VERSION
   local requests = energy or got == VersionCompat.REQUESTS_SCHEMA_VERSION
   local filters = requests or got == VersionCompat.FILTER_SCHEMA_VERSION
@@ -82,6 +88,10 @@ function VersionCompat.check_payload_schema(payload, transferring)
         if not speakers and record.type == "programmable-speaker" then
           return false, "Missing source speaker settings. Update both servers and export again."
         end
+        if not burners and (record.type == "space-platform-hub" or record.type == "arithmetic-combinator"
+            or (type(record.specific_data) == "table" and record.specific_data.burner)) then
+          return false, "Missing source platform name, burner or combinator readings. Update both servers and export again."
+        end
       end
     end
     if got == VersionCompat.NAME_TAG_SCHEMA_VERSION then
@@ -97,11 +107,12 @@ function VersionCompat.check_payload_schema(payload, transferring)
     end
   elseif transferring or (got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION) then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
       VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION, VersionCompat.NAME_TAG_SCHEMA_VERSION,
       VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION,
-      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION, VersionCompat.REQUESTS_SCHEMA_VERSION, VersionCompat.STORED_ENERGY_SCHEMA_VERSION, VersionCompat.BACKER_NAME_SCHEMA_VERSION)
+      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION, VersionCompat.REQUESTS_SCHEMA_VERSION, VersionCompat.STORED_ENERGY_SCHEMA_VERSION, VersionCompat.BACKER_NAME_SCHEMA_VERSION,
+      VersionCompat.BURNER_SCHEMA_VERSION)
   end
   return true, nil
 end

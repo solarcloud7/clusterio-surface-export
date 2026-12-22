@@ -512,6 +512,37 @@ by script and would refill from the accumulator being measured. In an offline 2.
 trial it accepted and returned a new name, but that output was not kept. Locomotives
 were not measured.
 
+## Platform names, combinator settings and burner fuel
+
+Owner decisions, 2026-12-22, in the ledger. All three are compared with a separate
+source reading before the original is deleted, and any other difference refuses the
+transfer. Payload schema `2.13.0` stops an older server from skipping the comparison.
+
+- **Platform name.** The arrival is numbered only while another platform on the
+  destination has its name. If that platform is renamed or deleted during the transfer,
+  the transfer is refused and can be started again. The upload replaces an empty name, so
+  a platform without a name is refused until it has one. The owner has not ruled on that.
+- **Arithmetic combinators.** In an offline 2.1.25 trial, writing the settings back added
+  a `first_constant` of 0 when no first signal was set and changed nothing else. Only
+  that zero is accepted. Decider and selector combinators are restored but not compared.
+- **Burners.** A real transfer at `4fa2ee8a` passed with two losses (`verify-3NlUaK`).
+  A burner inserter that had used up its fuel arrived with wood at 0 J, because a new one
+  starts with free wood. A burner generator lost its heat, because it reports electricity
+  as its energy and only that was saved. Fusion reactors do the same. Both are fixed. The
+  comparison covers the fuel item, what is left of it and the heat. In an offline trial a
+  biochamber held 8,889 J without modules, 37,333 J with four productivity modules and
+  27,556 J beside a speed beacon. A running efficiency beacon cut it to 1,778 J, and the
+  heat did not come back when the beacon stopped. So heat is written after the modules
+  are in and the copy's beacons are stopped, as the original's are when it is read.
+- **Heat lost to the lock, not ruled on.** Locking the original stops its beacons before
+  it is read. In the trial that cut the biochamber beside the speed beacon from 27,556 J
+  to 8,889 J at once, and restarting the beacon did not return it. The comparison cannot
+  see that loss and a refused transfer does not give it back. Earlier versions lose it too.
+
+In the offline trial, ten stopped burner machines kept their fuel and heat for 183 ticks,
+so an exact comparison is fair while the copy is held. The 14,000 J a burner inserter
+spends extending its arm comes after release and is not part of the comparison.
+
 ## Differences the ledger cannot hold
 
 Owner decision, 2026-12-22, on two differences between the original and the arrival of

@@ -703,6 +703,10 @@ function Deserializer.restore_entity_state(entity, entity_data)
         log(string.format("[Deserializer] Skipped burner currently_burning '%s' for %s (unknown item, mod missing?)",
           tostring(burning.name), entity.name))
       end
+    else
+      -- A new burner inserter starts with free wood.
+      safe_call(string.format("clear burner currently_burning for %s", entity.name),
+        function() entity.burner.currently_burning = nil end)
     end
     if burner_data.remaining_burning_fuel then
       safe_call(string.format("burner remaining_burning_fuel for %s", entity.name),

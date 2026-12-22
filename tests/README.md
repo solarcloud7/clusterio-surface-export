@@ -286,9 +286,8 @@ requests and a chest proxy requesting ten plates. The control checks all three
 after arrival. The negative run clears each ghost's requests in a separate
 transfer and reads the other ghost before validation. Each attempt must refuse
 that specific loss, leave the original unlocked with its requests intact and
-discard the copy. The proxy serves as a control. Transfers with entity ghosts
-require a destination that understands payload schema `2.4.0` or later.
-Tagged transfers require `2.5.0`, including those with ghosts.
+discard the copy. The proxy serves as a control. Every platform has a name, so
+every transfer requires a destination that understands payload schema `2.13.0`.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived,

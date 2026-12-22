@@ -133,6 +133,9 @@ const additionalCases = new Map([
 	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests"]],
 	["LuaEntity.energy", ["stored_energy"]],
 	["LuaEntity.backer_name", ["backer_name"]],
+	["LuaSpacePlatform.name", ["platform_name"]],
+	["LuaArithmeticCombinatorControlBehavior.parameters", ["combinator_settings"]],
+	["LuaBurner.remaining_burning_fuel", ["burner_fuel"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
@@ -161,6 +164,21 @@ const refusedLosses = new Map([
 		contract: "Keep the names of labs, radars, roboports, locomotives and train stops.",
 		arrival: "A named lab and radar arrived with their own names",
 		refusal: "Another name on the copy's lab refused the transfer",
+	}],
+	["LuaSpacePlatform.name", {
+		contract: "Keep the platform's name unless another platform on the destination has it.",
+		arrival: "The test platform arrived with its own name",
+		refusal: "A number the copy did not need refused the transfer",
+	}],
+	["LuaArithmeticCombinatorControlBehavior.parameters", {
+		contract: "Keep every signal, constant, network and operation. The game may add a first constant of 0.",
+		arrival: "Two combinators arrived with their own settings",
+		refusal: "One changed constant on the copy refused the transfer",
+	}],
+	["LuaBurner.remaining_burning_fuel", {
+		contract: "Keep the fuel being burned, what is left of it and the heat a locked machine still holds. A burner inserter may spend 14,000 J extending its arm after release.",
+		arrival: "A stopped burner inserter with coal, an empty one, a warm generator and a hot biochamber with modules arrived unchanged",
+		refusal: "One joule less of burning coal on the copy refused the transfer",
 	}],
 ]);
 // A transfer scenario that reads the property itself before and after.

@@ -89,7 +89,9 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 			name: "gallery-preservation", result: lost, rollback: true }), original: read(1),
 		available: lost.validation_result.measurementAvailable, stage: lost.validation_result.failedStage,
 		mismatch: lost.validation_result.mismatchDetails,
-		fault: cluster.lua(2, `local f=storage.${key} storage.${key}=nil return f`) };
+		fault: cluster.lua(2, `local f=storage.${key} storage.${key}=nil f.left=0
+				for _,p in pairs(game.forces.player.platforms) do if p.name:find("gallery-preservation",1,true) then f.left=f.left+1 end end
+				return f`.replace(/\s+/g, " ")) };
 		record(proof);
 		checkLossRefusal(proof, field, pin, used);
 		step("refusal." + name, true, proof[field].mismatch + ", source unchanged and unlocked, copy discarded");
@@ -160,7 +162,7 @@ function checkGroupRefusal(proof, pin, used) {
 function checkLossRefusal(proof, field, pin, used) {
 	const { before, after, refusal } = losses.find(l => l.field === field);
 	const { mismatch, fault } = proof[field] ?? {};
-	assert.deepEqual(fault, { count: 1, before, after }, "The copy was not altered once");
+	assert.deepEqual(fault, { count: 1, before, after, left: 0 }, "The copy was not altered once and discarded");
 	assert.match(mismatch, refusal);
 	checkProtected(proof, proof[field], pin, used);
 }
@@ -208,6 +210,10 @@ export const expectedState = {
 	proxy_requests: [true, 1, "iron-plate/normalx10"],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
+	platform_name: "gallery-preservation",
+	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
+		["none", 11, "true true", "XOR", "fluid water normal", "none", "false true", "virtual signal-B normal"]],
+	burner_fuel: [["coal normal", 1234567.890625, 640], ["none", 0, 0], ["none", 0, 9000], ["none", 0, 30000]],
 	storage_filter: ["iron-plate", "rare"], valve_threshold_override: 0.25, result_quality: "rare",
 	display_panel_icon: ["item", "iron-plate", "normal"],
 	alert_parameters: [true, false, "fixture-alert", ["item", "iron-plate", "normal"]],
@@ -232,6 +238,15 @@ const losses = [
 	{ field: "nameRefusal", key: "sx_gallery_name", name: "backerName", transfer: "lost-name",
 		before: "Gallery lab", after: "Someone else",
 		refusal: /^LuaEntity\.backer_name on lab #\d+ differs: source=Gallery lab live=Someone else$/ },
+	{ field: "platformRefusal", key: "sx_gallery_platform", name: "platformName", transfer: "lost-platform-name",
+		before: "gallery-preservation", after: "gallery-preservation #7",
+		refusal: /^LuaSpacePlatform\.name on space-platform-hub #\d+ differs: source=gallery-preservation live=gallery-preservation #7$/ },
+	{ field: "combinatorRefusal", key: "sx_gallery_combinator", name: "combinatorSettings", transfer: "lost-constant",
+		before: -7, after: -6,
+		refusal: /^LuaArithmeticCombinatorControlBehavior\.parameters\.second_constant on arithmetic-combinator #\d+ differs: source=-7 live=-6$/ },
+	{ field: "fuelRefusal", key: "sx_gallery_fuel", name: "burnerFuel", transfer: "lost-fuel",
+		before: 1234567.890625, after: 1234566.890625,
+		refusal: /^LuaBurner\.remaining_burning_fuel on burner-inserter #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
 ];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.

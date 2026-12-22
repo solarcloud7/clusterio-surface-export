@@ -35,6 +35,44 @@ do
         fault.after = found[1].energy
     end
 end
+-- Number the platform although no other one here has its name.
+do
+    local fault = storage.sx_gallery_platform
+    if fault then
+        fault.count = fault.count + 1
+        fault.before = job.target_platform.name
+        job.target_platform.name = fault.before .. " #7"
+        fault.after = job.target_platform.name
+    end
+end
+-- Change one constant of the first combinator after its settings were restored.
+do
+    local fault = storage.sx_gallery_combinator
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="arithmetic-combinator",position={16.5,12},radius=0.1}
+        assert(#found == 1)
+        local control = found[1].get_control_behavior()
+        local settings = control.parameters
+        fault.count = fault.count + 1
+        fault.before = settings.second_constant
+        settings.second_constant = fault.before + 1
+        control.parameters = settings
+        fault.after = control.parameters.second_constant
+    end
+end
+-- Burn one joule of the inserter's coal after its fuel was restored.
+do
+    local fault = storage.sx_gallery_fuel
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="burner-inserter",position={16.5,14.5},radius=0.1}
+        assert(#found == 1)
+        local burner = found[1].burner
+        fault.count = fault.count + 1
+        fault.before = burner.remaining_burning_fuel
+        burner.remaining_burning_fuel = fault.before - 1
+        fault.after = burner.remaining_burning_fuel
+    end
+end
 -- Give the lab another name after its own was restored.
 do
     local fault = storage.sx_gallery_name

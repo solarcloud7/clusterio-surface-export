@@ -253,6 +253,119 @@ local function check_energy(entity, record, source, capture)
   if live ~= original then return string.format("%s differs: source=%.17g live=%.17g", label, original, live), false end
 end
 
+-- False records a member that was read as absent. A member that could not be read raises.
+local function signal_text(id)
+  if id == nil then return false end
+  assert(type(id) == "table" and type(id.name) == "string", "invalid signal")
+  return string.format("%s/%s/%s", id.type or "item", id.name, id.quality or "normal")
+end
+
+local function networks_text(networks)
+  assert(type(networks) == "table" and type(networks.red) == "boolean" and type(networks.green) == "boolean", "invalid networks")
+  return "red=" .. tostring(networks.red) .. " green=" .. tostring(networks.green)
+end
+
+local function number_or_absent(value)
+  assert(value == nil or type(value) == "number", "invalid constant")
+  return value or false
+end
+
+local function read_arithmetic(control)
+  local p = control.parameters
+  assert(type(p) == "table" and type(p.operation) == "string", "missing parameters")
+  return {
+    operation = p.operation, output_signal = signal_text(p.output_signal),
+    first_signal = signal_text(p.first_signal), first_constant = number_or_absent(p.first_constant),
+    first_signal_networks = networks_text(p.first_signal_networks),
+    second_signal = signal_text(p.second_signal), second_constant = number_or_absent(p.second_constant),
+    second_signal_networks = networks_text(p.second_signal_networks),
+  }
+end
+
+-- The payload names the fuel. The game returns its prototype.
+local function read_burner(burner)
+  local item, fuel, heat = burner.currently_burning, burner.remaining_burning_fuel, burner.heat
+  assert(type(fuel) == "number" and type(heat) == "number", "missing fuel or heat")
+  local function name(prototype) return type(prototype) == "string" and prototype or prototype.name end
+  return {currently_burning = item and name(item.name) .. "/" .. name(item.quality) or false,
+    remaining_burning_fuel = fuel, heat = heat}
+end
+
+-- Every field must equal the original's, apart from the differences the owner accepted.
+local required = {
+  {
+    key = "platform", member = "LuaSpacePlatform", fields = {"name"},
+    applies = function(owner) return owner.type == "space-platform-hub" end,
+    read = function(entity)
+      local name = entity.surface.platform.name
+      assert(type(name) == "string", "missing name")
+      return {name = name}
+    end,
+    -- The arrival is numbered only while another platform here has its name.
+    accepts = function(_, name, live, entity)
+      if live:sub(1, #name) ~= name or not live:sub(#name + 1):find("^ #%d+$") then return false end
+      for _, platform in pairs(entity.force.platforms) do
+        if platform.name == name then return true end
+      end
+      return false
+    end,
+  },
+  {
+    key = "arithmetic", member = "LuaArithmeticCombinatorControlBehavior.parameters",
+    fields = {"operation", "first_signal", "first_constant", "first_signal_networks", "second_signal", "second_constant",
+      "second_signal_networks", "output_signal"},
+    applies = function(owner) return owner.type == "arithmetic-combinator" end,
+    read = function(entity) return read_arithmetic(entity.get_control_behavior()) end,
+    saved = function(record) return read_arithmetic(record.control_behavior) end,
+    -- The game writes this zero whenever it is given the settings.
+    accepts = function(field, value, live) return field == "first_constant" and value == false and live == 0 end,
+  },
+  {
+    key = "burner", member = "LuaBurner", fields = {"currently_burning", "remaining_burning_fuel", "heat"},
+    applies = function(entity) return entity.burner ~= nil end,
+    recorded = function(record) return type(record.specific_data) == "table" and record.specific_data.burner ~= nil end,
+    read = function(entity) return read_burner(entity.burner) end,
+    saved = function(record) return read_burner(record.specific_data.burner) end,
+  },
+}
+
+local function required_kinds(entity, record, reading)
+  local kinds = {}
+  for _, kind in ipairs(required) do
+    if (kind.recorded or kind.applies)(record) or (entity and entity.valid and kind.applies(entity))
+        or (type(reading) == "table" and reading[kind.key] ~= nil) then
+      kinds[#kinds + 1] = kind
+    end
+  end
+  return kinds
+end
+
+local function check_required(kind, entity, record, source, capture)
+  local owner = " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
+    return kind.member .. owner .. " has no matching live entity", true
+  end
+  local ok, live = pcall(kind.read, entity)
+  if not ok then return kind.member .. owner .. " unreadable: " .. tostring(live), true end
+  local saved
+  if kind.saved then
+    ok, saved = pcall(kind.saved, record)
+    if not ok then return kind.member .. owner .. " missing from the payload: " .. tostring(saved), true end
+  end
+  if capture then source[kind.key] = live end
+  local original = type(source) == "table" and source[kind.key]
+  local function show(value) return type(value) == "number" and string.format("%.17g", value) or tostring(value) end
+  for _, field in ipairs(kind.fields) do
+    local label = kind.member .. "." .. field .. owner
+    local wanted = type(original) == "table" and original[field]
+    if type(original) ~= "table" or wanted == nil then return label .. " missing source reading", true end
+    if saved and saved[field] ~= wanted then return label .. " differs from source in payload", false end
+    if live[field] ~= wanted and not (kind.accepts and kind.accepts(field, wanted, live[field], entity)) then
+      return label .. " differs: source=" .. show(wanted) .. " live=" .. show(live[field]), false
+    end
+  end
+end
+
 local function check(entity, record, readings, capture, seen)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
@@ -285,7 +398,9 @@ local function check(entity, record, readings, capture, seen)
     or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
   local energy = GameUtils.ENERGY_STORAGE_TYPES[record.type] or (entity and entity.valid and GameUtils.ENERGY_STORAGE_TYPES[entity.type])
     or (not capture and type(readings[key]) == "table" and readings[key].energy ~= nil)
-  if not fields and not chest and not ghost and not tagged and not named and not speaker and not requests and not energy then return end
+  local kinds = required_kinds(entity, record, not capture and readings[key])
+  if not fields and not chest and not ghost and not tagged and not named and not speaker and not requests and not energy
+      and #kinds == 0 then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
@@ -308,6 +423,10 @@ local function check(entity, record, readings, capture, seen)
   end
   if energy then
     local detail, unknown = check_energy(entity, record, readings[key], capture)
+    if detail then return detail, unknown end
+  end
+  for _, kind in ipairs(kinds) do
+    local detail, unknown = check_required(kind, entity, record, readings[key], capture)
     if detail then return detail, unknown end
   end
   if speaker then return check_speaker(entity, record, readings[key], capture) end
