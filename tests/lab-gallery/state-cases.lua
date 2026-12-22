@@ -64,6 +64,8 @@ local requestProxy = at("item-request-proxy",11.5,7.5,{
 local accumulator = at("accumulator",2,12)
 at("small-electric-pole",3.5,12.5)
 at("solar-panel",5.5,12.5)
+-- The game gives each of these a random name when it is placed.
+local lab,radar = at("lab",25.5,14.5),at("radar",25.5,18.5)
 local inv = box.get_inventory(defines.inventory.chest)
 local packed,book = inv[1],inv[2]
 local defaults = {}
@@ -95,6 +97,9 @@ if create then
     arm.pickup_from_left_lane,arm.pickup_from_right_lane=false,false
 -- A new inserter spends 2000 J extending its arm once it runs. Keep that out of the charge reading.
     arm.disabled_by_script=true
+    lab.backer_name,radar.backer_name="Gallery lab","Gallery radar"
+-- Stopped, neither draws from the shared network after release.
+    lab.disabled_by_script,radar.disabled_by_script=true,true
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
@@ -206,6 +211,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
     proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
+    backer_name={lab.backer_name,radar.backer_name},
     loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode}, name_tag={wall.name_tag,loader.name_tag},
     send_to_orbit_automatically=silo.send_to_orbit_automatically,use_transitional_requests=silo.use_transitional_requests,
     override_logistic_mode=infinity.override_logistic_mode==defines.logistic_mode.buffer,

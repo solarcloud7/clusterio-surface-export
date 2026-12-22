@@ -277,7 +277,8 @@ Tagged transfers require `2.5.0`, including those with ghosts.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived,
-excluded or deferred properties. The ledger is the only list of owner rulings.
+excluded or deferred properties. The ledger lists the owner's rulings on API members.
+The few that fit no single member are in [the findings](lab-gallery/findings.md#differences-the-ledger-cannot-hold).
 It can name any member of the pinned API. Each same-save review groups its
 differences by the same names and marks the ones without a ruling.
 Record a ruling outside the dashboard with

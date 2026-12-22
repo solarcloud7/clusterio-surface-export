@@ -437,6 +437,11 @@ function Deserializer.restore_entity_state(entity, entity_data)
     if not ok then log("[Deserializer] name_tag restore failed for " .. entity.name .. ": " .. tostring(err)) end
   end
 
+  if entity_data.backer_name ~= nil then
+    safe_call(string.format("backer_name for %s", entity.name),
+      function() entity.backer_name = entity_data.backer_name end)
+  end
+
   if entity_data.custom_status ~= nil then
     local ok, err = pcall(function() entity.custom_status = entity_data.custom_status end)
     if not ok then log("[Deserializer] custom_status restore failed for " .. entity.name .. ": " .. tostring(err)) end
@@ -601,10 +606,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.type == "train-stop" then
-    if entity_data.backer_name then
-      entity.backer_name = entity_data.backer_name
-    end
-    
     if data.manual_trains_limit and entity.trains_limit ~= nil then
       safe_call(string.format("trains_limit for %s", entity.name),
         function() entity.trains_limit = data.manual_trains_limit end)

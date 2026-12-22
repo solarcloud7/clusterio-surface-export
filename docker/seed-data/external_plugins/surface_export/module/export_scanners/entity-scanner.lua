@@ -108,6 +108,9 @@ function EntityScanner.serialize_entity(entity)
     entity_data.name_tag = name_tag
   end
 
+  -- Labs, locomotives, radars, roboports and train stops have one. A player can change it.
+  entity_data.backer_name = GameUtils.safe_get(entity, "backer_name")
+
   local custom_status = GameUtils.safe_get(entity, "custom_status")
   if custom_status ~= nil then
     entity_data.custom_status = custom_status
@@ -166,10 +169,6 @@ function EntityScanner.serialize_entity(entity)
     elseif pipe_filter then
       entity_data.infinity_pipe_filter = pipe_filter
     end
-  end
-
-  if entity.type == "train-stop" and entity.backer_name then
-    entity_data.backer_name = entity.backer_name
   end
 
   if entity.tags and next(entity.tags) then

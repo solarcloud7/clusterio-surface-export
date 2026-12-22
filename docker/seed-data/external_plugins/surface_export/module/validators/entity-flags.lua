@@ -175,6 +175,21 @@ local function check_tag(entity, record, source)
   if owner ~= entity or actual ~= tag then return label .. " was not restored", false end
 end
 
+-- A new lab, radar or roboport gets a random name, so a lost one never reads as missing.
+local function check_backer_name(entity, record, source)
+  local label = "LuaEntity.backer_name on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  local name = type(source) == "table" and source.backer_name
+  if type(name) ~= "string" then return label .. " missing source reading", true end
+  if type(record.backer_name) ~= "string" then return label .. " missing from the payload", true end
+  if record.backer_name ~= name then return label .. " differs from source in payload", false end
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
+    return label .. " has no matching live entity", true
+  end
+  local ok, live = pcall(function() return entity.backer_name end)
+  if not ok or type(live) ~= "string" then return label .. " unreadable: " .. tostring(live), true end
+  if live ~= name then return label .. " differs: source=" .. name .. " live=" .. live, false end
+end
+
 -- Snapshot the live parameters separately from the scanner. Only a successful
 -- nil read means unset. Keep the signal even when volume control is disabled.
 local speaker_fields = {"volume_signal_id", "volume_controlled_by_signal", "playback_volume", "playback_mode", "allow_polyphony"}
@@ -244,11 +259,13 @@ local function check(entity, record, readings, capture, seen)
   local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
   local tag = record.name_tag
   if capture then
-    -- A failed safe_get in the scanner must not turn into an absent tag.
-    local ok, actual = pcall(function() return entity.name_tag end)
-    if not ok then return "LuaEntity.name_tag unreadable: " .. tostring(actual), true end
-    if actual ~= tag then
-      return "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id) .. " differs from source", true
+    -- A failed safe_get in the scanner must not turn into an absent tag or name.
+    for _, field in ipairs({"name_tag", "backer_name"}) do
+      local ok, actual = pcall(function() return entity[field] end)
+      if not ok then return "LuaEntity." .. field .. " unreadable: " .. tostring(actual), true end
+      if actual ~= record[field] then
+        return "LuaEntity." .. field .. " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id) .. " differs from source", true
+      end
     end
   end
   local key = "entity_" .. tostring(record.entity_id)
@@ -263,21 +280,26 @@ local function check(entity, record, readings, capture, seen)
     requests = type(readings[key]) == "table" and readings[key].requests or record.logistic_sections
   end
   local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
+  local named = record.backer_name ~= nil or (not capture and type(readings[key]) == "table" and readings[key].backer_name ~= nil)
   local speaker = record.type == "programmable-speaker" or (entity and entity.valid and entity.type == "programmable-speaker")
     or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
   local energy = GameUtils.ENERGY_STORAGE_TYPES[record.type] or (entity and entity.valid and GameUtils.ENERGY_STORAGE_TYPES[entity.type])
     or (not capture and type(readings[key]) == "table" and readings[key].energy ~= nil)
-  if not fields and not chest and not ghost and not tagged and not speaker and not requests and not energy then return end
+  if not fields and not chest and not ghost and not tagged and not named and not speaker and not requests and not energy then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
-    readings[key] = {name_tag = tag, requests = requests}
+    readings[key] = {name_tag = tag, backer_name = record.backer_name, requests = requests}
   else
     if seen[key] then return "Duplicate destination identity " .. key, true end
     seen[key] = true
   end
   if tagged and not capture then
     local detail, unknown = check_tag(entity, record, readings[key])
+    if detail then return detail, unknown end
+  end
+  if named and not capture then
+    local detail, unknown = check_backer_name(entity, record, readings[key])
     if detail then return detail, unknown end
   end
   if requests and not capture then

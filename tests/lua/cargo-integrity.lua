@@ -308,6 +308,54 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
+ for _,kind in ipairs({'lab','radar','roboport','locomotive','train-stop'}) do
+  local machine={valid=true,get_logistic_point=noop,type=kind,name=kind,backer_name='Hellberg',energy=5}
+  local record={entity_id=8,type=kind,name=kind,specific_data={energy=5}}
+  local detail,unknown=flags.capture_source(machine,record,{})
+  assert(detail=='LuaEntity.backer_name on '..kind..' #8 differs from source' and unknown,'a name left out of the export passed')
+  record.backer_name=machine.backer_name
+  local readings={}
+  assert(not flags.capture_source(machine,record,readings) and readings.entity_8.backer_name=='Hellberg')
+  local function check(text,expected)
+   local detail,unknown=flags.check_destination({record},{[8]=machine},readings)
+   if not text then assert(not detail,detail) return end
+   assert(detail and detail:find(text,1,true) and unknown==expected,text..': '..tostring(detail))
+  end
+  check()
+  machine.backer_name='MrMakeIt';check('differs: source=Hellberg live=MrMakeIt',false)
+  machine.backer_name='';check('differs: source=Hellberg live=',false)
+  machine.backer_name=nil;check('unreadable',true)
+  machine.backer_name='Hellberg'
+  record.backer_name='other';check('differs from source in payload',false)
+  record.backer_name=nil;check('missing from the payload',true)
+  record.backer_name='Hellberg'
+  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+   platform={construction_requests={}},entities={record}}
+  assert(payload.schema_version=='2.12.0' and compat.check_payload_schema(payload,true))
+  for _,older in ipairs({'2.6.0','2.10.0','2.11.0'}) do
+   payload.schema_version=older
+   local accepted,reason=compat.check_payload_schema(payload,true)
+   assert(not accepted and reason:find('entity name',1,true) and compat.check_payload_schema(payload,false),older)
+  end
+  payload.schema_version='2.12.0'
+  payload.entities={record,{entity_id=9,type=kind,name=kind}}
+  local accepted,reason=compat.check_payload_schema(payload,true)
+  assert(not accepted and reason:find('entity name',1,true),'a machine exported without its name was accepted')
+  readings.entity_8.backer_name=nil
+  check('missing source reading',true)
+  machine.valid=false
+  readings.entity_8.backer_name='Hellberg'
+  check('no matching live entity',true)
+  machine=setmetatable({valid=true,type=kind,name=kind,get_logistic_point=noop},{__index=function(_,key)if key=='backer_name' then error('read failed') end end})
+  detail,unknown=flags.capture_source(machine,record,{})
+  assert(detail:find('read failed',1,true) and unknown,'failed source read passed')
+ end
+ assert(compat.transfer_schema({{energy=0},{backer_name=''},{requests={}}})=='2.12.0','an empty name is a reading')
+ print('PASS labs, radars, roboports, locomotives and train stops keep their names or refuse the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
  local store={valid=true,get_logistic_point=noop,type='accumulator',name='accumulator',energy=3998050.0000001662}
  local record={entity_id=6,type=store.type,name=store.name,specific_data={energy=store.energy}}
  local readings={}

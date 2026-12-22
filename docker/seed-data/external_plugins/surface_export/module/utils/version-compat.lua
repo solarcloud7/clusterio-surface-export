@@ -23,29 +23,33 @@ VersionCompat.FILTER_SCHEMA_VERSION = "2.9.0"
 VersionCompat.REQUESTS_SCHEMA_VERSION = "2.10.0"
 -- A 2.10 destination releases accumulators with whatever charge they gained or lost on hold.
 VersionCompat.STORED_ENERGY_SCHEMA_VERSION = "2.11.0"
+-- A 2.11 source leaves out the names of labs, radars, roboports and locomotives.
+VersionCompat.BACKER_NAME_SCHEMA_VERSION = "2.12.0"
+
+-- Newest first. A payload needs the version of the newest kind of reading it carries.
+local version_by_reading = {
+  {"backer_name", VersionCompat.BACKER_NAME_SCHEMA_VERSION},
+  {"energy", VersionCompat.STORED_ENERGY_SCHEMA_VERSION},
+  {"requests", VersionCompat.REQUESTS_SCHEMA_VERSION},
+  {"hand", VersionCompat.FILTER_SCHEMA_VERSION},
+  {"filters", VersionCompat.FILTER_SCHEMA_VERSION},
+  {"speaker", VersionCompat.SPEAKER_SCHEMA_VERSION},
+}
+local has_backer_name = {lab = true, locomotive = true, radar = true, roboport = true, ["train-stop"] = true}
 
 function VersionCompat.transfer_schema(readings)
-  local version = VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
-  for _, reading in pairs(readings) do
-    if type(reading) == "table" then
-      if reading.energy then return VersionCompat.STORED_ENERGY_SCHEMA_VERSION end
-      if reading.requests then
-        version = VersionCompat.REQUESTS_SCHEMA_VERSION
-      elseif version ~= VersionCompat.REQUESTS_SCHEMA_VERSION then
-        if reading.hand or reading.filters then
-          version = VersionCompat.FILTER_SCHEMA_VERSION
-        elseif reading.speaker and version ~= VersionCompat.FILTER_SCHEMA_VERSION then
-          version = VersionCompat.SPEAKER_SCHEMA_VERSION
-        end
-      end
+  for _, row in ipairs(version_by_reading) do
+    for _, reading in pairs(readings) do
+      if type(reading) == "table" and reading[row[1]] then return row[2] end
     end
   end
-  return version
+  return VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION
 end
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  local energy = got == VersionCompat.STORED_ENERGY_SCHEMA_VERSION
+  local names = got == VersionCompat.BACKER_NAME_SCHEMA_VERSION
+  local energy = names or got == VersionCompat.STORED_ENERGY_SCHEMA_VERSION
   local requests = energy or got == VersionCompat.REQUESTS_SCHEMA_VERSION
   local filters = requests or got == VersionCompat.FILTER_SCHEMA_VERSION
   local speakers = filters or got == VersionCompat.HAND_SCHEMA_VERSION or got == VersionCompat.SPEAKER_SCHEMA_VERSION
@@ -60,9 +64,13 @@ function VersionCompat.check_payload_schema(payload, transferring)
         or type(payload.platform) ~= "table" or type(payload.platform.construction_requests) ~= "table") then
       return false, "Missing source construction requests. Update both servers and export again."
     end
-    if transferring and not energy then
+    if transferring then
       for _, record in ipairs(payload.entities or {}) do
-        if record.type == "accumulator" then
+        -- An export resumed across an upgrade can carry names for only some of its entities.
+        if has_backer_name[record.type] and not (names and type(record.backer_name) == "string") then
+          return false, "Missing source entity name readings. Update both servers and export again."
+        end
+        if not energy and record.type == "accumulator" then
           return false, "Missing source accumulator charge readings. Update both servers and export again."
         end
         if not requests and record.logistic_sections ~= nil then
@@ -89,11 +97,11 @@ function VersionCompat.check_payload_schema(payload, transferring)
     end
   elseif transferring or (got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION) then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
       VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION, VersionCompat.NAME_TAG_SCHEMA_VERSION,
       VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION,
-      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION, VersionCompat.REQUESTS_SCHEMA_VERSION, VersionCompat.STORED_ENERGY_SCHEMA_VERSION)
+      VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION, VersionCompat.REQUESTS_SCHEMA_VERSION, VersionCompat.STORED_ENERGY_SCHEMA_VERSION, VersionCompat.BACKER_NAME_SCHEMA_VERSION)
   end
   return true, nil
 end

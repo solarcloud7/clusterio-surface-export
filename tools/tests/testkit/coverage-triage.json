@@ -947,6 +947,48 @@
 			"attribute": "filters",
 			"disposition": "derived",
 			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. The game compiles this list from the sections. LuaLogisticSection.filters decides what must be kept."
+		},
+		{
+			"class": "LuaTile",
+			"attribute": "hidden_tile",
+			"disposition": "ignore",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Only the test ship has tutorial-grid under its foundation. A new ordinary platform reads empty-space there, as the arrival does"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "ignore_surface_conditions",
+			"disposition": "ignore",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The test ship's generator set it by script. Permission to place new things is a separate rule (owner, 2026-12-21). What is already installed must still arrive"
+		},
+		{
+			"class": "LuaArithmeticCombinatorControlBehavior",
+			"attribute": "parameters",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The game adds a first_constant of 0 whenever the settings are written. Only that added zero is excused, not a changed signal, constant or operation"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "name",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The arrival gets a number after its name only when the destination already has a platform with that name. A name that is free must be kept"
+		},
+		{
+			"class": "LuaSchedule",
+			"attribute": "tick_of_last_activity",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Each server has its own clock. A platform waiting on inactivity may restart that wait, which is untested"
+		},
+		{
+			"class": "LuaBurner",
+			"attribute": "remaining_burning_fuel",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Stored energy must keep (owner, 2026-12-21). The one accepted cost is what a new burner inserter spends extending its arm after release, 14,000 J when measured, because no script can set the arm's position"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "backer_name",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Keep the names of labs, locomotives, radars, roboports and train stops"
 		}
 	]
 }

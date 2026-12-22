@@ -82,16 +82,18 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 	record(proof);
 	checkGroupRefusal(proof, pin, used);
 	step("refusal.requestGroup", true, proof.groupRefusal.mismatch + ", source unchanged and unlocked, destination group unchanged");
-	assert.equal(cluster.lua(2, "storage.sx_gallery_energy={count=0} return {ok=true}").ok, true);
-	const drained = await cluster.transfer(1, index, destinationId, "lost-charge");
-	proof.energyRefusal = { ownership: await waitForOwnership(cluster, { source: 1, destination: 2, index,
-		name: "gallery-preservation", result: drained, rollback: true }), original: read(1),
-	available: drained.validation_result.measurementAvailable, stage: drained.validation_result.failedStage,
-	mismatch: drained.validation_result.mismatchDetails,
-	fault: cluster.lua(2, "local f=storage.sx_gallery_energy storage.sx_gallery_energy=nil return f") };
-	record(proof);
-	checkEnergyRefusal(proof, pin, used);
-	step("refusal.storedEnergy", true, proof.energyRefusal.mismatch + ", source unchanged and unlocked, copy discarded");
+	for (const { field, key, name, transfer } of losses) {
+		assert.equal(cluster.lua(2, `storage.${key}={count=0} return {ok=true}`).ok, true);
+		const lost = await cluster.transfer(1, index, destinationId, transfer);
+		proof[field] = { ownership: await waitForOwnership(cluster, { source: 1, destination: 2, index,
+			name: "gallery-preservation", result: lost, rollback: true }), original: read(1),
+		available: lost.validation_result.measurementAvailable, stage: lost.validation_result.failedStage,
+		mismatch: lost.validation_result.mismatchDetails,
+		fault: cluster.lua(2, `local f=storage.${key} storage.${key}=nil return f`) };
+		record(proof);
+		checkLossRefusal(proof, field, pin, used);
+		step("refusal." + name, true, proof[field].mismatch + ", source unchanged and unlocked, copy discarded");
+	}
 	proof.refusals = [];
 	for (const { field, x } of ghosts) {
 		for (const host of [1, 2]) {
@@ -155,11 +157,12 @@ function checkGroupRefusal(proof, pin, used) {
 	checkProtected(proof, proof.groupRefusal, pin, used);
 }
 
-function checkEnergyRefusal(proof, pin, used) {
-	const { mismatch, fault } = proof.energyRefusal ?? {};
-	assert.deepEqual(fault, { count: 1, before: storedCharge, after: storedCharge - 1 }, "The charge was not altered once");
-	assert.match(mismatch, /^LuaEntity\.energy on accumulator #\d+ differs: source=1234567\.890625 live=1234566\.890625$/);
-	checkProtected(proof, proof.energyRefusal, pin, used);
+function checkLossRefusal(proof, field, pin, used) {
+	const { before, after, refusal } = losses.find(l => l.field === field);
+	const { mismatch, fault } = proof[field] ?? {};
+	assert.deepEqual(fault, { count: 1, before, after }, "The copy was not altered once");
+	assert.match(mismatch, refusal);
+	checkProtected(proof, proof[field], pin, used);
 }
 
 // The refused transfer left the original as it was, unlocked, with no copy.
@@ -190,7 +193,7 @@ export function checkStateRefusals(proof, pin, used) {
 	checkState(proof, pin, true);
 	checkSourceRefusal(proof);
 	checkGroupRefusal(proof, pin, used);
-	checkEnergyRefusal(proof, pin, used);
+	for (const { field } of losses) checkLossRefusal(proof, field, pin, used);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }
@@ -204,7 +207,7 @@ export const expectedState = {
 	ghost_b_requests: ["assembling-machine-3", 1, "productivity-module/rarex2"],
 	proxy_requests: [true, 1, "iron-plate/normalx10"],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
-	name_tag: ["fixture-wall", "fixture-loader"], override_logistic_mode: true,
+	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	storage_filter: ["iron-plate", "rare"], valve_threshold_override: 0.25, result_quality: "rare",
 	display_panel_icon: ["item", "iron-plate", "normal"],
 	alert_parameters: [true, false, "fixture-alert", ["item", "iron-plate", "normal"]],
@@ -220,6 +223,16 @@ export const expectedState = {
 };
 
 export const storedCharge = 1234567.890625;
+
+// Each alters one thing on the copy after it was restored. The transfer must refuse.
+const losses = [
+	{ field: "energyRefusal", key: "sx_gallery_energy", name: "storedEnergy", transfer: "lost-charge",
+		before: storedCharge, after: storedCharge - 1,
+		refusal: /^LuaEntity\.energy on accumulator #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
+	{ field: "nameRefusal", key: "sx_gallery_name", name: "backerName", transfer: "lost-name",
+		before: "Gallery lab", after: "Someone else",
+		refusal: /^LuaEntity\.backer_name on lab #\d+ differs: source=Gallery lab live=Someone else$/ },
+];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.
 function releasedCharge({ after, power }) {

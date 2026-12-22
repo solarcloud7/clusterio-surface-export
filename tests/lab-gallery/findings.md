@@ -499,6 +499,32 @@ the test ship keeps its inserter stopped by script. This is the same movement as
 The original also keeps charging or draining between its reading and
 its deletion. A refused transfer leaves it at whatever level it has reached.
 
+## Names of labs, radars and roboports
+
+Owner decision, 2026-12-22: keep them. The game gives a lab, locomotive, radar, roboport
+or train stop a random name when it is placed, and a player can change it. The export
+only carried the names of train stops. A real transfer at `64183fd5` passed and gave a
+lab and a radar new random names (`verify-Itausv`).
+
+All five now travel, and a different name on the copy refuses the transfer. Gallery
+measures a lab and a radar. A roboport is not on that ship because it cannot be stopped
+by script and would refill from the accumulator being measured. In an offline 2.1.25
+trial it accepted and returned a new name, but that output was not kept. Locomotives
+were not measured.
+
+## Differences the ledger cannot hold
+
+Owner decision, 2026-12-22, on two differences between the original and the arrival of
+the same-save pair. Neither has to match.
+
+- **Three demolisher effects.** The arrival has a `big-demolisher-trail-lower`,
+  `big-demolisher-trail-upper` and `big-demolisher-ash-cloud-trail` that the original
+  lacks. In an offline trial, placing a demolisher created exactly these three. Extra
+  entities have no API member to rule on.
+- **The direction a fish faces.** In the same trial each new fish faced a random way. The
+  member is `LuaEntity.orientation`, which also covers turrets and vehicles. It stays
+  open in the ledger because the decision was only about fish.
+
 ## Turret orientation and numbers
 
 The [engine probe](engine-observations.mjs) at `804c8793` accepted an orientation

@@ -35,3 +35,15 @@ do
         fault.after = found[1].energy
     end
 end
+-- Give the lab another name after its own was restored.
+do
+    local fault = storage.sx_gallery_name
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="lab"}
+        assert(#found == 1)
+        fault.count = fault.count + 1
+        fault.before = found[1].backer_name
+        found[1].backer_name = "Someone else"
+        fault.after = found[1].backer_name
+    end
+end

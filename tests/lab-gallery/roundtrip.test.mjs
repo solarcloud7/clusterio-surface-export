@@ -166,6 +166,10 @@ function fault(file) {
 			fault: { count: 1, before: storedCharge, after: storedCharge - 1 },
 			ownership: { ...ownership, index: 8, transfer: "energy", from: { ...ownership.from, platform: 8 } },
 			mismatch: "LuaEntity.energy on accumulator #31 differs: source=1234567.890625 live=1234566.890625" },
+		nameRefusal: { original: { ...sample, tick: sample.tick + 7 }, stage: "entities", available: true,
+			fault: { count: 1, before: "Gallery lab", after: "Someone else" },
+			ownership: { ...ownership, index: 8, transfer: "name", from: { ...ownership.from, platform: 8 } },
+			mismatch: "LuaEntity.backer_name on lab #32 differs: source=Gallery lab live=Someone else" },
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
@@ -215,6 +219,9 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	// Hand-set hub requests lost their source and minimum delivery on a transfer that passed.
 	await run(d => { d.state.after.values.hub_requests = d.state.after.values.hub_requests.replace("all 50", "default default"); },
 		/hub_requests changed from/, "failed");
+	// A lab and a radar each arrived with a new random name.
+	await run(d => { d.state.after.values.backer_name[1] = "Hellberg"; }, /backer_name changed from/, "failed");
+	await run(d => { d.state.after.values.backer_name.pop(); }, /state cases/, "unknown");
 	await run(d => { d.state.before.vacant = 0; }, /state cases/, "unknown");
 	// The arrival charged while it was held, and could as well have drained.
 	for (const gained of [5500, -5500, 1]) {
@@ -297,6 +304,10 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { delete d.state.energyRefusal; }, d => { d.state.energyRefusal.fault.count = 0; },
 		d => { d.state.energyRefusal.fault.before++; }, d => { d.state.energyRefusal.mismatch = "other refusal"; },
 		d => { d.state.energyRefusal.original.power.charge--; }, d => { d.state.energyRefusal.ownership.from.locked = true; },
+		d => { delete d.state.nameRefusal; }, d => { d.state.nameRefusal.fault.count = 0; },
+		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
+		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
+		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
 		d => { d.state.refusals.pop(); }, d => { d.state.refusals[1].fault.count = 0; },
 		d => { d.state.refusals[1].ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { d.state.refusals[1].mismatch = "other refusal"; },

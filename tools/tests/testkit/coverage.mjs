@@ -131,6 +131,7 @@ const additionalCases = new Map([
 	["LuaEntity.item_requests", ["ghost_a_requests", "ghost_b_requests", "proxy_requests"]],
 	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests"]],
 	["LuaEntity.energy", ["stored_energy"]],
+	["LuaEntity.backer_name", ["backer_name"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
@@ -149,6 +150,11 @@ const refusedLosses = new Map([
 		contract: "Release accumulators, turrets, roboports and lightning collectors with the charge their originals held.",
 		arrival: "An accumulator in sunlight was released with exactly its original charge",
 		refusal: "One joule less on the copy refused the transfer",
+	}],
+	["LuaEntity.backer_name", {
+		contract: "Keep the names of labs, radars, roboports, locomotives and train stops.",
+		arrival: "A named lab and radar arrived with their own names",
+		refusal: "Another name on the copy's lab refused the transfer",
 	}],
 ]);
 // A transfer scenario that reads the property itself before and after.
