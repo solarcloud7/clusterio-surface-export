@@ -95,7 +95,7 @@ function SourceCargoIntegrity.record(acc, entity, entity_data, fluid_state, repe
     -- A belt sweep adds newly arrived cargo to the same entity's first reading.
     local detail, unknown
     if not repeat_read then
-        detail, unknown = EntityFlags.capture_source(entity, entity_data, acc.entity_flags)
+        detail, unknown = EntityFlags.capture_source(entity, entity_data, acc.entity_flags, (acc.burner_heat or {})[entity.unit_number])
     end
     if detail then
         acc.flag_error = acc.flag_error or detail

@@ -258,6 +258,13 @@ function ImportCompletion.run_phase1(job)
 	log(string.format("[Import] Phase 1 complete (tick %d). Inventory restore scheduled for tick %d", game.tick, job.pending_beacon_tick))
 end
 
+local function ran_on_original(job, id)
+	local states = job.frozen_states or {}
+	local ran = states[id]
+	if ran == nil then ran = states[tostring(id)] end
+	return ran ~= false
+end
+
 local function restore_inventories(job, budget)
 	local entity_map = job.entity_map or {}
 	local entities_to_create = job.entities_to_create or {}
@@ -268,30 +275,33 @@ local function restore_inventories(job, budget)
 	PhaseRecorder.start(job, "inventories")
 	local cursor = job.inventory_cursor or {index = 1, beacons = true, restored = 0, skipped = 0}
 	job.inventory_cursor = cursor
+	job.running_beacons = job.running_beacons or {}
+	local beacons_on = false
 	local inv_item_state = Deserializer.new_item_state_session()
 	local inv_ok, inv_err = pcall(function()
 		local work = 0
 		while work < budget do
 			if cursor.index > #entities_to_create then
-				if cursor.disabling_beacons then break end
-				if cursor.beacons then cursor.beacons = false
-				else cursor.disabling_beacons = true end
-				cursor.index = 1
+				if not cursor.beacons then break end
+				cursor.beacons, cursor.index = false, 1
 			end
 			local entity_data = entities_to_create[cursor.index]
 			if not entity_data then break end
 			work = work + 1
-			if cursor.disabling_beacons then
-				local entity = entity_data.entity_id and entity_map[entity_data.entity_id]
-				if entity and entity.valid and entity.type == "beacon" then entity.disabled_by_script = true end
-			elseif entity_data.entity_id and ((entity_data.type == "beacon") == cursor.beacons) then
+			if entity_data.entity_id and ((entity_data.type == "beacon") == cursor.beacons) then
 				local entity = entity_map[entity_data.entity_id]
 				if entity and entity.valid then
+					-- Beacon speed decides how many ingredients fit. Run the beacons only while this
+					-- callback writes, so that they cannot run out of power between callbacks.
+					if not cursor.beacons and not beacons_on then
+						GameUtils.run_beacons(job.running_beacons, true)
+						beacons_on = true
+					end
 					Deserializer.restore_inventories(entity, entity_data, job.inventory_overflow_losses, inv_item_state)
-					-- Beacon speed effects determine ingredient slot capacity. Keep them through
-					-- all inventory writes; disable them in the final bounded pass. Production
-					-- entities remain dormant throughout restoration and between callbacks.
-					if entity.type ~= "beacon" and GameUtils.ACTIVATABLE_ENTITY_TYPES[entity.type] then
+					if cursor.beacons and ran_on_original(job, entity_data.entity_id) then
+						table.insert(job.running_beacons, entity)
+					end
+					if GameUtils.ACTIVATABLE_ENTITY_TYPES[entity.type] then
 						entity.disabled_by_script = true
 					end
 					for _, inventory in ipairs((entity_data.specific_data or {}).inventories or {}) do
@@ -304,11 +314,12 @@ local function restore_inventories(job, budget)
 			cursor.index = cursor.index + 1
 		end
 	end)
+	if beacons_on then GameUtils.run_beacons(job.running_beacons, false) end
 	Deserializer.release_item_state_session(inv_item_state)
 	record_item_state(job, inv_item_state)
 	if not inv_ok then error(inv_err, 0) end
 	PhaseRecorder.stop(job, "inventories")
-	if not cursor.disabling_beacons or cursor.index <= #entities_to_create then
+	if cursor.beacons or cursor.index <= #entities_to_create then
 		job.metrics.inventories_completed_tick = nil
 		return false
 	end
@@ -340,17 +351,22 @@ local function restore_stored_energy(records, entity_map)
 	return stored
 end
 
--- Modules and beacons change how much heat a machine can hold. By now the modules are in and the
--- beacons are stopped, as they were when the original was read.
-local function restore_burner_heat(records, entity_map)
+-- Modules and beacons change how much heat a machine can hold. The modules are in, and the beacons
+-- that ran on the original run again until the hold stops them in this same tick.
+local function restore_burner_heat(records, entity_map, beacons)
+	local stored = {}
 	for _, record in ipairs(records) do
 		local heat = ((record.specific_data or {}).burner or {}).heat
 		local entity = heat and entity_map[record.entity_id]
-		if entity and entity.valid and entity.burner then
-			local ok, err = pcall(function() entity.burner.heat = heat end)
-			if not ok then log(string.format("[Import] Burner heat write failed for %s: %s", record.name, tostring(err))) end
-		end
+		if entity and entity.valid and entity.burner then stored[#stored + 1] = {entity = entity, heat = heat} end
 	end
+	GameUtils.run_beacons(beacons, true)
+	if not GameUtils.write_burner_heat(stored) then
+		-- An efficiency beacon lowers the limit. On the original it had run out of power.
+		GameUtils.run_beacons(beacons, false)
+		GameUtils.write_burner_heat(stored)
+	end
+	return stored
 end
 
 function ImportCompletion.run_phase2(job, batch_size)
@@ -385,7 +401,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics.fluids_restored = fluids_result and fluids_result.count or 0
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
 	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
-	restore_burner_heat(entities_to_create, entity_map)
+	local burner_heat = restore_burner_heat(entities_to_create, entity_map, job.running_beacons or {})
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")
@@ -676,7 +692,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				end
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
-				hold_or_error.stored_energy = stored_energy
+				hold_or_error.stored_energy, hold_or_error.burner_heat = stored_energy, burner_heat
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end
@@ -699,6 +715,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		end
 
 		if not success then
+			GameUtils.run_beacons(job.running_beacons or {}, false)
 			log(string.format(
 				"[Transfer Validation Failed] %s",
 				result.mismatchDetails or "Unknown error"

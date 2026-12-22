@@ -3,8 +3,8 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
-local script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t",
-    setmetatable({require = function() return {} end}, {__index = _G})))().script_enabled
+local GameUtils = assert(loadfile(root .. "utils/game-utils.lua", "t",
+    setmetatable({require = function() return {} end, log = noop}, {__index = _G})))()
 
 local function scenario(options)
     local events, spans, open, cache = {}, {}, {}, {}
@@ -53,7 +53,7 @@ local function scenario(options)
     end}
     cache["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
-        script_enabled = script_enabled,
+        script_enabled = GameUtils.script_enabled, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
 		go_live = function() mark("release"); return true end,
@@ -68,15 +68,18 @@ local function scenario(options)
         return true, options.stagedHold
     end}
     cache["core/deserializer"] = {
-        create_entity = function() mark("beacon"); return {valid = true, type = "beacon"} end,
+        create_entity = function()
+            mark("beacon")
+            return options.largeInventory and env.storage.async_jobs.test.entity_map[2] or {valid = true, type = "beacon"}
+        end,
         new_item_state_session = function() return {applied = 0, failed = 0, declined = options.declined and 1 or 0} end,
         release_item_state_session = noop,
         restore_deferred_control_behavior = function() return 0 end,
         restore_inventories = function(entity)
             mark("inventory")
             if options.largeInventory and entity.type ~= "beacon" then
-                assert(not env.storage.async_jobs.test.entity_map[2].disabled_by_script,
-                    "beacon disabled before dependent inventory capacity was restored")
+                assert(env.storage.async_jobs.test.entity_map[2].disabled_by_script == (options.beacons == "stopped"),
+                    "a machine is filled with the beacons that ran on the original")
             end
             -- Completion must re-disable an entity before handing control back to the game.
             entity.disabled_by_script = false
@@ -114,6 +117,7 @@ local function scenario(options)
         restore_held_items_only = function() mark("held_items") end,
         restore = function(_, map)
             mark("activate")
+            if map[2] then map[2].disabled_by_script = options.beacons == "stopped" end
             map[1].disabled_by_script = false
             if options.activationFailure then error("furnace input full") end
         end,
@@ -199,7 +203,7 @@ local function scenario(options)
             local items = {}; for i = 1, 600 do items[i] = {name = "iron-plate", count = i} end
             ed.specific_data = {inventories = {{items = items}}}
         end
-        job.entity_map[2] = {valid = true, type = "beacon", disabled_by_script = true}
+        job.frozen_states = {["2"] = options.beacons ~= "stopped"}
     end
     -- Left-lane pickup is disabled on the source. Exercise the final physical read
     -- even when the cargo validator and all the preceding phases report success.
@@ -233,8 +237,20 @@ local function scenario(options)
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
     if options.largeInventory then
-        -- A machine without its modules, or beside a running beacon, holds less heat.
-        local heat = 0
+        -- A running speed beacon raises the limit from 1,778 to 40,000 J. An efficiency beacon lowers it to that.
+        local heat, stopped = 0, true
+        local function limit()
+            local filled = 0
+            for _, event in ipairs(events) do if event.name == "inventory" then filled = filled + 1 end end
+            return filled == 2 and (options.beacons == "running") ~= stopped and 40000 or 1778
+        end
+        job.entity_map[2] = setmetatable({valid = true, type = "beacon"}, {
+            __index = function(_, key) if key == "disabled_by_script" then return stopped end end,
+            __newindex = function(_, key, value)
+                assert(key == "disabled_by_script")
+                stopped = value
+                heat = math.min(heat, limit())
+            end})
         inserter.specific_data.burner = {remaining_burning_fuel = 0, heat = 30000}
         job.platform_data.verification.entity_flags.entity_1.burner = {currently_burning = false, remaining_burning_fuel = 0, heat = 30000}
         job.entity_map[1].get_logistic_point = noop
@@ -242,9 +258,7 @@ local function scenario(options)
             __index = function(_, key) return key == "heat" and heat or nil end,
             __newindex = function(_, key, value)
                 assert(key == "heat")
-                local filled = 0
-                for _, event in ipairs(events) do if event.name == "inventory" then filled = filled + 1 end end
-                heat = filled == 2 and job.entity_map[2].disabled_by_script and value or math.min(value, 1778)
+                heat = math.min(value, limit())
             end})
     end
     if options.legacyWait then
@@ -304,6 +318,7 @@ local function scenario(options)
             job.completion_interrupted and job.completion_interrupted.error)
         if not env.storage.async_jobs.test then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
+        assert(not job.entity_map[2] or job.entity_map[2].disabled_by_script, "an unpowered beacon would starve between phases")
         assert(job.target_platform.paused, "platform unpaused before verdict")
         env.game.tick = env.game.tick + 1
     end
@@ -337,7 +352,9 @@ local function scenario(options)
     if options.largeInventory then
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
-        assert(result.validation.success and job.entity_map[1].burner.heat == 30000, "heat was cut to a lower limit")
+        assert(result.validation.success, "a heat the machine can hold was refused: " .. tostring(result.validation.mismatchDetails))
+        local stored = assert(options.stagedHold.burner_heat[1], "the hold cannot restore the heat on release")
+        assert(stored.entity == job.entity_map[1] and stored.heat == 30000)
     end
     if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" then
         assert(result.validation.success == false)
@@ -418,7 +435,9 @@ end
 scenario({label = "route arrival that resumes", route = "resume"})
 scenario({label = "route arrival held for a planet this server lacks", route = "hold", holdPlanet = "gleba"})
 scenario({label = "route flags on a standalone snapshot", route = "resume", snapshot = true})
-scenario({label = "bounded beacon and inventory passes", largeInventory = true, smallBatches = true})
+scenario({label = "machines are filled and checked beside running beacons, in bounded passes", largeInventory = true, smallBatches = true, beacons = "running"})
+scenario({label = "a beacon stopped on the original stays stopped", largeInventory = true, smallBatches = true, beacons = "stopped"})
+scenario({label = "heat above what an efficiency beacon allows is kept while that beacon had no power", largeInventory = true, beacons = "starved"})
 scenario({label = "standalone with retained import identity", standalone = true, identity = true})
 scenario({label = "validated standalone snapshot", snapshot = true})
 scenario({label = "validation rejection", reject = true})

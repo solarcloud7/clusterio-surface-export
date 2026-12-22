@@ -132,7 +132,7 @@ env.require = function(name)
 	if name:find("platform-identity", 1, true) then return function(p) return p.valid and uid or nil end end
 	if name:find("planet-policy", 1, true) then return {default_surface = function() return nauvis end} end
 	if name:find("transfer-receipts", 1, true) then return assert(loadfile(root .. "utils/transfer-receipts.lua", "t", env))() end
-	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
+	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, write_burner_heat = function() return true end} end
 	if name:find("core/gateway", 1, true) then return {} end
 	if name:find("route-alerts", 1, true) then return {raise = function() end} end
 	if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end

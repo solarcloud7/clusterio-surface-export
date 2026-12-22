@@ -324,6 +324,10 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 		if not written then log("[DestinationHold] Stored energy write failed: " .. tostring(write_error)) end
 	end
 	local restored, kept_inactive = restore_active_states(surface, hold.active_states)
+	-- The hold stopped the beacons, which cut the heat again. They run now and nothing has burned.
+	if not GameUtils.write_burner_heat(hold.burner_heat or {}) then
+		log("[DestinationHold] Some burner heat could not be put back on release")
+	end
 	force.set_surface_hidden(surface, hold.original_hidden == true)
 	if hold.original_platform_hidden ~= nil then
 		platform.hidden = hold.original_platform_hidden

@@ -689,6 +689,8 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 				if proto and proto.type == "beacon" then
 					local entity = Deserializer.create_entity(job.target_surface, entity_data)
 					if entity and entity.valid then
+						-- With the generators stopped it would run out of power before the machines are filled.
+						entity.disabled_by_script = true
 						if entity_data.entity_id then
 							job.entity_map[entity_data.entity_id] = entity
 						end

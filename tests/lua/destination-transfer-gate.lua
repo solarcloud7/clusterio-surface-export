@@ -35,6 +35,7 @@ env.require = function(name)
     if name:find("game-utils", 1, true) then return {
         ACTIVATABLE_ENTITY_TYPES = {inserter = true}, delete_platform = function() deleteCalls = deleteCalls + 1; return deleteAccepted end,
         script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
+        write_burner_heat = function() return true end,
     } end
     if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end

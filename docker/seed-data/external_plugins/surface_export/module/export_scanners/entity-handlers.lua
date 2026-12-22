@@ -6,6 +6,8 @@ local EntityFlags = require("modules/surface_export/core/entity-flags")
 local EntityHandlers = {}
 
 EntityHandlers.skip_belt_items = false
+-- What each machine held before the lock stopped the beacons.
+EntityHandlers.burner_heat = nil
 
 function EntityHandlers.attach_missing_inventories(entity, data)
   data = data or {}
@@ -36,10 +38,11 @@ function EntityHandlers.extract_entity_burner(entity)
       quality = quality or GameUtils.QUALITY_NORMAL
     }
   end
+  local locked = (EntityHandlers.burner_heat or {})[entity.unit_number]
   return {
     currently_burning = currently_burning,
     remaining_burning_fuel = burner.remaining_burning_fuel,
-    heat = burner.heat
+    heat = locked and locked.before or burner.heat
   }
 end
 

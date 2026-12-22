@@ -324,7 +324,14 @@ local required = {
     key = "burner", member = "LuaBurner", fields = {"currently_burning", "remaining_burning_fuel", "heat"},
     applies = function(entity) return entity.burner ~= nil end,
     recorded = function(record) return type(record.specific_data) == "table" and record.specific_data.burner ~= nil end,
-    read = function(entity) return read_burner(entity.burner) end,
+    read = function(entity, lock_heat)
+      local live = read_burner(entity.burner)
+      if lock_heat then
+        assert(live.heat == lock_heat.locked, "heat changed on the locked platform")
+        live.heat = lock_heat.before
+      end
+      return live
+    end,
     saved = function(record) return read_burner(record.specific_data.burner) end,
   },
 }
@@ -340,12 +347,12 @@ local function required_kinds(entity, record, reading)
   return kinds
 end
 
-local function check_required(kind, entity, record, source, capture)
+local function check_required(kind, entity, record, source, capture, heat)
   local owner = " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
     return kind.member .. owner .. " has no matching live entity", true
   end
-  local ok, live = pcall(kind.read, entity)
+  local ok, live = pcall(kind.read, entity, heat)
   if not ok then return kind.member .. owner .. " unreadable: " .. tostring(live), true end
   local saved
   if kind.saved then
@@ -366,7 +373,7 @@ local function check_required(kind, entity, record, source, capture)
   end
 end
 
-local function check(entity, record, readings, capture, seen)
+local function check(entity, record, readings, capture, seen, heat)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
   local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
@@ -426,7 +433,7 @@ local function check(entity, record, readings, capture, seen)
     if detail then return detail, unknown end
   end
   for _, kind in ipairs(kinds) do
-    local detail, unknown = check_required(kind, entity, record, readings[key], capture)
+    local detail, unknown = check_required(kind, entity, record, readings[key], capture, heat)
     if detail then return detail, unknown end
   end
   if speaker then return check_speaker(entity, record, readings[key], capture) end
@@ -448,8 +455,8 @@ local function check(entity, record, readings, capture, seen)
   end
 end
 
-function EntityFlags.capture_source(entity, record, readings)
-  return check(entity, record, readings, true)
+function EntityFlags.capture_source(entity, record, readings, heat)
+  return check(entity, record, readings, true, nil, heat)
 end
 
 function EntityFlags.check_destination(records, entity_map, readings)

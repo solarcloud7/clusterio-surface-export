@@ -123,6 +123,32 @@ function GameUtils.script_enabled(entity)
   return entity.is_updatable == true and entity.disabled_by_script == false
 end
 
+-- Beacons raise the heat and the ingredients a machine can hold. When one stops, heat above the lower
+-- limit is gone for good. One that stops with power acts again as soon as it runs, even without power.
+function GameUtils.run_beacons(beacons, running)
+  for _, beacon in ipairs(beacons) do
+    if beacon.valid then beacon.disabled_by_script = not running end
+  end
+end
+
+-- Returns whether every machine could hold its heat.
+function GameUtils.write_burner_heat(stored)
+  local complete = true
+  for _, row in ipairs(stored) do
+    local ok, err = pcall(function()
+      if not row.entity.valid then return end
+      local burner = row.entity.burner
+      burner.heat = row.heat
+      complete = complete and burner.heat == row.heat
+    end)
+    if not ok then
+      complete = false
+      log("[Heat] Burner heat write failed: " .. tostring(err))
+    end
+  end
+  return complete
+end
+
 GameUtils.BELT_ENTITY_TYPES = {
   ["transport-belt"] = true,
   ["underground-belt"] = true,

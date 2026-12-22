@@ -12,7 +12,7 @@ export function stageHandTrace(module) {
 		["    lifecycle_setup =", "    gallery_hands = handTrace.sample,", true],
 	]);
 	instrument("utils/surface-lock", [
-		['local frozen_states, frozen_count = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")',
+		['local frozen_states, frozen_count, burner_heat = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")',
 			'    handTrace.live("before_freeze", platform)', true],
 	]);
 	instrument("core/export-pipeline", [

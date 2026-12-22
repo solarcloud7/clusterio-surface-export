@@ -35,6 +35,8 @@ local EXPIRABLE_LOCK_KINDS = { transfer = true, export = true }
 local function freeze_entities(surface, remove_asteroids)
     local original_states = {}
     local frozen_count = 0
+    -- Beacons stop last, after every machine's heat was read with its beacons running.
+    local burner_heat, burners, beacons = {}, {}, {}
 
     local captured_count = 0
     local removed_count = 0
@@ -50,6 +52,11 @@ local function freeze_entities(surface, remove_asteroids)
                     tostring(name), tostring(destroyed)))
             end
         elseif entity.valid then
+            local burner = entity.burner
+            if burner and entity.unit_number and burner.heat > 0 then
+                burner_heat[entity.unit_number] = {before = burner.heat}
+                burners[#burners + 1] = entity
+            end
             local activatable = ACTIVATABLE_ENTITY_TYPES[entity.type]
             local ok, was_enabled = pcall(GameUtils.script_enabled, entity)
             if not ok then
@@ -61,7 +68,8 @@ local function freeze_entities(surface, remove_asteroids)
                 original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = was_enabled
                 captured_count = captured_count + 1
                 if was_enabled then
-                    entity.disabled_by_script = true
+                    if entity.type == "beacon" then beacons[#beacons + 1] = entity
+                    else entity.disabled_by_script = true end
                     frozen_count = frozen_count + 1
                 end
             elseif not was_enabled then
@@ -71,12 +79,28 @@ local function freeze_entities(surface, remove_asteroids)
         end
     end
 
+    GameUtils.run_beacons(beacons, false)
+    -- They stop one at a time, so beacons with opposite effects can cut the heat below the machine's own limit.
+    for _, entity in ipairs(burners) do burner_heat[entity.unit_number].locked = entity.burner.heat end
+
     log(string.format("[SurfaceLock] Froze %d entities, captured %d original states, removed %d asteroids",
         frozen_count, captured_count, removed_count))
-    return original_states, frozen_count
+    return original_states, frozen_count, burner_heat
 end
 
-local function unfreeze_entities(surface, original_states)
+-- Only once the beacons run again and before anything has burned.
+local function restore_heat(entities, burner_heat)
+    local stored = {}
+    for _, entity in pairs(entities) do
+        local heat = entity.valid and entity.unit_number and (burner_heat or {})[entity.unit_number]
+        if heat then stored[#stored + 1] = {entity = entity, heat = heat.before} end
+    end
+    if not GameUtils.write_burner_heat(stored) then
+        log("[SurfaceLock] Some heat the lock cut could not be put back")
+    end
+end
+
+local function unfreeze_entities(surface, original_states, burner_heat)
     if not original_states or not next(original_states) then
         return 0
     end
@@ -101,6 +125,8 @@ local function unfreeze_entities(surface, original_states)
         end
     end
     
+    restore_heat(entities, burner_heat)
+
     log(string.format("[SurfaceLock] Restored %d entities to active state", restored_count))
     return restored_count
 end
@@ -120,6 +146,13 @@ function SurfaceLock.activate_all(surface)
         end
     end
     
+    -- The machines burn from here on, so a later unlock must not write this heat again.
+    local lock = surface.platform and (storage.locked_platforms or {})[surface.platform.index]
+    if lock and lock.surface_index == surface.index and lock.burner_heat then
+        restore_heat(entities, lock.burner_heat)
+        lock.burner_heat = nil
+    end
+
     log(string.format("[SurfaceLock] Activated %d entities", activated_count))
     return activated_count
 end
@@ -449,7 +482,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
             descending, items, ascending))
     end
 
-    local frozen_states, frozen_count = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")
+    local frozen_states, frozen_count, burner_heat = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")
 
     storage.locked_platforms[platform.index] = {
         platform_name = platform.name,
@@ -467,6 +500,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         expires_tick = lock_opts and lock_opts.expires_tick or nil,
         frozen_states = frozen_states,
         frozen_count = frozen_count,
+        burner_heat = burner_heat,
     }
 
     log(string.format("[SurfaceLock] Locked platform '%s' (index %d), froze %d entities", 
@@ -609,7 +643,7 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
             return false, "Failed to restore original platform schedule: " .. tostring(schedule_restore_err)
         end
     end
-    local restored = unfreeze_entities(surface, lock_data.frozen_states)
+    local restored = unfreeze_entities(surface, lock_data.frozen_states, lock_data.burner_heat)
     force.set_surface_hidden(surface, lock_data.original_hidden)
     if lock_data.original_platform_hidden ~= nil then
         platform.hidden = lock_data.original_platform_hidden

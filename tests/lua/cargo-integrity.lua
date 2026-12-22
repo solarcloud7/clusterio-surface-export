@@ -448,6 +448,19 @@ do
  check=setup(boiler,record)
  burner.currently_burning={name=prototype('wood'),quality=prototype('normal')};check('currently_burning on boiler #4 differs: source=false live=wood/normal',false)
  boiler.valid=false;check('no matching live entity',true)
+ -- The lock stopped the beacons, which cut the heat. The heat from before it counts.
+ local hot={heat=1778,remaining_burning_fuel=0}
+ local lock_heat={before=46000,locked=1778}
+ local chamber={valid=true,get_logistic_point=noop,type='assembling-machine',name='biochamber',unit_number=9,burner=hot}
+ local saved={entity_id=9,type=chamber.type,name=chamber.name,specific_data={burner={remaining_burning_fuel=0,heat=46000}}}
+ local taken={}
+ assert(not flags.capture_source(chamber,saved,taken,lock_heat) and taken.entity_9.burner.heat==46000)
+ hot.heat=46000;assert(not flags.check_destination({saved},{[9]=chamber},taken))
+ hot.heat=8889;assert(flags.check_destination({saved},{[9]=chamber},taken):find('LuaBurner.heat on biochamber #9 differs: source=46000 live=8889',1,true))
+ for _,heat in ipairs({0,1777,1779,46000})do
+  hot.heat=heat;local detail,unknown=flags.capture_source(chamber,saved,{},lock_heat)
+  assert(detail:find('heat changed on the locked platform',1,true) and unknown,heat)
+ end
  print('PASS platform names, arithmetic combinators and burners match the original or refuse the transfer')
 end
 do

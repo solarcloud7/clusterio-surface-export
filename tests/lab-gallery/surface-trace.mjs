@@ -139,7 +139,7 @@ export function stageSurfaceTrace(module) {
 	const instrument = traceSites(module, "surface");
 	instrument("interfaces/remote-interface", [["    lifecycle_setup =", "    gallery_surface = surfaceTrace.probe,", true]]);
 	instrument("utils/surface-lock", [
-		['local frozen_states, frozen_count = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")',
+		['local frozen_states, frozen_count, burner_heat = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")',
 			'    if lock_opts and lock_opts.kind == "transfer" then surfaceTrace.observe(platform, "before_freeze") end', true],
 	]);
 	instrument("interfaces/remote/delete-platform-for-transfer", [

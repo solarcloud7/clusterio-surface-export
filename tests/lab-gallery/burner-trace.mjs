@@ -10,7 +10,7 @@ import { digest } from "./reference-coverage.mjs";
 export function stageBurnerTrace(module) {
 	const instrument = traceSites(module, "burner");
 	instrument("utils/surface-lock", [
-		["local frozen_states, frozen_count = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == \"transfer\")",
+		["local frozen_states, frozen_count, burner_heat = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == \"transfer\")",
 			'    if lock_opts and lock_opts.kind == "transfer" then burnerTrace.surface("before_freeze", surface) end', true],
 		["storage.locked_platforms[platform.index] = {",
 			'    if lock_opts and lock_opts.kind == "transfer" then burnerTrace.surface("frozen", surface) end', true],

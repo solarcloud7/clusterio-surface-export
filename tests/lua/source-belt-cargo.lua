@@ -409,7 +409,7 @@ do
     local lock_env = setmetatable({storage = {source_recovery_ready = true, locked_platforms = {}}, log = noop,
         game = {tick = 900, forces = {player = force}}}, {__index = _G})
     lock_env.require = function(name)
-        if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
+        if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, write_burner_heat = function() return true end} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
         if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
         if name:find("platform-identity", 1, true) then return function(p) return p.uid end end

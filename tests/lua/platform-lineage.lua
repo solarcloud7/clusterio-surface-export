@@ -160,7 +160,7 @@ do
         if name:find("platform-schedule", 1, true) then
             return {capture = function() return {} end, apply = function() return true end}
         end
-        return {ACTIVATABLE_ENTITY_TYPES = {}}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local function protect(index, options)
@@ -233,7 +233,7 @@ do
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-        return {ACTIVATABLE_ENTITY_TYPES = {}}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local q = {kind = "quarantine", platform_name = "q", force_name = "player", platform_index = 3, surface_index = 8,
@@ -351,7 +351,7 @@ do
             or short == "utils/transfer-receipts" then
             loaded = assert(loadfile(root .. short .. ".lua", "t", env))()
         elseif short == "utils/game-utils" then
-            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, delete_platform = function(p)
+            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end, delete_platform = function(p)
                 deleted[#deleted + 1] = p.index; force.platforms[p.index] = nil; p.valid = false; return true end}
         elseif short == "utils/platform-schedule" then
             loaded = {apply = function() return true end, capture = function() return {} end}

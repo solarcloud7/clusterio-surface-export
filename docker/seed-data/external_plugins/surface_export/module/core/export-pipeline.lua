@@ -320,6 +320,9 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 	local start_index = job.current_index + 1
 	local end_index = math.min(start_index + batch_size - 1, job.total_entities)
 
+	local lock = SurfaceLock.get_lock_data(job.platform_index)
+	job.census.burner_heat = lock and lock.burner_heat
+	EntityHandlers.burner_heat = job.census.burner_heat
 	EntityHandlers.skip_belt_items = true
 	InventoryScanner.fluid_registry = job.fluid_registry
 	local batch_ok, batch_err = pcall(function()
@@ -348,6 +351,7 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 		end
 	end)
 	EntityHandlers.skip_belt_items = false
+	EntityHandlers.burner_heat = nil
 	InventoryScanner.fluid_registry = nil
 	if not batch_ok then error(batch_err) end
 

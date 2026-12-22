@@ -103,7 +103,7 @@ do
     local p = {valid = true, name = "untouched", index = 3, surface = s, force = f, hidden = false}
     local e = setmetatable({storage = {}, game = {tick = 1, print = function() end}, log = function() end,
         require = function(name)
-            if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
+            if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end} end
             if name:find("platform-schedule", 1, true) then return {capture = function() return {} end} end
             if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return pending end} end
             if name:find("platform-identity", 1, true) then return function() return nil end end
