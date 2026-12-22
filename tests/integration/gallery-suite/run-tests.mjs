@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
-import { exerciseItemLoss } from "../../lab-gallery/item-loss.mjs";
+import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
 import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
 import { dirname, join } from "node:path";
@@ -89,6 +89,36 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 	const world = observeRoundTrip(L, manifest, platformName, step, { initial, negative });
 	const index = world.sourceIndex;
+	const scenarios = transferScenarios(manifest);
+	let scenarioFailures = 0;
+	const passed = [];
+	function judge(fixture, proof) {
+		world.recordScenario(proof);
+		try {
+			assertScenario(fixture, proof);
+			passed.push(fixture.id);
+			step(fixture.id, true, proof.after.map(c => c.name + " " + c.detail).join(", ").slice(0, 300));
+		} catch (error) {
+			scenarioFailures++;
+			// A changed reading explains itself. Anything else needs its stack.
+			if (!(error instanceof ScenarioMismatch)) console.error(error.stack);
+			step(fixture.id, false, error.message);
+		}
+	}
+	// Whole ships use the suite's own transfer. Read their scenario before it and on arrival.
+	function watch(name, shipIndex) {
+		const runs = scenarios.run.filter(f => f.padKind === "platform" && subjectPlatform(f) === name).map(fixture => {
+			try { return { fixture, ...observeScenario(L, fixture, { index: shipIndex, name }) }; }
+			catch (error) { return { fixture, proof: { id: fixture.id, error: error.message } }; }
+		});
+		return (result, ownership) => {
+			for (const { fixture, proof, finish } of runs) {
+				try { finish?.(result, ownership); }
+				catch (error) { proof.error = error.message; }
+				judge(fixture, proof);
+			}
+		};
+	}
 	let recovery;
 	if (negative) {
 		// The recovery helper exists only in the disposable negative project.
@@ -105,7 +135,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const verdictA = adjudicateBoard(boardA, manifest);
 	step("board.host1", verdictA.problems.length === 0,
 		verdictA.problems.length ? verdictA.problems.join(" | ")
-			: `local checks passed=${boardA.passed} transfer pending=${boardA.ready} skipped=${boardA.skipped}`);
+			: `local checks passed=${boardA.passed} transfer scenarios=${boardA.ready} skipped=${boardA.skipped}`);
 	assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
 	if (!negative) {
 		const state = await exerciseState(L, ids[2], initial[0].engine, world.recordState);
@@ -113,6 +143,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		const proof = await exerciseItemLoss(L, manifest, ids[2]);
 		world.recordItemLoss(proof);
 		step(proof.id, true, "Removed 5 destination plates, rejected at items, retained all 100 on unlocked source");
+		for (const fixture of scenarios.run.filter(f => f.padKind !== "platform")) judge(fixture, await exerciseScenario(L, fixture, ids[2]));
 	}
 	world.confirmSource();
 	if (negative) {
@@ -146,6 +177,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		}
 		return;
 	}
+	const arrived = watch(platformName, index);
 	const result = await L.transfer(1, index, ids[2], "gallery-transfer");
 	step("transfer.gate", result.validation_success === true,
 		`validation_success=${result.validation_success}` +
@@ -156,22 +188,29 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		"two-phase commit removes the source on success");
 
 	world.check("transfer", arrival);
+	arrived(result, arrival);
 
 	for (const [n, ship] of ships.entries()) {
 		const shipIndex = platformIndex(1, ship);
+		const docked = watch(ship, shipIndex);
 		const started = Date.now();
-		const arrived = await L.transfer(1, shipIndex, ids[2], `ship-transfer-${n + 1}`);
-		const v = arrived.validation_result || {};
-		step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
-			`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
+		const reply = await L.transfer(1, shipIndex, ids[2], `ship-transfer-${n + 1}`);
+		const v = reply.validation_result || {};
+		step(`transfer.ship.${n + 1}.gate`, reply.platform_name === ship && reply.validation_success === true,
+			`${reply.platform_name}: validation_success=${reply.validation_success}, ` +
 			`items ${v.totalActualItems}/${v.totalExpectedItems} (loss ${v.totalItemLoss}), ` +
 			`fluids ${v.totalActualFluids}/${v.totalExpectedFluids}, entities ${v.entityCount}, ` +
 			`${Math.round((Date.now() - started) / 1000)} s` +
 			(v.mismatchDetails ? ` — ${v.mismatchDetails}` : ""));
-		await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: arrived });
+		const landed = await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: reply });
 		step(`transfer.ship.${n + 1}.sourceDeleted`, true,
 			`${ship} is gone from the source after a passed transfer`);
+		docked(reply, landed);
 	}
+	const pending = scenarios.run.map(f => f.id).filter(name => !passed.includes(name));
+	if (pending.length) scenarioFailures++;
+	step("scenarios", pending.length === 0, `${passed.length + 1} of ${scenarios.run.length + 1} transfer scenarios passed` +
+		(pending.length ? `, failed: ${pending.join(", ")}` : "") + `, deferred: ${scenarios.deferred.map(f => f.id).join(", ") || "none"}`);
 
 	const transferred = new Set([platformName, ...ships]);
 	surfaces?.census("after");
@@ -180,7 +219,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const verdictC = adjudicateBoard(boardC, manifest, transferred);
 	step("board.host2.transferred", verdictC.problems.length === 0,
 		verdictC.problems.length ? verdictC.problems.join(" | ")
-			: `local checks passed=${boardC.passed} transfer pending=${boardC.ready} skipped=${boardC.skipped}` +
+			: `local checks passed=${boardC.passed} transfer scenarios=${boardC.ready} skipped=${boardC.skipped}` +
 				`, out-of-scope (must be missing): ${outOfScope.join(", ") || "none"}`);
 	for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
 
@@ -206,7 +245,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 
 	world.check("refusal", rollback);
-	if (!failed) {
+	if (failed === scenarioFailures) {
 		assert.equal(platformIndex(2, platformName), backIndex, "refused platform identity changed");
 		const returned = await L.transfer(2, backIndex, ids[1], "return-transfer");
 		step("return.gate", returned.platform_name === platformName && returned.validation_success === true);

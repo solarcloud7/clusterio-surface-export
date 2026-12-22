@@ -11,14 +11,15 @@ import { surfaceTrace } from "./surface-trace.mjs";
 import { observeHands } from "./hand-trace.mjs";
 import { observeFilters } from "./filter-trace.mjs";
 import { compareHistory } from "./reference-history.mjs";
-import { challenge, checkFixture } from "./reference-controls.mjs";
+import { challenge, checkFixture, earlierReading } from "./reference-controls.mjs";
 import {
 	challengeSignals, checkSignalOriginals, checkSignalTransfer, compareSignals, observeSignals, seedSignals,
 	checkPlayback, readPlayback,
 } from "./signal-controls.mjs";
-import { decode, readSample, differences, review } from "./reference-diff.mjs";
+import { apiMember, decode, readSample, differences, review } from "./reference-diff.mjs";
 import { inspectSample, coverageRecord, coverageReview } from "./reference-evidence.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
+import { loadTriage } from "../../tools/tests/testkit/coverage.mjs";
 
 function record(dir, name, data) {
 	writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2) + "\n");
@@ -31,6 +32,7 @@ function compare(dir, readings, before, after, earlier) {
 	const changes = [];
 	const summary = differences(left, right, row => {
 		if (earlier) row.seenBeforeTransfer = earlier.has(row.path);
+		row.member = apiMember(row.path, left, right);
 		changes.push(row);
 	});
 	record(dir, key, changes);
@@ -347,7 +349,7 @@ export async function runReference(cluster, ids, dir) {
 			signals[key] = observeSignals(sample, readings[key]);
 			playback[key] = readPlayback(readings[key]);
 			try {
-				checkFixture(readings[key], key.startsWith("twin") ? resident : fixture);
+				checkFixture(readings[key], key.startsWith("twin") ? resident : fixture, earlierReading(key, samples, readings));
 			} catch (error) {
 				// No transfer has started. The fresh inserter platforms are independent
 				// of this fixture, even if a perishable has already spoiled.
@@ -435,8 +437,8 @@ export async function runReference(cluster, ids, dir) {
 				data => record(dir, "signals", data));
 		}
 		try {
-			checkFixture(readings.arrival, fixture);
-			checkFixture(readings.reference, resident);
+			checkFixture(readings.arrival, fixture, earlierReading("arrival", samples, readings));
+			checkFixture(readings.reference, resident, earlierReading("reference", samples, readings));
 		} catch (error) {
 			try { signalControls(); }
 			catch (controlError) { console.error("Signal controls also failed", controlError); }
@@ -479,7 +481,8 @@ export async function runReference(cluster, ids, dir) {
 		const burner = process.env.SX_GALLERY_BURNER_TRACE === "1";
 		if (burner) await collectBurnerTrace(cluster, dir, b.subject.index);
 		save("Measurements complete. Differences and unknowns require review.", true);
-		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history) + coverageReview(coverage) +
+		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history,
+			new Map(loadTriage().map(e => [e.class + "." + e.attribute, e]))) + coverageReview(coverage) +
 			(hands ? "\n[Occupied hands](hands.json) records preservation separately from validation and source deletion.\n" : "") +
 			(filters ? "\n[Inserter filters](filters.json) compares filter slots, actual deliveries and ownership. " +
 				"Check refusals for a [changed slot](filters-changed.json), [failed arrival read](filters-unreadable.json) " +

@@ -1,4 +1,5 @@
 import manifest from "./manifest.json" with { type: "json" };
+import { transferScenarios } from "./item-loss.mjs";
 
 // Origins are stable Git coordinates. Historical expectations never count as a current execution.
 const historical = {
@@ -96,12 +97,14 @@ export function preservationInventory(properties, results = new Map()) {
 		rows.push({ property, origin, rule, implementation, group: "existing behavior",
 			decision: byName.get(property)?.disposition ?? "see origin" });
 	}
+	const waiting = new Set(transferScenarios(manifest).deferred.map(f => f.id));
 	for (const f of manifest.fixtures) {
 		rows.push({ property: f.id, origin: "manifest.json / " + f.id, group: "Gallery",
 			rule: f.invariant ?? f.testCard?.expected ?? f.purpose,
 			decision: f.runnerExcluded ? "excluded from board" : "fixture",
-			implementation: f.id === "gate-item-loss" ? "two-game refusal" :
-				f.lifecycle?.act === "transfer" ? "transfer declared" : "local check" });
+			implementation: f.lifecycle?.act !== "transfer" ? "local check" :
+				waiting.has(f.id) ? "deferred with destination forces" :
+				(f.lifecycle.expect ?? "success") === "success" ? "two-game transfer" : "two-game refusal" });
 	}
 	return rows.map(row => ({ ...row, verification: results.get(row.group + "/" + row.property) ?? "unknown" }));
 }

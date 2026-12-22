@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { rejectionCheckpoints } from "./roundtrip.mjs";
 import { settled } from "./transfer-ownership.mjs";
 import { validateChest } from "./item-roundtrip.mjs";
-import { assertItemLoss } from "./item-loss.mjs";
+import { assertItemLoss, assertScenarios, ScenarioMismatch } from "./item-loss.mjs";
 import { checkState, checkStateRefusals, StateMismatch } from "./state-cases.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { galleryRoster } from "./roster.mjs";
@@ -147,6 +147,13 @@ export function galleryVerdict(data, pin, negative = false) {
 			assertItemLoss(manifest, data.itemLoss);
 			assert.ok(!transfers.has(data.itemLoss.ownership.transfer), "Reused transfer");
 		} catch (error) { return unknown("Unconfirmed gate-item-loss — " + error.message); }
+		try {
+			const { transfer, index } = rows[1].ownership;
+			assertScenarios(manifest, data.scenarios, { platformName: chest.platformName, transfer, index }, new Set([...transfers, data.itemLoss.ownership.transfer, data.state.ownership.transfer]));
+		} catch (error) {
+			if (error instanceof ScenarioMismatch) return { verification: "failed", reason: error.message };
+			return unknown("Unconfirmed transfer scenarios — " + error.message);
+		}
 	}
 	return { verification: "passed", reason: negative ? "Broken restoration refused and source preserved" :
 		"Properties, chest and ownership confirmed across all checkpoints" };

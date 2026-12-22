@@ -245,7 +245,9 @@ The simulation buttons recheck edited copies in memory. The protection section
 uses real refusals from the same run. Run `npm run gallery -- --negative` and
 select **Refresh** to record both kinds of evidence.
 
-The local board reports transfer fixtures as pending. A full control run checks
+The local board only checks that transfer scenarios are ready. The control run then
+transfers every one of them and reads both ends. It fails while any is pending. A
+scenario that changes a destination force waits while the ledger defers that value. A full control run checks
 the five-plate rejection, the round trip, and one extra platform carrying the
 [historical cases](lab-gallery/preservation.mjs). Gallery creates that temporary
 platform from [known values](lab-gallery/state-cases.lua) and reads the live
@@ -274,8 +276,12 @@ require a destination that understands payload schema `2.4.0` or later.
 Tagged transfers require `2.5.0`, including those with ghosts.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
-The Wanted checkbox records a support decision. Use the menu for derived or
-excluded properties. Pending edits stay visible under every filter. Save writes
+The Wanted checkbox records a support decision. Use the menu for derived,
+excluded or deferred properties. The ledger is the only list of owner rulings.
+It can name any member of the pinned API. Each same-save review groups its
+differences by the same names and marks the ones without a ruling.
+Record a ruling outside the dashboard with
+`node tools/tests/testkit/cli.mjs coverage mark LuaTile.hidden_tile <ruling> "<reason>"`. Pending edits stay visible under every filter. Save writes
 all highlighted rows to
 [`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
 The recovery used the original ledger at `74b004c3` and kept later decisions

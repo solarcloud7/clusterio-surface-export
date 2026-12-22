@@ -19,8 +19,8 @@
 		"source": {
 			"role": "source",
 			"name": "lab-gallery-source-of-truth",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-source-2026-12-19-ready.zip",
-			"sha256": "B578732B7F34B143C70446A0A6B4713C3B7D55EA646C430F7949A915DCB7CB32",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-source-2026-12-21-ready.zip",
+			"sha256": "01644DDEF29F019CEFADB554FBE250F62AC6B0B3DA147CCC920817FE99492E75",
 			"expectedCensus": {
 				"totalEntities": 16701,
 				"totalGeneratedChunks": 7470,
@@ -60,8 +60,8 @@
 		"destination": {
 			"role": "destination",
 			"name": "lab-gallery-destination-surface-export-2-1-25",
-			"artifact": "docker/seed-data/lab-saves/lab-gallery-destination-2026-12-19-ready.zip",
-			"sha256": "39C11A16853BB27F73E65352042633E74C7A3B3BBBE7BB966B9B8EE317DFB874",
+			"artifact": "docker/seed-data/lab-saves/lab-gallery-destination-2026-12-21-ready.zip",
+			"sha256": "30AE946CEF1999DD094D9450EC483A4C1E98042E3CEA6886E79C4BE36B68DC54",
 			"expectedCensus": {
 				"totalEntities": 0,
 				"totalGeneratedChunks": 479,
@@ -322,7 +322,7 @@
 			"testCard": {
 				"law": "Heat-pipe temperature is physical state and transfers exactly.",
 				"build": "Migrated 2026-07-18 from the legacy y=0 zone onto the test-foundation pad at (36,-20) via surface.clone_area (seed-prep migrate_omnibus_zone; exact-state move, originals destroyed).",
-				"action": "pad-transfer-suite runs the pad through a REAL transfer and reads the destination heat-pipe's temperature directly.",
+				"action": "gallery-suite runs the pad through a REAL transfer and reads the destination heat-pipe's temperature directly.",
 				"expected": "The destination heat-pipe reads temperature 500 and the strict gate passes.",
 				"forbidden": "Temperature reset to ambient (15C); any temperature drift."
 			},
@@ -1334,7 +1334,7 @@
 			},
 			"testCard": {
 				"law": "A saturated closed belt circuit is STEADY-STATE: item count constant while fully live (no freeze needed - belts consume nothing; saturation is a fixed point).",
-				"action": "pad-transfer-suite runs the pad through a REAL transfer and physically reads the destination law (belt_stats); /test-run pastes and fingerprints BOTH halves. Configs measured: loader filters.",
+				"action": "gallery-suite runs the pad through a REAL transfer and physically reads the destination law (belt_stats); /test-run pastes and fingerprints BOTH halves. Configs measured: loader filters.",
 				"expected": "380 items stationary on the destination after transfer, and the strict gate passes; loader filters survive.",
 				"forbidden": "Do not pin the over-packed LANE COUNT: it is where the items happen to sit at the measurement instant, not a conserved quantity. Pin conservation and the class."
 			},
@@ -1722,7 +1722,7 @@
 			"testCard": {
 				"law": "Spoil progress is hidden item state: a mid-spoiled stack must ride a transfer with its spoil_percent intact, never reset to fresh and never prematurely spoiled (absorbs spoilage-roundtrip).",
 				"build": "Authored 2026-07-19 on open slot (8,50): one baked-EMPTY steel-chest scratch anchor at (15.5,55.5); all content is created programmatically by the lifecycle setup each run.",
-				"action": "Lifecycle: setup spawns 10 raw-fish at spoil 0.5 into the scratch chest (write-asserted); act = REAL cross-instance transfer (pad-transfer-suite); verify list below. Locally /test-run pins the LEFT fingerprint and skips the act.",
+				"action": "Lifecycle: setup spawns 10 raw-fish at spoil 0.5 into the scratch chest (write-asserted); act = REAL cross-instance transfer (gallery-suite); verify list below. Locally /test-run pins the LEFT fingerprint and skips the act.",
 				"expected": "fingerprint matches the manifest pin; scratch: raw-fish item_count eq 10; scratch: spoilage item_count eq 0; scratch: raw-fish spoil_percent monotone (<=600t drift); report validation_success eq true",
 				"forbidden": "Fish count drift, any spoilage byproduct materializing during the frozen act, spoil_percent reset below the setup baseline."
 			}
@@ -1820,7 +1820,7 @@
 			"testCard": {
 				"law": "The strict gate must REFUSE a transfer with a forced item shortfall: dest discarded, source preserved intact (absorbs gate-detects-loss).",
 				"build": "Authored 2026-07-20 on the open slot at (8,64); frozen anchor(s) only, content created programmatically each run.",
-				"action": "pad-transfer-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
+				"action": "gallery-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
 				"expected": "GATE MUST REFUSE: dest discarded, source preserved; fingerprint matches the manifest pin; [source] scratch: iron-plate item_count eq 100; report validation_success eq false; report validation_result.failedStage eq \"items\"",
 				"forbidden": "Any outcome where the protective route did not run (a refused transfer leaving no source, or a passed gate hiding a shortfall)."
 			}
@@ -1918,7 +1918,7 @@
 			"testCard": {
 				"law": "The strict gate must REFUSE a transfer with a forced fluid shortfall (absorbs fluid-gate-detects-loss).",
 				"build": "Authored 2026-07-20 on the open slot at (36,50); frozen anchor(s) only, content created programmatically each run.",
-				"action": "pad-transfer-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
+				"action": "gallery-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
 				"expected": "GATE MUST REFUSE: dest discarded, source preserved; fingerprint matches the manifest pin; [source] scratch: water fluid eq 1000; report validation_success eq false; report validation_result.failedStage eq \"fluids\"",
 				"forbidden": "Any outcome where the protective route did not run (a refused transfer leaving no source, or a passed gate hiding a shortfall)."
 			}
@@ -2016,14 +2016,14 @@
 			"testCard": {
 				"law": "A forced validation failure must roll the transfer back through the two-phase-commit safety path (absorbs rollback).",
 				"build": "Authored 2026-07-20 on the open slot at (36,64); frozen anchor(s) only, content created programmatically each run.",
-				"action": "pad-transfer-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
+				"action": "gallery-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
 				"expected": "GATE MUST REFUSE: dest discarded, source preserved; fingerprint matches the manifest pin; [source] scratch: iron-plate item_count eq 100; report validation_success eq false; report validation_result.testForcedFailure eq true",
 				"forbidden": "Any outcome where the protective route did not run (a refused transfer leaving no source, or a passed gate hiding a shortfall)."
 			}
 		},
 		{
 			"padKind": "pad",
-			"revision": 1,
+			"revision": 2,
 			"labId": "gate-drift-lab",
 			"category": "protocol-teeth",
 			"owningRunner": "tests/integration/gallery-suite/run-tests.mjs",
@@ -2050,8 +2050,8 @@
 				"y": 36
 			},
 			"name": "Failed-entity loss attribution",
-			"purpose": "An entity that fails to place must have its contents attributed as failed-entity losses so the gate passes on achievable totals (absorbs failed-entity-loss; failed entity loss attribution).",
-			"invariant": "With test_force_entity_failure=true armed on the dest, the scratch chest fails to place; its 100 iron-plate are attributed as failedEntityLosses (totalItemLoss stays 0 — no phantom loss) and the verdict is forced fail-safe: dest discarded, source preserved intact.",
+			"purpose": "An entity that fails to place must refuse the transfer. Its contents count as lost and are also attributed to the failed entity (absorbs failed-entity-loss; failed entity loss attribution).",
+			"invariant": "With test_force_entity_failure=true armed on the dest, the scratch chest fails to place; its 100 iron-plate count as lost (totalItemLoss 100, attributed in failedEntityLosses) and validation refuses at items: dest discarded, source preserved intact.",
 			"anchors": [
 				{
 					"name": "scratch",
@@ -2106,7 +2106,7 @@
 						"check": "report_field",
 						"path": "validation_result.failedStage",
 						"op": "eq",
-						"expected": "test_hook"
+						"expected": "items"
 					},
 					{
 						"check": "report_field",
@@ -2118,16 +2118,16 @@
 						"check": "report_field",
 						"path": "validation_result.totalItemLoss",
 						"op": "eq",
-						"expected": 0
+						"expected": 100
 					}
 				],
 				"expect": "gate-failure"
 			},
 			"testCard": {
-				"law": "An entity that fails to place must have its contents attributed as failed-entity losses so the gate passes on achievable totals (absorbs failed-entity-loss; failed entity loss attribution).",
+				"law": "An entity that fails to place must refuse the transfer. Its contents count as lost and are also attributed to the failed entity (absorbs failed-entity-loss; failed entity loss attribution).",
 				"build": "Authored 2026-07-20 on the open slot at (64,36); frozen anchor(s) only, content created programmatically each run.",
-				"action": "pad-transfer-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
-				"expected": "GATE MUST REFUSE: dest discarded, source preserved; fingerprint matches the manifest pin; [source] scratch: iron-plate item_count eq 100; report validation_success eq false; report validation_result.failedStage eq \"test_hook\"; report validation_result.failedEntityLosses.total_items eq 100; report validation_result.totalItemLoss eq 0",
+				"action": "gallery-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
+				"expected": "GATE MUST REFUSE: dest discarded, source preserved; fingerprint matches the manifest pin; [source] scratch: iron-plate item_count eq 100; report validation_success eq false; report validation_result.failedStage eq \"items\"; report validation_result.failedEntityLosses.total_items eq 100; report validation_result.totalItemLoss eq 100",
 				"forbidden": "Any outcome where the protective route did not run (a refused transfer leaving no source, or a passed gate hiding a shortfall)."
 			}
 		},
@@ -2220,7 +2220,7 @@
 			"testCard": {
 				"law": "Pre-Hydration Force Sync must raise an under-researched dest force so held items seat in full (absorbs force-bonus-sync; dest force research governs held capacity).",
 				"build": "Authored 2026-07-20 on the open slot at (64,50); frozen anchor(s) only, content created programmatically each run.",
-				"action": "pad-transfer-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
+				"action": "gallery-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
 				"expected": "fingerprint matches the manifest pin; scratch: held eq 8; report validation_success eq true",
 				"forbidden": "Any outcome where the protective route did not run (a refused transfer leaving no source, or a passed gate hiding a shortfall)."
 			}
@@ -2317,7 +2317,7 @@
 			"testCard": {
 				"law": "The paired-reads SOURCE census must refuse a transfer whose serialized form omits physical content: export aborted, destination NEVER contacted, source preserved and unlocked, entity-attributed forensic bundle banked (SC-6; closes the burner-fuel serializer-omission class).",
 				"build": "Authored 2026-07-20 on open slot (92,22): one baked-EMPTY steel-chest scratch anchor; content created programmatically each run.",
-				"action": "pad-transfer-suite: setup spawns 100 iron-plate + arms test_force_census_omission SOURCE-side, fires the real /transfer-platform; the census must refuse before the destination is ever contacted.",
+				"action": "gallery-suite: setup spawns 100 iron-plate + arms test_force_census_omission SOURCE-side, fires the real /transfer-platform; the census must refuse before the destination is ever contacted.",
 				"expected": "CENSUS MUST REFUSE: export aborted, dest never contacted, source preserved + unlocked; fingerprint matches the manifest pin; [source] scratch: iron-plate item_count eq 100; report reason eq \"source_census_mismatch\"; report verdict_ok eq false",
 				"forbidden": "Any outcome where the omission ships (dest contacted / source deleted) or the abort strands the source locked."
 			}

@@ -46,6 +46,18 @@ test("editing one property keeps other decisions visible through source referenc
 	assert.throws(() => applyDecisions(prior, [{ ...edit, reason: "" }], ["LuaEntity"]));
 });
 
+test("the ledger holds read-only members and later phases, and shows them outside the default classes", () => {
+	const triage = [
+		{ class: "LuaTile", attribute: "hidden_tile", disposition: "track", reason: "Keep the tiles underneath" },
+		{ class: "LuaForce", attribute: "inserter_stack_size_bonus", disposition: "defer", reason: "Later phase" },
+	];
+	const report = coverageOffline({ triage, evidence: [] });
+	const row = cls => allRows(report).filter(r => r.class === cls).map(r => [r.attribute, r.disposition, r.api, r.verification]);
+	assert.deepEqual(row("LuaTile"), [["hidden_tile", "track", "read-only", "unknown"]]);
+	assert.deepEqual(row("LuaForce"), [["inserter_stack_size_bonus", "defer", "writable", "unknown"]]);
+	assert.match(renderChecklist(report), /DEFER.*\(1\)[^#]*LuaForce\.inserter_stack_size_bonus. — Later phase/);
+});
+
 test("offline coverage produces a usable checklist from the checked-in API and triage decisions", t => {
 	const dir = mkdtempSync(join(tmpdir(), "sx-coverage-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));

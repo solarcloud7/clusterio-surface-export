@@ -791,6 +791,144 @@
 			"attribute": "entity_request_from_buffers",
 			"disposition": "track",
 			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaForce",
+			"attribute": "bulk_inserter_capacity_bonus",
+			"disposition": "defer",
+			"reason": "Owner, 2026-12-20: \"a transfer should never change the destination world's forces\" and \"forces can be a phase 2 if we ever fix this repo to deployment\". The import still raises this value. See Destination forces in tests/lab-gallery/findings.md"
+		},
+		{
+			"class": "LuaForce",
+			"attribute": "inserter_stack_size_bonus",
+			"disposition": "defer",
+			"reason": "Owner, 2026-12-20: \"a transfer should never change the destination world's forces\" and \"forces can be a phase 2 if we ever fix this repo to deployment\". The import still raises this value. See Destination forces in tests/lab-gallery/findings.md"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "surface_index",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "unit_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaItem",
+			"attribute": "item_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "item_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaEquipmentGrid",
+			"attribute": "unique_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaCommandable",
+			"attribute": "unique_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "index",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "index",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "name",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaTrain",
+			"attribute": "id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSegmentedUnit",
+			"attribute": "unit_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "electric_network_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "get_fluid_segment_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaElectricSubNetwork",
+			"attribute": "id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaWireConnector",
+			"attribute": "network_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "gps_tag",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the surface name inside the tag is excused, not the position"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "wind_orientation",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"record as suggested\". Wind drifts on its own in both worlds without a transfer, so it does not have to match"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "wind_orientation_change",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"record as suggested\". Wind drifts on its own in both worlds without a transfer, so it does not have to match"
+		},
+		{
+			"class": "LuaElectricNetwork",
+			"attribute": "flow_last_tick",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"record as suggested\". This is one tick of power flow. The charge it reflects is ruled separately under LuaEntity.energy"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "energy",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-21: \"we want accumulators to stay at the same power level before and after\" and \"stored energy must keep\". Charging or draining while the platform runs between two readings is not a transfer loss"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "spoil_percent",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-21: \"item spoilage and stored energy must keep\". Normal ageing while the platform runs between two readings is not a transfer loss"
 		}
 	]
 }

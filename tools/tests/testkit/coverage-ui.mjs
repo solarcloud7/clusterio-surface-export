@@ -8,7 +8,7 @@ import { loadIndex } from "./api-oracle.mjs";
 import { galleryEvidence } from "./property-evidence.mjs";
 import { transferEvidence } from "./transfer-evidence.mjs";
 import {
-	DEFAULT_CLASSES, applyDecisions, coverageOffline,
+	applyDecisions, contractClasses, coverageOffline,
 	loadTriage, writeTriageFile,
 } from "./coverage.mjs";
 
@@ -103,7 +103,7 @@ function pageModel(classes, richDocs) {
 		classes: report.classes,
 		transfer: transferEvidence(readings, report.pin),
 		groups: report.byClass.map(cls => ({
-			className: cls.className,
+			className: cls.className, decidedOnly: cls.decidedOnly,
 			apiWarning: cls.apiWarning,
 			writable: cls.writable,
 			sections: [
@@ -140,7 +140,7 @@ function readBody(req) {
 	});
 }
 
-export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199, offline = false } = {}) {
+export async function startTriageUi({ classes, port = 3199, offline = false } = {}) {
 	const pin = loadIndex().application_version;
 	const richDocs = offline ? { source: "offline", byKey: new Map() } : await loadRichDocs(pin);
 	console.log(`coverage ui: full upstream docs ${richDocs.source} (${richDocs.byKey.size} attributes)`);
@@ -166,7 +166,7 @@ export async function startTriageUi({ classes = DEFAULT_CLASSES, port = 3199, of
 					const body = JSON.parse(await readBody(req));
 					const current = loadTriage();
 					if (revision(current) !== body.revision) throw new Error("The ledger changed. Save a copy of your edits before reloading.");
-					const next = applyDecisions(current, body.changes, classes);
+					const next = applyDecisions(current, body.changes, classes ?? contractClasses(current));
 					writeTriageFile(next);
 					res.end(JSON.stringify({ ok: true, entries: next.length }));
 				} catch (error) {

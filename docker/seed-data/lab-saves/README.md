@@ -14,6 +14,8 @@ Factorio with the pinned mods and no Surface Export module. Both contain
 the roster projected by [galleryRoster](../../../tests/lab-gallery/roster.mjs).
 The [starting chest and pickup setting](../../../tests/lab-gallery/requirements.json)
 are part of the source world. Preserve the destination as an empty receiving world.
+The 2026-12-21 pair repeats the 2026-12-19 steps with one updated scenario in its
+roster. Keep the earlier pair. The reference save was made from its source archive.
 
 When preparing another pair, start from the public archives before Clusterio
 assigns recovery identities. A running development save belongs to its own

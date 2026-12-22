@@ -7,6 +7,8 @@ import { loadIndex } from "./api-oracle.mjs";
 import { galleryEvidence } from "./property-evidence.mjs";
 import { tagClaims } from "../../../tests/lab-gallery/name-tags.mjs";
 import { history, inventoryTable, preservationInventory } from "../../../tests/lab-gallery/preservation.mjs";
+import { transferScenarios } from "../../../tests/lab-gallery/item-loss.mjs";
+import manifest from "../../../tests/lab-gallery/manifest.json" with { type: "json" };
 import { entityFlags, flagDrift } from "../../../docker/seed-data/external_plugins/surface_export/scripts/entity-flags.mjs";
 
 import { DISPOSITIONS, validateTriageEntries } from "./decisions.mjs";
@@ -16,6 +18,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const TRIAGE_PATH = path.join(here, "coverage-triage.json");
 
 export const DEFAULT_CLASSES = ["LuaEntity", "LuaItemStack", "LuaInventory", "LuaTrain", "LuaSpacePlatform"];
+// A decision on any other class stays visible without listing that class's undecided members.
+export const contractClasses = entries => [...new Set([...DEFAULT_CLASSES, ...entries.map(e => e.class)])];
 
 
 const PROTOTYPE_PAIR = { LuaEntity: "LuaEntityPrototype", LuaItemStack: "LuaItemPrototype" };
@@ -99,8 +103,8 @@ export function markTriage({ class: className, attribute, disposition, reason })
 	if (typeof reason !== "string" || !reason.trim()) {
 		throw new Error("a mark needs a non-empty reason — the reason IS the context the checklist exists for");
 	}
-	if (!isRw(member(index, className, attribute))) {
-		throw new Error(`${className}.${attribute} is not a read+write attribute at this pin — nothing to mark`);
+	if (!member(index, className, attribute)) {
+		throw new Error(`${className}.${attribute} is not in the pinned API — nothing to mark`);
 	}
 	const entries = readTriageFile();
 	if (entries.some(e => e.class === className && e.attribute === attribute)) {
@@ -132,7 +136,11 @@ const additionalCases = new Map([
 	["defines.inventory.character_corpse", ["corpse_loot"]],
 ]);
 
-export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage(), evidence, runDirectory, gallery } = {}) {
+// A transfer scenario that reads the property itself before and after.
+const scenarioCases = new Map([["LuaItemStack.spoil_percent", "omnibus-spoilage-midspoil"]]);
+
+export function coverageOffline({ classes: requested, triage = loadTriage(), evidence, runDirectory, gallery } = {}) {
+	const classes = requested ?? contractClasses(triage);
 	const index = loadIndex();
 	const flags = entityFlags();
 	const readings = gallery ?? (evidence ? { properties: evidence } : galleryEvidence(index.application_version, { runDirectory }));
@@ -140,6 +148,7 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 	const results = new Map();
 	if (readings.control?.verification === "passed") {
 		results.set("Gallery/gate-item-loss", "passed");
+		for (const f of transferScenarios(manifest).run) results.set("Gallery/" + f.id, "passed");
 		if (readings.fault?.verification === "passed") results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
 		for (const field of ["LuaItemStack.ammo", "LuaItemStack.durability", ...additionalCases.keys()]) {
 			results.set("existing behavior/" + field, "passed");
@@ -167,7 +176,8 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 	for (const className of classes) {
 		const decisions = triage.filter(e => e.class === className);
 		const missing = !index.classes[className] && (decisions.length || DEFAULT_CLASSES.includes(className));
-		const found = missing
+		const decidedOnly = !requested && !DEFAULT_CLASSES.includes(className);
+		const found = missing || decidedOnly
 			? { attributes: [], pin: index.application_version } : writableAttributes(className);
 		pin = found.pin;
 		const protoPair = PROTOTYPE_PAIR[className];
@@ -175,11 +185,16 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 			? new Set(Object.entries((index.classes || {})[protoPair] || {})
 				.filter(([, d]) => d.kind === "attribute").map(([n]) => n))
 			: null;
-		const retired = decisions.filter(e => !isRw(member(index, className, e.attribute)))
-			.map(e => ({ name: e.attribute, subclasses: ["Review API change"], retired: true }));
+		const listed = new Set(found.attributes.map(a => a.name));
+		const unlisted = decisions.filter(e => !listed.has(e.attribute)).map(e => {
+			const d = member(index, className, e.attribute);
+			return d ? { name: e.attribute, subclasses: Array.isArray(d.subclasses) ? d.subclasses : null, doc: d.doc ?? null,
+				definingClass: d.inherited_from ?? className, readOnly: !isRw(d) }
+				: { name: e.attribute, subclasses: ["Review API change"], retired: true };
+		});
 		const bySubclass = new Map();
 		const universal = [];
-		for (const a of [...found.attributes, ...retired]) {
+		for (const a of [...found.attributes, ...unlisted]) {
 			const decision = decisionByKey.get(`${className}.${a.name}`);
 			const type = className === "LuaEntity" && flags.get(a.name);
 			const drift = type ? flagDrift(new Map([[a.name, type]]), index, floor) : [];
@@ -189,7 +204,7 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 				doc: a.doc,
 				definingClass: a.definingClass,
 				docUrl: a.retired ? null : `https://lua-api.factorio.com/${pin}/classes/${a.definingClass}.html#${a.name}`,
-				api: a.retired || drift.length ? "review" : "writable",
+				api: a.retired || drift.length ? "review" : a.readOnly ? "read-only" : "writable",
 				original: decision?.original ?? null,
 				implementation: type ? "mapped" : "unknown",
 				scope: type ? `${type} · specific_data.${a.name}` : null,
@@ -197,7 +212,8 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 				warnings: [
 					...drift,
 					...(a.retired ? ["No matching read/write attribute at this pin. Decision retained for review."] : []),
-					...(forceNames.has(a.name)
+					...(a.readOnly ? ["Not directly writable at this pin. Review if it was writable when decided."] : []),
+					...(className !== "LuaForce" && forceNames.has(a.name)
 						? ["same name on LuaForce — force/research-scoped; an entity-level write rides on or fights the force value"] : []),
 					...(protoNames && protoNames.has(a.name)
 						? [`same name on ${protoPair} — likely a prototype-derived default`] : []),
@@ -215,6 +231,16 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 					(matches ? "" : ". Review the API mapping");
 				row.contract = [...new Set(cases.map(c => c.rule))].join(" ");
 				row.fixture = cases.map(c => c.fixture).join(", ");
+			}
+			const scenario = scenarioCases.get(className + "." + a.name);
+			if (scenario && !cases) {
+				row.fixture = scenario;
+				row.contract = manifest.fixtures.find(f => f.id === scenario).testCard.law;
+				if (results.get("Gallery/" + scenario) === "passed" && row.api !== "review") {
+					row.verification = "passed";
+					row.implementation = "exercised";
+					row.evidence = "Game 1 → Game 2 · " + row.contract + " No test damages it to prove a refusal";
+				}
 			}
 			const spec = history.find(h => h.property === className + "." + a.name);
 			if (spec && results.get(spec.group + "/" + spec.property) === "failed") {
@@ -252,7 +278,7 @@ export function coverageOffline({ classes = DEFAULT_CLASSES, triage = loadTriage
 			bySubclass.get(key).push(row);
 		}
 		byClass.push({
-			className,
+			className, decidedOnly,
 			apiWarning: missing ? className + " is absent from this API pin. Review the class." : null,
 			writable: found.attributes.length,
 			universal,
@@ -431,7 +457,7 @@ export function renderChecklist(report) {
 		for (const w of r.warnings) text += `\n  - ⚠ ${w}`;
 		return text;
 	};
-	for (const cls of report.byClass) {
+	for (const cls of report.byClass.filter(c => !c.decidedOnly || c.apiWarning)) {
 		const openUniversal = cls.universal.filter(r => r.disposition === null);
 		const openSections = cls.subclassSections
 			.map(s => ({ subclass: s.subclass, rows: s.rows.filter(r => r.disposition === null) }))
@@ -462,13 +488,14 @@ export function renderChecklist(report) {
 			if (!rows.length) continue;
 			const heading = disposition === "track" ? "TRACK — accepted as recording work"
 				: disposition === "derived" ? "DERIVED — auto-populated by the game; never write"
-					: "IGNORE — out of scope on purpose";
+					: disposition === "defer" ? "DEFER — owner moved it to a later phase"
+						: "IGNORE — out of scope on purpose";
 			lines.push(`### ${heading} (${rows.length})`);
 			lines.push("");
 			for (const d of rows.sort((a, b) => `${a.class}.${a.attribute}`.localeCompare(`${b.class}.${b.attribute}`))) {
 				lines.push(`- \`${d.class}.${d.attribute}\` — ${d.reason}` +
 					(d.docUrl ? ` [docs](${d.docUrl})` : "") +
-					(d.api === "review" ? " **Review API change** " + d.warnings.join(" ") : "") +
+					(d.api === "review" ? " **Review API change** " + d.warnings.join(" ") : d.api === "read-only" ? " **Read-only** " + d.warnings.join(" ") : "") +
 					(d.original ? ` (Originally ${d.original.disposition} at ${d.original.revision})` : ""));
 			}
 			lines.push("");
@@ -478,7 +505,7 @@ export function renderChecklist(report) {
 }
 
 export function summarize(report) {
-	const parts = report.byClass.map(cls => {
+	const parts = report.byClass.filter(c => !c.decidedOnly).map(cls => {
 		const open = [...cls.universal, ...cls.subclassSections.flatMap(s => s.rows)]
 			.filter(r => r.disposition === null).length;
 		return `${cls.className} ${open}/${cls.writable}`;

@@ -9,7 +9,7 @@ import signalWitnesses from "./signal-witnesses.json" with { type: "json" };
 import { differences, readSample } from "./reference-diff.mjs";
 import { checkPlayback, checkSignals, checkSignalTransfer, compareSignals, observeSignals, readPlayback } from "./signal-controls.mjs";
 import { reconcile } from "./reference-coverage.mjs";
-import { checkFixture } from "./reference-controls.mjs";
+import { checkFixture, checkItems, earlierReading } from "./reference-controls.mjs";
 import { coverageRecord, coverageReview, inspectSample, readReferenceEvidence, snapshotKeys } from "./reference-evidence.mjs";
 
 // Narrow excerpts from verify-zOLWBD original.jsonl. Assert only the paths
@@ -226,6 +226,45 @@ test("coverage requires the pinned API and all six intact readings", () => {
 	assert.throws(() => coverageRecord(source, snapshots), /twin/);
 });
 
+// Lives and starting ages from verify-Ct63Hu. That arrival was read 68 ticks after its bacteria ran out.
+test("bacteria may arrive as ore only when the elapsed time proves they ran out", () => {
+	const { items } = fixture;
+	const at = name => { const i = items.present.indexOf(name);
+		return `entity["container/steel-chest@${3.5 + Math.floor(i / 48)},-8.5"].get_inventory[1].slot[${i % 48 + 1}]`; };
+	const left = { "copper-bacteria": 629, "iron-bacteria": 629, nutrients: 11429, yumako: 213029 };
+	const samples = { twin: { tick: 5000 }, original: { tick: 90000 }, reference: { tick: 6122 }, arrival: { tick: 6122 } };
+	function sample(tick, aged) {
+		const rows = new Map();
+		for (const name of items.present) {
+			const spent = left[name] !== undefined && left[name] <= aged;
+			for (const [key, ...row] of [["name", "value", spent ? name.replace("bacteria", "ore") : name], ["count", "value", 1],
+				["quality", "reference", "LuaQualityPrototype[normal]"], ["is_item_with_label", "value", false],
+				["spoil_tick", "value", left[name] && !spent ? tick + left[name] - aged : 0],
+				["label", ...(name === "blueprint" ? ["value", "reference-layout"] : ["nil"])]]) rows.set(at(name) + "." + key, row);
+		}
+		return rows;
+	}
+	const check = (aged, change) => {
+		const original = sample(90000, 0), arrival = sample(6122, aged);
+		change?.(arrival, original);
+		checkItems(arrival, items, earlierReading("arrival", samples, { original }));
+	};
+	const copper = at("copper-bacteria"), food = at("yumako");
+	const turn = (rows, name) => { rows.set(copper + ".name", ["value", name]); rows.set(copper + ".spoil_tick", ["value", 0]); };
+	check(613);
+	check(697);
+	assert.throws(() => check(500, a => turn(a, "copper-ore")), /spoiled early: 629 ticks left, 500 passed/);
+	assert.throws(() => check(697, a => turn(a, "iron-ore")), /slot\[16\]/);
+	assert.throws(() => check(697, a => turn(a, "spoilage")), /slot\[16\]/);
+	assert.throws(() => check(697, a => a.set(copper + ".count", ["value", 0])), /slot\[16\]/);
+	assert.throws(() => check(697, a => a.delete(copper + ".name")), /absent or unreadable/);
+	assert.throws(() => check(697, a => a.set(food + ".spoil_tick", ["value", 6122 + 213029])), /different times/);
+	assert.throws(() => check(697, a => a.set(food + ".name", ["value", "spoilage"])), /slot/);
+	assert.throws(() => check(1500), /aged 1500 ticks, the game clock allows 1122/);
+	assert.throws(() => check(-200), /aged -200 ticks/);
+	assert.throws(() => checkItems(sample(6122, 697), items), /slot\[16\]/, "A first reading has nothing to prove elapsed time");
+});
+
 function replaySignalTrials(root, trials, gaps, t) {
 	for (const key of ["configured", "enabled", "cleared", "reset"]) {
 		const trial = trials[key];
@@ -278,7 +317,7 @@ for (const dir of process.env.SX_GALLERY_REPLAY?.split(delimiter).filter(Boolean
 			}
 			assert.deepEqual(snapshots[key].nested, probes || transfer ? [] : signals, key + " nested discrepancies changed");
 			if (!transfer) assert.deepEqual(snapshots[key].confirmedUnset.map(({ unit, ...gap }) => gap), probes ? signals : []);
-			if (key === "original" || key === "arrival") pair[key] = rows;
+			if (key === "sourceEarly" || key === "original" || key === "arrival") pair[key] = rows;
 		}
 		const report = coverageRecord(source, snapshots);
 		if (transfer) {
@@ -297,10 +336,10 @@ for (const dir of process.env.SX_GALLERY_REPLAY?.split(delimiter).filter(Boolean
 		t.diagnostic("All six samples each had " + snapshots.original.confirmedUnset.length + " confirmed unset and " +
 			snapshots.original.nested.length + " unresolved missing members");
 		if (probes) replaySignalTrials(root, probes.trials, signals, t);
-		for (const rows of Object.values(pair)) {
+		for (const [key, rows] of Object.entries(pair)) {
 			assert.deepEqual(rows.get(progress), ["value", 0]);
 			rows.delete(progress);
-			checkFixture(rows, saved);
+			checkFixture(rows, saved, earlierReading(key, samples, pair));
 			assert.deepEqual(inspect(rows).missing, [{ path: progress, kind: "attribute" }]);
 		}
 		differences(pair.original, pair.arrival, row => assert.notEqual(row.path, progress));

@@ -169,7 +169,7 @@ function coverage() {
 		if (count) add(byId("coverage-bar"), "span", "", key).style.flex = count;
 		add(list, "a", count + " " + title, count ? key : key + " zero").href = "#decisions/" + key;
 	}
-	for (const [key, title] of Object.entries({ open: "undecided", derived: "derived", ignore: "excluded" })) {
+	for (const [key, title] of Object.entries({ open: "undecided", derived: "derived", ignore: "excluded", defer: "deferred" })) {
 		const count = rows.filter(r => (r.disposition ?? "open") === key).length;
 		add(list, "a", count + " " + title).href = "#decisions/" + key;
 	}

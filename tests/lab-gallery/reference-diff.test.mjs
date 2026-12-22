@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decode, differences } from "./reference-diff.mjs";
+import { apiMember, decode, differences, differingMembers } from "./reference-diff.mjs";
 import { groupDrift } from "./reference-history.mjs";
 
 test("a lost tag stays visible across runs, and a removed or unreadable observation is never a fix", () => {
@@ -53,6 +53,22 @@ test("A newly encountered property needs no entry in a decision list to expose d
 	assert.deepEqual(changes.map(row => [row.path, row.status]), [
 		["tags.enabled", "changed"], ["tags.offset", "changed"], ["tags.empty", "missing"], ["tags.extra", "added"],
 	]);
+});
+
+test("Every difference shares a ledger key with its ruling, and a ruling never removes a difference", () => {
+	const chest = 'entity["chest@1.5,2.5"]', slot = chest + ".get_inventory[1].slot[2]", extra = 'entity["trail@9,9"]';
+	const before = new Map(Object.entries({
+		entity: ["table", 1], [chest + ".object_name"]: ["value", "LuaEntity"], [chest + ".backer_name"]: ["value", "A"],
+		[slot + ".object_name"]: ["value", "LuaItemStack"], [slot + ".ammo"]: ["value", 7],
+	}));
+	const after = new Map([...before, ["entity", ["table", 2]], [chest + ".backer_name", ["value", "B"]], [slot + ".ammo", ["unknown", "failed"]],
+		[extra, ["reference", "9"]], [extra + ".object_name", ["value", "LuaEntity"]], [extra + ".health", ["value", 1]]]);
+	const changes = [];
+	differences(before, after, row => changes.push({ ...row, member: apiMember(row.path, before, after) }));
+	const listed = rulings => differingMembers(changes, rulings).map(m => [m.member, m.rows.length, m.ruling]);
+	assert.deepEqual(listed(), [["entity", 2, null], ["LuaEntity.backer_name", 1, null], ["LuaItemStack.ammo", 1, null]]);
+	assert.deepEqual(listed(new Map([["LuaEntity.backer_name", { disposition: "ignore" }]])),
+		[["entity", 2, null], ["LuaEntity.backer_name", 1, "ignore"], ["LuaItemStack.ammo", 1, null]]);
 });
 
 test("The observation wire distinguishes adjacent doubles at completion and preserves large integers", () => {

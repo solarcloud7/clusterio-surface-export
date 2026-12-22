@@ -3,7 +3,7 @@ export function mountEditor(model) {
 	const rows = [];
 	const edits = new Map();
 	const storage = ["property-edits", model.pin, ...model.classes, model.revision].join("-");
-	const labels = { open: "Undecided", track: "Wanted", derived: "Derived", ignore: "Excluded" };
+	const labels = { open: "Undecided", track: "Wanted", derived: "Derived", ignore: "Excluded", defer: "Deferred" };
 	const save = byId("save");
 	const message = byId("message");
 	let saving = false;
@@ -29,7 +29,7 @@ export function mountEditor(model) {
 		for (const { el, row, select, key } of rows) {
 			const matches = !filter || select.value === filter ||
 				(select.value === "track" && row.verification === filter) ||
-				(filter === "review" && (row.original || row.api === "review")) ||
+				(filter === "review" && (row.original || row.api !== "writable")) ||
 				(filter === "mapped" && row.implementation !== "unknown");
 			// The save covers the whole draft. Keep every pending change visible even under a filter.
 			el.hidden = !edits.has(key) && (!matches ||
@@ -124,7 +124,7 @@ export function mountEditor(model) {
 
 	for (const group of model.groups) {
 		const article = add(byId("list"), "article");
-		add(article, "h2", group.className + " · " + group.writable + " writable");
+		add(article, "h2", group.className + (group.decidedOnly ? " · decided only" : " · " + group.writable + " writable"));
 		if (group.apiWarning) add(article, "p", group.apiWarning, "api-warning note");
 		for (const part of group.sections) {
 			const section = add(article, "section");

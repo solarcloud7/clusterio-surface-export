@@ -10,11 +10,12 @@ import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { latestRun, readRun } from "../shared/verification-run.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { redactDiagnostic } from "../shared/diagnostics.mjs";
-import { allRows, coverageOffline } from "./testkit/coverage.mjs";
+import { allRows, coverageOffline, loadTriage } from "./testkit/coverage.mjs";
 import { faultEvidence } from "./testkit/property-evidence.mjs";
 import { scopeReview } from "./scope-review.mjs";
 import { diagnose } from "./doctor.mjs";
 import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
+import { differingMembers } from "../../tests/lab-gallery/reference-diff.mjs";
 
 const clean = text => redactDiagnostic(text).replace(/[\r\n]+/g, " ");
 const link = (r, name, file) => "[" + name + "](" + r.directory + "/" + file + ")";
@@ -46,6 +47,8 @@ export function referenceSummary(dir, run, current, pin) {
 		}
 	}
 	const rows = JSON.parse(readFileSync(join(root, "reference/original-vs-arrival.json")));
+	const members = differingMembers(rows, new Map(loadTriage().map(e => [e.class + "." + e.attribute, e])));
+	lines.push("- " + members.filter(m => !m.ruling).length + " of " + members.length + " API members that differ on arrival have no owner ruling");
 	const missing = rows.find(r => r.status === "missing" && r.path.includes(".filters["));
 	if (missing) next ??= "Compare hub requests by item, quality and count before and after transfer. Determine whether " +
 		"missing filter positions represent lost requests or reordered entries in " + link(run, "the readings", "reference/original-vs-arrival.json") + ".";
@@ -89,7 +92,8 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 	const wanted = report ? allRows(report).filter(r => r.disposition === "track") : [];
 	if (report) {
 		const count = state => wanted.filter(r => r.verification === state).length;
-		lines.push("", `Factorio ${report.pin} · ${wanted.length} wanted · ${count("passed")} passed · ${count("failed")} failed · ${count("unknown")} unknown`);
+		lines.push("", `Factorio ${report.pin} · ${wanted.length} wanted · ${count("passed")} passed · ${count("failed")} failed · ${count("unknown")} unknown · ` +
+			["defer", null].map(d => allRows(report).filter(r => r.disposition === d).length + (d ? " deferred" : " undecided")).join(" · "));
 		for (const row of allRows(report).filter(r => r.contract && r.verification !== "passed")) {
 			lines.push("", "- `" + row.class + "." + row.attribute + "` — " + row.verification + ". " + clean(row.evidence));
 		}

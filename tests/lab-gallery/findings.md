@@ -50,7 +50,11 @@ and the enumeration agrees. A missing or failed probe leaves the absent
 member unresolved. The API pin and requirement count are unchanged.
 The first attempt, `verify-L474fA`, stopped before configuration when
 Gallery found copper ore in the slot that originally held copper bacteria.
-The later run passed that check. The cause of the first discrepancy is open.
+The later run passed that check. The bacteria had run out of time. They had
+711 ticks left in the last source reading, and the food beside them aged 733
+before the arrival was read. [checkItems](reference-controls.mjs) now accepts ore
+only with that proof. It limits the ageing to the game time between the two
+resident readings, 1169 ticks in that run, so a smaller uniform error would pass.
 
 ### Configured signal transfer
 

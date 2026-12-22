@@ -1,13 +1,69 @@
 import assert from "node:assert/strict";
 import { differences } from "./reference-diff.mjs";
 
-// The fixture is a set of non-default witnesses, never the input to differences().
-export function checkFixture(rows, { items, readings }) {
-	function read(path, kind = "value") {
+function reader(rows) {
+	return (path, kind = "value") => {
 		const row = rows.get(path);
 		assert.equal(row?.[0], kind, path + " absent or unreadable");
 		return row[1];
+	};
+}
+
+// Both bacteria live for one minute, so a slow run can outlast them.
+const spoiled = { "copper-bacteria": "copper-ore", "iron-bacteria": "iron-ore" };
+
+// The earlier reading of the same platform. The game clock limits how far its food can have aged since.
+// The original and the arrival use different clocks. The resident was read before one and with the other.
+export function earlierReading(key, samples, readings) {
+	const before = { original: "sourceEarly", twin: "twinEarly", reference: "twin", arrival: "original" }[key];
+	if (!before) return;
+	const crossed = key === "arrival";
+	const [first, last] = crossed ? ["twin", "reference"] : [before, key];
+	return { rows: readings[before], tick: samples[before].tick, now: samples[key].tick,
+		clock: samples[last].tick - samples[first].tick, crossed };
+}
+
+// Every pinned item is still there. Bacteria may be ore only when the elapsed time proves they ran out.
+export function checkItems(rows, items, earlier) {
+	const read = reader(rows);
+	const slots = items.present.map((name, i) =>
+		[name, `entity["container/steel-chest@${3.5 + Math.floor(i / 48)},-8.5"].get_inventory[1].slot[${i % 48 + 1}]`]);
+	let aged, left;
+	if (earlier) {
+		const was = reader(earlier.rows);
+		left = slot => was(slot + ".spoil_tick") - earlier.tick;
+		const ages = slots.filter(([, slot]) => was(slot + ".spoil_tick") && was(slot + ".name") === read(slot + ".name"))
+			.map(([, slot]) => left(slot) - (read(slot + ".spoil_tick") - earlier.now));
+		assert.ok(ages.length, "No perishable shows the elapsed time");
+		aged = Math.max(...ages);
+		// Restoring a percentage can move a stack by one tick.
+		assert.ok(aged - Math.min(...ages) <= 1, "Perishables aged by different times: " + ages);
+		assert.ok(aged <= earlier.clock + 1 && Math.min(...ages) >= (earlier.crossed ? 0 : earlier.clock - 1),
+			"Perishables aged " + aged + " ticks, the game clock allows " + earlier.clock);
 	}
+	for (const [name, slot] of slots) {
+		const found = read(slot + ".name");
+		if (earlier && spoiled[name] && found === spoiled[name]) {
+			if (reader(earlier.rows)(slot + ".name") === name) {
+				assert.ok(left(slot) <= aged + 1, slot + " spoiled early: " + left(slot) + " ticks left, " + aged + " passed");
+			}
+		} else {
+			assert.equal(found, name, slot);
+			assert.ok(!earlier || !spoiled[name] || left(slot) >= aged - 1, slot + " outlived its time");
+		}
+		assert.equal(read(slot + ".count"), 1, slot);
+		assert.equal(read(slot + ".quality", "reference"), "LuaQualityPrototype[normal]", slot);
+		if (name === "blueprint") {
+			assert.equal(read(slot + ".label"), "reference-layout", slot);
+		} else if (name === "blueprint-book" || read(slot + ".is_item_with_label")) {
+			read(slot + ".label", "nil");
+		}
+	}
+}
+
+// The fixture is a set of non-default witnesses, never the input to differences().
+export function checkFixture(rows, { items, readings }, earlier) {
+	const read = reader(rows);
 	function checkTags(path, value) {
 		if (typeof value !== "object") return assert.equal(read(path), value, path);
 		assert.equal(read(path, "table"), Object.keys(value).length, path);
@@ -18,18 +74,7 @@ export function checkFixture(rows, { items, readings }) {
 	assert.equal(items.present.length, items.total);
 	assert.ok(items.total > 0);
 	assert.equal(new Set(items.present).size, items.total);
-	for (const [i, name] of items.present.entries()) {
-		const x = 3.5 + Math.floor(i / 48);
-		const slot = `entity["container/steel-chest@${x},-8.5"].get_inventory[1].slot[${i % 48 + 1}]`;
-		assert.equal(read(slot + ".name"), name, slot);
-		assert.equal(read(slot + ".count"), 1, slot);
-		assert.equal(read(slot + ".quality", "reference"), "LuaQualityPrototype[normal]", slot);
-		if (name === "blueprint") {
-			assert.equal(read(slot + ".label"), "reference-layout", slot);
-		} else if (name === "blueprint-book" || read(slot + ".is_item_with_label")) {
-			read(slot + ".label", "nil");
-		}
-	}
+	checkItems(rows, items, earlier);
 	for (const [i, x] of [9.5, 14.5].entries()) {
 		const ghost = `entity["entity-ghost/entity-ghost@${x},-11.5/assembling-machine-3"]`;
 		const expected = readings.ghosts[i];

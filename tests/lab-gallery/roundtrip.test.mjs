@@ -13,6 +13,7 @@ import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
 import { expectedState } from "./state-cases.mjs";
 import { galleryRoster } from "./roster.mjs";
+import { transferScenarios } from "./item-loss.mjs";
 import requirements from "./requirements.json" with { type: "json" };
 
 // Test the observer against deliberately damaged readings. Only Gallery can test Factorio.
@@ -84,6 +85,29 @@ function stateSample(engine) {
 	} };
 }
 
+function scenarioSamples(gone, live) {
+	return transferScenarios(loadGalleryManifest(new URL("../../", import.meta.url))).run.map(({ id, lifecycle }, i) => {
+		// The real run reads this one around its own outbound transfer.
+		const trip = id === "script-state-parity";
+		const expect = lifecycle.expect ?? "success", index = trip ? 3 : 20 + i;
+		const reads = lifecycle.verify.filter(c => c.check === "physical_read" && (c.end ?? "dest") === (expect === "success" ? "dest" : "source"))
+			.map(c => ({ name: c.read, verdict: "pass", detail: "actual=" + c.expected }));
+		const report = {};
+		for (const c of lifecycle.verify.filter(c => c.check === "report_field")) {
+			const keys = c.path.split("."), last = keys.pop();
+			keys.reduce((r, key) => r[key] ??= {}, report)[last] = c.expected;
+		}
+		const proof = { id, index, before: reads, after: structuredClone(reads), report,
+			spent: (lifecycle.setup ?? []).filter(op => op.op === "arm_hook").map(op => op.name) };
+		if (lifecycle.verify.some(c => c.driftTicks)) proof.drift = 360;
+		if (lifecycle.verify.some(c => c.check === "census_pass")) proof.census = { ok: true, mismatch_count: 0, entity_count: 504 };
+		if (expect === "census-abort") return { ...proof, contacted: false, report: { ...report, mismatch_count: 1 },
+			refusal: { stage: "export", index, present: true, locked: false } };
+		return { ...proof, ownership: { transfer: trip ? "a" : "scenario-" + i, index, source: 1, destination: 2, ...(expect === "success" ? { from: gone, to: live }
+			: { from: { success: true, platform: index, original: true, locked: false }, to: gone }) } };
+	});
+}
+
 function control(file) {
 	const world = measuredSource(file);
 	const gone = { success: true, original: false, platform: -1, live: -1, held: false };
@@ -97,6 +121,7 @@ function control(file) {
 		} },
 	});
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
+	for (const proof of scenarioSamples(gone, live)) world.recordScenario(proof);
 	const sample = stateSample(world.reply.engine);
 	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4 },
 		destination: { user: "player", tick: 690000 }, transferMs: 1234,
@@ -200,6 +225,19 @@ test("Gallery requires the complete physical round trip even when the runner ret
 		d => { delete d.itemLoss.result.validation_result.measurementAvailable; },
 		d => { d.itemLoss.ownership.transfer = "a"; }, d => { d.itemLoss.ownership.to.live = 4; },
 		d => { d.itemLoss.ownership.from.locked = true; }]) await run(damage, /gate-item-loss/, "unknown");
+	const scenario = (d, id) => d.scenarios.find(p => p.id === id);
+	const fish = "omnibus-spoilage-midspoil", fluid = "gate-fluid-loss", census = "census-omission-abort";
+	for (const damage of [d => { delete d.scenarios; }, d => { d.scenarios.pop(); }, d => { d.scenarios.push(d.scenarios[0]); },
+		d => { scenario(d, fish).error = "no reading"; }, d => { scenario(d, fish).after.pop(); }, d => { delete scenario(d, fish).drift; },
+		d => { scenario(d, fish).before[0].verdict = "fail"; }, d => { scenario(d, fluid).spent = []; },
+		d => { delete scenario(d, fluid).report.validation_result.failedStage; }, d => { scenario(d, fluid).ownership.from.locked = true; },
+		d => { scenario(d, fluid).ownership.transfer = "a"; }, d => { scenario(d, "script-state-parity").ownership.transfer = "own"; },
+		d => { const p = scenario(d, "script-state-parity"); p.index = p.ownership.index = 9; }, d => { scenario(d, census).contacted = true; },
+		d => { scenario(d, census).refusal.locked = true; }, d => { delete scenario(d, "transfer-workhorse").census; },
+	]) await run(damage, /transfer scenarios/, "unknown");
+	for (const damage of [d => { scenario(d, fish).after[0].verdict = "fail"; }, d => { scenario(d, fish).drift = 601; },
+		d => { scenario(d, fish).drift = -1; }, d => { scenario(d, fluid).report.validation_result.failedStage = "items"; },
+	]) await run(damage, /After transfer|Aged|expected "fluids"/, "failed");
 	await run(d => { d.initial[1].platforms = 1; }, /starting worlds/, "unknown");
 	await run(d => { d.initial[1].engine = "2.1.10"; }, /starting worlds/, "unknown");
 	await run(d => { d.observations[2].engine = "old"; }, /incompatible/, "unknown");

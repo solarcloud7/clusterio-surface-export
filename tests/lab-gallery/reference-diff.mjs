@@ -83,7 +83,31 @@ export function differences(before, after, emit, includeRepeatedErrors = false) 
 	return stats;
 }
 
-export function review(report, samples, fixture, history = []) {
+// The reader records every object's API class. Name the member a reading belongs to, so a
+// difference and an owner ruling share one key.
+export function apiMember(path, ...maps) {
+	for (let i = path.lastIndexOf("."); i > 0; i = path.lastIndexOf(".", i - 1)) {
+		const type = maps.map(m => m.get(path.slice(0, i) + ".object_name")?.[1]).find(Boolean);
+		if (type) return type + "." + path.slice(i + 1).match(/^\w*/)[0];
+	}
+}
+
+// Readings inside something that exists in only one world belong to that one difference.
+// A ruling labels a difference. It never removes one.
+export function differingMembers(changes, rulings = new Map()) {
+	const lone = new Set(changes.filter(r => r.status === "added" || r.status === "missing").map(r => r.path));
+	const inside = path => {
+		for (let i = path.length - 1; i > 0; i--) {
+			if ((path[i] === "." || path[i] === "[") && lone.has(path.slice(0, i))) return true;
+		}
+		return false;
+	};
+	const groups = Map.groupBy(changes.filter(r => !inside(r.path)), r => r.member ?? r.path.replace(/\[.*/, ""));
+	return [...groups].map(([member, rows]) => ({ member, rows, ruling: rulings.get(member)?.disposition ?? null }))
+		.sort((a, b) => b.rows.length - a.rows.length);
+}
+
+export function review(report, samples, fixture, history = [], rulings = new Map()) {
 	const lines = [
 		"# Gallery transfer observations", "",
 		"Factorio " + fixture.engineVersion + " · " + fixture.platformName + " · [Saved world](fixture.json) · [Ownership](ownership.json)",
@@ -112,14 +136,15 @@ export function review(report, samples, fixture, history = []) {
 		const r = report[key];
 		lines.push(`| [${name}](${r.file}) | ${r.equal} | ${r.changed} | ${r.missing} | ${r.added} | ${r.unknown} |`);
 	}
+	const members = differingMembers(report.transfer.changes, rulings);
 	lines.push("", "## Original vs arrival", "",
-		"Changed paths grouped by their final field. The linked comparisons retain the full paths, including identifiers, timestamps and fields that also moved before transfer.", "",
-		"| Field | Changes | Example before → after |", "|---|---:|---|");
-	const fields = Map.groupBy(report.transfer.changes.filter(r => r.status === "changed"),
-		r => r.path.match(/[^.]+$/)?.[0] ?? r.path);
-	for (const [field, rows] of [...fields].sort((a, b) => b[1].length - a[1].length)) {
+		members.filter(m => !m.ruling).length + " of " + members.length + " differing API members have no owner ruling in the " +
+			"[ledger](../../../tools/tests/testkit/coverage-triage.json). A ruling labels a difference and never hides it.", "",
+		"The linked comparisons retain the full paths, including identifiers, timestamps and fields that also moved before transfer.", "",
+		"| API member | Readings | Ruling | Example before → after |", "|---|---:|---|---|");
+	for (const { member, rows, ruling } of members) {
 		const { before, after } = rows[0];
-		lines.push(`| \`${field}\` | ${rows.length} | \`${JSON.stringify(before)} → ${JSON.stringify(after)}\` |`);
+		lines.push(`| \`${member}\` | ${rows.length} | ${ruling ?? "**none**"} | \`${JSON.stringify(before)} → ${JSON.stringify(after)}\` |`);
 	}
 	lines.push("", "## Failed reads", "",
 		"These groups describe error messages. Each reading remains unknown. [Full reasons and sample paths](comparison.json).", "");

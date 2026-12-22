@@ -70,9 +70,10 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	const observations = [];
 	const measurements = [];
 	let itemLoss;
+	const scenarios = [];
 	let state;
 	function save(fault) {
-		if (evidence) writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault, itemLoss, state }, null, 2) + "\n");
+		if (evidence) writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault, itemLoss, scenarios, state }, null, 2) + "\n");
 	}
 	const pending = Object.keys(worlds);
 	let before;
@@ -106,6 +107,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	return {
 		sourceIndex: before.owner.index,
 		recordItemLoss: proof => { itemLoss = proof; save(); },
+		recordScenario: proof => { scenarios.push(proof); save(); },
 		recordState: proof => { state = proof; save(); },
 		confirmSource() {
 			const measured = measure(cluster, worlds.source, platform, probes);

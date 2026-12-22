@@ -220,8 +220,7 @@ async function cmdMutation() {
 async function cmdCoverage() {
 	if (rest[0] === "ui") {
 		const { startTriageUi } = await import("./coverage-ui.mjs");
-		const { DEFAULT_CLASSES } = await import("./coverage.mjs");
-		const classes = valueOf("--class") ? valueOf("--class").split(",").map(s => s.trim()) : DEFAULT_CLASSES;
+		const classes = valueOf("--class")?.split(",").map(s => s.trim());
 		await startTriageUi({ classes, offline: flag("--offline"), port: Number(valueOf("--port") ?? 3199) });
 		return new Promise(() => {});
 	}
@@ -230,7 +229,7 @@ async function cmdCoverage() {
 		const target = /^(\w+)\.(\w+)$/.exec(rest[1] || "");
 		if (!target) {
 			fail(verb === "mark"
-				? "usage: coverage mark <Class.attribute> <track|derived|ignore> \"<reason>\""
+				? "usage: coverage mark <Class.attribute> <track|derived|ignore|defer> \"<reason>\""
 				: "usage: coverage unmark <Class.attribute>");
 		}
 		const { markTriage, unmarkTriage } = await import("./coverage.mjs");
@@ -260,9 +259,8 @@ async function cmdCoverage() {
 		fail(`platform names only make sense after --live (offline needs no cluster): ${stray.join(", ")}\n`
 			+ "usage: coverage [--live <platform>...] [--class A,B] [--per-type 2] [--host 1] [--md <path>] [--json <path>]");
 	}
-	const { coverageOffline, enrichLive, renderChecklist, summarize, DEFAULT_CLASSES }
-		= await import("./coverage.mjs");
-	const classes = valueOf("--class") ? valueOf("--class").split(",").map(s => s.trim()) : DEFAULT_CLASSES;
+	const { coverageOffline, enrichLive, renderChecklist, summarize } = await import("./coverage.mjs");
+	const classes = valueOf("--class")?.split(",").map(s => s.trim());
 	let report = coverageOffline({ classes });
 	if (platforms.length > 0) {
 		report = await enrichLive(report, {

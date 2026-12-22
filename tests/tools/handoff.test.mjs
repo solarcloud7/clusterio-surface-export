@@ -86,13 +86,13 @@ test("a short run leaves the last full result dated and separate from current fi
 	const render = () => handoff(current, focused, offline, notes.issues, {
 		full, objective: notes.objective, generated: "fixed", review: { changed: [], base: "base" },
 		report: { pin: "fixture", byClass: [{ universal: [
-			{ disposition: "track", verification: "unknown" }, { disposition: "ignore", verification: "unknown" },
+			{ disposition: "track", verification: "unknown" }, { disposition: "ignore", verification: "unknown" }, { disposition: null },
 		], subclassSections: [] }] },
 	});
 	assert.equal(render(), render());
 	assert.match(render(), /lint — running/);
 	assert.match(render(), /verify-full.*earlier.*passed.*stale/);
-	assert.match(render(), /1 wanted.*1 unknown/);
+	assert.match(render(), /1 wanted.*1 unknown · 0 deferred · 1 undecided/);
 	assert.match(render(), /Check rollback/);
 	assert.doesNotMatch(render(), /private/);
 	assert.deepEqual(savedNotes(root, { clear: true }), {});
