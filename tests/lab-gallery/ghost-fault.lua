@@ -73,6 +73,18 @@ do
         fault.after = burner.remaining_burning_fuel
     end
 end
+-- Make one loader filter mean normal quality after its filters were restored.
+do
+    local fault = storage.sx_gallery_filter
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="turbo-loader",position={9.5,2},radius=1}
+        assert(#found == 1)
+        fault.count = fault.count + 1
+        fault.before = found[1].get_filter(2).quality
+        found[1].set_filter(2, {name="iron-plate",quality="normal",comparator="="})
+        fault.after = found[1].get_filter(2).quality
+    end
+end
 -- Give the lab another name after its own was restored.
 do
     local fault = storage.sx_gallery_name

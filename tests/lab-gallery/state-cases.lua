@@ -10,7 +10,7 @@ if create then
     p = game.forces.player.create_space_platform{name=name,planet="nauvis",starter_pack="space-platform-starter-pack"}
     p.apply_starter_pack()
     local tiles = {}
-    for x=4,36 do for y=-1,20 do
+    for x=4,36 do for y=-1,24 do
         tiles[#tiles+1]={name="space-platform-foundation",position={x,y}}
     end end
     p.surface.set_tiles(tiles)
@@ -72,9 +72,14 @@ local shift,mask = at("arithmetic-combinator",8.5,12),at("arithmetic-combinator"
 -- and 24,000 J while the beacon runs.
 local burners = {at("burner-inserter",8.5,14.5),at("burner-inserter",12.5,14.5),
     at("burner-generator",10.5,4.5,{direction=defines.direction.east}),at("biochamber",5.5,4.5)}
--- Stopped, the beacon still draws 480 kW. These panels keep the accumulator charging after release.
+-- Stopped, the beacon still draws 480 kW, and new machines take power to fill their own buffers. With this
+-- many panels the accumulator charges at its full rate whatever they take, so only lost charge can show.
 local beacon = at("beacon",1.5,4.5)
 for _,y in ipairs({2.5,6.5,10.5}) do at("solar-panel",-2.5,y) end
+for x=0.5,15.5,3 do at("solar-panel",x,22.5) end
+-- With power this combinator switches its signal on and off, so the copy's loader filter never holds still.
+local blinker,switched = at("decider-combinator",22,22.5,{direction=defines.direction.east}),at("express-loader",19.5,23)
+local splitter,collector = at("splitter",19,14.5),at("asteroid-collector",29,12,{direction=defines.direction.east})
 local inv = box.get_inventory(defines.inventory.chest)
 local packed,book = inv[1],inv[2]
 local defaults = {}
@@ -100,6 +105,20 @@ if create then
     ghostB.insert_plan={order("productivity-module","rare",modules,0,2)}
     assert(corpse.get_inventory(defines.inventory.character_corpse).insert{name="iron-plate",count=123}==123)
     loader.loader_filter_mode,short.loader_filter_mode="blacklist","blacklist"
+-- Without a quality a filter matches every grade. An empty slot stays empty.
+    loader.set_filter(1,{name="iron-plate"})
+    loader.set_filter(2,{name="iron-plate",quality="rare",comparator="="})
+    loader.set_filter(4,{name="copper-plate",quality="uncommon",comparator=">"})
+    local wire,copper=defines.wire_connector_id,{type="item",name="copper-plate"}
+    blinker.get_or_create_control_behavior().parameters={conditions={{first_signal=copper,comparator="=",constant=0}},
+        outputs={{signal=copper,copy_count_from_input=false,constant=1}}}
+    local output=blinker.get_wire_connector(wire.combinator_output_red,true)
+    assert(output.connect_to(blinker.get_wire_connector(wire.combinator_input_red,true)))
+    switched.get_or_create_control_behavior().circuit_set_filters=true
+    assert(output.connect_to(switched.get_wire_connector(wire.circuit_red,true)))
+    splitter.splitter_filter={name="iron-plate",quality="rare",comparator=">"}
+    collector.set_filter(1,"metallic-asteroid-chunk")
+    collector.set_filter(3,"oxide-asteroid-chunk")
     chest.storage_filter={name="iron-plate",quality="rare"}
     chest.last_user=game.players[1]
     valve.valve_threshold_override=0.25
@@ -108,7 +127,7 @@ if create then
     arm.disabled_by_script=true
     lab.backer_name,radar.backer_name="Gallery lab","Gallery radar"
 -- Stopped, none of these uses the shared network or its fuel after release.
-    for _,machine in pairs({lab,radar,shift,mask,burners[1],burners[2],burners[3],burners[4]}) do machine.disabled_by_script=true end
+    for _,machine in pairs({collector,lab,radar,shift,mask,burners[1],burners[2],burners[3],burners[4]}) do machine.disabled_by_script=true end
     shift.get_control_behavior().parameters={first_signal={type="virtual",name="signal-A"},first_signal_networks={red=true,green=false},
         second_constant=-7,operation="<<",output_signal={type="item",name="iron-plate",quality="rare"}}
     mask.get_control_behavior().parameters={first_constant=11,second_signal={type="fluid",name="water"},second_signal_networks={red=false,green=true},
@@ -187,6 +206,16 @@ local function fuel(entity)
     local item=b.currently_burning
     return {item and id(item.name).." "..id(item.quality) or "none",b.remaining_burning_fuel,b.heat}
 end
+local function wanted(f)
+    if f==nil then return "empty" end
+    if type(f)~="table" then return id(f) end
+    return f.name.." "..(f.quality or "any").." "..(f.comparator or "any")
+end
+local function slots(entity)
+    local rows={}
+    for i=1,4 do rows[i]=wanted(entity.get_filter(i)) end
+    return rows
+end
 -- The plan length and the requested items are separate observations.
 -- Only a successful read of zero requests produces the empty string.
 local function pending(entity,subject)
@@ -247,7 +276,9 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
     backer_name={lab.backer_name,radar.backer_name},platform_name=p.hub.surface.platform.name,
     combinator_settings={settings(shift),settings(mask)},burner_fuel={fuel(burners[1]),fuel(burners[2]),fuel(burners[3]),fuel(burners[4])},
-    loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode}, name_tag={wall.name_tag,loader.name_tag},
+    loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode},loader_filters=slots(loader),
+    loader_circuit={switched.get_control_behavior().circuit_set_filters,switched.get_wire_connector(defines.wire_connector_id.circuit_red,true).connection_count},
+    splitter_filter=wanted(splitter.splitter_filter),collector_filters=slots(collector), name_tag={wall.name_tag,loader.name_tag},
     send_to_orbit_automatically=silo.send_to_orbit_automatically,use_transitional_requests=silo.use_transitional_requests,
     override_logistic_mode=infinity.override_logistic_mode==defines.logistic_mode.buffer,
     saved_request_from_buffers=infinity.saved_request_from_buffers,saved_set_requests=infinity.saved_set_requests,

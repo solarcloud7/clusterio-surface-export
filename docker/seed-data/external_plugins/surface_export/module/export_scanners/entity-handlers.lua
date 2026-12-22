@@ -183,11 +183,9 @@ EntityHandlers["splitter"] = function(entity)
 
   if entity.splitter_filter then
     local sf = entity.splitter_filter
-    local quality = sf.quality
-    if type(quality) ~= "string" and quality then
-      quality = quality.name
-    end
-    data.filter = { name = sf.name, quality = quality or GameUtils.QUALITY_NORMAL }
+    -- No quality means any quality. A bare item name means normal quality only.
+    data.filter = type(sf) == "string" and { name = sf, quality = GameUtils.QUALITY_NORMAL, comparator = "=" }
+      or { name = sf.name, quality = sf.quality, comparator = sf.comparator }
   end
 
   if entity.splitter_input_priority then

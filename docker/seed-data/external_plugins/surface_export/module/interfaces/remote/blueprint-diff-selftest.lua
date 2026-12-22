@@ -38,6 +38,13 @@ local function blueprint_diff_selftest()
 	check("global_alias_counts_as_covered", #aliased == 0,
 		"infinity_settings must resolve through the infinity_pipe_filter alias, got " .. #aliased)
 
+	local collector = { name = "asteroid-collector", ["chunk-filter"] = { { index = 1, name = "metallic-asteroid-chunk" } } }
+	local carried = { entity_id = 6, entity_filters = { { index = 1, name = "metallic-asteroid-chunk" } } }
+	local kept = BlueprintDiff.findings_for(collector, carried, "asteroid-collector", { x = 0, y = 0 }, 6)
+	local lost = BlueprintDiff.findings_for(collector, { entity_id = 6 }, "asteroid-collector", { x = 0, y = 0 }, 6)
+	check("collector_filters_are_covered_only_when_carried", #kept == 0 and properties(lost)["chunk-filter"] == true,
+		"chunk-filter must resolve to entity_filters, got " .. #kept .. " with it and " .. #lost .. " without")
+
 	local panel_data = { entity_id = 4, specific_data = { display_panel_messages = { {} } } }
 	local panel = BlueprintDiff.findings_for(
 		{ name = "display-panel", control_behavior = { parameters = {} } },

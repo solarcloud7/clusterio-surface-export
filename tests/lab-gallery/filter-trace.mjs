@@ -221,7 +221,7 @@ export function checkFilterOutcome({ mode, comparison, result, deletion, refusal
 		assert.deepEqual(restored.arms[key], { ...settings, unit: restored.arms[key].unit });
 		for (const stage of ["encoded", "decoded"]) {
 			const payload = one(stage);
-			assert.equal(payload.schema, "2.13.0");
+			assert.equal(payload.schema, "2.14.0");
 			const witness = payload.verification.entity_flags["entity_" + settings.unit].filters;
 			assert.deepEqual(witness, { enabled: true, mode: "whitelist", count: 5, slots: [
 				{ name: "iron-plate", quality: key === "any" ? false : key, comparator: key === "any" ? false : "=" },

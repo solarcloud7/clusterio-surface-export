@@ -175,7 +175,9 @@ local function capture_unit(job, state, record, unit, cache, seen, sweeping)
 	if #lines_out > 0 or not sweeping then
 		SourceCargoIntegrity.record(job.census, entity, {
 			entity_id = entity_data.entity_id, name = entity_data.name, type = entity_data.type,
-			name_tag = entity_data.name_tag, specific_data = { items = lines_out },
+			name_tag = entity_data.name_tag, entity_filters = entity_data.entity_filters,
+			control_behavior = entity_data.control_behavior, circuit_connections = entity_data.circuit_connections,
+			specific_data = { items = lines_out, filter = (entity_data.specific_data or {}).filter },
 		}, nil, sweeping)
 	end
 	for _, entry in ipairs(pending) do

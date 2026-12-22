@@ -31,6 +31,10 @@ modules["export_scanners/inventory-scanner"] = {
 }
 local census_records = {}
 modules["export_scanners/source-cargo-integrity"] = {record = function(acc, entity, entity_data)
+    for _, field in ipairs({"entity_filters", "control_behavior", "circuit_connections"}) do
+        assert(entity_data[field][1] == entity.unit_number, "the source check compares filters with this record's " .. field)
+    end
+    assert(entity_data.specific_data.filter.name == entity.unit_number, "the source check compares a splitter's filter with this record")
     local physical = 0
     for li = 1, entity.get_max_transport_line_index() do
         for _, it in ipairs(entity.get_transport_line(li).get_detailed_contents()) do physical = physical + it.stack.count end
@@ -113,7 +117,8 @@ local function job_for(belts, index)
     local job = {job_id = "job-" .. job_counter, platform_index = index, platform_uid = "uid:" .. index, census = {},
         export_data = {entities = {}}, belt_entities = {}}
     for i, b in ipairs(belts) do
-        job.export_data.entities[i] = {entity_id = "e" .. b.unit_number, name = b.name}
+        job.export_data.entities[i] = {entity_id = "e" .. b.unit_number, name = b.name,
+            entity_filters = {b.unit_number}, control_behavior = {b.unit_number}, circuit_connections = {b.unit_number}, specific_data = {filter = {name = b.unit_number}}}
         job.belt_entities[i] = b
     end
     env.storage.locked_platforms[index] = {kind = "transfer", transfer_job_id = job.job_id, platform_name = "Ship"}

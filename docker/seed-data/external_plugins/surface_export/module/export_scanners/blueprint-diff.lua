@@ -15,6 +15,7 @@ BlueprintDiff.ALIASES = {
     filters = "entity_filters",
     filter = "entity_filters",
     filter_mode = "entity_filters",
+    ["chunk-filter"] = "entity_filters",
     grid = "equipment_grid",
     infinity_settings = "infinity_pipe_filter",
     request_filters = "logistic_sections",

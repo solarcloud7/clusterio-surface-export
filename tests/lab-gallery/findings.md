@@ -275,8 +275,8 @@ Run `npm run verify` with `SX_GALLERY_FILTER_TRACE=1`. See
 and `filters-source.json` with their respective `-source.jsonl` and
 `-destination.jsonl` readings. The engine trials exercise one whitelist
 entry on each of three electric inserters. Sparse slots, a blacklist
-and a quality inequality have Lua coverage. Their in-game behavior
-and circuit-driven filters remain unverified.
+and a quality inequality have Lua coverage. Their in-game behavior remains unverified. For
+circuit-driven filters see [below](#loader-splitter-and-asteroid-collector-filters).
 
 ### Original failures
 
@@ -496,6 +496,13 @@ transfer and found no other one-time cost. `held_stack_position` cannot be writt
 the test ship keeps its inserter stopped by script. This is the same movement as in the
 [burner inserter finding](#burner-inserter-fuel-after-release).
 
+Four runs of the test ship read 2,108 J short after release. The likely cause is its other
+machines, which were still filling their own buffers. In a traced run those buffers lacked
+2,109 J one tick before they were full, and the accumulator was released with the exact
+charge. Offline, the same machines caused a shortfall that depended on how soon the release
+came, and none with more solar panels. The test ship now has enough panels to charge at the
+full rate, and reads exact (`verify-XZK157`).
+
 The original also keeps charging or draining between its reading and
 its deletion. A refused transfer leaves it at whatever level it has reached.
 
@@ -532,16 +539,73 @@ transfer. Payload schema `2.13.0` stops an older server from skipping the compar
   comparison covers the fuel item, what is left of it and the heat. In an offline trial a
   biochamber held 8,889 J without modules, 37,333 J with four productivity modules and
   27,556 J beside a speed beacon. A running efficiency beacon cut it to 1,778 J, and the
-  heat did not come back when the beacon stopped. So heat is written after the modules
-  are in and the copy's beacons are stopped, as the original's are when it is read.
-- **Heat lost to the lock, not ruled on.** Locking the original stops its beacons before
-  it is read. In the trial that cut the biochamber beside the speed beacon from 27,556 J
-  to 8,889 J at once, and restarting the beacon did not return it. The comparison cannot
-  see that loss and a refused transfer does not give it back. Earlier versions lose it too.
+  heat did not come back when the beacon stopped. The next section says when it is written.
 
 In the offline trial, ten stopped burner machines kept their fuel and heat for 183 ticks,
 so an exact comparison is fair while the copy is held. The 14,000 J a burner inserter
 spends extending its arm comes after release and is not part of the comparison.
+
+## Beacons and what machines beside them hold
+
+Owner request, 2026-12-22: "is there an order of the beacons that could fix this loss?"
+then "Fix both first". Stopping a beacon lowers what the machines beside it can hold.
+
+- **The loss.** Locking the original stopped its beacons before it was read. In two real
+  transfers of a biochamber beside four speed beacons, 46,000 J became 8,889 J, on the
+  original after a refusal and on the arrival (`verify-MXyicq`, `verify-XVer1d`). No
+  check could see it, because both sides were read after the cut.
+- **What a stopped beacon cuts.** Offline, only burner heat and a machine's electric buffer.
+  Items, fluids and progress stayed. The buffer refills from the grid. The heat does not.
+- **Leaving the beacons on is not enough.** The lock stops generators and reactors, and a
+  beacon without power loses its effect. One that stopped while it had its effect has it
+  again as soon as it runs, even without power.
+- **The order now.** The lock records every machine's heat, stops the beacons last, then
+  reads the heat again. Beacons stop one at a time, so a speed beacon that stops before an
+  efficiency beacon can cut the heat below the machine's own limit. The first reading is
+  what the arrival is compared with. The second only proves nothing changed while locked. The copy's beacons are stopped
+  when they are built. They run only while machines are filled and while the heat is
+  written and checked. On release, and when a refused original is unlocked, they start
+  first and the heat is written again. The same ship then kept 46,000 J in both cases.
+- **Ingredients.** Offline, a cryogenic plant beside beacons that had lost their effect took
+  114 of its 169 sulfur. The real transfers never lost any, even with a slowed rebuild, so
+  this was not seen outside the offline trial. The new order covers it.
+- **Not kept.** A machine can hold more heat than an efficiency beacon allows while that
+  beacon has no power. The arrival is checked with that heat, but releasing it restarts the
+  beacon, which cuts it again. The check was tested only with simulated entities. The cut
+  on release follows from the offline trial above and has no test of its own.
+
+## Loader, splitter and asteroid collector filters
+
+Owner request, 2026-12-22: "Fix both first". A real transfer passed with all three wrong
+(`verify-MXyicq`). A loader filter for any quality, rare, or better than uncommon arrived
+as normal quality. A splitter filter for better than rare arrived as rare only. A
+collector arrived with no filters. The scanner read a quality's name from a value that
+already was the name, and nothing saved collector filters. Infinity chests had the same
+mistake.
+
+All three are now compared with a separate source reading before the original is deleted.
+Payload schema `2.14.0` stops an older server from skipping that.
+
+**Filters set by a circuit.** In an offline 2.1.25 trial on 2026-12-22 the circuit replaced
+the filters of an inserter, a loader, a splitter and a collector, and each reads back the
+circuit's value. A clock kept switching a loader's filter every eight ticks while the
+loader and every combinator were stopped by script, and connecting the wires cleared the
+filter for two ticks. Two readings of a good ship can therefore differ. While a circuit
+sets the filters of a loader, splitter or collector, the check compares only that the
+control is on and at least one wire is connected, not which wires or the value.
+
+The earlier inserter check still compares the value, so a changing circuit can refuse a
+good ship. That refusal also protects one real loss. The export saves the output of a
+decider and restores a decider wired directly to itself. Any other circuit memory, such as
+an arithmetic combinator wired to itself or a latch of two deciders, starts empty on the
+copy. This is read from the code and has not been reproduced. A filter held by such memory
+would be lost, and only the inserter check would notice.
+
+**Ghosts lose settings (open).** The export saves a ghost's name, quality, item requests
+and circuit settings. It does not save an assembling machine ghost's recipe, the filters
+of an inserter, loader, splitter or collector ghost, or a constant combinator ghost's
+signals, and nothing compares them. An offline trial confirmed a ghost can hold a recipe
+and inserter filters. The loss itself is read from the code and has not been reproduced.
 
 ## Differences the ledger cannot hold
 

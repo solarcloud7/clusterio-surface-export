@@ -258,7 +258,7 @@ function ConnectionScanner.extract_entity_filters(entity)
 
   local filters = {}
   
-  if entity.type == "inserter" then
+  if entity.type == "inserter" or entity.type == "loader" or entity.type == "loader-1x1" or entity.type == "asteroid-collector" then
     local success, slot_count = pcall(function() return entity.filter_slot_count end)
     if not success or type(slot_count) ~= "number" then
       return {}, "filter_slot_count unreadable: " .. tostring(slot_count)
@@ -279,6 +279,9 @@ function ConnectionScanner.extract_entity_filters(entity)
         -- shorthand means normal equality. get_filter returns quality IDs.
         if type(filter) == "string" then
           filter = {name = filter, quality = "normal", comparator = "="}
+        elseif entity.type == "asteroid-collector" then
+          -- The game returns the chunk's prototype. Chunks have no quality.
+          filter = {name = filter.name}
         end
         table.insert(filters, {
           index = i, name = filter.name, quality = filter.quality, comparator = filter.comparator
@@ -286,24 +289,6 @@ function ConnectionScanner.extract_entity_filters(entity)
       end
     end
     return filters, read_error
-  end
-
-  if entity.type == "loader" or entity.type == "loader-1x1" then
-    local success, slot_count = pcall(function() return entity.filter_slot_count end)
-    if not success then log(string.format("[connection-scanner] read loader filter_slot_count failed on %s: %s", entity.name, tostring(slot_count))) end
-    if success and slot_count and slot_count > 0 then
-      for i = 1, slot_count do
-        local filter_success, filter = pcall(function() return entity.get_filter(i) end)
-        if not filter_success then log(string.format("[connection-scanner] loader get_filter(%d) failed on %s: %s", i, entity.name, tostring(filter))) end
-        if filter_success and filter then
-          table.insert(filters, {
-            index = i,
-            name = filter.name,
-            quality = filter.quality and filter.quality.name or GameUtils.QUALITY_NORMAL
-          })
-        end
-      end
-    end
   end
 
   if entity.type == "cargo-wagon" then
@@ -348,7 +333,7 @@ function ConnectionScanner.extract_infinity_filters(entity)
           name = filter.name,
           count = filter.count,
           mode = filter.mode,
-          quality = filter.quality and filter.quality.name or GameUtils.QUALITY_NORMAL
+          quality = filter.quality or GameUtils.QUALITY_NORMAL
         })
       end
     end

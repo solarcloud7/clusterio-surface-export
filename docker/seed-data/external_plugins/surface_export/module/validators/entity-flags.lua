@@ -291,8 +291,64 @@ local function read_burner(burner)
     remaining_burning_fuel = fuel, heat = heat}
 end
 
+-- One entry per occupied slot, in slot order. A filter without a quality matches any quality.
+local function filters_text(slots)
+  local rows = {}
+  for index, filter in pairs(slots) do
+    if type(filter) == "string" then filter = {name = filter, quality = "normal", comparator = "="} end
+    assert(type(index) == "number", "invalid filter slot")
+    for _, field in ipairs({"name", "quality", "comparator"}) do
+      assert(filter[field] == nil or type(filter[field]) == "string", "invalid filter " .. field)
+    end
+    rows[#rows + 1] = {index = index, text = string.format("%d:%s/%s/%s", index, filter.name or "any item",
+      filter.quality or "any", filter.comparator or "any")}
+  end
+  table.sort(rows, function(a, b) return a.index < b.index end)
+  for i, row in ipairs(rows) do rows[i] = row.text end
+  return table.concat(rows, " ")
+end
+
+local filtered_types = {loader = true, ["loader-1x1"] = true, splitter = true, ["lane-splitter"] = true, ["asteroid-collector"] = true}
+
+-- A circuit keeps changing the filters it sets, on stopped machines too.
+local by_circuit = "set by the circuit network"
+
+local function read_filters(entity)
+  if GameUtils.circuit_sets_filters(entity) then return {filters = by_circuit} end
+  local filters = {}
+  if entity.type == "splitter" or entity.type == "lane-splitter" then
+    filters[1] = entity.splitter_filter
+  else
+    for i = 1, entity.filter_slot_count do
+      local filter = entity.get_filter(i)
+      -- A collector returns the chunk's prototype.
+      filters[i] = filter and entity.type == "asteroid-collector" and {name = filter.name} or filter
+    end
+  end
+  return {filters = filters_text(filters)}
+end
+
+local function saved_filters(record)
+  if GameUtils.record_circuit_sets_filters(record) then return {filters = by_circuit} end
+  local filters = {}
+  if record.type == "splitter" or record.type == "lane-splitter" then
+    filters[1] = record.specific_data.filter
+  else
+    for _, filter in pairs(record.entity_filters or {}) do
+      assert(filters[filter.index] == nil, "duplicate filter slot")
+      filters[filter.index] = filter
+    end
+  end
+  return {filters = filters_text(filters)}
+end
+
 -- Every field must equal the original's, apart from the differences the owner accepted.
 local required = {
+  {
+    key = "slot_filters", member = "LuaEntity", fields = {"filters"},
+    applies = function(owner) return filtered_types[owner.type] == true end,
+    read = read_filters, saved = saved_filters,
+  },
   {
     key = "platform", member = "LuaSpacePlatform", fields = {"name"},
     applies = function(owner) return owner.type == "space-platform-hub" end,

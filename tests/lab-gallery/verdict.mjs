@@ -4,7 +4,7 @@ import { rejectionCheckpoints } from "./roundtrip.mjs";
 import { settled } from "./transfer-ownership.mjs";
 import { validateChest } from "./item-roundtrip.mjs";
 import { assertItemLoss, assertScenarios, ScenarioMismatch } from "./item-loss.mjs";
-import { checkState, checkStateRefusals, StateMismatch } from "./state-cases.mjs";
+import { checkState, checkStateRefusals, StateMismatch, stateTransfers } from "./state-cases.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { galleryRoster } from "./roster.mjs";
 import requirements from "./requirements.json" with { type: "json" };
@@ -122,8 +122,8 @@ export function galleryVerdict(data, pin, negative = false) {
 	if (!negative && (data.state || rows.length === stages.length)) {
 		try {
 			checkState(data.state, pin);
-			assert.ok(!transfers.has(data.state.ownership.transfer) &&
-				data.state.ownership.transfer !== data.itemLoss?.ownership?.transfer, "Reused transfer");
+			const ids = stateTransfers(data.state), used = new Set([...transfers, data.itemLoss?.ownership?.transfer]);
+			assert.ok(new Set(ids).size === ids.length && ids.every(id => typeof id === "string" && id && !used.has(id)), "Reused transfer");
 		} catch (error) {
 			if (error instanceof StateMismatch) return { verification: "failed", field: error.field, reason: error.message };
 			return unknown("Unconfirmed state cases — " + error.message);
@@ -149,7 +149,7 @@ export function galleryVerdict(data, pin, negative = false) {
 		} catch (error) { return unknown("Unconfirmed gate-item-loss — " + error.message); }
 		try {
 			const { transfer, index } = rows[1].ownership;
-			assertScenarios(manifest, data.scenarios, { platformName: chest.platformName, transfer, index }, new Set([...transfers, data.itemLoss.ownership.transfer, data.state.ownership.transfer]));
+			assertScenarios(manifest, data.scenarios, { platformName: chest.platformName, transfer, index }, new Set([...transfers, data.itemLoss.ownership.transfer, ...stateTransfers(data.state)]));
 		} catch (error) {
 			if (error instanceof ScenarioMismatch) return { verification: "failed", reason: error.message };
 			return unknown("Unconfirmed transfer scenarios — " + error.message);

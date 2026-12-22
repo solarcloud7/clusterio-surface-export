@@ -29,9 +29,63 @@ function prepareState(cluster, pin, record) {
 	return { proof, read };
 }
 
+// Generators are the only power here. A transfer stops them, so nothing feeds the copy's beacons while
+// it is built. The biochamber holds 8,889 J without its beacons. Offline the plant then took only 114
+// sulfur. No real transfer has lost any. One record per tick and the walls slow the rebuild, as a large
+// ship does.
+const generatorShip = "gallery-beacons";
+const beaconProbe = `
+	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
+	if create then assert(not p)
+		p=game.forces.player.create_space_platform{name="${generatorShip}",planet="nauvis",starter_pack="space-platform-starter-pack"}
+		p.apply_starter_pack()
+		local tiles={} for x=4,30 do for y=-10,10 do tiles[#tiles+1]={name="space-platform-foundation",position={x,y}} end end
+		p.surface.set_tiles(tiles)
+	end
+	local s=p.surface
+	local function at(n,x,y) if create then return assert(s.create_entity{name=n,position={x,y},force="player"}) end
+		local f=s.find_entities_filtered{name=n,position={x,y},radius=0.5} assert(#f==1,"missing "..n) return f[1] end
+	local beacons,generators={},{}
+	for i=1,4 do beacons[i]=at("beacon",15.5,i*3-7.5) generators[i]=at("burner-generator",i%2*4+23.5,i>2 and 5.5 or -5.5) end
+	local chamber,plant=at("biochamber",11.5,0.5),at("cryogenic-plant",20.5,0.5)
+	local input=plant.get_inventory(defines.inventory.crafter_input)
+	if create then
+		for x=4,30 do for y=-10,-9 do s.create_entity{name="stone-wall",position={x,y},force="player"} end end
+		for i=1,4 do beacons[i].get_module_inventory().insert{name="speed-module-3",count=2,quality="legendary"} generators[i].burner.inventory.insert{name="coal",count=50} end
+		chamber.disabled_by_script=true plant.disabled_by_script=true
+		plant.set_recipe("sulfuric-acid") input.insert{name="sulfur",count=169}
+		chamber.burner.currently_burning={name="nutrients"} chamber.burner.remaining_burning_fuel=1000000 chamber.burner.heat=46000
+	end
+	local working=0 for i=1,4 do if beacons[i].status==defines.entity_status.working then working=working+1 end end
+	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur")}`.replace(/\s+/g, " ");
+
+async function exerciseBeacons(cluster, destinationId, save) {
+	const read = (host, create = false) => cluster.lua(host, `local create=${create} ` + beaconProbe);
+	const proof = { armed: read(1, true) };
+	save(proof);
+	proof.before = read(1);
+	const { index } = proof.before;
+	const transfer = async (name, rollback) => {
+		const result = await cluster.transfer(1, index, destinationId, name);
+		const row = { mismatch: result.validation_result?.mismatchDetails };
+		proof[rollback ? "refused" : "moved"] = row;
+		save(proof);
+		row.ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index, name: generatorShip, result, rollback });
+		row.after = read(rollback ? 1 : 2);
+		save(proof);
+	};
+	const configure = settings => assert.equal(cluster.lua(2, `remote.call("surface_export","configure",{${settings}}) return {ok=true}`).ok, true);
+	try {
+		configure("batch_size=1,test_force_validation_failure=true");
+		await transfer("beacons-refused", true);
+		await transfer("beacons-moved", false);
+	} finally { configure("batch_size=50,test_force_validation_failure=false"); }
+}
+
 export async function exerciseState(cluster, destinationId, pin, record) {
 	const { proof, read } = prepareState(cluster, pin, record);
 	const { before } = proof;
+	await exerciseBeacons(cluster, destinationId, beacons => { proof.beacons = beacons; record(proof); });
 	const start = performance.now();
 	const result = await cluster.transfer(1, before.index, destinationId, "state-cases");
 	assert.equal(result.validation_success, true, result.validation_result?.mismatchDetails);
@@ -209,6 +263,8 @@ export const expectedState = {
 	ghost_b_requests: ["assembling-machine-3", 1, "productivity-module/rarex2"],
 	proxy_requests: [true, 1, "iron-plate/normalx10"],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
+	loader_circuit: [true, 1], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
+	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
 	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
@@ -244,6 +300,9 @@ const losses = [
 	{ field: "combinatorRefusal", key: "sx_gallery_combinator", name: "combinatorSettings", transfer: "lost-constant",
 		before: -7, after: -6,
 		refusal: /^LuaArithmeticCombinatorControlBehavior\.parameters\.second_constant on arithmetic-combinator #\d+ differs: source=-7 live=-6$/ },
+	{ field: "filterRefusal", key: "sx_gallery_filter", name: "loaderFilter", transfer: "lost-filter",
+		before: "rare", after: "normal",
+		refusal: /^LuaEntity\.filters on turbo-loader #\d+ differs: source=1:iron-plate\/any\/any 2:iron-plate\/rare\/= 4:copper-plate\/uncommon\/> live=1:iron-plate\/any\/any 2:iron-plate\/normal\/= 4:copper-plate\/uncommon\/>$/ },
 	{ field: "fuelRefusal", key: "sx_gallery_fuel", name: "burnerFuel", transfer: "lost-fuel",
 		before: 1234567.890625, after: 1234566.890625,
 		refusal: /^LuaBurner\.remaining_burning_fuel on burner-inserter #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
@@ -263,11 +322,33 @@ const toggles = ["send_to_orbit_automatically", "use_transitional_requests", "sa
 const screens = history.filter(c => c.group === "applicability").map(c => c.property.split(".")[1]);
 
 export class StateMismatch extends Error {
-	constructor(field, before, after) {
-		super(`${field} changed from ${JSON.stringify(before)} to ${JSON.stringify(after)} on arrival`);
+	constructor(field, before, after, where = "on arrival") {
+		super(`${field} changed from ${JSON.stringify(before)} to ${JSON.stringify(after)} ${where}`);
 		this.field = field;
 	}
 }
+
+// Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one.
+function checkBeacons(beacons) {
+	assert.ok(beacons, "Missing beacon cases");
+	const { armed, before, refused, moved } = beacons;
+	assert.ok(Number.isSafeInteger(armed.index) && armed.index > 0 && before.index === armed.index && before.tick > armed.tick);
+	assert.equal(before.working, 4, "The original's beacons were not running");
+	for (const row of [armed, before]) assert.deepEqual([row.heat, row.sulfur], [46000, 169], "original beacon cargo");
+	assert.match(refused?.mismatch, /^TEST: forced validation failure/);
+	assert.equal(moved?.mismatch, undefined);
+	for (const [row, rollback] of [[refused, true], [moved, false]]) {
+		const { ownership, after } = row;
+		assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === before.index && settled(ownership, rollback) &&
+			after.index === (rollback ? before.index : ownership.to.platform) && Number.isSafeInteger(after.tick), "Missing beacon transfer");
+		const where = rollback ? "on the original after a refusal" : "on arrival";
+		if (after.heat !== 46000) throw new StateMismatch("burner_fuel", 46000, after.heat, where);
+		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
+	}
+	assert.ok(refused.after.tick > before.tick, "Missing fresh source reading");
+}
+
+export const stateTransfers = ({ ownership, beacons }) => [beacons.refused, beacons.moved].map(r => r.ownership.transfer).concat(ownership.transfer);
 
 export function checkState(proof, pin, setup = false) {
 	assert.ok(proof, "Missing Gallery state cases");
@@ -302,6 +383,7 @@ export function checkState(proof, pin, setup = false) {
 		assert.ok(Number.isSafeInteger(elapsed) && elapsed >= age && elapsed <= age + 60000, "elapsed death ticks");
 	}
 	if (setup) return;
+	checkBeacons(proof.beacons);
 	assert.deepEqual(proof.writes, { failed: 0, declined: 0 }, "incomplete inventory restoration");
 	assert.ok(ownership?.source === 1 && ownership.destination === 2 && ownership.index === before.index &&
 		settled(ownership, false) && after.index === ownership.to.platform && typeof ownership.transfer === "string" &&

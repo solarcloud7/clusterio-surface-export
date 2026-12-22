@@ -1455,31 +1455,20 @@ local function restore_slot_filters(entity, entity_data)
         return
       end
     end
-    
+  end
+
+  local collector = entity.type == "asteroid-collector"
+  if collector or entity.type == "inserter" or entity.type == "loader" or entity.type == "loader-1x1" then
     for _, filter in ipairs(entity_data.entity_filters) do
       local success, err = pcall(function()
-        entity.set_filter(filter.index, {
+        entity.set_filter(filter.index, collector and filter.name or {
           name = filter.name,
           quality = filter.quality,
           comparator = filter.comparator
         })
       end)
       if not success then
-        log(string.format("[Deserializer] Failed to set inserter filter at index %d: %s", filter.index, tostring(err)))
-      end
-    end
-  end
-
-  if entity.type == "loader" or entity.type == "loader-1x1" then
-    for _, filter in ipairs(entity_data.entity_filters) do
-      local filt_ok, filt_err = pcall(function()
-        entity.set_filter(filter.index, {
-          name = filter.name,
-          quality = filter.quality or Util.QUALITY_NORMAL
-        })
-      end)
-      if not filt_ok then
-        log(string.format("[Deserializer Error] loader set_filter %d for %s: %s", filter.index, entity.name, tostring(filt_err)))
+        log(string.format("[Deserializer] Failed to set filter %d on %s: %s", filter.index, entity.name, tostring(err)))
       end
     end
   end

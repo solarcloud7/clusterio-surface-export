@@ -86,6 +86,15 @@ function stateSample(engine) {
 	} };
 }
 
+function beaconSample(gone, live) {
+	const row = (index, tick, working = 4) => ({ index, tick, working, heat: 46000, sulfur: 169 });
+	const proof = { source: 1, destination: 2, index: 9 };
+	return { armed: row(9, 800000, 0), before: row(9, 800040),
+		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
+			ownership: { ...proof, transfer: "beacons-refused", from: { success: true, platform: 9, original: true, locked: false }, to: gone } },
+		moved: { after: row(live.platform, 9000), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
+}
+
 function scenarioSamples(gone, live) {
 	return transferScenarios(loadGalleryManifest(new URL("../../", import.meta.url))).run.map(({ id, lifecycle }, i) => {
 		// The real run reads this one around its own outbound transfer.
@@ -126,7 +135,7 @@ function control(file) {
 	const sample = stateSample(world.reply.engine);
 	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4, power: { charge: storedCharge + 5500, capacity: 5000000, sun: 1, shared: true } },
 		power: { released: sample.tick - 2, tick: sample.tick + 4, charge: storedCharge + 16500 },
-		destination: { user: "player", tick: 690000 }, transferMs: 1234,
+		destination: { user: "player", tick: 690000 }, transferMs: 1234, beacons: beaconSample(gone, live),
 		ownership: { source: 1, destination: 2, transfer: "specimen", index: 8, from: gone, to: live } });
 	world.reply.owner = { ...world.reply.owner, index: 4 };
 	world.check("transfer", { transfer: "a", index: 3, source: 1, destination: 2, from: gone, to: live });
@@ -177,6 +186,8 @@ function fault(file) {
 			"LuaSpacePlatform.name on space-platform-hub #30 differs: source=gallery-preservation live=gallery-preservation #7"),
 		combinatorRefusal: lost("combinator", 9, -7, -6,
 			"LuaArithmeticCombinatorControlBehavior.parameters.second_constant on arithmetic-combinator #33 differs: source=-7 live=-6"),
+		filterRefusal: lost("filter", 10, "rare", "normal",
+			"LuaEntity.filters on turbo-loader #35 differs: source=1:iron-plate/any/any 2:iron-plate/rare/= 4:copper-plate/uncommon/> live=1:iron-plate/any/any 2:iron-plate/normal/= 4:copper-plate/uncommon/>"),
 		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
 			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
@@ -239,6 +250,13 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	// Written before the modules are in, or while the beacon runs, heat is cut to a lower limit.
 	await run(d => { d.state.after.values.burner_fuel[3][2] = 8888.88888888889; }, /burner_fuel changed from/, "failed");
 	await run(d => { delete d.state.after.values.burner_fuel; }, /state cases/, "unknown");
+	await run(d => { d.state.beacons.refused.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on the original after a refusal/, "failed");
+	await run(d => { d.state.beacons.moved.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on arrival/, "failed");
+	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
+	await run(d => { delete d.state.beacons; }, /beacon cases/, "unknown");
+	await run(d => { d.state.beacons.before.working = 3; }, /state cases/, "unknown");
+	await run(d => { delete d.state.beacons.refused.after.heat; d.state.beacons.refused.after.index = 0; }, /beacon transfer/, "unknown");
+	await run(d => { d.state.beacons.moved.ownership.transfer = "beacons-refused"; }, /Reused transfer/, "unknown");
 	await run(d => { d.state.before.vacant = 0; }, /state cases/, "unknown");
 	// The arrival charged while it was held, and could as well have drained.
 	for (const gained of [5500, -5500, 1]) {
@@ -325,7 +343,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
 		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
 		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
-		...["platformRefusal", "combinatorRefusal", "fuelRefusal"].flatMap(field => [
+		...["platformRefusal", "combinatorRefusal", "filterRefusal", "fuelRefusal"].flatMap(field => [
 			d => { delete d.state[field]; }, d => { d.state[field].fault.count = 0; }, d => { d.state[field].fault.left = 1; },
 			d => { d.state[field].fault.after = d.state[field].fault.before; }, d => { d.state[field].mismatch = "other refusal"; },
 			d => { d.state[field].ownership.from.locked = true; },

@@ -27,9 +27,12 @@ VersionCompat.STORED_ENERGY_SCHEMA_VERSION = "2.11.0"
 VersionCompat.BACKER_NAME_SCHEMA_VERSION = "2.12.0"
 -- A 2.12 destination releases a platform without checking its name, burners or arithmetic combinators.
 VersionCompat.BURNER_SCHEMA_VERSION = "2.13.0"
+-- A 2.13 destination makes every loader and splitter filter mean normal quality and drops a collector's filters.
+VersionCompat.SLOT_FILTERS_SCHEMA_VERSION = "2.14.0"
 
 -- Newest first. A payload needs the version of the newest kind of reading it carries.
 local version_by_reading = {
+  {"slot_filters", VersionCompat.SLOT_FILTERS_SCHEMA_VERSION},
   {"platform", VersionCompat.BURNER_SCHEMA_VERSION},
   {"arithmetic", VersionCompat.BURNER_SCHEMA_VERSION},
   {"burner", VersionCompat.BURNER_SCHEMA_VERSION},
@@ -40,6 +43,7 @@ local version_by_reading = {
   {"filters", VersionCompat.FILTER_SCHEMA_VERSION},
   {"speaker", VersionCompat.SPEAKER_SCHEMA_VERSION},
 }
+local has_slot_filters = {loader = true, ["loader-1x1"] = true, splitter = true, ["lane-splitter"] = true, ["asteroid-collector"] = true}
 local has_backer_name = {lab = true, locomotive = true, radar = true, roboport = true, ["train-stop"] = true}
 
 function VersionCompat.transfer_schema(readings)
@@ -53,7 +57,8 @@ end
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  local burners = got == VersionCompat.BURNER_SCHEMA_VERSION
+  local slot_filters = got == VersionCompat.SLOT_FILTERS_SCHEMA_VERSION
+  local burners = slot_filters or got == VersionCompat.BURNER_SCHEMA_VERSION
   local names = burners or got == VersionCompat.BACKER_NAME_SCHEMA_VERSION
   local energy = names or got == VersionCompat.STORED_ENERGY_SCHEMA_VERSION
   local requests = energy or got == VersionCompat.REQUESTS_SCHEMA_VERSION
@@ -92,6 +97,9 @@ function VersionCompat.check_payload_schema(payload, transferring)
             or (type(record.specific_data) == "table" and record.specific_data.burner)) then
           return false, "Missing source platform name, burner or combinator readings. Update both servers and export again."
         end
+        if not slot_filters and has_slot_filters[record.type] then
+          return false, "Missing source loader, splitter or asteroid collector filter readings. Update both servers and export again."
+        end
       end
     end
     if got == VersionCompat.NAME_TAG_SCHEMA_VERSION then
@@ -107,12 +115,12 @@ function VersionCompat.check_payload_schema(payload, transferring)
     end
   elseif transferring or (got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION) then
     return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
+      "Cannot import payload schema %s. This build accepts %s, %s, 2.2.0, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s and %s. Update both servers and export again.",
       tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
       VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION, VersionCompat.GHOST_REQUESTS_SCHEMA_VERSION, VersionCompat.NAME_TAG_SCHEMA_VERSION,
       VersionCompat.CONSTRUCTION_REQUESTS_SCHEMA_VERSION, VersionCompat.SPEAKER_SCHEMA_VERSION,
       VersionCompat.HAND_SCHEMA_VERSION, VersionCompat.FILTER_SCHEMA_VERSION, VersionCompat.REQUESTS_SCHEMA_VERSION, VersionCompat.STORED_ENERGY_SCHEMA_VERSION, VersionCompat.BACKER_NAME_SCHEMA_VERSION,
-      VersionCompat.BURNER_SCHEMA_VERSION)
+      VersionCompat.BURNER_SCHEMA_VERSION, VersionCompat.SLOT_FILTERS_SCHEMA_VERSION)
   end
   return true, nil
 end

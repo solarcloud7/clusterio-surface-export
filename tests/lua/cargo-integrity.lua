@@ -356,6 +356,79 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local compat=dofile(root..'utils/version-compat.lua')
+ local scanner=loadmod('export_scanners/connection-scanner')
+ local handlers=loadmod('export_scanners/entity-handlers')
+ -- The game returns item filters as tables of names and a chunk filter as its prototype, which has no quality.
+ local chunk=setmetatable({name='metallic-asteroid-chunk'},{__index=function(_,key)error("LuaAsteroidChunkPrototype doesn't contain key "..key)end})
+ local cases={
+  {type='loader',slots={{name='iron-plate'},false,{name='iron-plate',quality='rare',comparator='>'},'copper-plate'},
+   text='1:iron-plate/any/any 3:iron-plate/rare/> 4:copper-plate/normal/='},
+  {type='loader-1x1',slots={{quality='rare',comparator='='}},text='1:any item/rare/='},
+  {type='loader',slots={},text=''},
+  {type='asteroid-collector',slots={chunk,false,chunk},text='1:metallic-asteroid-chunk/any/any 3:metallic-asteroid-chunk/any/any'},
+  {type='splitter',filter={name='iron-plate',quality='rare',comparator='>'},text='1:iron-plate/rare/>'},
+  {type='splitter',filter={name='iron-plate'},text='1:iron-plate/any/any'},
+  {type='splitter',filter='iron-plate',text='1:iron-plate/normal/='},
+  {type='lane-splitter',text=''}}
+ for _,case in ipairs(cases)do
+  local kind=case.type
+  local entity={valid=true,get_logistic_point=noop,get_control_behavior=noop,type=kind,name=kind,splitter_filter=case.filter}
+  if case.slots then
+   entity.filter_slot_count=#case.slots
+   entity.get_filter=function(i)return case.slots[i] or nil end
+  end
+  handlers.skip_belt_items=true
+  local record={entity_id=11,type=kind,name=kind,specific_data=case.slots and {} or handlers.splitter(entity)}
+  if case.slots then record.entity_filters=scanner.extract_entity_filters(entity)end
+  local readings={}
+  local detail=flags.capture_source(entity,record,readings)
+  assert(not detail and readings.entity_11.slot_filters.filters==case.text,detail or readings.entity_11.slot_filters.filters)
+  assert(not flags.check_destination({record},{[11]=entity},readings))
+  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+   platform={construction_requests={}},entities={record}}
+  assert(payload.schema_version=='2.14.0' and compat.check_payload_schema(payload,true),kind)
+  payload.schema_version='2.13.0'
+  local accepted,reason=compat.check_payload_schema(payload,true)
+  assert(not accepted and reason:find('loader, splitter or asteroid collector',1,true) and compat.check_payload_schema(payload,false),kind)
+  local function check(text,expected)
+   local failure,unknown=flags.check_destination({record},{[11]=entity},readings)
+   assert(failure and failure:find(text,1,true) and (unknown==true)==expected,failure or 'a changed filter was approved')
+  end
+  if case.slots then
+   entity.filter_slot_count=math.max(1,#case.slots)
+   case.slots[1]={name='copper-plate',quality='normal',comparator='='}
+  else entity.splitter_filter={name='copper-plate',quality='normal',comparator='='} end
+  if kind~='asteroid-collector' then check('LuaEntity.filters on '..kind..' #11 differs: source='..case.text..' live=1:copper-plate/normal/=',false)
+  else check('differs: source=1:metallic',false) end
+  if case.slots then entity.get_filter=function()error('slot read failed')end;entity.filter_slot_count=1 else entity.splitter_filter={name=3} end
+  check('unreadable',true)
+  local lost,unknown=flags.capture_source(entity,record,{})
+  assert(lost and lost:find('unreadable',1,true) and unknown,'a failed source read was approved')
+ end
+ assert(scanner.extract_infinity_filters({valid=true,type='infinity-container',infinity_container_filters={
+  {name='iron-plate',quality='rare',count=5,mode='exactly',index=1}}})[1].quality=='rare','an infinity chest lost its quality')
+ -- Once a circuit sets the filters, only the control and the presence of a wire are compared.
+ for kind,setting in pairs({loader='circuit_set_filters',splitter='set_filter',['asteroid-collector']='set_filter'})do
+  local wires,name=1,'iron-plate'
+  local entity={valid=true,get_logistic_point=noop,type=kind,name=kind,filter_slot_count=1,get_control_behavior=function()return {[setting]=true}end,
+   get_wire_connectors=function()return {{connection_count=wires}}end,get_filter=function()return {name=name}end}
+  setmetatable(entity,{__index=function(_,key)if key=='splitter_filter'then return {name=name}end end})
+  local record={entity_id=11,type=kind,name=kind,control_behavior={[setting]=true},circuit_connections={{target_entity_id=4}},
+   specific_data={filter={name=name}},entity_filters={{index=1,name=name}}}
+  local readings={}
+  name='copper-plate';assert(not flags.capture_source(entity,record,readings),kind)
+  name='steel-plate';assert(not flags.check_destination({record},{[11]=entity},readings),kind)
+  wires=0;assert(flags.check_destination({record},{[11]=entity},readings):find('source=set by the circuit network live=1:steel-plate/any/any',1,true),kind)
+  assert(flags.capture_source(entity,record,{}):find('differs from source in payload',1,true),kind)
+ end
+ local loader={valid=true,get_logistic_point=noop,get_control_behavior=noop,type='loader',name='loader',filter_slot_count=1,get_filter=function()return {name='iron-plate',quality='rare',comparator='='}end}
+ local detail,unknown=flags.capture_source(loader,{entity_id=11,type='loader',name='loader'},{})
+ assert(detail:find('differs from source in payload',1,true) and not unknown,'a filter missing from the payload was approved')
+ print('PASS loader, splitter and asteroid collector filters match the original or refuse the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
  local function copy(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=copy(v) end return c end
  local function setup(entity,record)
   entity.valid,entity.get_logistic_point,entity.name=true,noop,entity.type
