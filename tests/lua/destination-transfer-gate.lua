@@ -92,6 +92,22 @@ do
     print("PASS release restores the charge an accumulator had before the hold, once")
 end
 
+do
+    local ran = {valid = true, unit_number = 11, type = "inserter", is_updatable = true, active = true, disabled_by_script = false}
+    local stopped = {valid = true, unit_number = 12, type = "inserter", is_updatable = true, active = false, disabled_by_script = true}
+    local built = {valid = true, unit_number = 13, type = "inserter", is_updatable = true, active = true, disabled_by_script = false}
+    local present = {ran, stopped}
+    surface.find_entities_filtered = function(filter) return filter.name and {} or present end
+    assert(holds.stage("built", platform, force, true) and ran.disabled_by_script)
+    ran.active, stopped.active = false, true
+    present[3] = built
+    assert(holds.go_live("built"))
+    assert(not ran.disabled_by_script and stopped.disabled_by_script, "release changed which machines ran on the original")
+    assert(not built.disabled_by_script, "a machine built from a ghost during the hold was switched off for good")
+    surface.find_entities_filtered = function() return {} end
+    print("PASS a machine built during the hold keeps running after release")
+end
+
 platform.hidden = true
 assert(not holds.get("preparing"), "temporary hiding manufactured a validated hold")
 assert(not holds.go_live("preparing"), "temporary hiding authorized activation")

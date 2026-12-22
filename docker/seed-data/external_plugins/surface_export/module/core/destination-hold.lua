@@ -63,7 +63,8 @@ local function restore_active_states(surface, active_states)
 					entity.disabled_by_script = false
 					restored = restored + 1
 				end
-			else
+			-- A machine with no record was built from a ghost during the hold.
+			elseif was_active == false then
 				if entity.active then
 					entity.disabled_by_script = true
 				end
