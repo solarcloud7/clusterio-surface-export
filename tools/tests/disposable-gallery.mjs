@@ -2,7 +2,7 @@
 // produces: a private two-host project for one run, a Gallery log and teardown on success or failure
 // does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { REPO_ROOT, seededInstances } from "../shared/seeded-instances.mjs";
 import { createClusterTransport } from "../shared/cluster-transport.mjs";
 import { runLogged } from "../shared/verification-run.mjs";
+import { redactDiagnostic } from "../shared/diagnostics.mjs";
 import { packMod } from "../surface-export/pack-gateway-mod.mjs";
 import { loadIndex } from "./testkit/api-oracle.mjs";
 import { stageSpeakerTrace } from "../../tests/lab-gallery/speaker-trace.mjs";
@@ -105,6 +106,16 @@ function runSuite(env, dir, signal) {
 	return runLogged(join(dir, "gallery.log"), process.execPath,
 		["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
 		{ env: { ...env, CI: "true", SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal });
+}
+
+// The servers are deleted after every run, so a failure keeps what they said.
+function saveServerLogs(project, dir) {
+	const text = ["controller", "host-1", "host-2"].map(service => {
+		const log = spawnSync("docker", ["logs", "--tail", "5000", project + "-" + service],
+			{ encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+		return "=== " + service + "\n" + (log.error ? "unavailable: " + log.error.message : log.stdout + log.stderr);
+	}).join("\n");
+	writeFileSync(join(dir, "servers.log"), redactDiagnostic(text));
 }
 
 // Mutate only the temporary module staged by gallery(). Record actual executions in the destination world.
@@ -276,8 +287,13 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });
 		await runProject(compose, async signal => {
-			await link(project, signal);
-			await runSuite(env, dir, signal);
+			try {
+				await link(project, signal);
+				await runSuite(env, dir, signal);
+			} catch (error) {
+				saveServerLogs(project, dir);
+				throw error;
+			}
 		});
 	} finally {
 		rmSync(seed, { recursive: true, force: true, maxRetries: 3 });

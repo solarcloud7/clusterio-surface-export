@@ -215,7 +215,8 @@ Use `npm run gallery` for an isolated acceptance run. This is included in
 `npm run verify -- --all`. It builds into a fresh verification directory, uses
 the repository's gateway source and CI seed data, warms the shared headless
 engine cache if necessary, starts two private servers without published ports,
-links them, records `gallery.log` and removes its own project and volumes.
+links them, records `gallery.log` and removes its own project and volumes. A failed run
+first saves what the three servers logged, without tokens or passwords, in `servers.log`.
 It requires Docker Compose 2.24+ and network access on cache misses.
 Optional mods from local development are excluded.
 
