@@ -316,6 +316,13 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 	end
 	local arrivals = record_arrivals(transfer_id, hold, passengers)
 	local surface = platform.surface
+	-- The held platform kept charging or draining. The original is gone, so a failed write cannot stop the release.
+	for _, stored in ipairs(hold.stored_energy or {}) do
+		local written, write_error = pcall(function()
+			if stored.entity.valid then stored.entity.energy = stored.energy end
+		end)
+		if not written then log("[DestinationHold] Stored energy write failed: " .. tostring(write_error)) end
+	end
 	local restored, kept_inactive = restore_active_states(surface, hold.active_states)
 	force.set_surface_hidden(surface, hold.original_hidden == true)
 	if hold.original_platform_hidden ~= nil then

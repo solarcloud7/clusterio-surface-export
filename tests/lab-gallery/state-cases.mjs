@@ -40,6 +40,10 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 		name: "gallery-preservation", result });
 	proof.transferMs = Math.round(performance.now() - start);
 	proof.after = read(2);
+	// A second reading gives the charging rate. The receipt gives the tick the platform was released.
+	proof.power = cluster.lua(2, `local r=storage.surface_export_transfer_receipts.destination_live.records["${proof.ownership.transfer}"]
+		local p=game.forces.player.platforms[r.platform_index] local a=p.surface.find_entities_filtered{name="accumulator"} assert(#a==1)
+		return {released=r.tick,tick=game.tick,charge=a[1].energy}`.replace(/\s+/g, " "));
 	record(proof);
 	checkState(proof, pin);
 	return proof;
@@ -78,6 +82,16 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 	record(proof);
 	checkGroupRefusal(proof, pin, used);
 	step("refusal.requestGroup", true, proof.groupRefusal.mismatch + ", source unchanged and unlocked, destination group unchanged");
+	assert.equal(cluster.lua(2, "storage.sx_gallery_energy={count=0} return {ok=true}").ok, true);
+	const drained = await cluster.transfer(1, index, destinationId, "lost-charge");
+	proof.energyRefusal = { ownership: await waitForOwnership(cluster, { source: 1, destination: 2, index,
+		name: "gallery-preservation", result: drained, rollback: true }), original: read(1),
+	available: drained.validation_result.measurementAvailable, stage: drained.validation_result.failedStage,
+	mismatch: drained.validation_result.mismatchDetails,
+	fault: cluster.lua(2, "local f=storage.sx_gallery_energy storage.sx_gallery_energy=nil return f") };
+	record(proof);
+	checkEnergyRefusal(proof, pin, used);
+	step("refusal.storedEnergy", true, proof.energyRefusal.mismatch + ", source unchanged and unlocked, copy discarded");
 	proof.refusals = [];
 	for (const { field, x } of ghosts) {
 		for (const host of [1, 2]) {
@@ -136,13 +150,24 @@ function checkGhostRefusal(proof, index, pin, used) {
 }
 
 function checkGroupRefusal(proof, pin, used) {
-	const { ownership, original, available, stage, mismatch, group } = proof.groupRefusal ?? {};
+	assert.match(proof.groupRefusal?.mismatch, /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 size differs: source=1 live=0$/);
+	assert.deepEqual(proof.groupRefusal.group, { present: true, filters: 0 }, "The refused transfer changed the destination's request group");
+	checkProtected(proof, proof.groupRefusal, pin, used);
+}
+
+function checkEnergyRefusal(proof, pin, used) {
+	const { mismatch, fault } = proof.energyRefusal ?? {};
+	assert.deepEqual(fault, { count: 1, before: storedCharge, after: storedCharge - 1 }, "The charge was not altered once");
+	assert.match(mismatch, /^LuaEntity\.energy on accumulator #\d+ differs: source=1234567\.890625 live=1234566\.890625$/);
+	checkProtected(proof, proof.energyRefusal, pin, used);
+}
+
+// The refused transfer left the original as it was, unlocked, with no copy.
+function checkProtected(proof, { ownership, original, available, stage }, pin, used) {
 	assert.equal(stage, "entities");
 	assert.equal(available, true);
-	assert.match(mismatch, /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 size differs: source=1 live=0$/);
-	assert.deepEqual(group, { present: true, filters: 0 }, "The refused transfer changed the destination's request group");
 	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
-		settled(ownership, true), "Group refusal did not restore ownership");
+		settled(ownership, true), "The refusal did not restore ownership");
 	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
 	used.add(ownership.transfer);
 	checkState({ ...proof, before: original }, pin, true);
@@ -165,6 +190,7 @@ export function checkStateRefusals(proof, pin, used) {
 	checkState(proof, pin, true);
 	checkSourceRefusal(proof);
 	checkGroupRefusal(proof, pin, used);
+	checkEnergyRefusal(proof, pin, used);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }
@@ -192,6 +218,18 @@ export const expectedState = {
 	proxy_target_inventory: true, bar: 20, planner: { name: "steel-chest" },
 	book: [["page-1", 1, "transport-belt", 0.5, 0.5], ["page-2", 1, "inserter", 0.5, 0.5]],
 };
+
+export const storedCharge = 1234567.890625;
+
+// The arrival charges as soon as it is released. Work back to its charge at that tick.
+function releasedCharge({ after, power }) {
+	assert.ok(Number.isSafeInteger(power?.released) && Number.isSafeInteger(power.tick) &&
+		power.released <= after.tick && after.tick < power.tick, "Missing charge times");
+	const { charge, capacity, sun, shared } = after.power ?? {};
+	assert.ok(sun === 1 && shared === true && [charge, capacity, power.charge].every(Number.isFinite), "Missing charge readings");
+	assert.ok(charge < power.charge && power.charge < capacity, "The arrival was not charging");
+	return charge - (power.charge - charge) / (power.tick - after.tick) * (after.tick - power.released);
+}
 
 const toggles = ["send_to_orbit_automatically", "use_transitional_requests", "saved_request_from_buffers", "saved_set_requests"];
 const screens = history.filter(c => c.group === "applicability").map(c => c.property.split(".")[1]);
@@ -229,6 +267,7 @@ export function checkState(proof, pin, setup = false) {
 	for (const row of [armed, before]) {
 		assert.equal(row.engine, pin);
 		assert.ok(Number.isSafeInteger(row.ms) && row.ms >= 0 && Number.isSafeInteger(row.tick));
+		assert.ok(row.power?.sun === 0 && row.power.shared === false && row.power.charge === storedCharge && row.power.capacity > storedCharge, "original charge");
 		const { tick_grown: growth, character_corpse_tick_of_death: elapsed, hub_automatic_requests: _, ...values } = row.values;
 		assert.deepEqual(values, fixed);
 		assert.ok(Number.isSafeInteger(growth) && growth <= 400000 && growth >= 340000, "remaining growth ticks");
@@ -252,6 +291,9 @@ export function checkState(proof, pin, setup = false) {
 			(Array.isArray(got) && got.length === required.length)), "Missing " + key);
 		if (!isDeepStrictEqual(got, required)) throw new StateMismatch(key, required, got);
 	}
+	// Rounding in the two readings is far below a joule.
+	const charge = releasedCharge(proof);
+	if (Math.abs(charge - storedCharge) > 0.01) throw new StateMismatch("stored_energy", storedCharge, charge);
 	const growth = values.tick_grown, elapsed = values.character_corpse_tick_of_death;
 	assert.ok(Number.isSafeInteger(growth) && Number.isSafeInteger(elapsed), "Missing time measurements");
 	if (growth > 400000 || growth < 340000) throw new StateMismatch("tick_grown", before.values.tick_grown, growth);

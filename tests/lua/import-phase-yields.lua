@@ -52,6 +52,7 @@ local function scenario(options)
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
     cache["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
+        ENERGY_STORAGE_TYPES = {accumulator = true},
         script_enabled = script_enabled,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
@@ -128,6 +129,8 @@ local function scenario(options)
         validate_import = function(_, expected, opts)
             mark("validate"); assert(opts.strict and opts.segment_temps.witness == 15)
             assert(expected.tiles == env.storage.async_jobs.test.tiles_to_place, "transfer validation must receive the payload tiles")
+            local store = env.storage.async_jobs.test.entity_map[3]
+            if store then assert(store.energy == 500, "validated the charge gained during preparation") end
             return not options.reject, {success = not options.reject, mismatchDetails = "injected rejection"}
         end,
         store_validation_result = noop,
@@ -221,6 +224,14 @@ local function scenario(options)
     else
         job.entity_map[1].pickup_from_left_lane = options.flagFailure == "reset" or options.flagFailure == "changed"
     end
+    if options.storedEnergy then
+        local record = {entity_id = 3, name = "accumulator", type = "accumulator", specific_data = {energy = 500}}
+        table.insert(job.entities_to_create, record)
+        -- Placed with 500, then charged by sunlight while later phases ran.
+        job.entity_map[3] = {valid = true, name = "accumulator", type = "accumulator", energy = 9750, get_logistic_point = noop}
+        job.entity_map[1].get_logistic_point = noop
+        job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
+    end
     if options.legacyWait then
         job.phase1_started, job.pending_beacon_tick = true, 103
     end
@@ -301,11 +312,18 @@ local function scenario(options)
     end
     assert(#eventTicks("publish") == 1, "completion must publish exactly once")
     if not options.standalone then before("fluids", "validate") end
+    if options.storedEnergy == "kept" then
+        local stored = assert(options.stagedHold.stored_energy[1], "the hold cannot restore the charge on release")
+        assert(result.validation.success and stored.entity == job.entity_map[3] and stored.energy == 500)
+    elseif options.storedEnergy then
+        assert(result.validation.success == false and #eventTicks("hold") == 0)
+        assert(result.validation.mismatchDetails:find("LuaEntity.energy on accumulator #3", 1, true))
+    end
     if options.largeInventory then
         local writes = eventTicks("inventory")
         assert(#writes == 2 and writes[1] < writes[2], "large inventories shared a callback or replayed")
     end
-    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure then
+    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -375,6 +393,8 @@ local function scenario(options)
 end
 
 scenario({label = "transfer"})
+scenario({label = "a charge gained during preparation is undone before validation and handed to the hold", storedEnergy = "kept"})
+scenario({label = "refuse a charge that differs from the original", storedEnergy = "lost"})
 scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})

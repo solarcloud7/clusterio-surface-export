@@ -222,6 +222,22 @@ local function check_speaker(entity, record, source, capture)
   end
 end
 
+local function check_energy(entity, record, source, capture)
+  local label = "LuaEntity.energy on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
+    return label .. " has no matching live entity", true
+  end
+  local ok, live = pcall(function() return entity.energy end)
+  if not ok or type(live) ~= "number" then return label .. " unreadable: " .. tostring(live), true end
+  local saved = type(record.specific_data) == "table" and record.specific_data.energy
+  if type(saved) ~= "number" then return label .. " missing from the payload", true end
+  if capture then source.energy = live end
+  local original = type(source) == "table" and source.energy
+  if type(original) ~= "number" then return label .. " missing source reading", true end
+  if saved ~= original then return label .. " differs from source in payload", false end
+  if live ~= original then return string.format("%s differs: source=%.17g live=%.17g", label, original, live), false end
+end
+
 local function check(entity, record, readings, capture, seen)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
@@ -249,7 +265,9 @@ local function check(entity, record, readings, capture, seen)
   local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
   local speaker = record.type == "programmable-speaker" or (entity and entity.valid and entity.type == "programmable-speaker")
     or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
-  if not fields and not chest and not ghost and not tagged and not speaker and not requests then return end
+  local energy = GameUtils.ENERGY_STORAGE_TYPES[record.type] or (entity and entity.valid and GameUtils.ENERGY_STORAGE_TYPES[entity.type])
+    or (not capture and type(readings[key]) == "table" and readings[key].energy ~= nil)
+  if not fields and not chest and not ghost and not tagged and not speaker and not requests and not energy then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   if capture then
     if readings[key] then return "Duplicate source identity " .. key, true end
@@ -264,6 +282,10 @@ local function check(entity, record, readings, capture, seen)
   end
   if requests and not capture then
     local detail, unknown = LogisticRequests.check(entity, record, type(readings[key]) == "table" and readings[key].requests)
+    if detail then return detail, unknown end
+  end
+  if energy then
+    local detail, unknown = check_energy(entity, record, readings[key], capture)
     if detail then return detail, unknown end
   end
   if speaker then return check_speaker(entity, record, readings[key], capture) end

@@ -63,7 +63,7 @@ function EntityHandlers.extract_common_state(entity, data)
 
   -- intentional probe; failure expected on entities without an energy buffer, no log
   local energy_ok, energy = pcall(function() return entity.energy end)
-  if energy_ok and energy and (entity.type == "accumulator" or energy > 0) then
+  if energy_ok and energy and (GameUtils.ENERGY_STORAGE_TYPES[entity.type] or energy > 0) then
     data.energy = energy
   end
 

@@ -23,3 +23,15 @@ do
         fault.peerPlan = #peer.insert_plan
     end
 end
+-- Take one joule from the accumulator after its charge was restored.
+do
+    local fault = storage.sx_gallery_energy
+    if fault then
+        local found = job.target_surface.find_entities_filtered{name="accumulator"}
+        assert(#found == 1)
+        fault.count = fault.count + 1
+        fault.before = found[1].energy
+        found[1].energy = fault.before - 1
+        fault.after = found[1].energy
+    end
+end

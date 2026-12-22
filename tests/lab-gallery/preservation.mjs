@@ -60,6 +60,8 @@ const additional = [
 	["LuaEntity.item_requests / refusal", "tests/lab-gallery/ghost-fault.lua", "Losing either ghost's requests alone must preserve the unlocked original and discard the copy", "validators/entity-flags"],
 	["LuaLogisticSection.filters", "coverage-triage.json / 2026-12-22", "Keep every hand-set hub request with its slot, amounts, sources and minimum delivery, and the item, quality and amount of each automatic request, on a platform that has travelled", "connection-scanner → deserializer"],
 	["LuaLogisticSection.filters / refusal", "tests/lab-gallery/state-cases.mjs", "A destination group with different requests must refuse the transfer, stay as it was and leave the original unlocked", "validators/logistic-requests"],
+	["LuaEntity.energy", "coverage-triage.json / 2026-12-21", "Release every accumulator with exactly the charge its original held, whatever it gains or loses while the copy is prepared and held", "entity-handlers → import-completion → destination-hold"],
+	["LuaEntity.energy / refusal", "tests/lab-gallery/ghost-fault.lua", "One joule less on the copy must refuse the transfer and leave the original charged and unlocked", "validators/entity-flags"],
 	["LuaEntity.last_user / different roster", "aa7df42d:tests/integration/config-attrs/case.mjs:1579", "Resolve the name across player indexes and leave an absent player unattributed", "deserializer"],
 	["LuaEntity.artillery_auto_targeting", "aa7df42d:tests/integration/config-attrs/case.mjs:394", "Keep the toggled artillery targeting setting", "entity-handlers"],
 	["LuaEntity.display_panel_text / always_show / show_in_chart", "aa7df42d:tests/integration/config-attrs/case.mjs:437", "Keep the label and both visibility toggles", "review applicability"],

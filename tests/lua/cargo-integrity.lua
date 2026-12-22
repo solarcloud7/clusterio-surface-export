@@ -306,6 +306,53 @@ do
  print('PASS hand-set requests are measured on every entity and required by the transfer schema')
 end
 do
+ local flags=loadmod('validators/entity-flags')
+ local compat=dofile(root..'utils/version-compat.lua')
+ local store={valid=true,get_logistic_point=noop,type='accumulator',name='accumulator',energy=3998050.0000001662}
+ local record={entity_id=6,type=store.type,name=store.name,specific_data={energy=store.energy}}
+ local readings={}
+ assert(not flags.capture_source(store,record,readings) and readings.entity_6.energy==store.energy)
+ local function check(text,expected)
+  local detail,unknown=flags.check_destination({record},{[6]=store},readings)
+  if not text then assert(not detail,detail) return end
+  assert(detail and detail:find(text,1,true) and unknown==expected,text..': '..tostring(detail))
+ end
+ check()
+ for _,energy in ipairs({3998050,3998050.5,0,5000000}) do
+  store.energy=energy
+  check('LuaEntity.energy on accumulator #6 differs: source=3998050.00000016',false)
+ end
+ store.energy=readings.entity_6.energy
+ local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
+  platform={construction_requests={}},entities={record}}
+ assert(payload.schema_version=='2.11.0' and compat.check_payload_schema(payload,true))
+ assert(compat.transfer_schema({{energy=0},{requests={}},{hand={occupied=false}},{speaker={}}})=='2.11.0')
+ for _,older in ipairs({'2.6.0','2.7.0','2.8.0','2.9.0','2.10.0'}) do
+  payload.schema_version=older
+  local accepted,reason=compat.check_payload_schema(payload,true)
+  assert(not accepted and reason:find('accumulator charge',1,true) and compat.check_payload_schema(payload,false),older)
+ end
+ record.specific_data.energy=1
+ check('differs from source in payload',false)
+ record.specific_data.energy=nil
+ check('missing from the payload',true)
+ record.specific_data.energy=store.energy
+ readings.entity_6.energy=nil
+ check('missing source reading',true)
+ store.energy=nil
+ check('unreadable',true)
+ local detail,unknown=flags.capture_source(store,record,{})
+ assert(detail:find('unreadable',1,true) and unknown,'failed source read passed')
+ store.valid=false
+ check('no matching live entity',true)
+ -- An empty store is a reading, not a missing one.
+ local empty={valid=true,get_logistic_point=noop,type='roboport',name='roboport',energy=0}
+ readings={}
+ assert(not flags.capture_source(empty,{entity_id=7,type='roboport',name='roboport',specific_data={energy=0}},readings))
+ assert(readings.entity_7.energy==0)
+ print('PASS stored energy must match its source reading exactly, and an unread charge is unknown')
+end
+do
  local requests = loadmod('core/construction-requests')
  local compat = dofile(root..'utils/version-compat.lua')
  local old = {schema_version='2.3.0',verification={entity_flags={}}}

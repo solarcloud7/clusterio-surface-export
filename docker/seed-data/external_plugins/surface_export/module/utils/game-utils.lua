@@ -109,6 +109,16 @@ GameUtils.ACTIVATABLE_ENTITY_TYPES = {
   ["cargo-landing-pad"] = true,
 }
 
+-- These store electricity and disabled_by_script does not stop them. They charge or
+-- drain on a locked or held platform like anywhere else.
+GameUtils.ENERGY_STORAGE_TYPES = {
+  ["accumulator"] = true,
+  ["electric-turret"] = true,
+  ["ammo-turret"] = true,
+  ["roboport"] = true,
+  ["lightning-attractor"] = true,
+}
+
 function GameUtils.script_enabled(entity)
   return entity.is_updatable == true and entity.disabled_by_script == false
 end

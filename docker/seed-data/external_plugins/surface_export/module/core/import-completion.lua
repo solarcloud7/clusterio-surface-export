@@ -325,6 +325,21 @@ local function restore_inventories(job, budget)
 	return true
 end
 
+-- Undo any charging or draining since placement. The hold repeats this on release.
+local function restore_stored_energy(records, entity_map)
+	local stored = {}
+	for _, record in ipairs(records) do
+		local energy = GameUtils.ENERGY_STORAGE_TYPES[record.type] and (record.specific_data or {}).energy
+		local entity = energy and entity_map[record.entity_id]
+		if entity and entity.valid then
+			local ok, err = pcall(function() entity.energy = energy end)
+			if not ok then log(string.format("[Import] Stored energy write failed for %s: %s", record.name, tostring(err))) end
+			stored[#stored + 1] = { entity = entity, energy = energy }
+		end
+	end
+	return stored
+end
+
 function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics = job.metrics or {}
 	local entity_map = job.entity_map or {}
@@ -356,6 +371,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	PhaseRecorder.stop(job, "fluids")
 	job.metrics.fluids_restored = fluids_result and fluids_result.count or 0
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
+	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")
@@ -646,6 +662,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				end
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
+				hold_or_error.stored_energy = stored_energy
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end

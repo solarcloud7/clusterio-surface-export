@@ -466,6 +466,39 @@ the destination already has. If its requests differ, the transfer now refuses an
 leaves that group unchanged. Before this check it passed with the destination's
 requests. The platform is moved by script, not flown with thrusters.
 
+## Accumulator charge
+
+Owner decision, 2026-12-21: **"we want accumulators to stay at the same power level
+before and after"**, and stored energy must keep.
+
+The import copied the exact number when it placed the accumulator. It then left the
+accumulator running until release. Factorio does not treat an accumulator as updatable,
+so `disabled_by_script` cannot stop one. In an offline 2.1.25 trial on 2026-12-22 it
+gained 2,792 J per tick in sunlight with the write in place, and lost 208 J per tick
+in the dark to one idle assembling machine. A platform powers everything from one
+shared network, so this needs no wiring.
+
+Across 30 earlier reference runs the arrival held 7,300 to 9,250 J more than elapsed
+time explains. A real transfer of the [temporary Gallery platform](state-cases.lua)
+at `2c00dc72` passed and released its accumulator 49,049 J short, because the copy's
+machines filled their own buffers from it (`verify-oCHBpi`). The original in that
+test has no sunlight or shared network, so its charge cannot move. The arrival's
+charge is worked back to the tick in its release receipt.
+
+The import now writes the charge again in the call that validates the copy, compares
+it exactly with a separate source reading, and writes it once more on release. The
+[charge check](../../docker/seed-data/external_plugins/surface_export/module/validators/entity-flags.lua)
+covers accumulators, turrets, roboports and lightning collectors. Machines only
+buffer what they are about to use, so their buffers are restored on placement and
+not compared. With the charge restored, a new electric bulk inserter still spent exactly
+2,000 J extending its arm after release. An offline trial reproduced that without a
+transfer and found no other one-time cost. `held_stack_position` cannot be written, so
+the test ship keeps its inserter stopped by script. This is the same movement as in the
+[burner inserter finding](#burner-inserter-fuel-after-release).
+
+The original also keeps charging or draining between its reading and
+its deletion. A refused transfer leaves it at whatever level it has reached.
+
 ## Turret orientation and numbers
 
 The [engine probe](engine-observations.mjs) at `804c8793` accepted an orientation

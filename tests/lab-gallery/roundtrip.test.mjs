@@ -11,7 +11,7 @@ import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mj
 import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
-import { expectedState } from "./state-cases.mjs";
+import { expectedState, storedCharge } from "./state-cases.mjs";
 import { galleryRoster } from "./roster.mjs";
 import { transferScenarios } from "./item-loss.mjs";
 import requirements from "./requirements.json" with { type: "json" };
@@ -78,7 +78,8 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 function stateSample(engine) {
 	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
 		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
-	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1, values: {
+	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1,
+		power: { charge: storedCharge, capacity: 5000000, sun: 0, shared: false }, values: {
 		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
 		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,
 		use_transitional_requests: false, saved_request_from_buffers: true, saved_set_requests: true,
@@ -123,7 +124,8 @@ function control(file) {
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
 	for (const proof of scenarioSamples(gone, live)) world.recordScenario(proof);
 	const sample = stateSample(world.reply.engine);
-	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4 },
+	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4, power: { charge: storedCharge + 5500, capacity: 5000000, sun: 1, shared: true } },
+		power: { released: sample.tick - 2, tick: sample.tick + 4, charge: storedCharge + 16500 },
 		destination: { user: "player", tick: 690000 }, transferMs: 1234,
 		ownership: { source: 1, destination: 2, transfer: "specimen", index: 8, from: gone, to: live } });
 	world.reply.owner = { ...world.reply.owner, index: 4 };
@@ -160,6 +162,10 @@ function fault(file) {
 		groupRefusal: { original: { ...sample, tick: sample.tick + 5 }, stage: "entities", available: true, group: { present: true, filters: 0 },
 			ownership: { ...ownership, index: 8, transfer: "group", from: { ...ownership.from, platform: 8 } },
 			mismatch: "LuaLogisticSection.filters on space-platform-hub #30 section 3 size differs: source=1 live=0" },
+		energyRefusal: { original: { ...sample, tick: sample.tick + 6 }, stage: "entities", available: true,
+			fault: { count: 1, before: storedCharge, after: storedCharge - 1 },
+			ownership: { ...ownership, index: 8, transfer: "energy", from: { ...ownership.from, platform: 8 } },
+			mismatch: "LuaEntity.energy on accumulator #31 differs: source=1234567.890625 live=1234566.890625" },
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
@@ -210,6 +216,15 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.state.after.values.hub_requests = d.state.after.values.hub_requests.replace("all 50", "default default"); },
 		/hub_requests changed from/, "failed");
 	await run(d => { d.state.before.vacant = 0; }, /state cases/, "unknown");
+	// The arrival charged while it was held, and could as well have drained.
+	for (const gained of [5500, -5500, 1]) {
+		await run(d => { d.state.after.power.charge += gained; d.state.power.charge += gained; }, /stored_energy changed from/, "failed");
+	}
+	for (const damage of [d => { d.state.before.power.sun = 1; }, d => { d.state.before.power.shared = true; },
+		d => { delete d.state.power; }, d => { d.state.power.tick = d.state.after.tick; }, d => { delete d.state.power.released; },
+		d => { d.state.power.charge = d.state.after.power.charge; }, d => { d.state.power.charge = 5000000; }]) {
+		await run(damage, /state cases/, "unknown");
+	}
 	for (const damage of [d => { delete d.state; }, d => { delete d.state.armed.defaults.saved_set_requests; },
 		d => { d.state.before.values.loader_filter_mode.pop(); }, d => { d.state.after.values.book.pop(); },
 		d => { d.state.after.values.direction = 0; }, d => { delete d.state.after.values.mining_drill_filter_mode; },
@@ -279,6 +294,9 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.groupRefusal.group.present = false; }, d => { d.state.groupRefusal.ownership.from.locked = true; },
 		d => { d.state.groupRefusal.original.values.hub_requests = ""; }, d => { d.state.groupRefusal.mismatch = "other refusal"; },
 		d => { d.state.groupRefusal.ownership.transfer = d.state.refusals[0].ownership.transfer; },
+		d => { delete d.state.energyRefusal; }, d => { d.state.energyRefusal.fault.count = 0; },
+		d => { d.state.energyRefusal.fault.before++; }, d => { d.state.energyRefusal.mismatch = "other refusal"; },
+		d => { d.state.energyRefusal.original.power.charge--; }, d => { d.state.energyRefusal.ownership.from.locked = true; },
 		d => { d.state.refusals.pop(); }, d => { d.state.refusals[1].fault.count = 0; },
 		d => { d.state.refusals[1].ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { d.state.refusals[1].mismatch = "other refusal"; },
@@ -353,6 +371,12 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	const lostRequest = structuredClone(saved.control.data);
 	lostRequest.state.after.values.hub_automatic_requests = "";
 	assert.equal(hubRequests(report({ properties: [], control: galleryVerdict(lostRequest, pin), fault: saved.fault })), "failed");
+	const energy = result => allRows(result).find(r => r.class === "LuaEntity" && r.attribute === "energy").verification;
+	assert.equal(energy(currentReport), "passed");
+	assert.equal(energy(report({ properties: [], control: saved.control })), "unknown", "an arrival alone does not prove a refusal");
+	const charged = structuredClone(saved.control.data);
+	charged.state.after.power.charge += 5500; charged.state.power.charge += 5500;
+	assert.equal(energy(report({ properties: [], control: galleryVerdict(charged, pin), fault: saved.fault })), "failed");
 	const tag = allRows(currentReport).find(r => r.attribute === "name_tag");
 	assert.equal(tag.verification, "unknown", "the control had no occupied destination");
 	assert.equal(tag.claims.find(c => c.behavior.includes("empty destination")).verification, "passed");

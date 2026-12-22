@@ -58,6 +58,12 @@ end
 local requestProxy = at("item-request-proxy",11.5,7.5,{
     target=targetChest,modules={order("iron-plate","normal",defines.inventory.chest,0,10)}
 })
+-- A platform powers everything from one shared network. The original loses that network and
+-- its sunlight, which leaves the accumulator alone with a dark panel, so its charge cannot move.
+-- The arriving platform has both, so any charge gained or lost before release is visible.
+local accumulator = at("accumulator",2,12)
+at("small-electric-pole",3.5,12.5)
+at("solar-panel",5.5,12.5)
 local inv = box.get_inventory(defines.inventory.chest)
 local packed,book = inv[1],inv[2]
 local defaults = {}
@@ -75,6 +81,9 @@ local function filter(item,n,m,trash)
     return {sections={{index=1,filters={{index=1,value={type="item",name=item,quality="normal",comparator="="},min=n}},multiplier=m}},trash_not_requested=trash}
 end
 if create then
+    p.surface.solar_power_multiplier=0
+    p.surface.destroy_global_electric_network()
+    accumulator.energy=1234567.890625
     local modules=defines.inventory.crafter_modules
     ghostA.insert_plan={order("speed-module","normal",modules,0,1),order("efficiency-module","uncommon",modules,1,1)}
     ghostB.insert_plan={order("productivity-module","rare",modules,0,2)}
@@ -84,6 +93,8 @@ if create then
     chest.last_user=game.players[1]
     valve.valve_threshold_override=0.25
     arm.pickup_from_left_lane,arm.pickup_from_right_lane=false,false
+-- A new inserter spends 2000 J extending its arm once it runs. Keep that out of the charge reading.
+    arm.disabled_by_script=true
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
@@ -189,7 +200,8 @@ for _,proto in pairs(prototypes.entity) do
     if (proto.type=="loader" or proto.type=="loader-1x1") and proto.loader_adjustable_belt_stack_size then loaders=loaders+1 end
     if proto.type=="mining-drill" and proto.filter_count>0 then drills=drills+1 end
 end
-return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,values={
+return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,
+    power={charge=accumulator.energy,capacity=accumulator.electric_buffer_size,sun=p.surface.solar_power_multiplier,shared=p.surface.has_global_electric_network},values={
     hub_requests=hubRows,hub_automatic_requests=hubAutomatic,
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
     proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),

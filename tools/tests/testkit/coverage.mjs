@@ -130,6 +130,7 @@ export function unmarkTriage({ class: className, attribute }) {
 const additionalCases = new Map([
 	["LuaEntity.item_requests", ["ghost_a_requests", "ghost_b_requests", "proxy_requests"]],
 	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests"]],
+	["LuaEntity.energy", ["stored_energy"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
@@ -137,6 +138,19 @@ const additionalCases = new Map([
 	["defines.inventory.character_corpse", ["corpse_loot"]],
 ]);
 
+// Must-keep properties with a demonstrated arrival and a demonstrated refusal.
+const refusedLosses = new Map([
+	["LuaLogisticSection.filters", {
+		contract: "Keep every hand-set request exactly. Keep item, quality and amount of each automatic request.",
+		arrival: "Hand-set and automatic hub requests reached an empty destination after travel",
+		refusal: "A destination group with different requests refused the transfer",
+	}],
+	["LuaEntity.energy", {
+		contract: "Release accumulators, turrets, roboports and lightning collectors with the charge their originals held.",
+		arrival: "An accumulator in sunlight was released with exactly its original charge",
+		refusal: "One joule less on the copy refused the transfer",
+	}],
+]);
 // A transfer scenario that reads the property itself before and after.
 const scenarioCases = new Map([["LuaItemStack.spoil_percent", "omnibus-spoilage-midspoil"]]);
 
@@ -152,7 +166,7 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 		for (const f of transferScenarios(manifest).run) results.set("Gallery/" + f.id, "passed");
 		if (readings.fault?.verification === "passed") {
 			results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
-			results.set("existing behavior/LuaLogisticSection.filters / refusal", "passed");
+			for (const property of refusedLosses.keys()) results.set("existing behavior/" + property + " / refusal", "passed");
 		}
 		for (const field of ["LuaItemStack.ammo", "LuaItemStack.durability", ...additionalCases.keys()]) {
 			results.set("existing behavior/" + field, "passed");
@@ -262,12 +276,13 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 					row.implementation = "exercised";
 				}
 			}
-			if (className + "." + a.name === "LuaLogisticSection.filters") {
-				const status = suffix => results.get("existing behavior/LuaLogisticSection.filters" + suffix) ?? "unknown";
+			const proven = refusedLosses.get(className + "." + a.name);
+			if (proven) {
+				const status = suffix => results.get("existing behavior/" + className + "." + a.name + suffix) ?? "unknown";
 				row.fixture = "gallery-preservation";
-				row.contract = "Keep every hand-set request exactly. Keep item, quality and amount of each automatic request.";
-				row.claims = [{ behavior: "Hand-set and automatic hub requests reached an empty destination after travel", verification: status("") },
-					{ behavior: "A destination group with different requests refused the transfer", verification: status(" / refusal") }];
+				row.contract = proven.contract;
+				row.claims = [{ behavior: proven.arrival, verification: status("") },
+					{ behavior: proven.refusal, verification: status(" / refusal") }];
 				row.evidence = row.claims.map(c => c.behavior + " — " + c.verification).join(". ");
 				const all = row.claims.map(c => c.verification);
 				row.verification = all.includes("failed") ? "failed" : row.api !== "review" && all.every(v => v === "passed") ? "passed" : "unknown";

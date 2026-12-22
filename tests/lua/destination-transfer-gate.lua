@@ -74,6 +74,23 @@ assert(not holds.stage("released", platform, force, true), "released ID created 
 assert(not holds.go_live("unknown"), "missing receipt manufactured activation success")
 print("PASS activation receipt is idempotent and cannot stage another destination")
 
+do
+    local charged, drained = {valid = true, energy = 0}, {valid = true, energy = 0}
+    local gone = setmetatable({valid = false}, {__newindex = function() error("wrote to a missing entity") end})
+    local broken = setmetatable({valid = true}, {__newindex = function() error("injected energy write failure") end})
+    local staged, hold = holds.stage("energy", platform, force, true)
+    assert(staged)
+    hold.stored_energy = {{entity = broken, energy = 1}, {entity = gone, energy = 1},
+        {entity = charged, energy = 1234567.890625}, {entity = drained, energy = 5000000}}
+    charged.energy, drained.energy = 1240000, 4990000
+    assert(holds.verify("energy") and charged.energy == 1240000, "checking the hold changed the charge")
+    assert(holds.go_live("energy"), "a failed energy write blocked the release")
+    assert(charged.energy == 1234567.890625 and drained.energy == 5000000, "the hold changed the stored energy")
+    charged.energy = 1300000
+    assert(holds.go_live("energy") and charged.energy == 1300000, "a repeated release rewound a running platform")
+    print("PASS release restores the charge an accumulator had before the hold, once")
+end
+
 platform.hidden = true
 assert(not holds.get("preparing"), "temporary hiding manufactured a validated hold")
 assert(not holds.go_live("preparing"), "temporary hiding authorized activation")
