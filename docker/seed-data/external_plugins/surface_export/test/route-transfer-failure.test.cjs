@@ -3,13 +3,14 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { InstancePlugin } = require("../dist/node/instance.js");
 const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
+const { TransferPlatformRequest } = require("../dist/node/messages.js");
 
 function sourcePlugin(response, routeReply = { success: true, tracked: true }) {
 	const plugin = Object.create(InstancePlugin.prototype);
 	const order = [];
 	const warnings = [];
 	plugin.instance = { id: 4, sendTo: async () => response };
-	plugin.logger = { info: () => {}, error: () => {}, warn: message => warnings.push(message) };
+	plugin.logger = { info: () => {}, verbose: () => {}, error: () => {}, warn: message => warnings.push(message) };
 	plugin.lua = {
 		unlockPlatform: async (index, name, jobId) => { order.push(["unlock", index, jobId]); return "SUCCESS"; },
 		routeTransferFailed: async (jobId, failure) => {
@@ -67,6 +68,31 @@ test("an abort notice for this instance's transfer reaches the planet route", as
 	await plugin.handleTransferStatusUpdate({ transferId: "9:job-7", platformName: "Hauler", message, color: "red" });
 	await plugin.handleTransferStatusUpdate({ transferId: "observation-3", platformName: "Hauler", message, color: "red" });
 	assert.deepEqual(order, [["print", message], ["print", message]], "another instance's transfer is only printed");
+});
+
+test("a player's transfer that stops after its export is announced once in the game and never unlocked", async () => {
+	const completed = { export_id: "job-7", platform_name: "Hauler", platform_index: 7, destination_instance_id: 5 };
+	const readFailed = /'Hauler' stopped and nothing was sent.*still locked.*\/unlock-platform 7$/;
+	const sendFailed = /'Hauler' is unknown: session lost\. Keep the platform locked .* recovery/;
+	for (const [reply, lostMessage, expected] of [
+		["", null, readFailed], ["Cannot execute command", null, readFailed], ["null", null, readFailed],
+		['{"platform_name":"Hauler"}', Object, sendFailed], ['{"platform_name":"Hauler"}', TransferPlatformRequest, sendFailed],
+	]) {
+		const { plugin, order } = sourcePlugin(null);
+		const lua = new LuaInterface({ sendRcon: async () => reply }, {});
+		plugin.controllerManagedTransferExports = new Set();
+		plugin.lua.getExportJson = id => lua.getExportJson(id);
+		plugin.instance.sendTo = async (_target, message) => {
+			assert.ok(lostMessage, "a transfer without its export must send nothing");
+			if (message instanceof lostMessage) throw new Error("session lost");
+		};
+		await plugin.handleExportCompleteMeasured(completed);
+		assert.deepEqual(order.map(entry => entry[0]), ["print"]);
+		assert.match(order[0][1], expected);
+		if (expected === sendFailed) assert.doesNotMatch(order[0][1], /unlock-platform/);
+		await plugin.handleExportCompleteMeasured({ ...completed, operation_id: "4:job-7" });
+		assert.equal(order.length, 1, "the controller reports the transfers it started");
+	}
 });
 
 test("the planet route remote is called with the job and the failure text", async () => {

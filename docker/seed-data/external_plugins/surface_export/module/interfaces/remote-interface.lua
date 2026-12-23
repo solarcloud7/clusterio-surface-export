@@ -19,7 +19,6 @@ end
 
 local export_platform = require("modules/surface_export/interfaces/remote/export-platform")
 local get_export = require("modules/surface_export/interfaces/remote/get-export")
-local list_exports = require("modules/surface_export/interfaces/remote/list-exports")
 local list_platforms = require("modules/surface_export/interfaces/remote/list-platforms")
 local export_platform_to_file = require("modules/surface_export/interfaces/remote/export-platform-to-file")
 local import_platform_chunk = require("modules/surface_export/interfaces/remote/import-platform-chunk")
@@ -61,7 +60,6 @@ function RemoteInterface.register()
     export_platform_to_file = export_platform_to_file,
     get_export = get_export,
     get_export_json = Base.json_wrap(get_export),
-    list_exports_json = Base.json_wrap(list_exports),
     list_platforms = list_platforms,
     list_platforms_json = Base.json_wrap(list_platforms),
     get_planet_directory_json = Base.json_wrap(get_planet_directory),

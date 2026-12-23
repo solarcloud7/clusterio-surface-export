@@ -204,18 +204,12 @@ export class LuaInterface {
 			`/sc rcon.print(remote.call("surface_export", "get_export_json", "${escapeString(exportId)}"))`,
 		);
 		const jsonText = String(result || "").trim();
-		if (!jsonText || jsonText === "null") {
+		if (jsonText === "null") {
 			return null;
 		}
 		const parsed = timedSync("Artifact JSON decoding", () => JSON.parse(jsonText));
-		return parsed && typeof parsed === "object" ? normalizeSectionExport(parsed as Record<string, unknown>) : null;
-	}
-
-	async listExportsJson(): Promise<string[]> {
-		const result = await this.host.sendRcon(
-			"/sc rcon.print(remote.call(\"surface_export\", \"list_exports_json\"))",
-		);
-		return JSON.parse(result) as string[];
+		if (!parsed || typeof parsed !== "object") throw new Error(`The export reply is not an export: ${jsonText.slice(0, 200)}`);
+		return normalizeSectionExport(parsed as Record<string, unknown>);
 	}
 
 	async listPlatformsJson(forceName: string): Promise<Record<string, unknown>[]> {

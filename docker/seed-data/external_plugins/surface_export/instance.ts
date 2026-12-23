@@ -529,14 +529,12 @@ export class InstancePlugin {
 			return;
 		}
 
+		let sending = false;
 		try {
 			const exportData = await this.getExportData(exportId);
+			if (!exportData) throw new Error("the export is no longer in the game");
 
-			if (!exportData) {
-				this.logger.error(`Failed to retrieve export data for ${exportId}`);
-				return;
-			}
-
+			sending = true;
 			const sourcePlatformIndex = Number(data.platform_index);
 			await this.i.sendTo("controller", new messages.PlatformExportEvent({
 				exportId,
@@ -572,7 +570,13 @@ export class InstancePlugin {
 				this.pendingTransfer = null;
 			}
 		} catch (err: unknown) {
-			this.logger.error(`Error handling export completion: ${getErrorMessage(err)}`);
+			const reason = getErrorMessage(err);
+			this.logger.error(`Error handling export completion for ${exportId}: ${reason}`);
+			if (!data.destination_instance_id || data.operation_id) return;
+			// A failed send may still have reached the controller, so only a failed read may suggest an unlock.
+			await this.printTransferFailure(sending
+				? `The result of the transfer of platform '${data.platform_name}' is unknown: ${reason}. Keep the platform locked until an administrator has established its ownership through recovery (docs/admins/recovery.md).`
+				: `The transfer of platform '${data.platform_name}' stopped and nothing was sent: its export could not be read (${reason}). The platform is still locked; an administrator can release it with /unlock-platform ${data.platform_index}`);
 		}
 	}
 
@@ -616,10 +620,14 @@ export class InstancePlugin {
 		const refusal = transferResponse.error || "the controller gave no reason";
 		await this.reportRouteTransferFailure(exportId, refusal);
 		if (transferResponse.safeToUnlockSource !== true) return;
+		await this.printTransferFailure(`Platform '${platformName}' aborted transfer: ${refusal}`);
+	}
+
+	private async printTransferFailure(message: string) {
 		try {
-			await this.lua.printToGame(`Platform '${platformName}' aborted transfer: ${refusal}`, "{1, 0.3, 0.3}");
-		} catch (printErr: unknown) {
-			this.logger.warn(`Could not print the transfer refusal in game: ${getErrorMessage(printErr)}`);
+			await this.lua.printToGame(message, "{1, 0.3, 0.3}");
+		} catch (err: unknown) {
+			this.logger.warn(`Could not print the transfer failure in game: ${getErrorMessage(err)}`);
 		}
 	}
 
@@ -728,56 +736,27 @@ export class InstancePlugin {
 		this.assertRecoveryRuntime(request.epoch);
 		if (this.recoveryStatus?.state !== "ready") throw new Error("Source runtime is not ready");
 		const exportData = await this.withTiming(request.exportId, request.exportId, "Retained export retrieval",
-			() => this.getExportData(request.exportId, {logOnMissing: false}));
+			() => this.getExportData(request.exportId));
 		this.assertRecoveryRuntime(request.epoch);
 		return exportData ? {success: true, exportId: request.exportId, epoch: request.epoch, exportData}
 			: {success: false, error: "Completed export payload is no longer available in the source cache"};
 	}
 
-	async getExportData(exportId: string, options: { logOnMissing?: boolean } = {}): Promise<ExportData | null> {
-		try {
-			const { logOnMissing = true } = options;
-			const safeExportId = String(exportId || "").trim();
-			if (this.isInvalidExportId(safeExportId)) {
-				this.logger.warn(`Skipping getExportData for invalid export ID: ${JSON.stringify(exportId)}`);
-				return null;
-			}
-			const exportData = await this.lua.getExportJson(safeExportId);
-			if (!exportData) {
-				if (logOnMissing) {
-					this.logger.error(`Export data not found for ${safeExportId} - Lua returned empty/null`);
-					try {
-						const availableExports = await this.listExports();
-						this.logger.error(`Available exports in Lua: ${JSON.stringify(availableExports)}`);
-					} catch (listErr: unknown) {
-						this.logger.error(`Failed to list available exports: ${getErrorMessage(listErr)}`);
-					}
-				}
-				return null;
-			}
+	async getExportData(exportId: string): Promise<ExportData | null> {
+		const safeExportId = String(exportId || "").trim();
+		if (this.isInvalidExportId(safeExportId)) throw new Error(`Invalid export ID: ${JSON.stringify(exportId)}`);
+		const exportData = await this.lua.getExportJson(safeExportId);
+		if (!exportData) return null;
 
-			if (exportData.compressed && exportData.payload) {
-				const compressedSize = ((exportData.payload as string).length / 1024).toFixed(1);
-				this.logger.info(`Retrieved compressed export: ${compressedSize} KB (${exportData.compression})`);
-			} else {
-				const jsonSize = (JSON.stringify(exportData).length / 1024).toFixed(1);
-				this.logger.info(`Retrieved uncompressed export: ${jsonSize} KB`);
-			}
-
-			return exportData as ExportData;
-		} catch (err: unknown) {
-			this.logger.error(`Get export data failed: ${getErrorMessage(err)}`);
-			return null;
+		if (exportData.compressed && exportData.payload) {
+			const compressedSize = ((exportData.payload as string).length / 1024).toFixed(1);
+			this.logger.info(`Retrieved compressed export: ${compressedSize} KB (${exportData.compression})`);
+		} else {
+			const jsonSize = (JSON.stringify(exportData).length / 1024).toFixed(1);
+			this.logger.info(`Retrieved uncompressed export: ${jsonSize} KB`);
 		}
-	}
 
-	async listExports(): Promise<string[]> {
-		try {
-			return await this.lua.listExportsJson();
-		} catch (err: unknown) {
-			this.logger.error(`List exports failed: ${getErrorMessage(err)}`);
-			return [];
-		}
+		return exportData as ExportData;
 	}
 
 	async listPlatforms(forceName = "player") {
