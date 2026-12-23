@@ -4,7 +4,7 @@
 // requires: docker, the surface-export-controller container running
 // produces: one poll line per attempt and one terminal line; exit 0 seeded, 4 timeout, 5 probe error
 // does not: create/assign/start any instance, assert that seeding SUCCEEDED, inspect any world
-//           (tools/tests/cluster-readiness.mjs measures that), or mutate cluster state
+//           (the Gallery suite checks both), or mutate cluster state
 
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";

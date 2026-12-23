@@ -45,6 +45,7 @@ test("offline diagnosis still checks fixtures after a missing prerequisite and n
 	assert.equal(report.ok, false);
 	assert.ok(report.checks.some(c => c.name === "Git" && c.status === "fail"));
 	assert.ok(report.checks.some(c => c.name === "Fixtures" && c.status === "pass"));
+	assert.deepEqual(report.checks.filter(c => c.status === "fail" && /ENOENT|undefined/.test(c.detail)), [], "A check reads something that is gone");
 	assert.ok(report.checks.some(c => c.name === "Development build" && c.status === "warn"));
 	assert.ok(!calls.includes("probe") && !calls.includes("inspect"));
 });

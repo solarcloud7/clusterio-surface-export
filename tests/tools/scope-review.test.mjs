@@ -50,6 +50,15 @@ test("compare with the fork point even after main moves, including a local reduc
 	assert.ok(removed.owner);
 });
 
+test("extending an arrival ruling to resident drift needs owner review", t => {
+	const { save, commit, entries: [a], review } = fixture(t);
+	const arrival = { ...a, disposition: "derived" };
+	save([arrival]);
+	commit();
+	save([{ ...arrival, residentDrift: true }]);
+	assert.deepEqual(review().changed.map(c => [c.kind, c.owner]), [["resident drift", true]]);
+});
+
 test("removing a fixture, changing its expectation or skipping refusal needs owner review", t => {
 	const { write, commit, review } = fixture(t);
 	const path = "tests/lab-gallery/requirements.json";

@@ -56,6 +56,13 @@ export function runningIds(rows, names) {
 	return ids;
 }
 
+const serverLog = (project, service, lines) => spawnSync("docker", ["logs", "--tail", lines, project + "-" + service],
+	{ encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+
+// A plugin that cannot load fails every start the same way. Say why instead of waiting.
+export const loadError = text => text.includes("caused a non-recoverable error")
+	? text.match(/"message":"([^"]*\.lua:\d+: [^"]*)"/)?.[1] : undefined;
+
 async function link(project, signal) {
 	const cluster = createClusterTransport({ controller: project + "-controller" });
 	const names = seededInstances().map(r => r.instance);
@@ -73,6 +80,11 @@ async function link(project, signal) {
 			cluster.ctl("surface-export", "set-gateway-links", "link", ...ids.map(String));
 			console.log("Linked Gallery instances", ids);
 			return;
+		}
+		for (const host of ["host-1", "host-2"]) {
+			const { stdout, stderr } = serverLog(project, host, "2000");
+			const why = loadError(stdout + stderr);
+			if (why) throw new Error("Gallery servers did not start: " + why);
 		}
 		await sleep(2500, undefined, { signal });
 	} while (Date.now() < deadline);
@@ -102,15 +114,14 @@ export async function runProject(compose, test, events = process) {
 
 function runSuite(env, dir, signal) {
 	return runLogged(join(dir, "gallery.log"), process.execPath,
-		["tools/tests/run-integration-tests.mjs", "--only", "^gallery-suite$"],
-		{ env: { ...env, CI: "true", SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal });
+		["tests/integration/gallery-suite/run-tests.mjs"],
+		{ env: { ...env, SX_GALLERY_EVIDENCE: join(dir, "properties.json") }, signal });
 }
 
 // The servers are deleted after every run, so a failure keeps what they said.
 function saveServerLogs(project, dir) {
 	const text = ["controller", "host-1", "host-2"].map(service => {
-		const log = spawnSync("docker", ["logs", "--tail", "5000", project + "-" + service],
-			{ encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+		const log = serverLog(project, service, "5000");
 		return "=== " + service + "\n" + (log.error ? "unavailable: " + log.error.message : log.stdout + log.stderr);
 	}).join("\n");
 	writeFileSync(join(dir, "servers.log"), redactDiagnostic(text));
@@ -179,18 +190,21 @@ function stageTwins(seed, reference) {
 	const api = ["return {"];
 	for (const [name, members] of Object.entries(loadIndex().classes)) {
 		const fields = Object.keys(members).filter(k => members[k].kind === "attribute" && members[k].read);
-		api.push(`  ["${name}"]={${fields.sort().map(k => JSON.stringify(k)).join(",")}},`);
+		// The API calls LuaGenericOnOffControlBehavior abstract and gives it no name. The game does, on pumps and switches.
+		api.push(`  ["${name}"]={${[...new Set([...fields, "object_name", "valid"])].sort().map(k => JSON.stringify(k)).join(",")}},`);
 	}
 	writeFileSync(join(module, "reference-api.lua"), api.join("\n") + "\n}\n");
-	for (const file of ["reference-reader.lua", "reference-capture.lua"]) {
+	for (const file of ["reference-reader.lua", "reference-capture.lua", "reference-settings.lua"]) {
 		cpSync(join(REPO_ROOT, "tests/lab-gallery", file), join(module, file));
 	}
 	const remote = join(module, "interfaces/remote-interface.lua");
 	const src = readFileSync(remote, "utf8");
 	const marker = "    lifecycle_setup =";
 	assert.equal(src.split(marker).length, 2);
+	// Factorio refuses require once a save has loaded, so both files load before the interface is registered.
 	writeFileSync(remote, 'local capture = require("modules/surface_export/reference-capture")\n'
-		+ src.replace(marker, "    gallery_reference = capture,\n" + marker));
+		+ 'local settings = require("modules/surface_export/reference-settings")\n'
+		+ src.replace(marker, "    gallery_reference = capture,\n    gallery_settings = settings,\n" + marker));
 	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
 	const hosts = seededInstances();
 	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);

@@ -126,10 +126,12 @@ export function scopeReview(root, ref) {
 			if (!restored && isDeepStrictEqual(before, after)) continue;
 			const kind = restored && isDeepStrictEqual(before, after) ? "restored" : !before ? "new decision" : !after ? "removed" :
 				before.disposition !== after.disposition ? "disposition" :
+					before.residentDrift !== after.residentDrift ? "resident drift" :
 					!isDeepStrictEqual(before.original, after.original) ? "history" : "rationale";
 			// Anything but "track" closes a row without preserving it. That is the owner's call, new or changed.
 			const owner = !before ? after.disposition !== "track" :
 				!after || (kind === "disposition" && after.disposition !== "track")
+				|| (after.residentDrift === true && !before.residentDrift)
 				|| (!!before.original && !isDeepStrictEqual(before.original, after.original));
 			changed.push({ key, kind, before: kind === "restored" ? null : before, after, owner,
 				...(restored ? { recoveredAt: first } : {}) });

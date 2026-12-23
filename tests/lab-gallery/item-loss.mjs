@@ -1,20 +1,10 @@
 // Run the manifest's transfer scenarios in the existing Gallery pair.
 import assert from "node:assert/strict";
 import { settled, waitForOwnership } from "./transfer-ownership.mjs";
-import ledger from "../../tools/tests/testkit/coverage-triage.json" with { type: "json" };
 
 const id = "gate-item-loss";
 
-// A scenario that changes a destination force waits for the owner's ruling on that value.
-export function transferScenarios(manifest, rulings = ledger.entries) {
-	const waiting = new Set(rulings.filter(e => e.class === "LuaForce" && e.disposition === "defer").map(e => e.attribute));
-	const run = [], deferred = [];
-	for (const f of manifest.fixtures.filter(f => f.lifecycle?.act === "transfer" && f.id !== id)) {
-		const waits = (f.lifecycle.setup ?? []).some(op => op.op === "mutate_force" && waiting.has(op.prop));
-		(waits ? deferred : run).push(f);
-	}
-	return { run, deferred };
-}
+export const transferScenarios = manifest => manifest.fixtures.filter(f => f.lifecycle?.act === "transfer" && f.id !== id);
 
 const physical = (lifecycle, end) => lifecycle.verify.filter(c => c.check === "physical_read" && (c.end ?? "dest") === end);
 const field = (record, path) => path.split(".").reduce((r, key) => r?.[key], record);
@@ -71,7 +61,7 @@ export function assertScenario(fixture, proof) {
 
 // A scenario on the platform that makes the suite's round trip is read around that trip. Every other one needs its own transfer.
 export function assertScenarios(manifest, proofs, trip, used) {
-	const { run } = transferScenarios(manifest);
+	const run = transferScenarios(manifest);
 	assert.deepEqual(proofs?.map(p => p.id).sort(), run.map(f => f.id).sort(), "Transfer scenarios still pending");
 	for (const fixture of run) {
 		const proof = proofs.find(p => p.id === fixture.id);
@@ -260,7 +250,7 @@ export async function exerciseScenario(cluster, fixture, destinationId) {
 		const run = observeScenario(cluster, fixture, { index, name, scratch: name, captured });
 		proof = run.proof;
 		const hooks = (lifecycle.setup ?? []).filter(op => op.op === "arm_hook");
-		if (hooks.some(op => op.end === "dest")) call(2, "dest_setup");
+		if (lifecycle.setup?.some(op => op.end === "dest")) call(2, "dest_setup");
 		const armed = op => cluster.lua(op.end === "dest" ? 2 : 1,
 			`return {armed=(storage.surface_export_config or {})["${op.name}"]~=nil}`).armed;
 		for (const op of hooks) assert.equal(armed(op), true, op.name + " was not armed");

@@ -11,12 +11,12 @@ import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { latestRun, readRun } from "../shared/verification-run.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { redactDiagnostic } from "../shared/diagnostics.mjs";
-import { allRows, arrivalDifferences, coverageOffline, testShipFields } from "./testkit/coverage.mjs";
+import { allRows, coverageOffline, loadTriage, testShipFields } from "./testkit/coverage.mjs";
 import { faultEvidence } from "./testkit/property-evidence.mjs";
 import { scopeReview } from "./scope-review.mjs";
 import { diagnose } from "./doctor.mjs";
 import { readReferenceEvidence } from "../../tests/lab-gallery/reference-evidence.mjs";
-import { apiMember, differences, readSample } from "../../tests/lab-gallery/reference-diff.mjs";
+import { apiMember, differences, differingMembers, readSample } from "../../tests/lab-gallery/reference-diff.mjs";
 import { history } from "../../tests/lab-gallery/preservation.mjs";
 import { releasedCharge } from "../../tests/lab-gallery/state-cases.mjs";
 
@@ -145,16 +145,49 @@ export function inspectRun(dir, { run: name, property }, current) {
 	return { found: any, lines };
 }
 
-// The first drifted reading to look at. A ruling that it need not match covers a changed arrival. No ruling
-// excuses the resident platform, or a reading that failed or was never taken.
-export function nextReading(drift, members) {
-	const open = new Set(members.filter(m => !m.ruling || m.ruling === "track").flatMap(m => m.rows.map(r => r.path)));
+// Older comparisons predate member labels. Use the same object types as the Gallery reader.
+function comparisonRows(dir, first, second) {
+	const rows = JSON.parse(readFileSync(join(dir, first + "-vs-" + second + ".json")));
+	if (rows.length && !rows.some(r => r.member)) {
+		const samples = JSON.parse(readFileSync(join(dir, "samples.json")));
+		const maps = [first, second].map(key => readSample(dir, key, samples[key]));
+		for (const row of rows) row.member = apiMember(row.path, ...maps);
+	}
+	return rows;
+}
+
+// A destination-assigned value may change on arrival while the resident must keep its own.
+// Only explicitly ruled, observed numeric drift can be set aside in both worlds.
+export function nextReading(drift, members, residentRows = [], triage = loadTriage()) {
+	const both = new Set(triage.filter(e => e.residentDrift === true && e.disposition === "derived")
+		.map(e => e.class + "." + e.attribute));
+	const numeric = reading => Array.isArray(reading) && reading[0] === "value" && Number.isFinite(reading[1]);
+	const drifted = r => r.status === "changed" && numeric(r.before) && numeric(r.after);
+	const settled = {
+		resident: new Set(residentRows.filter(r => both.has(r.member) && drifted(r)).map(r => r.path)),
+		transfer: new Set(),
+	};
+	for (const { member, ruling, rows } of members) {
+		if (!ruling || ruling === "track") continue;
+		for (const row of rows) {
+			if (row.status === "unknown" || (both.has(member) && !drifted(row))) continue;
+			settled.transfer.add(row.path);
+		}
+	}
 	for (const side of ["resident", "transfer"]) {
 		for (const key of ["missingEvidence", "newlyUnreadable", "new"]) {
-			const path = drift[side][key].find(p => side === "resident" || key !== "new" || open.has(p));
+			const path = drift[side][key].find(p => key !== "new" || !settled[side].has(p));
 			if (path) return side + " readings for `" + clean(path) + "`";
 		}
 	}
+}
+
+export function referenceReadings(directory, drift) {
+	const triage = loadTriage();
+	const rulings = new Map(triage.map(e => [e.class + "." + e.attribute, e]));
+	const members = differingMembers(comparisonRows(directory, "original", "arrival"), rulings);
+	const resident = comparisonRows(directory, "twin", "reference");
+	return { members, reading: nextReading(drift, members, resident, triage) };
 }
 
 export function referenceSummary(dir, run, current, pin) {
@@ -177,7 +210,7 @@ export function referenceSummary(dir, run, current, pin) {
 			g.unpaired.length + " unpaired, " + g.newlyUnreadable.length + " newly unreadable, " +
 			g.missingEvidence.length + " missing observations, " + g.unreadable.length + " total unreadable");
 	}
-	const { members } = arrivalDifferences(root), reading = nextReading(drift, members);
+	const { members, reading } = referenceReadings(join(root, "reference"), drift);
 	lines.push("- " + members.filter(m => !m.ruling).length + " of " + members.length + " API members that differ on arrival have no owner ruling");
 	const comparison = link(run, "the comparison", "reference/review.md");
 	return { lines, next: reading ? "Inspect " + reading + " in " + comparison + " and establish the player impact." :

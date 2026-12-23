@@ -365,12 +365,6 @@ jobs:
           $CTL surface-export set-gateway-links link $ids
           $CTL surface-export gateways
 
-      - name: Install repo-root test dependencies
-        timeout-minutes: 10
-        run: |
-          NPM_FLAGS="--fetch-retries=5 --fetch-timeout=120000 --fetch-retry-maxtimeout=60000"
-          npm ci $NPM_FLAGS || { echo "::warning::root npm ci stalled/failed once — retrying"; npm ci $NPM_FLAGS; }
-
       - name: Restore the last main branch observations for comparison only
         uses: actions/cache/restore@v4
         with:
@@ -414,15 +408,6 @@ jobs:
         with:
           name: instrument-reports-gallery
           path: ci-artifacts/*.json
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Upload UI captures
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ui-captures-gallery
-          path: ci-artifacts/ui-captures/
           retention-days: 14
           if-no-files-found: ignore
 

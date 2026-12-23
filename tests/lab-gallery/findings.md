@@ -471,6 +471,12 @@ the first reading after departure and did not return. Each left an empty slot,
 which `get_slot` returns as a table with no members. The engine drops empty slots
 at the end of the section and keeps those in front of a remaining request.
 
+On 2026-12-23 a transferred ship had a zero that its original did not (`verify-MpRDDV`). A splitter was marked
+for removal and another one planned, which the game does not request. The copy had the plan before the mark, so
+its hub asked for one and then dropped to zero, after the check. Switching the hub's automatic requests off and
+on clears that and leaves requests set by hand alone, measured offline. The import now does so once everything
+is back. It would also drop the zeros the original had, so a ship that has some can still arrive with one more.
+
 ## Hub requests set by hand
 
 Owner decision, 2026-12-22: **"Record and fix both"**, accepting this proposal.
@@ -702,14 +708,13 @@ Offline 2.1.25 trials on 2026-12-22 set these limits:
   flipped and not, each with a fluid recipe if it has one. All 256 copies matched.
 - **Left out of blueprints.** An inserter's two pickup lanes are saved separately.
 - **Ghosts on a machine marked for removal.** The game ignores a paste until the machine is
-  marked, and cancelling the mark deletes the ghost. The marks under a ghost are saved,
-  restored and compared.
+  marked, and cancelling the mark deletes the ghost. Removal orders are restored before ghosts.
 - **Placing a machine on a ghost deletes the ghost.** Ghosts are now created after machines.
 
 **Lists left behind by a late refusal (open).** A refusal by the check deletes the named lists
 its import created. If the controller refuses later, while the copy is held, the copy is
 discarded and the new lists stay on the destination. This is read from the code. The owner was
-told that this and the marks below would be skipped unless someone asks.
+told that this would be skipped unless someone asks.
 
 ## State that only a function reads or sets
 
@@ -778,8 +783,8 @@ wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests 
   entities have no API member to rule on. The trails are scorch marks. The 2.1.25 game
   data gives the ash cloud two minutes, slows its enemies inside it and damages robots.
 - **The direction a fish faces.** In the same trial each new fish faced a random way. The
-  member is `LuaEntity.orientation`, which also covers turrets and vehicles. It stays
-  open in the ledger because the decision was only about fish.
+  member is `LuaEntity.orientation`, which also covers turrets and vehicles. The ledger
+  keeps it, and the comparison excuses only fish.
 
 ## Turret orientation and numbers
 

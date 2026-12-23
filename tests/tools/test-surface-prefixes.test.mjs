@@ -9,16 +9,6 @@ const repoRoot = path.join(here, "..", "..");
 const selftest = fs.readFileSync(path.join(repoRoot, "docker", "seed-data", "external_plugins", "surface_export",
 	"module", "interfaces", "remote", "no-tick-sync-selftest.lua"), "utf8");
 
-test("no gallery fixture platform carries a throwaway prefix", () => {
-	const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "tests", "lab-gallery", "manifest.json"), "utf8"));
-	const names = [...new Set((manifest.fixtures || []).map(f => f?.platformName).filter(Boolean))];
-	assert.ok(names.length > 0);
-	const prefixes = JSON.parse(fs.readFileSync(path.join(repoRoot, "tools", "shared", "test-surface-prefixes.json"), "utf8"));
-	assert.ok(Array.isArray(prefixes) && prefixes.length && prefixes.every(p => typeof p === "string" && /^[a-z][a-z0-9_-]*$/.test(p)),
-		"test-surface-prefixes.json must be a non-empty array of lowercase name prefixes");
-	assert.deepEqual(names.filter(name => prefixes.some(p => name.startsWith(p))), []);
-});
-
 test("the selftest deletes its scratch surface on the error path too, and demotes status on a leak", () => {
 	const wrapper = selftest.slice(selftest.indexOf("local function no_tick_sync_selftest"));
 	assert.ok(wrapper.length > 0, "could not locate the no_tick_sync_selftest wrapper");

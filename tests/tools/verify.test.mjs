@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { changes, selectChecks } from "../../tools/tests/verify.mjs";
-import { sourceFiles } from "../../tools/shared/verification-evidence.mjs";
+import { sourceFiles, sourceIdentity } from "../../tools/shared/verification-evidence.mjs";
 import { readRun, recordChecks } from "../../tools/shared/verification-run.mjs";
 
 test("an exited runner without both same-save observations cannot pass verification", async t => {
@@ -18,6 +18,18 @@ test("an exited runner without both same-save observations cannot pass verificat
 	const run = readRun(dir);
 	assert.equal(run.status, "failed");
 	assert.equal(run.checks[0].evidence.verification, "unknown");
+});
+
+test("committing a deletion does not make the verified files look different", t => {
+	const dir = mkdtempSync(join(tmpdir(), "verify-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	writeFileSync(join(dir, "kept"), "one");
+	const identity = listed => sourceIdentity(dir, (_, [verb]) => ({
+		stdout: verb === "rev-parse" ? "a".repeat(40) : verb === "ls-files" ? listed.map(f => f + "\0").join("") : "" })).sourceSha256;
+	const verified = identity(["kept", "deleted"]);
+	assert.equal(verified, identity(["kept"]));
+	writeFileSync(join(dir, "kept"), "two");
+	assert.notEqual(identity(["kept"]), verified);
 });
 
 test("two lanes start after the cheap groups, overlap and leave one complete record", async t => {

@@ -1,57 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { createSaveSession } from "./save-session.mjs";
-import { startPatchedSave } from "./start-patched-save.mjs";
-import { probeCluster, compareWorlds, evaluateRuntime, expectedModuleVersion } from "../../tools/tests/cluster-readiness.mjs";
-import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS, sleep } from "../../tools/shared/cluster-transport.mjs";
+import { developmentCluster, CONTROLLER, HOSTS, sleep } from "../../tools/shared/cluster-transport.mjs";
 import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
 import { requireColumns } from "../../tools/shared/ctl-table.mjs";
-import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { redactDiagnostic } from "../../tools/shared/diagnostics.mjs";
 
-export { CONTROLLER, CTL_CONFIG, HOSTS, sleep } from "../../tools/shared/cluster-transport.mjs";
-export const { docker, ctl, rcon, lua, instanceIds, instance, instanceName, instanceDir, locate } = developmentCluster;
-export const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const FLUID_EPSILON = 1e-6;
-export const DOUBLE_EPSILON = 1e-9;
+export { HOSTS, sleep } from "../../tools/shared/cluster-transport.mjs";
+export const { docker, ctl, rcon, lua, instanceIds, instance, instanceDir } = developmentCluster;
 
 export function instancePath(host, suffix) {
 	return `${instanceDir(host)}/${suffix}`;
-}
-
-
-export function exportIdFloor(nowMs = Date.now()) {
-	return Math.floor(nowMs);
-}
-
-export function bumpExportIdCounter(host, floor = exportIdFloor()) {
-	const bumped = lua(host, `local floor=${floor}; local before=storage.async_job_id_counter or 0;`
-		+ " if before < floor then storage.async_job_id_counter = floor end;"
-		+ " return {success=true,before=before,counter=storage.async_job_id_counter,floorApplied=(before<floor)}");
-	if (!bumped.success) throw new Error(`export-id uniquifier failed on host ${host}: ${bumped.error}`);
-	if (!bumped.floorApplied) {
-		throw new Error(`export-id uniquifier did not apply on host ${host}: the save's counter is already `
-			+ `${bumped.before}, at or above the wall-clock floor ${floor}. A golden save banked with a `
-			+ "wall-clock counter makes this bump a permanent no-op and silently restores the ID aliasing "
-			+ "it exists to prevent. Re-bank the golden pair from a save with a small counter.");
-	}
-	return bumped.counter;
-}
-
-
-export function sanitizePlatformName(name) {
-	const bytes = Buffer.from(String(name), "utf8");
-	let out = "";
-	for (const b of bytes) {
-		const keep = (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5a) || (b >= 0x61 && b <= 0x7a) || b === 0x2d;
-		out += keep ? String.fromCharCode(b) : "-";
-	}
-	return out;
-}
-
-export function makeExportJobId(counter, platformName, epoch) {
-	return `${String(counter).padStart(3, "0")}_${sanitizePlatformName(platformName)}${epoch ? `_${epoch}` : ""}`;
 }
 
 export function recoveryEpoch(host) {
@@ -60,22 +19,10 @@ export function recoveryEpoch(host) {
 	return result.epoch;
 }
 
-export function canonicalTransferId(instanceId, jobId) {
-	return `${instanceId}:${jobId}`;
-}
-
-export function predictCanonicalIds({ instanceId, counter, platformName, count = 10, epoch }) {
-	const ids = [];
-	for (let i = 1; i <= count; i++) {
-		ids.push(canonicalTransferId(instanceId, makeExportJobId(counter + i, platformName, epoch)));
-	}
-	return ids;
-}
-
-export function fetchTransferSummaries({ limit = 200 } = {}) {
+export function fetchTransferSummaries() {
 	let out;
 	try {
-		out = ctl("surface-export", "list-transfers", String(limit));
+		out = ctl("surface-export", "list-transfers", String(200));
 	} catch (error) {
 		console.error(`preflight: transfer-registry query unavailable — ${error.message}`);
 		return null;
@@ -95,25 +42,6 @@ export function fetchTransferSummaries({ limit = 200 } = {}) {
 		+ `${lines.length} line(s): ${parseFailures.join(" | ") || "(no output)"}`);
 	return null;
 }
-
-
-export function checkTransferIdCollisions({ candidates, summaries, limit = 200 }) {
-	if (summaries === null) {
-		return { status: "skipped", fatal: false, hits: [],
-			message: "preflight SKIPPED: controller history unavailable; runtime admission still decides whether the export may proceed." };
-	}
-	const ids = new Set(candidates);
-	const hits = summaries.filter(row => ids.has(row.transferId));
-	if (hits.length) {
-		return { status: "collision", fatal: true, hits,
-			message: "preflight COLLISION: " + hits.map(row => row.transferId).join(", ")
-				+ " already belongs to recorded operations. Use a fresh export identity; do not clear history or restart to bypass replay protection." };
-	}
-	return { status: "clear", fatal: false, hits: [],
-		message: "preflight: no predicted IDs found in the windowed query (limit " + limit
-			+ "). Absence does not prove admission; runtime replay protection remains authoritative." };
-}
-
 
 export function preflightState(host) {
 	return lua(host, `local function n(t) return table_size(t or {}) end;` +
@@ -247,28 +175,11 @@ export function assertLegacySaveJournal(host, journal) {
 	if (journal?.v !== 1 || typeof journal.id !== "string" || !journal.id
 		|| !Array.isArray(journal.retirements) || journal.retirements.length !== 0) {
 		throw new Error(`Legacy gallery saves require a fresh disposable instance on host ${host}; `
-			+ "recovery history is present or unavailable. Refusing before replacing either world; do not clear the journal.");
+			+ "recovery history is present or unavailable. Do not clear the journal.");
 	}
 }
 
-export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerPrefix }) {
-	if (!goldenSourceSave || !goldenDestSave || !markerPrefix) {
-		throw new Error("createBatchLifecycle needs goldenSourceSave, goldenDestSave, markerPrefix");
-	}
-	for (const name of [goldenSourceSave, goldenDestSave, markerPrefix]) {
-		if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name)) throw new Error("Invalid save or marker name");
-	}
-
-	const stamp = randomUUID();
-	const snapshots = { 1: `pretest-${markerPrefix}-${stamp}-1.zip`, 2: `pretest-${markerPrefix}-${stamp}-2.zip` };
-	let temporaryFilesRemoved = false;
-	const markers = new Map();
-	const captureWorld = () => {
-		const probes = probeCluster();
-		const failures = evaluateRuntime(probes, expectedModuleVersion()).filter(check => !check.ok);
-		if (failures.length) throw new Error(JSON.stringify(failures));
-		return probes;
-	};
+export function createBatchLifecycle() {
 	const snapshotIO = {
 		preflight() {
 			for (const host of [1, 2]) {
@@ -276,11 +187,6 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 				const pending = lua(host, "return {count=table_size(storage.latch_rearm_jobs or {})}");
 				if (pending.count !== 0) throw new Error("Circuit restoration pending before snapshot");
 			}
-		},
-		capture: captureWorld,
-		record(record) {
-			mkdirSync(`${REPO_ROOT}ci-artifacts`, { recursive: true });
-			writeFileSync(`${REPO_ROOT}ci-artifacts/${markerPrefix}-save-session-${stamp}.json`, JSON.stringify(record, null, 2));
 		},
 		save(host, name) {
 			const result = lua(host, `game.server_save('${name.slice(0, -4)}'); return {success=true,tick=game.tick}`);
@@ -301,7 +207,7 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 				if (stable >= 2) { console.log(`snapshot confirmed: host ${host} / ${name}`); return; }
 				previous = size; await sleep(500);
 			}
-			throw new Error(`Snapshot incomplete: host ${host} / ${name}; neither test world will be loaded`, { cause: lastError });
+			throw new Error(`Snapshot incomplete: host ${host} / ${name}`, { cause: lastError });
 		},
 		async reload(host, name) {
 			const status = parseInstanceList(ctl("instance", "list")).find(row => String(row.id) === instance(host))?.status;
@@ -310,20 +216,14 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 			ctl("instance", "start", instance(host), "--save", name);
 			await waitReady(host);
 		},
-		verify(before) {
-			const changes = compareWorlds(before, captureWorld());
-			if (changes.length) throw new Error(changes.join("; "));
-			for (const host of [1, 2]) assertLeaseClean(host, preflightState(host), "restored snapshot");
-		},
 	};
-	const session = createSaveSession(snapshotIO, snapshots);
 
 	// A reference run owns both disposable worlds. Never rewind a development
-	// instance or its journal. Use the same snapshot checks as the paired runner.
+	// instance or its journal.
 	async function referenceSnapshot() {
 		if (!/^sx-gallery-[a-f0-9]{16}$/.test(process.env.SX_GALLERY_PROJECT ?? "") ||
 			process.env.SX_GALLERY_SCENARIO !== "reference") throw new Error("Requires a private Gallery reference pair");
-		const name = `speaker-${stamp}-transferred.zip`;
+		const name = `speaker-${randomUUID()}-transferred.zip`;
 		snapshotIO.preflight();
 		const tick = snapshotIO.save(2, name);
 		await snapshotIO.confirm(2, name);
@@ -342,35 +242,10 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		return loaded;
 	}
 
-	async function loadGoldenPair(manifest, phase) {
-		// Golden saves predate platform identities. They may only bootstrap against a fresh
-		// journal; an existing instance's recovery history must never be reset for a fixture.
-		for (const host of [1, 2]) {
-			assertLegacySaveJournal(host, readContainerJson(host,
-				instancePath(host, "surface_export_source_retirements.json")));
-		}
-		await session.prepare();
-		await session.enter(async () => {
-			for (const host of [1, 2]) ctl("instance", "stop", instance(host));
-			for (const [host, role, name] of [[1, "source", goldenSourceSave], [2, "destination", goldenDestSave]]) {
-				docker(["cp", `${REPO_ROOT}${manifest.saves[role].artifact}`,
-					`${HOSTS[host].container}:${instancePath(host, `saves/${name}`)}`], { timeout: 180000 });
-				startPatchedSave(ctl, instance(host), name);
-				await waitReady(host);
-				assertLeaseClean(host, preflightState(host), phase);
-			}
-		});
-		const floor = exportIdFloor();
-		const counters = {};
-		for (const host of [1, 2]) counters[host] = bumpExportIdCounter(host, floor);
-		return counters;
-	}
-
 	function dropMarker(host, name) {
 		if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Invalid marker name");
-		const marker = `/tmp/${markerPrefix}-${name}`;
+		const marker = `/tmp/gallery-suite-${name}`;
 		docker(["exec", HOSTS[host].container, "sh", "-c", `touch ${marker}`]);
-		markers.set(`${host}:${marker}`, { host, marker });
 		return marker;
 	}
 
@@ -403,33 +278,10 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 		}
 	}
 
-	async function restoreLivePair(results, boundaryErrors) {
-		try {
-			results.restored = await session.restore();
-			if (!results.restored.verified || temporaryFilesRemoved) return;
-			for (const [host, name] of [[1, goldenSourceSave], [2, goldenDestSave]]) {
-				const path = instancePath(host, `saves/${name}`);
-				docker(["exec", HOSTS[host].container, "rm", "-f", "--", path]);
-				docker(["exec", HOSTS[host].container, "test", "!", "-e", path]);
-			}
-			for (const { host, marker } of markers.values()) {
-				docker(["exec", HOSTS[host].container, "rm", "-f", "--", marker]);
-			}
-			temporaryFilesRemoved = true;
-		} catch (error) {
-			boundaryErrors.push(`RESTORE FAILED: ${error.message}. Snapshot saves retained: ${JSON.stringify(snapshots)}`);
-		}
-	}
-
 	return {
-		goldenSourceSave, goldenDestSave, markerPrefix,
-		CONTROLLER, CTL_CONFIG, HOSTS, FLUID_EPSILON, DOUBLE_EPSILON,
-		sleep, docker, ctl, rcon, lua, instanceIds, instancePath,
-		preflightState, assertLeaseClean, loadedSave, waitReady, readContainerJson,
-		exportIdFloor, bumpExportIdCounter, recoveryEpoch,
-		sanitizePlatformName, makeExportJobId, canonicalTransferId,
-		predictCanonicalIds, fetchTransferSummaries, checkTransferIdCollisions,
-		loadGoldenPair, reloadReferenceDestination, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure, restoreLivePair,
+		sleep, docker, rcon, lua, instanceIds, instancePath,
+		preflightState, assertLeaseClean, loadedSave, readContainerJson, recoveryEpoch, fetchTransferSummaries,
+		reloadReferenceDestination, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure,
 		transfer(source, index, destinationId, label) { return transferPlatform(this, source, index, destinationId, label); },
 	};
 }

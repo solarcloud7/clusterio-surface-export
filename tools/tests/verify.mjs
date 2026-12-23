@@ -39,7 +39,7 @@ export function selectChecks(files, all = false) {
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
 	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
-	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
 	return [
 		"repository",

@@ -163,7 +163,7 @@ The [investigation history](lab-gallery/findings.md) travels with the checkout.
 
 | Directory or runner | Scope |
 |---|---|
-| `tests/integration/gallery-suite/` | Live Gallery regressions on the configured cluster; discover with `node tools/tests/run-integration-tests.mjs --list`. |
+| `tests/integration/gallery-suite/` | The Gallery suite. `npm run gallery` and CI start it on their own servers, and it refuses to run on any others. |
 | `tests/lua/` | Standalone Lua regressions with simulated engine objects. |
 | [Gallery](lab-gallery/) | Baked save manifests, pads and physical observations. |
 
@@ -186,8 +186,9 @@ It requires Docker Compose 2.24+ and network access on cache misses.
 Optional mods from local development are excluded.
 
 Both disposable hosts start from the [pinned saves](../docker/seed-data/lab-saves/README.md).
-The suite checks the loaded names, empty transfer history, recovery journals,
-and actual fixture roster on both hosts. It reads the source chest and pickup
+The suite checks the loaded names, empty transfer history and recovery journals. It then
+gives both worlds the current scenarios from [manifest.json](lab-gallery/manifest.json), so a
+changed expectation needs no new save. It reads the source chest and pickup
 setting exactly as loaded. If a starting condition is missing, the batch stops
 before transferring. Each scenario starts a new pair. The source board runs
 between two readings of the same fixture and must leave it unchanged.
@@ -227,8 +228,7 @@ uses real refusals from that run. Run `npm run gallery -- --negative` and
 select **Refresh** to record both kinds of evidence.
 
 The local board only checks that transfer scenarios are ready. The control run then
-transfers every one of them and reads both ends. It fails while any is pending. A
-scenario that changes a destination force waits while the ledger defers that value. A full control run checks
+transfers every one of them and reads both ends. It fails while any is pending. A full control run checks
 the five-plate rejection, the round trip, and one extra platform carrying the
 [historical cases](lab-gallery/preservation.mjs). Gallery creates that temporary
 platform from [known values](lab-gallery/state-cases.lua) and reads the live
@@ -252,8 +252,7 @@ requests and a chest proxy requesting ten plates. The control checks all three
 after arrival. The negative run clears each ghost's requests in a separate
 transfer and reads the other ghost before validation. Each attempt must refuse
 that specific loss, leave the original unlocked with its requests intact and
-discard the copy. The proxy serves as a control. Every platform has a name, so
-every transfer requires a destination that understands payload schema `2.13.0`.
+discard the copy. The proxy serves as a control.
 
 Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
 The Wanted checkbox records a support decision. Use the menu for derived,
@@ -274,14 +273,3 @@ API index, decisions, explicit Lua mappings and local readings. A passing
 contract applies to its named fixture and engine version. Missing, changed
 or incomplete evidence leaves verification unknown. Name tag claims require the
 same-save readings. A checklist decision cannot establish transfer fidelity.
-
-**Manual runner only.** Outside the private and GitHub-hosted runs, the raw Gallery suite replaces both worlds with the saves in the
-[manifest](lab-gallery/manifest.json). Run it on disposable instances only.
-The runner targets `surface-export-controller` and its two seeded hosts.
-On a fresh cluster, link **Dev One** and **Dev Two** on the Gateways page first.
-The [CI workflow](../.github/workflows/ci.yml) does this in “Link the two test servers”.
-Both hosts can pass the readiness check while the first transfer is still blocked by a missing link.
-
-```sh
-node tools/tests/run-integration-tests.mjs --only '^gallery-suite$'
-```

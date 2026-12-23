@@ -6,10 +6,9 @@ import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { withWorkflowLock, acquireWorkflowLock } from "../../tools/shared/workflow-lock.mjs";
-import { assertControllerBundle } from "../../tools/surface-export/canvas-bundle.mjs";
 import { waitForRuntime, compareWorlds, INSTANCE_ROLES } from "../../tools/tests/cluster-readiness.mjs";
 
-test("process exit releases an owned workflow lock without a browser disconnect", t => {
+test("process exit releases an owned workflow lock", t => {
 	const dir = mkdtempSync(join(tmpdir(), "workflow-exit-"));
 	t.after(() => rmSync(dir, {recursive: true, force: true}));
 	const file = join(dir, "lock");
@@ -37,7 +36,7 @@ test("another process cannot replace artifacts while a workflow owns them; faile
 	assert.equal(existsSync(file), false);
 });
 
-test("PowerShell shares the browser lock and allows only an inherited deployment stage", {
+test("PowerShell shares the lock and allows only an inherited deployment stage", {
 	skip: spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0,
 }, async t => {
 	const dir = mkdtempSync(join(tmpdir(), "workflow-interop-"));
@@ -115,14 +114,6 @@ test("both lock writers take the lock without git, recording no branch or commit
 		assert.match(owner.token, /^[0-9a-f-]{36}$/);
 	}
 	assert.equal(existsSync(path), false);
-});
-
-test("a stale or absent controller bundle fails before browser element waits", async () => {
-	const fetcher = async () => ({ ok: true, json: async () => [{ name: "surface_export", web: { main: "static/old.js" } }] });
-	await assert.rejects(assertControllerBundle("http://localhost", { expected: "new.js", fetcher }), /advertised static\/old.js/);
-	await assertControllerBundle("http://localhost", { expected: "old.js", fetcher });
-	await assert.rejects(assertControllerBundle("http://localhost", { expected: "old.js",
-		fetcher: async () => ({ ok: true, json: async () => [] }) }), /plugin unavailable/);
 });
 
 function probes(version = "fixture") {

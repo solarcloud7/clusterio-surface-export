@@ -16,6 +16,8 @@ The [starting chest and pickup setting](../../../tests/lab-gallery/requirements.
 are part of the source world. Preserve the destination as an empty receiving world.
 The 2026-12-21 pair repeats the 2026-12-19 steps with one updated scenario in its
 roster. Keep the earlier pair. The reference save was made from its source archive.
+The suite replaces the saved roster with the current one when it starts. Make another pair
+only when the ships themselves have to change.
 
 When preparing another pair, start from the public archives before Clusterio
 assigns recovery identities. A running development save belongs to its own

@@ -70,7 +70,8 @@ local function paste(ghost, blueprint)
   end
 end
 
--- Marks machines for removal, which a held platform acts on. Call this in the tick of the final check.
+-- The game skips a paste on a ghost that stands on a machine, unless the machine is marked for removal,
+-- so restore the removal orders first.
 function GhostSettings.write(ghost, settings)
   for field in pairs(settings.blueprint) do
     if not RESTORED_AT_CREATION[field] then

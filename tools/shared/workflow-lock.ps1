@@ -60,7 +60,7 @@ function Invoke-WorkflowLock {
     }
     if (Test-Path -LiteralPath $lockPath) {
         $owner = Get-Content -LiteralPath $lockPath -Raw -Encoding utf8 | ConvertFrom-Json
-        throw "Build/deploy/browser workflow already owns $lockPath (PID $($owner.pid), branch $($owner.branch) at $($owner.commit), started $($owner.startedAt)). Wait for it to finish. After a crash, verify that owner has stopped before removing the lock."
+        throw "Another build, deploy or Gallery run already owns $lockPath (PID $($owner.pid), branch $($owner.branch) at $($owner.commit), started $($owner.startedAt)). Wait for it to finish. After a crash, verify that owner has stopped before removing the lock."
     }
     # CreateNew is atomic; a competing writer cannot pass the existence check and also acquire it.
     $stream = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)

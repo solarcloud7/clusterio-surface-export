@@ -56,7 +56,7 @@ challenge the evidence. The deterministic checks decide what the run established
   After a confirmed refusal, verify the unchanged, unlocked original and absence of
   the rejected copy. If uncertain, keep protections in place until both worlds and
   the matching transfer records establish ownership. Do not retry while uncertain.
-- [ ] Use disposable infrastructure. The raw integration runner can replace both worlds.
+- [ ] Use disposable infrastructure. `npm run gallery` starts and removes its own servers.
   Keep test builds outside mounted development output.
 - [ ] Confirm the target and current state before any operational change.
   Preserve both saves and matching journals before [recovery](../docs/admins/recovery.md).

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { recordChecks, latestRun, runLogged } from "../../tools/shared/verification-run.mjs";
 import { withHandoff } from "../../tools/tests/verify.mjs";
-import { failureText, handoff, inspectRun, nextReading, savedNotes, whyFailed } from "../../tools/tests/handoff.mjs";
+import { failureText, handoff, inspectRun, nextReading, referenceReadings, savedNotes, whyFailed } from "../../tools/tests/handoff.mjs";
 
 const source = { head: "abc123", sourceSha256: "one", dirty: true };
 const offline = { offline: true, checks: [] };
@@ -231,7 +231,7 @@ test("a matching comparison puts unresolved player behavior ahead of merge admin
 	assert.doesNotMatch(summary, /npm run dashboard/);
 });
 
-test("the next reading skips an arrival that need not match, but never a must-keep one, the resident or a failed reading", () => {
+test("an arrival ruling alone cannot excuse a resident change, a must-keep field or a failed reading", () => {
 	const none = { missingEvidence: [], newlyUnreadable: [], new: [] };
 	const members = [{ ruling: "derived", rows: [{ path: "a.energy" }] }, { ruling: null, rows: [{ path: "a.speed" }] },
 		{ ruling: "track", rows: [{ path: "hub.request_from" }] }];
@@ -243,6 +243,62 @@ test("the next reading skips an arrival that need not match, but never a must-ke
 	for (const key of ["missingEvidence", "newlyUnreadable"]) {
 		assert.equal(next({}, { [key]: ["a.energy"], new: ["a.speed"] }), "transfer readings for `a.energy`");
 	}
+});
+
+test("both wind rulings cover only measured drift, even when just one world changed", () => {
+	const none = { missingEvidence: [], newlyUnreadable: [], new: [] };
+	for (const attribute of ["wind_orientation", "wind_orientation_change"]) {
+		const path = "platform.surface." + attribute, member = "LuaSurface." + attribute;
+		const row = { path, member, status: "changed", before: ["value", 0.0001], after: ["value", -0.0001] };
+		for (const side of ["resident", "transfer"]) {
+			const next = (rows, key = "new") => nextReading({ resident: none, transfer: none, [side]: { ...none, [key]: [path] } },
+				side === "transfer" ? [{ ruling: "derived", member, rows }] : [], side === "resident" ? rows : []);
+			const inspect = side + " readings for `" + path + "`";
+			assert.equal(next([row]), undefined);
+			assert.equal(next([]), inspect);
+			for (const key of ["missingEvidence", "newlyUnreadable"]) assert.equal(next([row], key), inspect);
+			for (const change of [{ status: "missing", after: null }, { status: "added", before: null },
+				{ before: ["unknown", "failed"] }, { after: ["nil"] }, { after: ["value", false] }]) {
+				assert.equal(next([{ ...row, ...change }]), inspect);
+			}
+		}
+	}
+});
+
+test("older comparisons resolve each world's API members from its own observations", t => {
+	const { dir } = workspace(t);
+	const path = "platform.surface.wind_orientation_change";
+	const wind = { path, status: "changed", before: ["value", 1], after: ["value", 2] };
+	const samples = {};
+	for (const key of ["original", "arrival", "twin", "reference"]) {
+		const value = ["original", "twin"].includes(key) ? wind.before : wind.after;
+		const rows = [["platform", "table", 1], ["platform.index", "value", 1], ["platform.surface", "table", 1],
+			["platform.surface.index", "value", 2], ["platform.surface.object_name", "value", "LuaSurface"],
+			["entity", "table", 1], ["tile", "table", 1], [path, ...value]];
+		samples[key] = { index: 1, surface: 2, rows: rows.length };
+		writeFileSync(join(dir, key + ".jsonl"), JSON.stringify(rows));
+	}
+	writeFileSync(join(dir, "samples.json"), JSON.stringify(samples));
+	for (const file of ["original-vs-arrival.json", "twin-vs-reference.json"]) writeFileSync(join(dir, file), JSON.stringify([wind]));
+	const side = { new: [path], missingEvidence: [], newlyUnreadable: [] };
+	const drift = { resident: side, transfer: side };
+	assert.equal(referenceReadings(dir, drift).reading, undefined);
+	writeFileSync(join(dir, "twin-vs-reference.json"), JSON.stringify([{ ...wind, member: "LuaOther.wind_orientation_change" }]));
+	assert.equal(referenceReadings(dir, drift).reading, "resident readings for `" + path + "`");
+});
+
+test("resident damage still comes first after settled wind, even for a value that moved before transfer", () => {
+	const change = (path, member) => ({ path, member, status: "changed", before: ["value", 5], after: ["value", 6], seenBeforeTransfer: true });
+	const wind = change("platform.surface.wind_orientation", "LuaSurface.wind_orientation");
+	const none = { missingEvidence: [], newlyUnreadable: [] };
+	for (const attribute of ["unit_number", "energy", "unknown_field"]) {
+		const damage = change("entity[a]." + attribute, "LuaEntity." + attribute);
+		const resident = { ...none, new: [wind.path, damage.path], alsoMovedWithoutTransfer: [damage.path] };
+		const transfer = { ...none, new: ["other"] };
+		assert.equal(nextReading({ resident, transfer }, [], [wind, damage]), "resident readings for `" + damage.path + "`");
+	}
+	const resident = { ...none, new: [wind.path] }, transfer = { ...none, new: ["other"] };
+	assert.equal(nextReading({ resident, transfer }, [], [wind]), "transfer readings for `other`");
 });
 
 test("refresh after either outcome and retain the primary failure if the report also fails", async () => {

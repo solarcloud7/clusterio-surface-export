@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { setImmediate as turn } from "node:timers/promises";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { breakRestoration, copySeedFiles, requireTrackedSeed, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
 
@@ -92,6 +93,17 @@ test("the Gallery child targets its private controller and hosts and refuses the
 	const project = "sx-gallery-1234567890abcdef";
 	assert.deepEqual(JSON.parse(probe(project).stdout), ["controller", "host-1", "host-2"].map(n => project + "-" + n));
 	assert.notEqual(probe("surface-export").status, 0);
+});
+
+test("the suite refuses to run on the development servers", () => {
+	const suite = fileURLToPath(new URL("../integration/gallery-suite/run-tests.mjs", import.meta.url));
+	// No PATH, so a broken refusal still cannot reach Docker.
+	const env = { ...process.env, PATH: "", Path: "", SX_GALLERY_PROJECT: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined };
+	for (const values of [{}, { GITHUB_ACTIONS: "true" }, { RUNNER_ENVIRONMENT: "github-hosted" }]) {
+		const refused = spawnSync(process.execPath, [suite], { env: { ...env, ...values }, encoding: "utf8" });
+		assert.equal(refused.status, 1);
+		assert.match(refused.stderr, /own servers\. Use npm run gallery/);
+	}
 });
 
 test("the isolated fault preserves restoration and cannot be applied twice or to an ambiguous site", () => {

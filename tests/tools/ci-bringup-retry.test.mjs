@@ -72,6 +72,6 @@ test("the controller health predicate matches healthy exactly, not as a substrin
 
 test("nothing in the step touches the readiness gate or the suite", () => {
 	const step = bringUpStep();
-	assert.doesNotMatch(step, /run-integration-tests|cluster-readiness|continue-on-error/,
+	assert.doesNotMatch(step, /ci-gallery|gallery-suite|cluster-readiness|continue-on-error/,
 		"the retry must sit entirely before the gate, so it cannot re-run or soften it");
 });
