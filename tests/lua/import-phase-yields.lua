@@ -107,9 +107,6 @@ local function scenario(options)
         result.success = false; result.failedStage = result.failedStage or "belts"
         return false
     end}
-    cache["import_phases/belt_batches"] = {plan = function()
-        return {batches = {{indices = {1}, cost = 1}, {indices = {2}, cost = 1}}, cursor = 1, networks = 1}
-    end}
     cache["import_phases/belt_restoration"] = {
         attribute_lines = function() return {} end,
         validate_side_groups = function() return true end,
@@ -168,6 +165,9 @@ local function scenario(options)
         end
         if not cache[name] then cache[name] = assert(loadfile(root .. name .. ".lua", "t", env))() end
         return cache[name]
+    end
+    env.require("modules/surface_export/import_phases/belt_batches").plan = function()
+        return {batches = {{indices = {1}, cost = 1}, {indices = {2}, cost = 1}}, cursor = 1, networks = 1}
     end
     local job = {job_id = "test", type = "import", started_tick = 100, current_index = 0,
         platform_name = "test", total_entities = 2, metrics = {}, tiles_to_place = {},

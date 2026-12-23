@@ -1,5 +1,6 @@
 -- Pure planner regression; physical movement and parity are tested in belt-boundary.
-local planner = dofile("docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua")
+local planner = assert(loadfile("docker/seed-data/external_plugins/surface_export/module/import_phases/belt_batches.lua", "t",
+    setmetatable({require = function() return {} end}, {__index = _G})))()
 
 local function belt(unit, kind)
     return {valid = true, unit_number = unit, type = kind or "transport-belt",

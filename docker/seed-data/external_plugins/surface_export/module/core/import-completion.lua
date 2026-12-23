@@ -1,9 +1,7 @@
 local Timing = require("modules/surface_export/utils/operation-timing")
 local Deserializer = require("modules/surface_export/core/deserializer")
-local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local FluidRestoration = require("modules/surface_export/import_phases/fluid_restoration")
 local EntityStateRestoration = require("modules/surface_export/import_phases/entity_state_restoration")
-local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
 local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
@@ -106,118 +104,6 @@ local function log_item_state(job)
 	end
 end
 
-local function restore_belt_batch(job)
-	local entity_map = job.entity_map or {}
-	local entities_to_create = job.entities_to_create or {}
-
-	PhaseRecorder.start(job, "belts")
-	local belts_result
-	local more_belts = false
-	local side_groups = job.platform_data and job.platform_data.belt_side_groups
-	if side_groups and #side_groups > 0 then
-		local total_side_groups = #side_groups
-		local placed, unplaced, anomalies
-		local shape_ok, shape_err = true, nil
-		if not job.belt_batches then shape_ok, shape_err = BeltRestoration.validate_side_groups(side_groups) end
-		if not shape_ok then
-			log(string.format("[Import] belt_side_groups REFUSED (malformed payload): %s", tostring(shape_err)))
-			job.metrics.belt_shape_error = tostring(shape_err)
-			placed, unplaced, anomalies = 0, 0, 1
-		else
-			if not job.belt_batches then
-				local cfg = storage.surface_export_config or {}
-				local ok_plan, plan = pcall(BeltBatches.plan, side_groups, entity_map, cfg.belt_batch_size or 500)
-				if not ok_plan then
-					log("[Import] Belt batch planning failed; using one atomic batch: " .. tostring(plan))
-					local indices = {}; for i in ipairs(side_groups) do indices[#indices + 1] = i end
-					plan = { batches = {{ indices = indices, cost = 0 }}, cursor = 1, networks = 1 }
-				end
-				plan.placed, plan.unplaced, plan.anomalies, plan.state = 0, 0, 0, {}
-				job.belt_batches = plan
-				job.metrics.belt_networks = plan.networks
-				log(string.format("[Import] Belt restoration: %d network(s), %d batch(es)%s", plan.networks,
-					#plan.batches, plan.atomic_reason and ("; atomic: " .. plan.atomic_reason) or ""))
-			end
-			local progress = job.belt_batches
-			local batch = progress.batches[progress.cursor]
-			local slice = {}; for _, i in ipairs(batch.indices) do slice[#slice + 1] = side_groups[i] end
-			side_groups = slice
-			job.metrics.belt_restore_batches = (job.metrics.belt_restore_batches or 0) + 1
-			job.metrics.belt_max_batch_work = math.max(job.metrics.belt_max_batch_work or 0, batch.cost)
-			local restore_fn = BeltRestoration.restore_side_groups
-			local ok_restore, r_placed, r_unplaced, r_anomalies, _, r_state = pcall(restore_fn, side_groups,
-				entity_map, job.target_platform and job.target_platform.name or job.platform_name)
-			if not ok_restore then
-				log(string.format("[Import] belt side-restore THREW (routed to verdict, never error()): %s",
-					tostring(r_placed)))
-				job.metrics.belt_restore_error = tostring(r_placed)
-				placed, unplaced, anomalies = progress.placed, progress.unplaced, progress.anomalies + 1
-			else
-				progress.placed = progress.placed + r_placed
-				progress.unplaced = progress.unplaced + r_unplaced
-				progress.anomalies = progress.anomalies + r_anomalies
-				placed, unplaced, anomalies = progress.placed, progress.unplaced, progress.anomalies
-				if r_state then
-					for key, value in pairs(r_state) do progress.state[key] = (progress.state[key] or 0) + value end
-					r_state = progress.state
-					job.metrics.belt_state_applied = r_state.applied
-					job.metrics.belt_state_unmatched = r_state.unmatched
-					job.metrics.belt_state_failed = r_state.failed
-					job.metrics.belt_state_merge_discarded = r_state.merge_discarded
-					job.metrics.belt_state_declined = r_state.declined
-				end
-				if not r_state or r_state.failed ~= 0 or r_state.declined ~= 0
-					or r_state.unmatched ~= 0 or r_state.merge_discarded ~= 0 then
-					job.metrics.belt_restore_error = "Belt stack state restoration incomplete"
-					anomalies = anomalies + 1
-				end
-				progress.cursor = progress.cursor + 1
-				more_belts = unplaced == 0 and anomalies == 0 and progress.cursor <= #progress.batches
-					and (progress.state.failed or 0) == 0 and (progress.state.unmatched or 0) == 0
-					and (progress.state.declined or 0) == 0
-			end
-		end
-		belts_result = { items_restored = placed, attribution = nil }
-		job.metrics.belt_side_groups = total_side_groups
-		job.metrics.belt_unplaced = unplaced
-		job.metrics.belt_anomalies = anomalies
-		if unplaced > 0 then
-			log(string.format("[Import] Side restore UNPLACED: placed=%d unplaced=%d", placed, unplaced))
-		end
-		if anomalies > 0 then
-			log(string.format("[Import] BELT ANOMALIES: %d (placed=%d unplaced=%d) — verdict will refuse",
-				anomalies, placed, unplaced))
-		end
-	else
-		local has_belt_items = false
-		for _, entity_data in ipairs(entities_to_create or {}) do
-			local line_list = entity_data.specific_data and entity_data.specific_data.items
-			if type(line_list) == "table" then
-				for _, line_data in ipairs(line_list) do
-					if type(line_data) == "table" and line_data.line ~= nil
-						and type(line_data.items) == "table" and #line_data.items > 0 then
-						has_belt_items = true
-						break
-					end
-				end
-			end
-			if has_belt_items then break end
-		end
-		if has_belt_items then
-			log("[Import] REFUSED: payload carries belt items but no belt_side_groups (export predates captured source positions)"
-				.. " — re-export from the source with the current version")
-			job.metrics.belt_shape_error = "payload predates captured source positions (no belt_side_groups); the legacy restore is deleted"
-			job.metrics.belt_anomalies = 1
-		end
-		belts_result = { items_restored = 0 }
-	end
-	PhaseRecorder.stop(job, "belts")
-	job.metrics.belt_items_restored = belts_result and belts_result.items_restored or 0
-	if more_belts then return false end
-	job.belt_batches = nil
-	return true
-end
-
 function ImportCompletion.run_phase1(job)
 	local entity_map = job.entity_map or {}
 	local entities_to_create = job.entities_to_create or {}
@@ -229,7 +115,9 @@ function ImportCompletion.run_phase1(job)
 	end
 
 	if not job.belts_complete then
-		job.belts_complete = restore_belt_batch(job)
+		PhaseRecorder.start(job, "belts")
+		job.belts_complete = BeltBatches.restore_next(job)
+		PhaseRecorder.stop(job, "belts")
 		return
 	end
 
