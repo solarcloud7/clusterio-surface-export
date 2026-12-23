@@ -421,7 +421,10 @@ local function restore_item_orders(job, records, entity_map)
 			local ok, order = pcall(Deserializer.create_entity, job.target_surface, record)
 			local made = ok and order and order.valid
 			if made then entity_map[record.entity_id] = order
-			else log("[Import] " .. record.type .. " was not restored: " .. tostring(ok and "nothing to attach it to" or order)) end
+			else
+				job.lost_order = record.type .. " was not restored: " .. tostring(ok and "nothing to attach it to" or order)
+				log("[Import] " .. job.lost_order)
+			end
 			local count = made and "entities_created" or "entities_failed"
 			job.metrics[count] = (job.metrics[count] or 0) + 1
 		end

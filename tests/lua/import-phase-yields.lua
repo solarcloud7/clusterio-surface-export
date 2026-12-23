@@ -70,6 +70,7 @@ local function scenario(options)
     end}
     cache["core/deserializer"] = {
         create_entity = function(_, record)
+            if record.type == "deconstructible-tile-proxy" then return nil end
             if record.type == "item-request-proxy" then
                 mark("order")
                 return options.order ~= "lost" and {valid = true, type = record.type, name = record.name, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
@@ -98,7 +99,7 @@ local function scenario(options)
         process = function(job) mark("hub_mapping"); job.hub_mapped = true end,
         restore_hub = function(_, cargo) mark(cargo and "hub_cargo" or "hub") end,
     }
-    cache["import_phases/entity_creation"] = {CREATED_LAST = {["item-request-proxy"] = true}, process_batch = function(job)
+    cache["import_phases/entity_creation"] = {CREATED_LAST = {["item-request-proxy"] = true, ["deconstructible-tile-proxy"] = true}, process_batch = function(job)
         mark("entity_batch"); job.current_index = job.current_index + 1
         return job.current_index == 2
     end, apply_belt_orientation_verdict = function(_, success, result)
@@ -242,6 +243,9 @@ local function scenario(options)
         job.entity_map[3] = {valid = true, name = "accumulator", type = "accumulator", energy = 9750, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
+    end
+    if options.order == "floor" then
+        table.insert(job.entities_to_create, {entity_id = 7, name = "deconstructible-tile-proxy", type = "deconstructible-tile-proxy", specific_data = {}})
     end
     if options.order then
         table.insert(job.entities_to_create, {entity_id = 6, name = "item-request-proxy", type = "item-request-proxy", specific_data = {}})
@@ -413,7 +417,8 @@ local function scenario(options)
         assert(#eventTicks("order") == 2 and eventTicks("order")[1] == eventTicks("validate")[1], "a held platform could act on an order before the check")
         assert(result.validation.success == (options.order == "kept"), tostring(result.validation.mismatchDetails))
         if options.order ~= "kept" then
-            local reason = options.order == "lost" and "no matching live entity" or "lost its removal order"
+            local reason = ({lost = "no matching live entity", floor = "deconstructible-tile-proxy was not restored"})[options.order]
+                or "lost its removal order"
             assert(result.validation.mismatchDetails:find(reason, 1, true) and #eventTicks("hold") == 0)
         end
     end
@@ -522,6 +527,7 @@ scenario({label = "an import saved before the update pastes its ghosts", ghosts 
 scenario({label = "an item order is made after the inventories, in the tick of the final check", order = "kept"})
 scenario({label = "a loose item that loses its removal order refuses the transfer", order = "loose"})
 scenario({label = "a lost item order refuses the import", order = "lost"})
+scenario({label = "floor that loses its removal order refuses the transfer", order = "floor"})
 scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})
