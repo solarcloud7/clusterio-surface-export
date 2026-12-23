@@ -66,7 +66,7 @@ test("a docker failure is UNKNOWN, never a pass and never the retry signature", 
 	});
 	assert.equal(verdictFor(decision, HOST2), "unknown");
 	assert.equal(decision.category, "ok");
-	assert.match(decision.results.find(r => r.verdict === "unknown").detail, /readiness gate decides/);
+	assert.match(decision.results.find(r => r.verdict === "unknown").detail, /Gallery suite decides/);
 });
 
 test("no loaded save is UNKNOWN — the check never guesses from an unstarted instance", () => {

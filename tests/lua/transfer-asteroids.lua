@@ -7,13 +7,14 @@ local modules = {
 	["utils/util"] = {},
 	["utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end},
 	["utils/platform-identity"] = function(platform) return "uid:" .. platform.index end,
-	["import_phases/latch_rearm"] = {pending_on_surface = function() return false end},
+	["import_phases/circuit_memory"] = {pending_on_surface = function() return false end},
 	["core/passenger-transit"] = {transfer_released = noop},
 	["core/source-belt-cargo"] = {},
 	["core/route-alerts"] = {raise = noop},
 	["core/gateway"] = {},
 	["export_scanners/entity-handlers"] = {},
 	["export_scanners/connection-scanner"] = {},
+	["export_scanners/inventory-scanner"] = {},
 }
 env.require = function(name)
 	local short = name:match("^modules/surface_export/(.*)$")
@@ -59,7 +60,13 @@ local function world(destroys)
 		list[#list + 1] = spec
 	end
 	local surface = {valid = true, index = 8, find_entities_filtered = function(filter)
-		return filter.name and {} or list
+		local matches = {}
+		for _, spec in ipairs(list) do
+			if spec.valid and (not filter.type or filter.type == spec.type) and (not filter.name or filter.name == spec.name) then
+				matches[#matches + 1] = spec
+			end
+		end
+		return matches
 	end}
 	local hidden = false
 	local force = {valid = true, name = "player", get_surface_hidden = function() return hidden end,

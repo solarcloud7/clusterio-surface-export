@@ -1,5 +1,6 @@
 local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local EntityHandlers = require("modules/surface_export/export_scanners/entity-handlers")
 local ConnectionScanner = require("modules/surface_export/export_scanners/connection-scanner")
 
@@ -7,6 +8,7 @@ local EntityScanner = {}
 
 function EntityScanner.is_exportable_entity(entity)
   return entity ~= nil and entity.valid and entity.type ~= "item-entity" and entity.type ~= "character"
+    and entity.type ~= "cargo-pod" -- the ones left are on their way to someone else
     and entity.type ~= "spider-leg" and entity.type ~= "segment"
     and entity.type ~= "asteroid" and entity.type ~= "explosion"
 end
@@ -102,11 +104,17 @@ function EntityScanner.serialize_entity(entity)
   if entity.destructible == false then
     entity_data.destructible = false
   end
+  entity_data.protected = GameUtils.safe_get(entity, "protected") or nil
+  local effect = GameUtils.safe_get(entity, "local_effect")
+  if effect and next(effect) then entity_data.local_effect = effect end
 
   local name_tag = GameUtils.safe_get(entity, "name_tag")
   if name_tag ~= nil and name_tag ~= "" then
     entity_data.name_tag = name_tag
   end
+
+  -- Labs, locomotives, radars, roboports and train stops have one. A player can change it.
+  entity_data.backer_name = GameUtils.safe_get(entity, "backer_name")
 
   local custom_status = GameUtils.safe_get(entity, "custom_status")
   if custom_status ~= nil then
@@ -117,6 +125,8 @@ function EntityScanner.serialize_entity(entity)
   if last_user ~= nil and last_user.valid then
     entity_data.last_user = last_user.name
   end
+
+  entity_data.orders = GameUtils.read_orders(entity)
 
   local category = Util.get_entity_category(entity)
 
@@ -140,7 +150,8 @@ function EntityScanner.serialize_entity(entity)
     entity_data.logistic_sections = logistic_sections
   end
 
-  local entity_filters = ConnectionScanner.extract_entity_filters(entity)
+  local entity_filters, filter_error = ConnectionScanner.extract_entity_filters(entity)
+  entity_data.filter_read_error = filter_error
   if #entity_filters > 0 then
     entity_data.entity_filters = entity_filters
   end
@@ -167,10 +178,6 @@ function EntityScanner.serialize_entity(entity)
     end
   end
 
-  if entity.type == "train-stop" and entity.backer_name then
-    entity_data.backer_name = entity.backer_name
-  end
-
   if entity.tags and next(entity.tags) then
     entity_data.tags = entity.tags
   end
@@ -184,14 +191,11 @@ function EntityScanner.scan_items_on_ground(surface)
 
   for _, item_entity in ipairs(items) do
     if item_entity.valid and item_entity.stack and item_entity.stack.valid_for_read then
-      local stack = item_entity.stack
-      table.insert(item_list, {
-        type = "item-on-ground",
-        name = stack.name,
-        count = stack.count,
-        position = Util.round_position(item_entity.position, 2),
-        quality = stack.quality and stack.quality.name or GameUtils.QUALITY_NORMAL
-      })
+      local record = InventoryScanner.extract_item_properties(item_entity.stack)
+      record.type = "item-on-ground"
+      record.removal = item_entity.to_be_deconstructed() or nil
+      record.position = Util.round_position(item_entity.position, 2)
+      table.insert(item_list, record)
     end
   end
 

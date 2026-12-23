@@ -1,5 +1,6 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
+package.preload["modules/surface_export/utils/ghost-settings"] = function() return {} end
 package.preload["modules/surface_export/utils/util"] = function() return { QUALITY_NORMAL = "normal" } end
 package.preload["modules/surface_export/utils/game-utils"] = function() return {} end
 package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {} end
@@ -52,6 +53,29 @@ local function same(a, b)
 	for key, value in pairs(a) do if not same(value, b[key]) then return false end end
 	for key in pairs(b) do if a[key] == nil then return false end end
 	return true
+end
+
+do
+	local slots = {
+		[1] = {name = "iron-plate"},
+		[3] = {name = "iron-plate", quality = "normal", comparator = "="},
+		[5] = {name = "copper-plate", quality = "rare", comparator = "≥"},
+	}
+	local arm = entity("inserter")
+	arm.position, arm.filter_slot_count = {x=1, y=2}, 5
+	arm.get_filter = function(i) return slots[i] end
+	local restored = {}
+	arm.set_filter = function(i, filter) restored[i] = filter end
+	local filters = Scanner.extract_entity_filters(arm)
+	assert(#filters == 3 and filters[1].quality == nil and filters[3].quality == "rare")
+	Deserializer.restore_entity_filters(arm, {entity_filters=filters})
+	assert(same(restored, slots), "inserter filters changed slot, item, quality or comparison")
+	arm.get_filter = function(i) if i == 2 then error("injected") end return slots[i] end
+	local partial, failure = Scanner.extract_entity_filters(arm)
+	assert(same(partial, filters) and failure:find("get_filter(2)", 1, true), "failed empty slot passed as empty")
+	arm.filter_slot_count = nil
+	local _, missing = Scanner.extract_entity_filters(arm)
+	assert(missing:find("filter_slot_count"))
 end
 
 local INSERTER = "LuaInserterControlBehavior"
@@ -167,6 +191,27 @@ package.loaded["modules/surface_export/utils/util"] = { QUALITY_NORMAL = "normal
 package.loaded["modules/surface_export/utils/game-utils"] = { safe_get = function(object, key) return object[key] end }
 package.loaded["modules/surface_export/export_scanners/inventory-scanner"] = { extract_all_inventories = function() return {} end }
 local Handlers = dofile(root .. "export_scanners/entity-handlers.lua")
+for _, controlled in ipairs({true, false}) do
+	local source = entity("programmable-speaker", nil)
+	source.parameters = {
+		playback_volume = 0.375, playback_mode = "local", allow_polyphony = false,
+		volume_controlled_by_signal = controlled, volume_signal_id = {type = "virtual", name = "signal-C"},
+	}
+	source.alert_parameters = { show_alert = true, icon_signal_id = {type = "virtual", name = "signal-B"} }
+	local data = Handlers["programmable-speaker"](source)
+	assert(same(data.speaker_parameters, source.parameters), "speaker parameters missing from entity record")
+	local copy = entity("programmable-speaker", nil)
+	copy.get_control_behavior = function() error("entity parameters do not require a control behavior") end
+	Deserializer.restore_entity_state(copy, {specific_data = data})
+	assert(same(copy.parameters, source.parameters) and same(copy.alert_parameters, source.alert_parameters))
+	local cb = behavior("LuaProgrammableSpeakerControlBehavior", {
+		parameters = {playback_volume = 0}, circuit_parameters = {instrument_id = 1},
+	})
+	local settings = Scanner.extract_control_behavior(entity("programmable-speaker", cb))
+	assert(settings.speaker_parameters == nil and settings.circuit_parameters.instrument_id == 1)
+end
+print("PASS speaker playback and signal settings belong to the entity, independently of the circuit")
+
 local function turret(slots, dense, slot_error)
 	return {
 		valid = true, name = "railgun-turret", type = "ammo-turret",

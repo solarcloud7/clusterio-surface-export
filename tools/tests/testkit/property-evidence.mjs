@@ -7,6 +7,8 @@ import { sourceIdentity } from "../../shared/verification-evidence.mjs";
 import requirements from "../../../tests/lab-gallery/requirements.json" with { type: "json" };
 
 import { compareProperties, galleryVerdict } from "../../../tests/lab-gallery/verdict.mjs";
+import { tagClaims } from "../../../tests/lab-gallery/name-tags.mjs";
+import { readReferenceEvidence } from "../../../tests/lab-gallery/reference-evidence.mjs";
 
 const unknown = reason => ({ verification: "unknown", reason });
 
@@ -24,52 +26,98 @@ export function assessProperties(run, source, pin, observations, contracts = req
 			? { ...result, ...unknown("Incomplete round trip") } : result);
 }
 
-function readMeasured(dir, check) {
+function readMeasured(dir, check, pin) {
+	if (!check?.observationSha256) throw new Error("No recorded Gallery readings");
+	if (check.engine !== pin) throw new Error("The run used a different Factorio version");
 	const bytes = readFileSync(join(dir, "properties.json"));
-	if (createHash("sha256").update(bytes).digest("hex") !== check?.observationSha256) {
+	if (createHash("sha256").update(bytes).digest("hex") !== check.observationSha256) {
 		throw new Error("Gallery readings changed after the run");
 	}
 	return JSON.parse(bytes);
 }
 
-export function faultEvidence(dir, current, pin) {
+function readFault(run, dir, pin) {
+	const check = run?.checks.find(c => c.name === "negative");
+	if (!check) return unknown("No broken restore was tested on these files");
+	if (check.status !== run.status) return unknown("The broken restore did not finish on a stable checkout");
 	try {
-		const run = latestRun(dir, r => r.checks.some(c => c.name === "negative"));
-		if (!run || !current.sourceSha256 || run.source.sourceSha256 !== current.sourceSha256) {
-			return unknown("No matching fault run");
-		}
-		const negative = run.checks.find(c => c.name === "negative");
-		const control = run.checks.find(c => c.name === "gallery");
-		if (run.status !== "passed" || negative.status !== "passed" || control?.status !== "passed") {
-			return unknown("Last fault run did not pass");
-		}
-		const folder = join(dir, run.directory);
-		const baseline = galleryVerdict(readMeasured(folder, control), pin);
-		if (baseline.verification !== "passed") return unknown("Control evidence incomplete");
-		return galleryVerdict(readMeasured(join(folder, "negative"), negative), pin, true);
+		const data = readMeasured(join(dir, "negative"), check, pin);
+		const verdict = galleryVerdict(data, pin, true);
+		if (verdict.verification === "unknown") return verdict;
+		if (verdict.verification !== check.status) return unknown("The restore check and its readings disagree");
+		return { ...verdict, data };
 	} catch (error) {
 		return unknown("Could not verify fault evidence (" + error.message + ")");
 	}
 }
 
-export function localEvidence(pin, runDirectory) {
-	const dir = join(REPO_ROOT, "ci-artifacts");
-	const missing = reason => requirements.properties.map(c => ({ ...c, ...unknown(reason) }));
-	if (!existsSync(dir)) return missing("No local Gallery run");
+// The newest run of each kind on the same files. One that failed or never finished still counts.
+export function newestRuns(artifacts, sourceSha256) {
+	const newest = kind => latestRun(artifacts, r => r.source.sourceSha256 === sourceSha256 && r.checks.some(c => c.name === kind));
+	return { gallery: newest("gallery"), negative: newest("negative"), reference: newest("reference") };
+}
+
+// The newest files on which every kind passed last, in one run or several.
+export function acceptedRuns(artifacts) {
+	const passed = r => r?.status === "passed";
+	const last = latestRun(artifacts, r => passed(r) && r.checks.some(c => c.name === "reference") &&
+		Object.values(newestRuns(artifacts, r.source.sourceSha256)).every(passed));
+	return last && newestRuns(artifacts, last.source.sourceSha256);
+}
+
+// One snapshot for the checklist and the checkpoint view. Arrivals, refusals and name tags may come
+// from separate runs, but only on the same files.
+export function galleryEvidence(pin, {
+	artifacts = join(REPO_ROOT, "ci-artifacts"), runDirectory, current,
+} = {}) {
+	let tags = { ...unknown("No matching same-save evidence"), claims: tagClaims({}) }, fault;
+	const missing = reason => ({
+		tags,
+		properties: requirements.properties.map(c => ({ ...c, ...unknown(reason) })),
+		control: unknown(reason), fault: fault ?? unknown(reason),
+	});
+	if (!runDirectory && !existsSync(artifacts)) return missing("No local Gallery run");
 	try {
-		const run = runDirectory
-			? readRun(runDirectory)
-			: latestRun(dir, r => r.checks?.some(c => c.name === "gallery"));
-		if (!run) return missing("No local Gallery run");
-		const check = run.checks.find(c => c.name === "gallery");
-		if (!check?.observationSha256) return missing("No recorded Gallery readings");
-		const data = readMeasured(runDirectory ?? join(dir, run.directory), check);
-		if (run.status === "passed") {
-			const verdict = galleryVerdict(data, pin);
-			if (verdict.verification !== "passed") return missing(verdict.reason);
+		const source = current ?? sourceIdentity(REPO_ROOT);
+		const only = runDirectory && readRun(runDirectory);
+		const { gallery: run, negative, reference: pair } = only ? { gallery: only, negative: only, reference: only }
+			: newestRuns(artifacts, source.sourceSha256);
+		for (const r of [run, negative, pair].filter(Boolean)) {
+			if (r.source.sourceSha256 !== source.sourceSha256) return missing("The project files have changed since the run");
+			if (typeof r.source.head !== "string" || !Number.isFinite(Date.parse(r.started))) {
+				return missing("The run is missing its revision or start time");
+			}
+			if (new Set(r.checks.map(c => c.name)).size !== r.checks.length) return missing("Duplicate checks in the run");
 		}
-		return assessProperties(run, sourceIdentity(REPO_ROOT), pin, data.observations ?? data);
+		const folder = r => runDirectory ?? join(artifacts, r?.directory ?? "");
+		const reference = pair?.checks.find(c => c.name === "reference");
+		if (pair?.status === "passed" && reference?.status === "passed" && reference.evidence?.sha256 &&
+			reference.engine === pin) {
+			try { tags = readReferenceEvidence(folder(pair), pin, pair.source, reference.evidence.sha256); }
+			catch (error) { tags.reason = error.message; }
+		}
+		fault = readFault(negative, folder(negative), pin);
+		const check = run?.checks.find(c => c.name === "gallery");
+		if (!check) return missing("No Gallery control on these files");
+		const faultFailed = run.status === "failed" && check.status === "passed" &&
+			run.checks.find(c => c.name === "negative")?.status === "failed";
+		if (!["passed", "failed"].includes(run.status) || (!faultFailed && check.status !== run.status)) {
+			return missing("Gallery did not finish on a stable checkout");
+		}
+		const data = readMeasured(folder(run), check, pin);
+		const verdict = galleryVerdict(data, pin);
+		if (verdict.verification === "unknown") return missing(verdict.reason);
+		if (verdict.verification !== check.status) return missing("The transfer check and its readings disagree");
+		const properties = assessProperties(run, source, pin, data.observations);
+		const record = { head: run.source.head, dirty: run.source.dirty, started: run.started, directory: run.directory };
+		const control = faultFailed ? unknown("Round trip recorded. The broken restore check failed.") : verdict;
+		return { record, properties, control: { ...control, data }, fault, tags };
 	} catch (error) {
 		return missing("Could not load Gallery evidence (" + error.message + ")");
 	}
+}
+
+export function faultEvidence(artifacts, current, pin) {
+	const { verification, reason } = galleryEvidence(pin, { artifacts, current }).fault;
+	return { verification, reason };
 }

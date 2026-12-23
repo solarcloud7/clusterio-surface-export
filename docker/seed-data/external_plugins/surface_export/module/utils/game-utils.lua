@@ -4,7 +4,63 @@ local GameUtils = {}
 
 GameUtils.QUALITY_NORMAL = "normal"
 
-GameUtils.FORCE_SYNC_PROPS = { "bulk_inserter_capacity_bonus", "inserter_stack_size_bonus" }
+GameUtils.INSERTER_BONUSES = { "bulk_inserter_capacity_bonus", "inserter_stack_size_bonus" }
+
+-- Open orders to upgrade or remove something. Nil when there are none.
+function GameUtils.read_orders(entity)
+  local target, quality = entity.get_upgrade_target()
+  local removal = entity.to_be_deconstructed()
+  if not target and not removal then return nil end
+  return { removal = removal, upgrade = target and { name = target.name, quality = quality.name } or nil }
+end
+
+function GameUtils.write_orders(entity, orders, force)
+  if orders.upgrade then entity.order_upgrade({ target = orders.upgrade, force = force }) end
+  if orders.removal and not entity.to_be_deconstructed() then entity.order_deconstruction(force) end
+end
+
+-- A hub sends its cargo to a planet that asks for it even while its ship is hidden and stopped.
+function GameUtils.stop_hub_deliveries(hub)
+  for _, point in ipairs(hub.get_logistic_point() or {}) do point.enabled = false end
+  return true
+end
+
+-- A player cannot switch these off on a hub. A state saved by one step could be the stop of another.
+function GameUtils.restart_hub_deliveries(hub)
+  for _, point in ipairs(hub.get_logistic_point() or {}) do point.enabled = true end
+end
+
+-- The first slot behind the red bar, or nil without one. The game then reports one slot more than there are.
+function GameUtils.read_limit(inventory)
+  local bar = inventory.supports_bar() and inventory.get_bar()
+  return bar and bar <= #inventory and bar or nil
+end
+
+-- With no room in its storage, a hub upgrades, removes and picks up nothing and fills no machine.
+-- It still places what is planned. Returns what open_hub needs.
+function GameUtils.close_hub(hub)
+  local inventory = hub.get_inventory(defines.inventory.hub_main)
+  local limit = GameUtils.read_limit(inventory)
+  inventory.set_bar(1)
+  return {limit = limit}
+end
+
+function GameUtils.open_hub(hub, closed)
+  hub.get_inventory(defines.inventory.hub_main).set_bar(closed.limit)
+end
+
+-- A lab keeps the science pack it has started apart from its slots. What is left of it travels as text,
+-- because the game's own JSON rounds some of these fractions.
+function GameUtils.read_started_packs(lab)
+  local packs = {}
+  for _, name in pairs(lab.prototype.lab_inputs) do
+    local left = lab.get_stored_durability(name)
+    if left.durability > 0 then
+      packs[#packs + 1] = { name = name, durability = string.format("%.17g", left.durability), quality = left.quality and (left.quality.name or left.quality) }
+    end
+  end
+  return packs
+end
 
 function GameUtils.round_position(position, precision)
   precision = precision or 1
@@ -109,8 +165,63 @@ GameUtils.ACTIVATABLE_ENTITY_TYPES = {
   ["cargo-landing-pad"] = true,
 }
 
+-- These store electricity and disabled_by_script does not stop them. They charge or
+-- drain on a locked or held platform like anywhere else.
+GameUtils.ENERGY_STORAGE_TYPES = {
+  ["accumulator"] = true,
+  ["electric-turret"] = true,
+  ["ammo-turret"] = true,
+  ["roboport"] = true,
+  ["lightning-attractor"] = true,
+}
+
 function GameUtils.script_enabled(entity)
   return entity.is_updatable == true and entity.disabled_by_script == false
+end
+
+local FILTER_CIRCUIT_SETTING = {
+  inserter = "circuit_set_filters", loader = "circuit_set_filters", ["loader-1x1"] = "circuit_set_filters",
+  splitter = "set_filter", ["lane-splitter"] = "set_filter", ["asteroid-collector"] = "set_filter",
+}
+
+function GameUtils.circuit_sets_filters(entity)
+  local behavior = entity.get_control_behavior()
+  if not (behavior and behavior[FILTER_CIRCUIT_SETTING[entity.type]]) then return false end
+  for _, connector in pairs(entity.get_wire_connectors(false)) do
+    if connector.connection_count > 0 then return true end
+  end
+  return false
+end
+
+function GameUtils.record_circuit_sets_filters(record)
+  local setting = (record.control_behavior or {})[FILTER_CIRCUIT_SETTING[record.type]]
+  return setting == true and next(record.circuit_connections or {}) ~= nil
+end
+
+-- Beacons raise the heat and the ingredients a machine can hold. When one stops, heat above the lower
+-- limit is gone for good. One that stops with power acts again as soon as it runs, even without power.
+function GameUtils.run_beacons(beacons, running)
+  for _, beacon in ipairs(beacons) do
+    if beacon.valid then beacon.disabled_by_script = not running end
+  end
+end
+
+-- Returns whether every machine could hold its heat.
+function GameUtils.write_burner_heat(stored)
+  local complete = true
+  for _, row in ipairs(stored) do
+    local ok, err = pcall(function()
+      if not row.entity.valid then return end
+      local burner = row.entity.burner
+      burner.heat = row.heat
+      complete = complete and burner.heat == row.heat
+    end)
+    if not ok then
+      complete = false
+      log("[Heat] Burner heat write failed: " .. tostring(err))
+    end
+  end
+  return complete
 end
 
 GameUtils.BELT_ENTITY_TYPES = {

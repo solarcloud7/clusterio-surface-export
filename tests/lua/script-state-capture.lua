@@ -19,22 +19,17 @@ local function entity(spec)
 	})
 end
 
-local deferred_writes = {}
 local env = setmetatable({storage = {}, game = {tick = 1, forces = {}, print = noop}, log = noop}, {__index = _G})
 local modules = {
 	["utils/version-compat"] = {},
 	["utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end},
 	["utils/platform-identity"] = function(platform) return "uid:" .. platform.index end,
-	["import_phases/latch_rearm"] = {pending_on_surface = function() return false end},
+	["import_phases/circuit_memory"] = {pending_on_surface = function() return false end},
 	["core/passenger-transit"] = {transfer_released = noop},
 	["core/source-belt-cargo"] = {},
 	["core/route-alerts"] = {raise = noop},
 	["core/gateway"] = {},
-	["core/deserializer"] = {restore_segmented_unit_state = function() return false end,
-		restore_deferred_control_behavior = function(target, record)
-			deferred_writes[#deferred_writes + 1] = {entity = target, record = record}
-			return 1
-		end},
+	["core/deserializer"] = {restore_segmented_unit_state = function() return false end},
 }
 env.require = function(name)
 	local short = name:match("^modules/surface_export/(.*)$")
@@ -74,7 +69,7 @@ local function world(arriving)
 		list[#list + 1] = entities[name]
 	end
 	local surface = {valid = true, index = 8, find_entities_filtered = function(filter)
-		return filter.name and {} or list
+		return (filter.name or filter.type == "cargo-pod") and {} or list
 	end}
 	local hidden = false
 	local force = {valid = true, name = "player", get_surface_hidden = function() return hidden end,
@@ -144,14 +139,60 @@ for name, spec in pairs(arrival.specs) do
 	entities_to_create[#entities_to_create + 1] = {entity_id = spec.unit_number, type = spec.type}
 	entity_map[spec.unit_number] = arrival.entities[name]
 end
-deferred_writes = {}
 Restoration.restore(entities_to_create, entity_map, payload)
 assert_as_built(arrival, "captured states applied to an arrival whose entities all start script-disabled")
-assert(#deferred_writes == #entities_to_create, "activation must give every arriving entity its deferred circuit settings")
-for _, write in ipairs(deferred_writes) do
-	assert(entity_map[write.record.entity_id] == write.entity, "a deferred setting must go to the entity its record names")
-end
 print("PASS transfer: the states the source lock records restore each arriving entity as built")
+
+-- A running speed beacon lets the machine hold 46,000 J. Without beacons it holds 8,889 J, and beside only
+-- an efficiency beacon 1,778 J. Heat above the limit is gone for good the moment a beacon starts or stops.
+local function heated(efficiency)
+	local heat, burner = 46000, {}
+	local beacon = entity({unit_number = 1, type = "beacon", name = "beacon", updatable = true})
+	local saver = efficiency and entity({unit_number = 3, type = "beacon", name = "beacon", updatable = true})
+	local function limit()
+		if not beacon.disabled_by_script then return 46000 end
+		return saver and not saver.disabled_by_script and 1778 or 8889
+	end
+	local machine = entity({unit_number = 2, type = "assembling-machine", name = "biochamber", updatable = true, burner = burner})
+	for _, one in ipairs({beacon, saver}) do
+		local set = getmetatable(one).__newindex
+		getmetatable(one).__newindex = function(self, key, value)
+			set(self, key, value)
+			heat = math.min(heat, limit())
+		end
+	end
+	setmetatable(burner, {__index = function(_, key) return key == "heat" and heat or nil end,
+		__newindex = function(_, _, value) heat = math.min(value, limit()) end})
+	local w = world()
+	w.platform.surface.find_entities_filtered = function(filter)
+		return (filter.name or filter.type == "cargo-pod") and {} or {beacon, machine, saver}
+	end
+	w.platform.surface.platform = w.platform
+	return w, machine, beacon
+end
+do
+	local w, machine, beacon = heated()
+	assert(SurfaceLock.lock_platform(w.platform, w.force))
+	local recorded = env.storage.locked_platforms[3].burner_heat[2]
+	assert(recorded.before == 46000 and recorded.locked == 8889, "the lock must record the heat from before and after it stopped the beacon")
+	assert(beacon.disabled_by_script and machine.disabled_by_script and machine.burner.heat == 8889)
+	assert(SurfaceLock.unlock_platform(3))
+	assert(not beacon.disabled_by_script and machine.burner.heat == 46000, "a refused transfer must give the original its heat back")
+	w, machine, beacon = heated(true)
+	assert(SurfaceLock.lock_platform(w.platform, w.force))
+	recorded = env.storage.locked_platforms[3].burner_heat[2]
+	assert(recorded.before == 46000 and recorded.locked == 1778 and machine.burner.heat == 1778,
+		"stopping the speed beacon first leaves only the efficiency beacon acting")
+	assert(SurfaceLock.unlock_platform(3))
+	assert(not beacon.disabled_by_script and machine.burner.heat == 46000)
+	w, machine, beacon = heated()
+	assert(DestinationHold.stage("heat", w.platform, w.force, true))
+	DestinationHold.get("heat").burner_heat = {{entity = machine, heat = 46000}}
+	assert(beacon.disabled_by_script and machine.burner.heat == 8889)
+	assert(DestinationHold.go_live("heat"))
+	assert(not beacon.disabled_by_script and machine.burner.heat == 46000, "the arrival must be released with the original's heat")
+end
+print("PASS heat above a machine's own limit survives the lock and the hold stopping its beacons")
 
 local stranded = world(true)
 SurfaceLock.activate_all(stranded.platform.surface)

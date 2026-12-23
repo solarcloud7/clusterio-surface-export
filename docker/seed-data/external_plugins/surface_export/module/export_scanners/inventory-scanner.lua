@@ -1,5 +1,6 @@
 local Util = require("modules/surface_export/utils/util")
 local FluidRegistry = require("modules/surface_export/export_scanners/fluid-registry")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 
 local InventoryScanner = {}
 
@@ -8,6 +9,9 @@ InventoryScanner.fluid_registry = nil
 local IDENTITY_FIELDS = { name = true, count = true, quality = true }
 
 local OPTIONAL_READS = { "health", "durability", "ammo", "spoil_percent", "custom_description", "grid" }
+-- Everything extract_item_properties can record beside the name, count and quality.
+local STATE_FIELDS = { "health", "durability", "ammo", "spoil_percent", "custom_description", "grid",
+  "label", "nested_inventory", "entity_data", "export_string" }
 local item_kinds = {}
 
 local function read_attribute(stack, key)
@@ -23,7 +27,7 @@ local function item_kind(stack)
     labelled = stack.is_item_with_label,
     with_inventory = stack.is_item_with_inventory,
     with_entity_data = stack.prototype.type == "item-with-entity-data",
-    throws = {},
+    ammo = stack.prototype.type == "ammo",
   }
   item_kinds[stack.name] = kind
   return kind
@@ -42,21 +46,24 @@ local function extract_item_properties(stack)
   local kind = item_kind(stack)
 
   if kind.exportable then
-    local call_success, call_return = pcall(function() return stack.export_stack() end)
-    if not call_success then log(string.format("[inventory-scanner] export_stack failed on %s: %s", stack.name, tostring(call_return))) end
-    if call_success and call_return then
-      item_entry.export_string = call_return
-    end
+    item_entry.export_string = stack.export_stack()
+    assert(type(item_entry.export_string) == "string", "Unreadable item export for " .. stack.name)
   end
 
   for _, key in ipairs(OPTIONAL_READS) do
-    if not kind.throws[key] then
-      -- intentional probe; failure expected once per item name, no log
+    if key == "ammo" and kind.ammo then
+      local rounds = stack.ammo
+      assert(type(rounds) == "number", "Unreadable ammunition on " .. stack.name)
+      item_entry.ammo = rounds
+    else
+      -- Optional members may throw on inapplicable stacks. Never cache a failed read.
       local read_success, value = pcall(read_attribute, stack, key)
       if not read_success then
-        kind.throws[key] = true
-        log(string.format("[inventory-scanner] %s does not support %s (%s); later stacks of it skip this read",
-          stack.name, key, tostring(value)))
+        if key == "health" or key == "grid" or key == "spoil_percent"
+            or (key == "custom_description" and stack.is_item_with_tags)
+            or (key == "durability" and (stack.prototype.type == "repair-tool" or stack.prototype.type == "tool")) then
+          error("Unreadable " .. key .. " on " .. stack.name .. ": " .. tostring(value))
+        end
       elseif key == "grid" then
         if value and value.equipment then
           item_entry.grid = InventoryScanner.extract_equipment_grid(value)
@@ -75,7 +82,7 @@ local function extract_item_properties(stack)
         allow_manual_change = stack.allow_manual_label_change
       }
     end)
-    if not label_success then log(string.format("[inventory-scanner] read item label failed on %s: %s", stack.name, tostring(label_data))) end
+    if not label_success then error("Unreadable label on " .. stack.name .. ": " .. tostring(label_data)) end
     if label_success and label_data then
       item_entry.label = label_data
     end
@@ -91,18 +98,21 @@ local function extract_item_properties(stack)
   if kind.with_entity_data then
     local entity_data_ok, entity_data_values = pcall(function()
       return {
+        entity_label = stack.entity_label,
         entity_color = stack.entity_color,
         entity_enable_logistics_while_moving = stack.entity_enable_logistics_while_moving,
         entity_logistic_sections = stack.entity_logistic_sections,
         entity_logistics_enabled = stack.entity_logistics_enabled,
         entity_request_from_buffers = stack.entity_request_from_buffers,
+        entity_driver_is_gunner = stack.entity_driver_is_gunner,
+        entity_auto_target_with_gunner = stack.entity_auto_target_with_gunner,
+        entity_auto_target_without_gunner = stack.entity_auto_target_without_gunner,
       }
     end)
     if entity_data_ok then
       item_entry.entity_data = entity_data_values
     else
-      log(string.format("[inventory-scanner] item entity-data read failed on %s: %s",
-        stack.name, tostring(entity_data_values)))
+      error("Unreadable packed entity data on " .. stack.name .. ": " .. tostring(entity_data_values))
     end
   end
 
@@ -111,16 +121,65 @@ end
 
 InventoryScanner.extract_item_properties = extract_item_properties
 
+-- What the game makes of a blueprint's text. It adds an empty request section beside one that is switched off.
+local function pasted_text(name, text)
+  local inventory = game.create_inventory(1)
+  inventory[1].set_stack({ name = name })
+  local pasted = inventory[1].import_stack(text) == 0 and inventory[1].valid_for_read and inventory[1].export_stack()
+  inventory.destroy()
+  return pasted
+end
+
+-- Allows only what the game itself changes when a value is written.
+function InventoryScanner.same_reading(item, field, wanted, seen)
+  if wanted == seen then return true end
+  if type(wanted) ~= type(seen) then return false end
+  if field == "spoil_percent" then
+    -- Factorio stores spoilage as a tick, so a written share can read back one tick later.
+    return math.abs(wanted - seen) * prototypes.item[item.name].get_spoil_ticks(item.quality) < 1.01
+  end
+  return field == "export_string" and pasted_text(item.name, wanted) == seen
+end
+
+-- A named request list shows the destination's own entries (owner decision 2026-12-21).
+function InventoryScanner.shares_list(a, b)
+  return type(a.group) == "string" and a.group ~= "" and a.group == b.group
+end
+
+-- Player gear saved by a published version can still wait for its owner. It lacks these readings.
+local ADDED_SINCE_2_0 = { inhibit_movement_bonus = true, entity_driver_is_gunner = true,
+  entity_auto_target_with_gunner = true, entity_auto_target_without_gunner = true }
+
 local function values_equal(a, b)
   if a == b then return true end
   if type(a) ~= "table" or type(b) ~= "table" then return false end
+  local shared = InventoryScanner.shares_list(a, b)
   for key, value in pairs(a) do
-    if not values_equal(value, b[key]) then return false end
+    if not (shared and key == "filters") and not InventoryScanner.same_reading(a, key, value, b[key])
+        and not values_equal(value, b[key]) then return false end
   end
   for key in pairs(b) do
-    if a[key] == nil then return false end
+    if a[key] == nil and not ADDED_SINCE_2_0[key] then return false end
   end
   return true
+end
+
+function InventoryScanner.has_state(item)
+  for _, field in ipairs(STATE_FIELDS) do
+    if item[field] ~= nil and not (field == "health" and item.health == 1) then return true end
+  end
+  return false
+end
+
+function InventoryScanner.verify_item_state(stack, expected)
+  local actual = extract_item_properties(stack)
+  for _, field in ipairs(STATE_FIELDS) do
+    local value, seen = expected[field], actual[field]
+    -- A belt's record has no name of its own.
+    if value ~= nil and not InventoryScanner.same_reading(actual, field, value, seen) and not values_equal(value, seen) then
+      error("Placed stack readback differs for " .. stack.name .. "." .. field)
+    end
+  end
 end
 
 function InventoryScanner.new_item_state_cache()
@@ -219,7 +278,8 @@ function InventoryScanner.extract_all_inventories(entity)
   for inv_index = 1, max_inv_index do
     local inventory = entity.get_inventory(inv_index)
 
-    if inventory and inventory.valid and not inventory.is_empty() then
+    local limit = inventory and inventory.valid and GameUtils.read_limit(inventory)
+    if inventory and inventory.valid and (limit or not inventory.is_empty()) then
       if not visited_inventories[inventory] then
         visited_inventories[inventory] = true
 
@@ -227,6 +287,7 @@ function InventoryScanner.extract_all_inventories(entity)
 
         local inv_data = {
           type = inv_type_name,
+          bar = limit or nil,
           items = {}
         }
 
@@ -239,7 +300,7 @@ function InventoryScanner.extract_all_inventories(entity)
           end
         end
 
-        if #inv_data.items > 0 then
+        if #inv_data.items > 0 or inv_data.bar then
           table.insert(inventories, inv_data)
         end
       end
@@ -262,9 +323,15 @@ function InventoryScanner.extract_equipment_grid(grid)
       position = equip.position,
       energy = equip.energy,
       shield = (equip.max_shield and equip.max_shield > 0) and equip.shield or nil,
+      ghost_name = equip.type == "equipment-ghost" and equip.ghost_name or nil,
+      to_be_removed = equip.to_be_removed or nil,
       quality = equip.quality and equip.quality.name or Util.QUALITY_NORMAL
     }
-    
+    if equip.type == "electric-energy-interface-equipment" then
+      equip_data.power = {electric_buffer_size = equip.electric_buffer_size,
+        power_production = equip.power_production, power_usage = equip.power_usage}
+    end
+
     if equip.burner then
       local burner = equip.burner
       local eq_burning = burner.currently_burning
@@ -293,7 +360,8 @@ function InventoryScanner.extract_equipment_grid(grid)
   end
 
   return {
-    equipment = equipment
+    equipment = equipment,
+    inhibit_movement_bonus = grid.inhibit_movement_bonus,
   }
 end
 
@@ -354,11 +422,7 @@ function InventoryScanner.extract_inserter_held_item(entity)
 
   local held_stack = entity.held_stack
   if held_stack and held_stack.valid_for_read then
-    return {
-      name = held_stack.name,
-      count = held_stack.count,
-      quality = held_stack.quality and held_stack.quality.name or Util.QUALITY_NORMAL
-    }
+    return extract_item_properties(held_stack)
   end
 
   return nil
@@ -375,20 +439,5 @@ function InventoryScanner.extract_fluidboxes(entity)
   return FluidRegistry.capture_entity(registry, entity)
 end
 
-
-function InventoryScanner.count_all_items(inventories)
-  local totals = {}
-
-  for _, inv in ipairs(inventories) do
-    if inv.items then
-      for _, item in ipairs(inv.items) do
-        local key = Util.make_quality_key(item.name, item.quality)
-        totals[key] = (totals[key] or 0) + item.count
-      end
-    end
-  end
-
-  return totals
-end
 
 return InventoryScanner

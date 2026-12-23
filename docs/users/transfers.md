@@ -4,6 +4,9 @@ Surface Export moves Space Age platforms between Factorio instances managed by
 Clusterio. Your administrator supplies the servers, compatible mod packs and access
 permissions. Start with a disposable platform before transferring a valuable one.
 
+Both servers need the same plugin version, the same mods and the same research. A
+transfer never changes a server's research.
+
 ## Use the web map
 
 1. Open **Surface Export → Gateways** in the Clusterio web interface.

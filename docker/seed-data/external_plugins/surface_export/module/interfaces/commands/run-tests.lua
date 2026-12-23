@@ -318,6 +318,10 @@ local function run_pad_body(player, surface, cell, fixture, dispatch, roster, ct
     end
   end
 
+  if act == "transfer" then
+    set_status(cell.text_obj, comb, panel, "waiting")
+    return "ready", detail
+  end
   set_status(cell.text_obj, comb, panel, "pass")
   return "pass", detail
 end
@@ -499,18 +503,18 @@ Base.admin_command("test-clear",
 )
 
 Base.admin_command("test-run",
-  "Reconcile the pushed manifest roster against the live map and run each fixture. Usage: /test-run [name-filter]",
+  "Reconcile the saved manifest roster against the live map and run each fixture. Usage: /test-run [name-filter]",
   function(cmd, ctx)
     local player, filter, ok = test_run_context(cmd, ctx)
     if not ok then return end
 
     local roster = storage.surface_export_test_roster
     if not (roster and type(roster.fixtures) == "table" and #roster.fixtures > 0) then
-      ctx.print(RUN_PREFIX .. " " .. CROSS .. " no roster pushed — run seed-prep or push-roster", CHAT_RED)
+      ctx.print(RUN_PREFIX .. " " .. CROSS .. " no roster in this save — build it with tests/lab-gallery/prepare-save.mjs", CHAT_RED)
       emit_summary({
         rosterHash = roster and roster.hash or nil,
         fixtureCount = 0, passed = 0, failed = 1, missing = 0, unknown = 0, skipped = 0,
-        results = { { id = "(roster)", verdict = "fail", detail = "no roster pushed" } },
+        results = { { id = "(roster)", verdict = "fail", detail = "no roster in this save" } },
       }, player)
       return
     end
@@ -526,6 +530,12 @@ Base.admin_command("test-run",
 
     local results = {}
     local passed, failed, missing, unknown, skipped = 0, 0, 0, 0, 0
+    local ready = 0
+    local function transfer_ready(id, detail)
+      ready = ready + 1
+      results[#results + 1] = { id = id, verdict = "ready", detail = detail }
+      ctx.print(string.format("%s %s: local checks only, transfer pending", RUN_PREFIX, id), CHAT_YELLOW)
+    end
     local considered = 0
     local function record(id, verdict, detail)
       results[#results + 1] = { id = id, verdict = verdict, detail = detail }
@@ -594,6 +604,8 @@ Base.admin_command("test-run",
                   record(id, "fail", "runner error: " .. tostring(verdict))
                   log("[test-run] " .. id .. " CRASHED: " .. tostring(verdict))
                   ctx.print(string.format("%s %s: %s runner error: %s", RUN_PREFIX, id, CROSS, tostring(verdict)), CHAT_RED)
+                elseif verdict == "ready" then
+                  transfer_ready(id, detail)
                 elseif verdict == "pass" then
                   passed = passed + 1
                   record(id, "pass", detail)
@@ -620,6 +632,8 @@ Base.admin_command("test-run",
               missing = missing + 1
               record(id, "missing", detail)
               ctx.print(string.format("%s %s: %s MISSING (%s)", RUN_PREFIX, id, CROSS, tostring(detail)), CHAT_RED)
+            elseif verdict == "pass" and fx.lifecycle and fx.lifecycle.act == "transfer" then
+              transfer_ready(id, detail)
             elseif verdict == "pass" then
               passed = passed + 1
               record(id, "pass")
@@ -657,13 +671,14 @@ Base.admin_command("test-run",
       ctx.print(string.format("%s %d open slot(s) available", RUN_PREFIX, open_slots), CHAT_YELLOW)
     end
 
-    ctx.print(string.format("%s %d passed, %d failed, %d missing, %d unknown, %d skipped (roster %s)",
-      RUN_PREFIX, passed, failed, missing, unknown, skipped, tostring(roster.hash)),
+    ctx.print(string.format("%s %d passed, %d transfer pending, %d failed, %d missing, %d unknown, %d skipped (roster %s)",
+      RUN_PREFIX, passed, ready, failed, missing, unknown, skipped, tostring(roster.hash)),
       (failed == 0 and missing == 0) and CHAT_GREEN or CHAT_RED)
 
     emit_summary({
       rosterHash = roster.hash,
       fixtureCount = considered,
+      ready = ready,
       passed = passed, failed = failed, missing = missing, unknown = unknown, skipped = skipped,
       openSlots = open_slots,
       results = results,

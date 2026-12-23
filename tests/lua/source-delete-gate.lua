@@ -2,14 +2,18 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 -- Neither adapter may turn the engine's false return into a successful deletion.
-for _, accepted in ipairs({false, true}) do
-    local env = setmetatable({game = {delete_surface = function() return accepted end},
-        script = {active_mods = {base = "2.1.17"}}, log = noop}, {__index = _G})
-    local compat = assert(loadfile(root .. "utils/version-compat.lua", "t", env))()
-    env.require = function() return compat end
-    local utils = assert(loadfile(root .. "utils/game-utils.lua", "t", env))()
-    assert(utils.delete_platform({valid = true, surface = {valid = true}}) == accepted,
-        "engine deletion refusal was converted to success")
+for base, bucket in pairs({["2.0"] = "2.0", ["2.1.17"] = "2.1", ["9.9.1"] = "9.9", unreadable = false}) do
+    for _, accepted in ipairs({false, true}) do
+        local env = setmetatable({game = {delete_surface = function() return accepted end},
+            script = {active_mods = {base = base}}, log = noop}, {__index = _G})
+        local compat = assert(loadfile(root .. "utils/version-compat.lua", "t", env))()
+        assert((compat.runtime_bucket() or false) == bucket, "wrong game version for " .. base)
+        assert(compat.migrate(env, "2.0", "2.0") == env and compat.migrate(env, "2.0", bucket) == env, "an export was lost between versions")
+        env.require = function() return compat end
+        local utils = assert(loadfile(root .. "utils/game-utils.lua", "t", env))()
+        assert(utils.delete_platform({valid = true, surface = {valid = true}}) == accepted,
+            "engine deletion refusal was converted to success")
+    end
 end
 -- Each engine deletion outcome with a confirmed evacuation, and each way an evacuation can fail.
 for _, scenario in ipairs({{"throw", "success"}, {"false", "success"}, {"success", "success"},

@@ -33,10 +33,6 @@ function ExportCache.set_concurrency(value)
 	concurrency = value
 end
 
-function ExportCache.get_concurrency()
-	return concurrency
-end
-
 function ExportCache.resolve_keep_count()
 	return ExportCache.resolve_keep_count_for(ExportCache.get_cap(), concurrency)
 end

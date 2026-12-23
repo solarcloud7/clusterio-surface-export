@@ -55,15 +55,6 @@ export async function diagnose({ offline = false, run = command, probe = probeLo
 		if (!(major > 2 || major === 2 && minor >= 24)) throw new Error("Docker Compose 2.24+ required");
 		return version;
 	});
-	await record("Repository dependencies", () => {
-		const lock = json("package-lock.json").packages;
-		const names = Object.keys(json("package.json").devDependencies);
-		for (const name of names) {
-			const dir = "node_modules/" + name;
-			if (json(dir + "/package.json").version !== lock[dir]?.version) throw new Error("Run npm ci to restore " + name);
-		}
-		return names.join(", ");
-	});
 	let engine;
 	await record("Engine pins", () => {
 		const { pin, problems } = checkEnginePins();

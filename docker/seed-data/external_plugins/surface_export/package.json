@@ -1,6 +1,6 @@
 {
   "name": "@solarcloud7/plugin-surface-export",
-  "version": "0.13.0-beta.3",
+  "version": "0.13.0-beta.4",
   "description": "Clusterio plugin for exporting and importing Factorio space platforms",
   "type": "module",
   "main": "dist/node/index.js",
@@ -16,7 +16,7 @@
     "postbuild:web": "node scripts/prepare-build.mjs --stamp web",
     "build": "npm run build:node && npm run build:browser && npm run build:web",
     "prepare": "node scripts/prepare-build.mjs",
-    "lint": "npm run lint:js && npm run lint:lua && npm run lint:lua-syntax && npm run lint:api-names && npm run lint:web-cache && npm run lint:pcall-logging && npm run lint:catch-swallow && npm run lint:ps-silent && npm run lint:tool-headers && npm run lint:test-hooks && npm run lint:tick-portability && npm run lint:derived-art && npm run lint:allow-manifest",
+    "lint": "npm run lint:js && npm run lint:lua && npm run lint:lua-syntax && npm run lint:api-names && npm run lint:web-cache && npm run lint:pcall-logging && npm run lint:catch-swallow && npm run lint:ps-silent && npm run lint:tool-headers && npm run lint:test-hooks && npm run lint:tick-portability && npm run lint:allow-manifest",
     "lint:js": "eslint . --max-warnings 0",
     "lint:lua": "node scripts/lint-lua-invariants.mjs",
     "lint:lua-syntax": "node scripts/lint-lua-syntax.mjs",
@@ -28,7 +28,6 @@
     "lint:tool-headers": "node scripts/lint-tool-headers.mjs",
     "lint:test-hooks": "node scripts/lint-test-hooks.mjs",
     "lint:tick-portability": "node scripts/lint-tick-portability.mjs",
-    "lint:derived-art": "node scripts/lint-derived-art.mjs",
     "lint:allow-manifest": "node scripts/lint-allow-manifest.mjs",
     "test": "npm run build:node && node --test \"test/*.test.cjs\"",
     "test:lifecycle": "npm run build:node && node --test test/timing-handler.test.cjs test/timing.test.cjs test/transaction-timing.test.cjs test/canonical-identity.test.cjs test/import-operation-verdict.test.cjs"

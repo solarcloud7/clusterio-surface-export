@@ -69,6 +69,12 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	assert.equal(new Set(probes.map(p => p.name)).size, probes.length, "duplicate probe");
 	const observations = [];
 	const measurements = [];
+	let itemLoss;
+	const scenarios = [];
+	let state;
+	function save(fault) {
+		if (evidence) writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault, itemLoss, scenarios, state }, null, 2) + "\n");
+	}
 	const pending = Object.keys(worlds);
 	let before;
 	function check(stage, ownership, fault) {
@@ -85,7 +91,7 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 		}
 		if (evidence) {
 			measurements.push({ stage, host, engine: reply.engine, chest: reply.chest, owner: reply.owner, ownership });
-			writeFileSync(evidence, JSON.stringify({ initial, observations, measurements, fault }, null, 2) + "\n");
+			save(fault);
 		}
 		if (!source) {
 			for (const probe of probes) {
@@ -100,8 +106,14 @@ export function observeRoundTrip(cluster, manifest, platform, step, { initial, e
 	check("source");
 	return {
 		sourceIndex: before.owner.index,
-		confirmSource: () => assert.deepEqual(measure(cluster, worlds.source, platform, probes), before,
-			"source changed during board checks"),
+		recordItemLoss: proof => { itemLoss = proof; save(); },
+		recordScenario: proof => { scenarios.push(proof); save(); },
+		recordState: proof => { state = proof; save(); },
+		confirmSource() {
+			const measured = measure(cluster, worlds.source, platform, probes);
+			assert.deepEqual(measured, before, "source changed during checks");
+			return measured;
+		},
 		check,
 		complete: () => assert.deepEqual(pending, [], "missing world measurements"),
 	};

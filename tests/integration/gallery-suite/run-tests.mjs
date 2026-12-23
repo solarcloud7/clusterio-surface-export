@@ -3,26 +3,30 @@ import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
+import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
+import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
 import { loadGalleryManifest, validateGalleryManifest, verifySaveFiles } from "../../lab-gallery/manifest.mjs";
+import { waitForRuntime } from "../../../tools/tests/cluster-readiness.mjs";
+
+// These steps transfer and delete platforms, so run them only on servers made for this run.
+const project = process.env.SX_GALLERY_PROJECT;
+if (!project && !(process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted")) {
+	throw new Error("Gallery runs only on its own servers. Use npm run gallery.");
+}
 
 const repoRootUrl = new URL("../../../", import.meta.url);
 const repoRoot = fileURLToPath(repoRootUrl);
-const L = createBatchLifecycle({
-	goldenSourceSave: "gallery-suite-source.zip",
-	goldenDestSave: "gallery-suite-dest.zip",
-	markerPrefix: "gallery-suite",
-});
+const L = createBatchLifecycle();
 
-const results = { steps: [] };
-const boundaryErrors = [];
+let steps = 0;
 let failed = 0;
 function step(name, ok, detail) {
-	results.steps.push({ name, ok, detail });
+	steps++;
 	console.log(`  ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
 	if (!ok) failed++;
 }
@@ -44,13 +48,14 @@ function adjudicateBoard(board, manifest, onlyPlatforms) {
 	const byId = new Map(manifest.fixtures.map(f => [f.id, f]));
 	const seen = new Set();
 	for (const result of board.results || []) {
+		if (seen.has(result.id)) problems.push(`Duplicate result for ${result.id}`);
 		seen.add(result.id);
 		const fixture = byId.get(result.id);
 		if (!fixture) { problems.push(`${result.id}: on the board but absent from the manifest`); continue; }
 		const inScope = !onlyPlatforms || onlyPlatforms.has(subjectPlatform(fixture));
 		const knownGap = onlyPlatforms && inScope && fixture.destinationGap;
 		const expected = fixture.runnerExcluded ? "skipped"
-			: knownGap ? "fail" : (inScope ? "pass" : "missing");
+			: knownGap ? "fail" : !inScope ? "missing" : fixture.lifecycle?.act === "transfer" ? "ready" : "pass";
 		if (result.verdict !== expected) {
 			problems.push(`${result.id}: ${result.verdict} (expected ${expected})` +
 				(knownGap ? ` — KNOWN GAP NOW ${result.verdict.toUpperCase()}: ${fixture.destinationGap} ` +
@@ -75,11 +80,49 @@ function platformIndex(host, name) {
 	return r.index;
 }
 
+const research = host => L.lua(host, `local f=game.forces.player
+	return {bulk=f.bulk_inserter_capacity_bonus,stack=f.inserter_stack_size_bonus}`.replace(/\s+/g, " "));
+
 async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const negative = process.env.SX_GALLERY_SCENARIO === "broken-restore";
 	const world = observeRoundTrip(L, manifest, platformName, step, { initial, negative });
 	const index = world.sourceIndex;
+	const scenarios = transferScenarios(manifest);
+	let scenarioFailures = 0;
+	const passed = [];
+	function judge(fixture, proof) {
+		world.recordScenario(proof);
+		try {
+			assertScenario(fixture, proof);
+			passed.push(fixture.id);
+			step(fixture.id, true, proof.after.map(c => c.name + " " + c.detail).join(", ").slice(0, 300));
+		} catch (error) {
+			scenarioFailures++;
+			// A changed reading explains itself. Anything else needs its stack.
+			if (!(error instanceof ScenarioMismatch)) console.error(error.stack);
+			step(fixture.id, false, error.message);
+		}
+	}
+	// Whole ships use the suite's own transfer. Read their scenario before it and on arrival.
+	function watch(name, shipIndex) {
+		const runs = scenarios.filter(f => f.padKind === "platform" && subjectPlatform(f) === name).map(fixture => {
+			try { return { fixture, ...observeScenario(L, fixture, { index: shipIndex, name }) }; }
+			catch (error) { return { fixture, proof: { id: fixture.id, error: error.message } }; }
+		});
+		return (result, ownership) => {
+			for (const { fixture, proof, finish } of runs) {
+				try { finish?.(result, ownership); }
+				catch (error) { proof.error = error.message; }
+				judge(fixture, proof);
+			}
+		};
+	}
+	let recovery;
 	if (negative) {
+		// The recovery helper exists only in the disposable negative project.
+		recovery = L.lua(1, 'return remote.call("surface_export","gallery_recovery")');
+		assert.deepEqual(recovery, { overflow: true, readRefused: true, recoveryRounds: 3 }, recovery.error);
+		step("recovery", true, "Full hub kept the magazine, failed belt read left it on the line, interrupted restore retained its record");
 		for (const host of [1, 2]) {
 			const counter = L.lua(host, "assert(storage.sx_gallery_target==nil and storage.sx_gallery_fault_count==nil) "
 				+ "storage.sx_gallery_fault_count=0 return {success=true}");
@@ -90,34 +133,64 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const verdictA = adjudicateBoard(boardA, manifest);
 	step("board.host1", verdictA.problems.length === 0,
 		verdictA.problems.length ? verdictA.problems.join(" | ")
-			: `every rostered fixture adjudicated: passed=${boardA.passed} skipped=${boardA.skipped}`);
+			: `local checks passed=${boardA.passed} transfer scenarios=${boardA.ready} skipped=${boardA.skipped}`);
 	assert.equal(verdictA.problems.length, 0, "Starting board failed. No transfer attempted.");
+	if (!negative) {
+		const state = await exerciseState(L, ids[2], initial[0].engine, world.recordState);
+		step("state", true, `one transfer ${state.transferMs} ms, batched reads ${state.before.ms} / ${state.after.ms} ms`);
+		const proof = await exerciseItemLoss(L, manifest, ids[2]);
+		world.recordItemLoss(proof);
+		step(proof.id, true, "Removed 5 destination plates, rejected at items, retained all 100 on unlocked source");
+		for (const fixture of scenarios.filter(f => f.padKind !== "platform")) judge(fixture, await exerciseScenario(L, fixture, ids[2]));
+	}
 	world.confirmSource();
 	if (negative) {
-		const fixture = manifest.fixtures.find(f => f.id === "omnibus-burner-fuel");
-		const { x, y } = fixture.anchors.find(a => a.entity === "burner-inserter");
-		assert.ok(Number.isFinite(x) && Number.isFinite(y));
-		const armed = L.lua(2, `assert(not storage.sx_gallery_target and storage.sx_gallery_fault_count==0)
-			storage.sx_gallery_target={x=${x},y=${y}} return {success=true}`.replace(/\s+/g, " "));
-		assert.equal(armed.success, true, armed.error);
-	}
-	const marker = L.dropMarker(2, "gallery-transfer");
-	L.rcon(1, `/transfer-platform ${index} ${ids[2]}`);
-	const { result } = await L.waitForImportResult(2, marker);
-	if (negative) {
-		const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
-		const executions = host => {
-			const r = L.lua(host, "return {success=true,count=storage.sx_gallery_fault_count}");
-			assert.equal(r.success, true, r.error);
-			return r.count;
-		};
-		const fault = { sourceCount: executions(1), count: executions(2), mismatch: result.validation_result?.mismatchDetails };
-		world.check("refusal", ownership, fault);
-		world.complete();
-		assertRejection(fault);
-		step("refusal.brokenRestore", true, fault.mismatch);
+		await exerciseStateRefusals(L, ids[2], initial[0].engine, world.recordState, step);
+		const attempts = [];
+		for (const mode of ["right", "swap", "missing", "left"]) {
+			const lane = mode === "left" || mode === "right";
+			const fixture = manifest.fixtures.find(f => f.id === (lane ? "omnibus-burner-fuel" : "omnibus-adversarial-inventory"));
+			const { x, y } = fixture.anchors.find(a => a.entity === (lane ? "burner-inserter" : "steel-chest"));
+			assert.ok(Number.isFinite(x) && Number.isFinite(y));
+			const armed = L.lua(2, `assert(storage.sx_gallery_fault_count==${attempts.length})
+				storage.sx_gallery_target={x=${x},y=${y},mode="${mode}"} return {success=true}`.replace(/\s+/g, " "));
+			assert.equal(armed.success, true, armed.error);
+			const result = await L.transfer(1, index, ids[2], "broken-" + mode);
+			const ownership = await waitForOwnership(L, { source: 1, destination: 2, index, name: platformName, result, rollback: true });
+			const executions = host => L.lua(host, "return {count=storage.sx_gallery_fault_count,swap=storage.sx_gallery_swap}");
+			const target = executions(2);
+			const validation = result.validation_result;
+			const attempt = { mode, sourceCount: executions(1).count, count: target.count - attempts.length,
+				mismatch: validation.mismatchDetails, available: validation.measurementAvailable, stage: validation.failedStage };
+			if (mode === "swap") attempt.rounds = target.swap;
+			if (mode === "left") {
+				const fault = { ...attempt, attempts, recovery };
+				world.check("refusal", ownership, fault);
+				world.complete();
+				assertRejection(fault);
+			} else {
+				attempts.push({ ...attempt, ownership, original: world.confirmSource() });
+			}
+			step("refusal." + mode, true, attempt.mismatch);
+		}
 		return;
 	}
+	// The destination has no inserter research. Owner rule: a transfer never changes that.
+	L.lua(2, "local f=game.forces.player f.bulk_inserter_capacity_bonus=0 f.inserter_stack_size_bonus=0 return {success=true}");
+	const own = research(2);
+	assert.deepEqual([research(1).bulk, own], [11, { bulk: 0, stack: 0 }]);
+	const { x, y } = manifest.fixtures.find(f => f.id === "inserter-held-capacity").anchors[0];
+	const hand = (host, i) => {
+		const read = L.lua(host, `local p=game.forces.player.platforms[${i}]
+			local e=p.surface.find_entities_filtered{name="bulk-inserter",position={${x},${y}},radius=0.6}
+			assert(#e==1,"missing or ambiguous inserter") return {held=e[1].held_stack.count}`.replace(/\s+/g, " "));
+		assert.ok(Number.isSafeInteger(read.held), read.error);
+		return read.held;
+	};
+	const full = hand(1, index);
+	assert.ok(full > 1, "Without research a hand takes one item, so the original must hold more");
+	const arrived = watch(platformName, index);
+	const result = await L.transfer(1, index, ids[2], "gallery-transfer");
 	step("transfer.gate", result.validation_success === true,
 		`validation_success=${result.validation_success}` +
 		(result.validation_result && result.validation_result.mismatchDetails
@@ -127,24 +200,33 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		"two-phase commit removes the source on success");
 
 	world.check("transfer", arrival);
+	arrived(result, arrival);
+	const held = hand(2, platformIndex(2, platformName));
+	const after = research(2);
+	step("transfer.research", held === full && after.bulk === own.bulk && after.stack === own.stack,
+		`a full hand arrived with ${held} of ${full}, destination bonuses ${own.bulk}/${own.stack} before and ${after.bulk}/${after.stack} after`);
 
 	for (const [n, ship] of ships.entries()) {
 		const shipIndex = platformIndex(1, ship);
-		const shipMarker = L.dropMarker(2, `ship-transfer-${n + 1}`);
+		const docked = watch(ship, shipIndex);
 		const started = Date.now();
-		L.rcon(1, `/transfer-platform ${shipIndex} ${ids[2]}`);
-		const { result: arrived } = await L.waitForImportResult(2, shipMarker);
-		const v = arrived.validation_result || {};
-		step(`transfer.ship.${n + 1}.gate`, arrived.platform_name === ship && arrived.validation_success === true,
-			`${arrived.platform_name}: validation_success=${arrived.validation_success}, ` +
+		const reply = await L.transfer(1, shipIndex, ids[2], `ship-transfer-${n + 1}`);
+		const v = reply.validation_result || {};
+		step(`transfer.ship.${n + 1}.gate`, reply.platform_name === ship && reply.validation_success === true,
+			`${reply.platform_name}: validation_success=${reply.validation_success}, ` +
 			`items ${v.totalActualItems}/${v.totalExpectedItems} (loss ${v.totalItemLoss}), ` +
 			`fluids ${v.totalActualFluids}/${v.totalExpectedFluids}, entities ${v.entityCount}, ` +
 			`${Math.round((Date.now() - started) / 1000)} s` +
 			(v.mismatchDetails ? ` — ${v.mismatchDetails}` : ""));
-		await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: arrived });
+		const landed = await waitForOwnership(L, { source: 1, destination: 2, index: shipIndex, name: ship, result: reply });
 		step(`transfer.ship.${n + 1}.sourceDeleted`, true,
 			`${ship} is gone from the source after a passed transfer`);
+		docked(reply, landed);
 	}
+	const pending = scenarios.map(f => f.id).filter(name => !passed.includes(name));
+	if (pending.length) scenarioFailures++;
+	step("scenarios", pending.length === 0, `${passed.length + 1} of ${scenarios.length + 1} transfer scenarios passed` +
+		(pending.length ? `, failed: ${pending.join(", ")}` : ""));
 
 	const transferred = new Set([platformName, ...ships]);
 	const boardC = runBoard(2);
@@ -152,7 +234,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	const verdictC = adjudicateBoard(boardC, manifest, transferred);
 	step("board.host2.transferred", verdictC.problems.length === 0,
 		verdictC.problems.length ? verdictC.problems.join(" | ")
-			: `every rostered fixture adjudicated: passed=${boardC.passed} skipped=${boardC.skipped}` +
+			: `local checks passed=${boardC.passed} transfer scenarios=${boardC.ready} skipped=${boardC.skipped}` +
 				`, out-of-scope (must be missing): ${outOfScope.join(", ") || "none"}`);
 	for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
 
@@ -162,9 +244,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	let rollback;
 	if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
 	try {
-		const marker2 = L.dropMarker(1, "refusal-transfer");
-		L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
-		const { result: refusal } = await L.waitForImportResult(1, marker2);
+		const refusal = await L.transfer(2, backIndex, ids[1], "refusal-transfer");
 		step("refusal.verdict", refusal.validation_success === false
 			&& refusal.validation_result && refusal.validation_result.testForcedFailure === true,
 			`validation_success=${refusal.validation_success}`);
@@ -180,11 +260,9 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 
 	world.check("refusal", rollback);
-	if (!failed) {
-		const marker3 = L.dropMarker(1, "return-transfer");
+	if (failed === scenarioFailures) {
 		assert.equal(platformIndex(2, platformName), backIndex, "refused platform identity changed");
-		L.rcon(2, `/transfer-platform ${backIndex} ${ids[1]}`);
-		const { result: returned } = await L.waitForImportResult(1, marker3);
+		const returned = await L.transfer(2, backIndex, ids[1], "return-transfer");
 		step("return.gate", returned.platform_name === platformName && returned.validation_success === true);
 		const home = await waitForOwnership(L, { source: 2, destination: 1, index: backIndex, name: platformName, result: returned });
 		step("return.sourceDeleted", true);
@@ -194,7 +272,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 }
 
 async function main() {
-	if (process.env.SX_GALLERY_SCENARIO === "broken-restore") {
+	const reference = process.env.SX_GALLERY_SCENARIO === "reference";
+	if (reference || process.env.SX_GALLERY_SCENARIO === "broken-restore") {
 		assert.match(process.env.SX_GALLERY_PROJECT ?? "", /^sx-gallery-[a-f0-9]{16}$/, "Requires a private Gallery project");
 	}
 	const manifest = loadGalleryManifest(repoRootUrl);
@@ -205,50 +284,33 @@ async function main() {
 	const files = verifySaveFiles(manifest, repoRoot);
 	console.log("preflight: both archives and their host copies match the manifest");
 
+	// Servers can answer before they finish recovering, and the first check below refuses that.
+	await waitForRuntime();
 	const ids = L.instanceIds();
-	try {
-		if (project || (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted")) {
-			inspectInitialPair(L, files);
-			step("first boot", true, `${files[1]} and ${files[2]} with empty transfer history`);
-		} else {
-			// Only the manual runner displaces existing worlds and needs fresh IDs in a reused registry.
-			const counters = await L.loadGoldenPair(manifest, "load");
-			const collision = L.checkTransferIdCollisions({
-				candidates: [
-					...L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName, epoch: L.recoveryEpoch(1) }),
-					...L.predictCanonicalIds({ instanceId: ids[2], counter: counters[2], platformName, epoch: L.recoveryEpoch(2) }),
-					...ships.flatMap(ship => L.predictCanonicalIds({ instanceId: ids[1], counter: counters[1], platformName: ship, epoch: L.recoveryEpoch(1) })),
-				],
-				summaries: L.fetchTransferSummaries({ limit: 200 }),
-			});
-			console.log(collision.message);
-			if (collision.fatal) throw new Error(collision.message);
-		}
+	inspectInitialPair(L, files);
+	if (reference) {
+		const { runReference } = await import("../../lab-gallery/reference.mjs");
+		await runReference(L, ids, dirname(process.env.SX_GALLERY_EVIDENCE));
+		console.log("Gallery observations complete. Review comparison.json for differences and unknowns. No fidelity verdict.");
+		return true;
+	}
+	step("first boot", true, `${files[1]} and ${files[2]} with empty transfer history`);
 
-		const initial = verifyStartingWorlds(L, manifest);
-		step("starting worlds", true, `${manifest.fixtures.length} fixtures on both hosts, empty destination, engine ${initial[0].engine}`);
-		if (initial[0].engine !== manifest.engineVersion) {
-			console.log(`Saves migrated from ${manifest.engineVersion}. Verify the new engine before re-banking.`);
-		}
-
-		await exerciseTransfers(manifest, platformName, ships, ids, initial);
-	} finally {
-		await L.restoreLivePair(results, boundaryErrors);
+	const initial = verifyStartingWorlds(L, manifest);
+	step("starting worlds", true, `${manifest.fixtures.length} fixtures on both hosts, empty destination, engine ${initial[0].engine}`);
+	if (initial[0].engine !== manifest.engineVersion) {
+		console.log(`Saves migrated from ${manifest.engineVersion}. Verify the new engine before re-banking.`);
 	}
 
-	for (const err of boundaryErrors) { console.error(err); failed++; }
-	console.log(`\n=== gallery-suite: ${failed === 0 ? "ALL PASS" : failed + " FAILED"} ` +
-		`(${results.steps.length} steps${results.restored?.verified ? ", live pair restored" : ""}) ===`);
-	process.exitCode = failed === 0 ? 0 : 1;
+	await exerciseTransfers(manifest, platformName, ships, ids, initial);
+
+	console.log(`\n=== gallery-suite: ${failed === 0 ? "ALL PASS" : failed + " FAILED"} (${steps} steps) ===`);
+	return failed === 0;
 }
 
-const project = process.env.SX_GALLERY_PROJECT;
-withWorkflowLock(async () => {
-try { await main(); } catch (error) {
-	console.error(error.stack || error.message);
-	await L.restoreLivePair(results, boundaryErrors)
-		.catch(restoreError => console.error(`restoreLivePair itself rejected: ${restoreError.stack || restoreError.message}`));
-	for (const err of boundaryErrors) console.error(err);
-	process.exitCode = 1;
-}
+// A run that stops early for any reason must not read as a pass.
+process.exitCode = 1;
+await withWorkflowLock(async () => {
+	try { if (await main()) process.exitCode = 0; }
+	catch (error) { console.error(error.stack || error.message); }
 }, project ? join(repoRoot, "ci-artifacts", project + ".lock") : undefined);

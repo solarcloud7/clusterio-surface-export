@@ -38,12 +38,25 @@ test("compare with the fork point even after main moves, including a local reduc
 	assert.equal(review().owner, false);
 	save([{ ...b, disposition: "derived" }, clarified]);
 	assert.deepEqual(review().changed.map(c => [c.kind, c.owner]), [["rationale", false], ["disposition", true]]);
+	for (const [disposition, owner] of [["track", false], ["derived", true], ["ignore", true], ["defer", true]]) {
+		save([b, clarified, { class: "LuaEntity", attribute: "c", disposition, reason: "new" }]);
+		assert.equal(review().owner, owner, disposition);
+	}
 	save([clarified]);
 	const removed = review().changed[1];
 	assert.equal(removed.key, "LuaEntity.b");
 	assert.equal(removed.before.disposition, "track");
 	assert.equal(removed.after, null);
 	assert.ok(removed.owner);
+});
+
+test("extending an arrival ruling to resident drift needs owner review", t => {
+	const { save, commit, entries: [a], review } = fixture(t);
+	const arrival = { ...a, disposition: "derived" };
+	save([arrival]);
+	commit();
+	save([{ ...arrival, residentDrift: true }]);
+	assert.deepEqual(review().changed.map(c => [c.kind, c.owner]), [["resident drift", true]]);
 });
 
 test("removing a fixture, changing its expectation or skipping refusal needs owner review", t => {

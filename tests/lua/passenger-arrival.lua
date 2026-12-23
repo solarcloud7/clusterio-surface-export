@@ -14,14 +14,14 @@ local function grid()
 			missing_puts = missing_puts + 1
 			error("Unknown equipment name: missing-equipment")
 		end
-		local equipment = {name = spec.name, position = spec.position, quality = spec.quality}
+		local equipment = {name = spec.name, position = spec.position, quality = {name = spec.quality}}
 		g.equipment[#g.equipment + 1] = equipment
 		return equipment
 	end
 	return g
 end
 local function slot(kind)
-	local s = {valid_for_read = false}
+	local s = {valid_for_read = false, prototype = {type = "item"}}
 	s.can_set_stack = function(params)
 		if kind == "armor" then return ARMOR[params.name] == true end
 		if params.name == "missing-mod-item" then error("unknown item name") end
@@ -119,20 +119,24 @@ local env = setmetatable({
 	game = {tick = 5000, forces = {player = force}, print = noop, connected_players = connected},
 }, {__index = _G})
 
+local scanner
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) fn() end} end
-	if name:find("inventory-scanner", 1, true) then return {} end
+	if name:find("fluid-registry", 1, true) then return {} end
+	if name:find("game-utils", 1, true) then return {read_limit = noop} end
+	if name:find("inventory-scanner", 1, true) then return scanner end
 	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
 	if name:find("connection_restoration", 1, true) then return {} end
 	error(name)
 end
+scanner = assert(loadfile(root .. "export_scanners/inventory-scanner.lua", "t", env))()
 local deserializer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()
 env.require = function(name)
 	if name:find("core/deserializer", 1, true) then return deserializer end
 	if name:find("platform-identity", 1, true) then return function(p) return p.valid and uid or nil end end
 	if name:find("planet-policy", 1, true) then return {default_surface = function() return nauvis end} end
 	if name:find("transfer-receipts", 1, true) then return assert(loadfile(root .. "utils/transfer-receipts.lua", "t", env))() end
-	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
+	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end} end
 	if name:find("core/gateway", 1, true) then return {} end
 	if name:find("route-alerts", 1, true) then return {raise = function() end} end
 	if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end

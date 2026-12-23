@@ -1,4 +1,4 @@
-// Shared by PowerShell builds/deploys and browser checks in the canonical checkout.
+// Shared by PowerShell builds/deploys and the tools that use the development servers.
 import { openSync, readFileSync, writeFileSync, closeSync, unlinkSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,7 +66,7 @@ export function acquireWorkflowLock(path = workflowLockPath, { exists = processE
 		owner = readOwner(path) ?? owner;
 		const described = owner ? `PID ${owner.pid}, branch ${owner.branch} at ${owner.commit}, started ${owner.startedAt}` : "PID starting";
 		const reclaiming = existsSync(`${path}.reclaim`) ? ` Another process is reclaiming it (${path}.reclaim); if none is, remove that file.` : "";
-		throw new Error(`Build/deploy/browser workflow already owns ${path} (${described}). `
+		throw new Error(`Another build, deploy or Gallery run already owns ${path} (${described}). `
 			+ "Wait for it to finish. After a crash, verify that owner has stopped before removing the lock." + reclaiming);
 	}
 	process.env.SE_WORKFLOW_TOKEN = randomUUID();

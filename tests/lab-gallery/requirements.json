@@ -2,11 +2,19 @@
 	"checkpoints": [["source", 1], ["transfer", 2], ["refusal", 2], ["return", 1]],
 	"sourceChest": [
 		{ "slot": 1, "name": "power-armor-mk2", "quality": "normal", "count": 1 },
-		{ "slot": 2, "name": "blueprint", "quality": "normal", "count": 1 },
-		{ "slot": 5, "name": "blueprint-book", "quality": "normal", "count": 1 },
-		{ "slot": 6, "name": "deconstruction-planner", "quality": "normal", "count": 1 },
-		{ "slot": 7, "name": "repair-pack", "quality": "normal", "count": 1 },
-		{ "slot": 8, "name": "piercing-rounds-magazine", "quality": "normal", "count": 1 },
+		{ "slot": 2, "name": "blueprint", "quality": "normal", "count": 1, "label": "vault-bp-layout",
+			"layout": [
+				{ "entity_number": 1, "name": "transport-belt", "position": { "x": 0.5, "y": 0.5 } },
+				{ "entity_number": 2, "name": "inserter", "position": { "x": 1.5, "y": 0.5 } }
+			] },
+		{ "slot": 5, "name": "blueprint-book", "quality": "normal", "count": 1,
+			"pages": [{ "slot": 1, "label": "nested-bp", "layout": [
+				{ "entity_number": 1, "name": "steel-chest", "position": { "x": 0.5, "y": 0.5 } }
+			] }] },
+		{ "slot": 6, "name": "deconstruction-planner", "quality": "normal", "count": 1,
+			"planner": { "entities": {}, "tiles": {}, "entityMode": 0, "tileMode": 0, "trees": false } },
+		{ "slot": 7, "name": "repair-pack", "quality": "normal", "count": 1, "durability": 150 },
+		{ "slot": 8, "name": "piercing-rounds-magazine", "quality": "normal", "count": 1, "rounds": 4 },
 		{ "slot": 9, "name": "spoilage", "quality": "normal", "count": 10 },
 		{ "slot": 47, "name": "firearm-magazine", "quality": "rare", "count": 1, "rounds": 7 },
 		{ "slot": 48, "name": "firearm-magazine", "quality": "rare", "count": 1, "rounds": 3 }
@@ -20,6 +28,15 @@
 			"type": "inserter",
 			"expected": false,
 			"rule": "An inserter with left-lane pickup disabled keeps it disabled after transfer, refusal and return."
+		},
+		{
+			"name": "rightLane",
+			"property": "LuaEntity.pickup_from_right_lane",
+			"fixture": "omnibus-burner-fuel",
+			"entity": "burner-inserter",
+			"type": "inserter",
+			"expected": true,
+			"rule": "An inserter with right-lane pickup enabled keeps it enabled after transfer, refusal and return."
 		}
 	]
 }

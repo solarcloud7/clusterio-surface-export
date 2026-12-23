@@ -77,7 +77,7 @@ function ImportReporting.bank_failure_black_box(job, result)
 		local force = game.forces[force_name]
 		if force then
 			local values = {}
-			for _, prop in ipairs(GameUtils.FORCE_SYNC_PROPS or {}) do values[prop] = force[prop] end
+			for _, prop in ipairs(GameUtils.INSERTER_BONUSES or {}) do values[prop] = force[prop] end
 			force_state[force_name] = values
 		end
 	end

@@ -269,10 +269,11 @@ do
     for _, purpose in ipairs({"resolution", "download"}) do
         local stub = setmetatable({}, {__index = function() return noop end})
         local platform = {valid = true, index = 12, name = "legacy", paused = false,
-            surface = {valid = true, index = 22, find_entities_filtered = function() return {} end}, hub = {valid = true, unit_number = 120}}
+            surface = {valid = true, index = 22, find_entities_filtered = function() return {} end}, hub = {valid = true, unit_number = 120,
+                get_inventory = function() return {get_contents = function() return {} end} end}}
         local force = {name = "player", platforms = {[12] = platform}}
         local env = setmetatable({storage = {source_recovery_ready = true, source_recovery_epoch = "boot-now", async_job_id_counter = 0,
-                async_jobs = {}}, game = {tick = 1, forces = {player = force}}, script = {active_mods = {base = "2.1.20"}}, log = noop},
+                async_jobs = {}}, game = {tick = 1, forces = {player = force}}, script = {active_mods = {base = "2.1.20"}}, log = noop, defines = {inventory = {}}},
             {__index = _G})
         local modules = {
             ["utils/game-utils"] = {platform_has_hub = function() return true end},

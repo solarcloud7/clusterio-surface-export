@@ -122,6 +122,7 @@ jobs:
           lua5.2 tests/lua/payload-encoder.lua
           lua5.2 tests/lua/section-codec.lua
           lua5.2 tests/lua/section-import.lua
+          lua5.2 tests/lua/small-modules.lua
           lua5.2 tests/lua/shared-work-budget.lua
           lua5.2 tests/lua/chunk-operation-isolation.lua
           lua5.2 tests/lua/upload-sessions.lua
@@ -138,7 +139,7 @@ jobs:
   integration-tests:
     name: Gallery save tests
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
@@ -364,14 +365,22 @@ jobs:
           $CTL surface-export set-gateway-links link $ids
           $CTL surface-export gateways
 
-      - name: Install repo-root test dependencies
-        timeout-minutes: 10
-        run: |
-          NPM_FLAGS="--fetch-retries=5 --fetch-timeout=120000 --fetch-retry-maxtimeout=60000"
-          npm ci $NPM_FLAGS || { echo "::warning::root npm ci stalled/failed once — retrying"; npm ci $NPM_FLAGS; }
+      - name: Restore the last main branch observations for comparison only
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-artifacts/gallery-history.json
+          key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gallery-history-v1-
 
-      - name: Run Gallery control and isolated rejection test
+      - name: Run Gallery control, rejection and same-save comparisons
         run: node tools/tests/ci-gallery.mjs
+
+      - name: Retain the completed observations for future comparisons
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ci-artifacts/gallery-history.json
+          key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload Gallery measurements and verdict
         if: always()
@@ -383,6 +392,11 @@ jobs:
             ci-artifacts/verify-*/properties.json
             ci-artifacts/verify-*/negative/properties.json
             ci-artifacts/verify-*/negative/gallery.log
+            ci-artifacts/verify-*/**/transfer-failure.json
+            ci-artifacts/verify-*/reference/**/*.json
+            ci-artifacts/verify-*/reference/*.jsonl
+            ci-artifacts/verify-*/reference/**/*.log
+            ci-artifacts/verify-*/reference/*.md
             ci-artifacts/verify-*/support.md
 
       # if: always() — the one-of-each sweep's per-type report (stagedOnFixture, maxDrift, per-row
@@ -394,15 +408,6 @@ jobs:
         with:
           name: instrument-reports-gallery
           path: ci-artifacts/*.json
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Upload UI captures
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ui-captures-gallery
-          path: ci-artifacts/ui-captures/
           retention-days: 14
           if-no-files-found: ignore
 

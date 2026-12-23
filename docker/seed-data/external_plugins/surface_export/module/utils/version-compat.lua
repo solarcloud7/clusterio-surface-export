@@ -3,22 +3,27 @@ local VersionCompat = {}
 local NEWEST_KNOWN = "2.1"
 
 
-VersionCompat.PAYLOAD_SCHEMA_VERSION = "2.0.0"
-VersionCompat.FURNACE_SCHEMA_VERSION = "2.1.0"
-VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION = "2.2.0"
+-- Change this whenever a payload carries something an older server would drop without saying so.
+VersionCompat.PAYLOAD_SCHEMA_VERSION = "3.0.0"
+-- Every published version up to 0.13.0-beta.3 wrote this. It can be imported as a file, but it has no
+-- readings of the original to compare with, so it cannot authorize deleting one.
+local PUBLISHED = "2.0.0"
 
-function VersionCompat.check_payload_schema(payload)
+function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  if got == VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION then
-    local readings = type(payload.verification) == "table" and payload.verification.entity_flags
-    if type(readings) ~= "table" or not next(readings) then
+  if got == PUBLISHED and not transferring then return true, nil end
+  if got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION then
+    return false, string.format(
+      "Cannot %s payload schema %s. This build accepts %s. Update both servers and export again.",
+      transferring and "transfer" or "import", tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION)
+  end
+  if transferring then
+    if type(payload.verification) ~= "table" or type(payload.verification.entity_flags) ~= "table" then
       return false, "Missing source entity settings. Export again."
     end
-  elseif got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION and got ~= VersionCompat.FURNACE_SCHEMA_VERSION then
-    return false, string.format(
-      "Cannot import payload schema %s. This build accepts %s, %s and %s. Update both servers and export again.",
-      tostring(got), VersionCompat.PAYLOAD_SCHEMA_VERSION, VersionCompat.FURNACE_SCHEMA_VERSION,
-      VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION)
+    if type(payload.platform) ~= "table" or type(payload.platform.construction_requests) ~= "table" then
+      return false, "Missing source construction requests. Export again."
+    end
   end
   return true, nil
 end
@@ -60,9 +65,6 @@ PROFILES["2.0"] = {
     -- Added in 2.0.35. The API returns void; the caller's physical census owns success.
     line.force_insert_at(position, stack, belt_stack_size)
   end,
-  belt_insert_at = function(line, position, stack, belt_stack_size)
-    return line.insert_at(position, stack, belt_stack_size) == true
-  end,
   belt_insert_at_back = function(line, stack, belt_stack_size)
     return line.insert_at_back(stack, belt_stack_size)
   end,
@@ -73,7 +75,6 @@ PROFILES["2.0"] = {
 
 PROFILES["2.1"] = {
   belt_force_insert_at = PROFILES["2.0"].belt_force_insert_at,
-  belt_insert_at = PROFILES["2.0"].belt_insert_at,
   belt_insert_at_back = PROFILES["2.0"].belt_insert_at_back,
   delete_platform = PROFILES["2.0"].delete_platform,
 }
@@ -89,7 +90,7 @@ end
 
 local function profile_for(bucket)
   if bucket and PROFILES[bucket] then
-    return PROFILES[bucket], bucket, false
+    return PROFILES[bucket]
   end
   if bucket then
     warn_once(bucket, string.format(
@@ -101,25 +102,11 @@ local function profile_for(bucket)
       "[VersionCompat] Could not detect the runtime Factorio version (script.active_mods.base " ..
       "missing) — falling back to newest known profile '" .. NEWEST_KNOWN .. "'.")
   end
-  return PROFILES[NEWEST_KNOWN], NEWEST_KNOWN, true
+  return PROFILES[NEWEST_KNOWN]
 end
 
 local function resolve_profile()
   return profile_for(VersionCompat.runtime_bucket())
-end
-
-function VersionCompat.resolve_for(bucket)
-  local _, used, fell_back = profile_for(bucket)
-  return used, fell_back
-end
-
-function VersionCompat.has_profile(bucket)
-  return PROFILES[bucket] ~= nil
-end
-
-
-function VersionCompat.belt_insert_at(line, position, stack, belt_stack_size)
-  return resolve_profile().belt_insert_at(line, position, stack, belt_stack_size)
 end
 
 function VersionCompat.belt_force_insert_at(line, position, stack, belt_stack_size)

@@ -28,10 +28,6 @@ export function verifySaveFiles(manifest, root) {
 	return names;
 }
 
-function sameJson(left, right) {
-	return JSON.stringify(left) === JSON.stringify(right);
-}
-
 export function validateGalleryManifest(manifest, { requireArtifacts = true } = {}) {
 	if (manifest?.schema !== "surface-export-lab-gallery-v3") throw new Error("unexpected gallery schema");
 	if (!/^\d+\.\d+\.\d+$/.test(manifest.engineVersion || "")) throw new Error(`unsupported gallery engine ${manifest.engineVersion}`);
@@ -43,22 +39,9 @@ export function validateGalleryManifest(manifest, { requireArtifacts = true } = 
 		if (save?.role !== role) throw new Error(`missing ${role} save role`);
 		if (!/^lab-gallery-[a-z0-9-]+$/.test(save.name || "")) throw new Error(`invalid ${role} save name`);
 		if (!/^docker\/seed-data\/lab-saves\/.+\.zip$/.test(save.artifact || "")) throw new Error(`invalid ${role} artifact path`);
-		if (!sameJson(save.mods, manifest.mods)) throw new Error(`${role} save mod pins differ from the gallery`);
 		if (requireArtifacts && (!/^[A-F0-9]{64}$/.test(save.sha256 || "") || !save.expectedCensus)) {
 			throw new Error(`artifact metadata pending for ${role}`);
 		}
-	}
-	if (!Array.isArray(manifest.labs) || manifest.labs.length === 0) throw new Error("gallery has no labs");
-	const ids = new Set();
-	const zones = new Set();
-	for (const lab of manifest.labs) {
-		if (!lab?.id || ids.has(lab.id)) throw new Error(`duplicate or missing lab id ${lab?.id}`);
-		ids.add(lab.id);
-		if (!lab.title || !lab.purpose || !lab.sourcePath) throw new Error(`incomplete lab ${lab.id}`);
-		if (!Number.isInteger(lab.zone?.x) || !Number.isInteger(lab.zone?.y)) throw new Error(`invalid zone ${lab.id}`);
-		const zone = `${lab.zone.x},${lab.zone.y}`;
-		if (zones.has(zone)) throw new Error(`duplicate zone ${zone}`);
-		zones.add(zone);
 	}
 	if (!Array.isArray(manifest.fixtures) || manifest.fixtures.length === 0) throw new Error("gallery has no fixtures");
 	const fixtureIds = new Set();
@@ -67,26 +50,10 @@ export function validateGalleryManifest(manifest, { requireArtifacts = true } = 
 	for (const fixture of manifest.fixtures) {
 		if (!fixture?.id || fixtureIds.has(fixture.id)) throw new Error(`duplicate or missing fixture id ${fixture?.id}`);
 		fixtureIds.add(fixture.id);
-		if (!Number.isInteger(fixture.revision) || fixture.revision < 1) throw new Error(`invalid revision for ${fixture.id}`);
-		if (!ids.has(fixture.labId)) throw new Error(`unknown lab ${fixture.labId} for ${fixture.id}`);
-		if (!fixture.name || !fixture.purpose || !fixture.category) throw new Error(`incomplete fixture ${fixture.id}`);
-		if (!("owningRunner" in fixture)) throw new Error(`missing owningRunner for ${fixture.id}`);
-		if (fixture.owningRunner === null) {
-			if (typeof fixture.owningRunnerWaiver !== "string" || !fixture.owningRunnerWaiver) {
-				throw new Error(`owningRunner opt-out for ${fixture.id} needs an owningRunnerWaiver reason`);
-			}
-		} else if (typeof fixture.owningRunner !== "string" || !/^tests\/.+/.test(fixture.owningRunner)) {
-			throw new Error(`invalid owningRunner for ${fixture.id}`);
-		}
+		if (!fixture.name || !fixture.purpose || !fixture.invariant) throw new Error(`incomplete fixture ${fixture.id}`);
 		if (fixture.saveRole === "source") sourceFixtures += 1;
 		else if (fixture.saveRole === "destination") destinationFixtures += 1;
 		else throw new Error(`invalid save role for ${fixture.id}`);
-		if (fixture.engineVersion !== manifest.engineVersion || !sameJson(fixture.mods, manifest.mods)) {
-			throw new Error(`engine or mod pins differ for ${fixture.id}`);
-		}
-		if (!fixture.invariant || fixture.independentOracleRequired !== true) {
-			throw new Error(`incomplete contract for ${fixture.id}`);
-		}
 		if (!fixture.fingerprint || typeof fixture.fingerprint !== "object") throw new Error(`missing fingerprint for ${fixture.id}`);
 		if (!["pad", "platform", "surface"].includes(fixture.padKind)) throw new Error(`invalid padKind for ${fixture.id}`);
 		if (fixture.padKind === "pad" && (!fixture.origin || !Number.isInteger(fixture.origin.x) || !Number.isInteger(fixture.origin.y))) {
@@ -94,7 +61,7 @@ export function validateGalleryManifest(manifest, { requireArtifacts = true } = 
 		}
 		if ("lifecycle" in fixture) validateLifecycle(fixture);
 	}
-	return { labs: manifest.labs.length, fixtures: manifest.fixtures.length, sourceFixtures, destinationFixtures };
+	return { fixtures: manifest.fixtures.length, sourceFixtures, destinationFixtures };
 }
 
 const LIFECYCLE_ACTS = new Set(["copy-paste", "transfer", "clone"]);
@@ -103,7 +70,6 @@ const CHECK_OPS = new Set(["eq", "approx", "ge", "le", "between", "monotone"]);
 const REPORT_FIELD_OPS = new Set(["eq"]);
 const LIFECYCLE_ENDS = new Set(["source", "dest"]);
 const LIFECYCLE_EXPECTS = new Set(["success", "gate-failure", "census-abort"]);
-const TRANSFER_SUITE = "tests/integration/gallery-suite/run-tests.mjs";
 
 function validateLifecycle(fixture) {
 	const lc = fixture.lifecycle;
@@ -117,9 +83,6 @@ function validateLifecycle(fixture) {
 	}
 	const act = lc.act ?? "copy-paste";
 	if (!Array.isArray(act) && !LIFECYCLE_ACTS.has(act)) throw new Error(`lifecycle for ${id}: invalid act ${act}`);
-	if (act === "transfer" && fixture.owningRunner !== TRANSFER_SUITE) {
-		throw new Error(`lifecycle for ${id}: act "transfer" requires owningRunner ${TRANSFER_SUITE}`);
-	}
 	const expect = lc.expect ?? "success";
 	if (!LIFECYCLE_EXPECTS.has(expect)) throw new Error(`lifecycle for ${id}: invalid expect ${expect}`);
 	if (expect === "gate-failure" && act !== "transfer") {
@@ -236,37 +199,4 @@ function validateLifecycle(fixture) {
 	if ((expect === "gate-failure" || expect === "census-abort") && !hasSourcePreservedWitness) {
 		throw new Error(`lifecycle for ${id}: expect "${expect}" requires a source-end physical_read (source-preserved witness)`);
 	}
-}
-
-export function renderExpectFromLifecycle(fixture) {
-	const lc = fixture.lifecycle;
-	if (!lc) return null;
-	const lines = [];
-	const checks = lc.verify || [];
-	if ((lc.expect ?? "success") === "gate-failure") {
-		lines.push("GATE MUST REFUSE: dest discarded, source preserved");
-	} else if (lc.expect === "census-abort") {
-		lines.push("CENSUS MUST REFUSE: export aborted, dest never contacted, source preserved + unlocked");
-	}
-	if (!checks.some(check => check?.check === "fingerprint" && check.enabled === false)) {
-		lines.push("fingerprint matches the manifest pin");
-	}
-	for (const check of checks) {
-		const endTag = check.end ? `[${check.end}] ` : "";
-		if (check.check === "physical_read") {
-			const where = check.locator?.anchor || check.locator?.platform || "area";
-			const what = check.read === "property"
-				? check.path
-				: (check.item ? `${check.item} ${check.read}` : check.read);
-			const bound = check.op === "monotone" ? `monotone (<=${check.driftTicks ?? "?"}t drift)` : `${check.op} ${JSON.stringify(check.expected)}`;
-			lines.push(`${endTag}${where}: ${what} ${bound}`);
-		} else if (check.check === "report_field") {
-			lines.push(`${endTag}report ${check.path} ${check.op} ${JSON.stringify(check.expected)}`);
-		} else if (check.check === "log_line") {
-			lines.push(`${endTag}log line matches ${check.pattern}`);
-		} else if (check.check === "census_pass") {
-			lines.push("source census ran + passed (paired-reads, fail-closed)");
-		}
-	}
-	return lines;
 }

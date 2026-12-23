@@ -39,21 +39,6 @@ export type TransferTimeline = {
 	attribution: TimelineAttribution;
 };
 
-
-export const TIMELINE_PALETTE: Record<string, string> = {
-	red: "#ff4d4f", green: "#52c41a", blue: "#1890ff",
-	tiles: "#36cfc9", entities: "#1890ff", belts: "#40a9ff", state: "#597ef7",
-	inventories: "#2f54eb", validation: "#85a5ff", fluids: "#08979c",
-	transmission: "#13c2c2", cleanup: "#73d13d",
-	delivery: "#1d39c4", queue: "#adc6ff",
-	destImport: "#0958d9", residual: "#faad14", detailGap: "#8c8c8c",
-	exportQueue: "#91caff", exportAsync: "#69c0ff", exportStore: "#4096ff",
-};
-
-export function tickHatch(color: string): string {
-	return `repeating-linear-gradient(135deg, ${color} 0 4px, transparent 4px 8px)`;
-}
-
 export type GanttGeometry = { startPct: number; widthPct: number; markerPct: number };
 
 export function toGanttGeometry(row: { startMs: number; endMs: number }, totalMs: number): GanttGeometry {
@@ -65,26 +50,6 @@ export function toGanttGeometry(row: { startMs: number; endMs: number }, totalMs
 			? Math.max(0.8, Math.min(100 - startPct, ((row.endMs - row.startMs) / scale) * 100))
 			: 0,
 		markerPct: Math.max(0, Math.min(100, (row.endMs / scale) * 100)),
-	};
-}
-
-const NOTICE_THRESHOLD_PCT = 5;
-
-import { formatMs } from "./utils.js";
-
-export function describeAttribution(attribution: TimelineAttribution): { headline: string; detail: string } | null {
-	const notices: Array<{ headline: string; detail: string }> = [];
-	if (attribution.residualPct > NOTICE_THRESHOLD_PCT) {
-		notices.push({
-			headline: `${formatMs(attribution.residualMs)} of ${formatMs(attribution.totalMs)} `
-				+ `(${attribution.residualPct.toFixed(0)}%) is unattributed`,
-			detail: "No measured span covers this time. It is bounded by the spans on either side of it.",
-		});
-	}
-	if (notices.length === 0) return null;
-	return {
-		headline: notices[0].headline,
-		detail: notices.map(notice => notices.length > 1 ? `${notice.headline}: ${notice.detail}` : notice.detail).join(" "),
 	};
 }
 

@@ -167,9 +167,8 @@ function ConnectionScanner.extract_control_behavior(entity)
       end
     end
     
-    if #sections_data > 0 then
-      data.constant_sections = sections_data
-    end
+    -- A new combinator starts with one section, so a player who removed them all is saved as none.
+    if success then data.constant_sections = sections_data end
   end
 
   if entity.name:find("selector%-combinator") then
@@ -179,7 +178,6 @@ function ConnectionScanner.extract_control_behavior(entity)
   end
 
   if entity.type == "programmable-speaker" then
-    data.speaker_parameters = safe_get("parameters")
     data.circuit_parameters = safe_get("circuit_parameters")
   end
 
@@ -227,12 +225,14 @@ function ConnectionScanner.extract_logistic_sections(entity)
                 min = filter.min,
                 max = filter.max,
                 import_from = filter.import_from and filter.import_from.name or nil,
+                request_from = filter.request_from,
+                minimum_delivery_count = filter.minimum_delivery_count,
               })
             end
-          end
-          table.insert(captured, {
+          end 
+          table.insert(captured, { 
             group = (section.group ~= "" and section.group) or nil,
-            multiplier = section.multiplier,
+            multiplier = section.multiplier, 
             active = section.active,
             filters = filters,
           })
@@ -242,8 +242,9 @@ function ConnectionScanner.extract_logistic_sections(entity)
     if not scan_ok then
       log(string.format("[connection-scanner] logistic section scan failed on %s: %s — point OMITTED from payload (a partial capture would truncate the destination's sections on restore)",
         entity.name, tostring(scan_err)))
-    elseif #captured > 0 then
-      table.insert(out, { point_index = point.logistic_member_index, sections = captured })
+    elseif #captured > 0 or point.trash_not_requested then
+      table.insert(out, { point_index = point.logistic_member_index, sections = captured,
+        trash_not_requested = point.trash_not_requested or nil })
     end
   end
 
@@ -257,48 +258,37 @@ function ConnectionScanner.extract_entity_filters(entity)
 
   local filters = {}
   
-  if entity.type == "inserter" then
+  if entity.type == "inserter" or entity.type == "loader" or entity.type == "loader-1x1" or entity.type == "asteroid-collector" then
     local success, slot_count = pcall(function() return entity.filter_slot_count end)
-    if not success then log(string.format("[connection-scanner] read inserter filter_slot_count failed on %s: %s", entity.name, tostring(slot_count))) end
-    if success and slot_count and slot_count > 0 then
-      for i = 1, slot_count do
-        local filter_success, filter = pcall(function() return entity.get_filter(i) end)
-        if not filter_success then log(string.format("[connection-scanner] inserter get_filter(%d) failed on %s: %s", i, entity.name, tostring(filter))) end
-        if filter_success and filter and filter.name then
-          table.insert(filters, {
-            index = i,
-            name = filter.name,
-            quality = filter.quality and filter.quality.name or GameUtils.QUALITY_NORMAL,
-            comparator = filter.comparator
-          })
-          log(string.format("[ConnectionScanner] Extracted inserter filter at (%.1f, %.1f) slot %d: %s", 
-            entity.position.x, entity.position.y, i, filter.name))
+    if not success or type(slot_count) ~= "number" then
+      return {}, "filter_slot_count unreadable: " .. tostring(slot_count)
+    end
+    -- Retain successful reads for snapshots, but a transfer must refuse
+    -- even a transient failure on an apparently empty slot.
+    local read_error
+    for i = 1, slot_count do
+      local ok, filter = pcall(function()
+        return entity.get_filter(i)
+      end)
+      if not ok then
+        local detail = "get_filter(" .. i .. ") unreadable: " .. tostring(filter)
+        log("[ConnectionScanner] " .. entity.name .. " " .. detail)
+        read_error = read_error or detail
+      elseif filter then
+        -- A table with no quality matches every grade. Only the string
+        -- shorthand means normal equality. get_filter returns quality IDs.
+        if type(filter) == "string" then
+          filter = {name = filter, quality = "normal", comparator = "="}
+        elseif entity.type == "asteroid-collector" then
+          -- The game returns the chunk's prototype. Chunks have no quality.
+          filter = {name = filter.name}
         end
-      end
-      
-      if #filters == 0 and slot_count > 0 then
-        log(string.format("[ConnectionScanner] Inserter at (%.1f, %.1f) has %d filter slots but no filters extracted", 
-          entity.position.x, entity.position.y, slot_count))
+        table.insert(filters, {
+          index = i, name = filter.name, quality = filter.quality, comparator = filter.comparator
+        })
       end
     end
-  end
-
-  if entity.type == "loader" or entity.type == "loader-1x1" then
-    local success, slot_count = pcall(function() return entity.filter_slot_count end)
-    if not success then log(string.format("[connection-scanner] read loader filter_slot_count failed on %s: %s", entity.name, tostring(slot_count))) end
-    if success and slot_count and slot_count > 0 then
-      for i = 1, slot_count do
-        local filter_success, filter = pcall(function() return entity.get_filter(i) end)
-        if not filter_success then log(string.format("[connection-scanner] loader get_filter(%d) failed on %s: %s", i, entity.name, tostring(filter))) end
-        if filter_success and filter then
-          table.insert(filters, {
-            index = i,
-            name = filter.name,
-            quality = filter.quality and filter.quality.name or GameUtils.QUALITY_NORMAL
-          })
-        end
-      end
-    end
+    return filters, read_error
   end
 
   if entity.type == "cargo-wagon" then
@@ -343,7 +333,7 @@ function ConnectionScanner.extract_infinity_filters(entity)
           name = filter.name,
           count = filter.count,
           mode = filter.mode,
-          quality = filter.quality and filter.quality.name or GameUtils.QUALITY_NORMAL
+          quality = filter.quality or GameUtils.QUALITY_NORMAL
         })
       end
     end

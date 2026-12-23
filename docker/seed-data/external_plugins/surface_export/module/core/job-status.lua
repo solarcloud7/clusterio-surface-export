@@ -20,7 +20,7 @@ function Status.snapshot(job)
     beacons = (job.beacon_cursor or 1) - 1,
     beltGroups = ((job.belt_batches or {}).cursor or 1) - 1,
     inventoryIndex = (inventory.index or 1) - 1,
-    inventoryPass = inventory.disabling_beacons and 3 or (inventory.beacons == false and 2 or 1),
+    inventoryPass = inventory.beacons == false and 2 or 1,
     sectionsDecoded = ((job.section_decoder or {}).next or 1) - 1,
     fieldsEncoded = (section.index or 1) - 1, fieldRecordsEncoded = (section.item or section.array_index or 1) - 1,
     sectionsCompressed = #(job.compressed_sections or {}),

@@ -59,7 +59,7 @@ local function stack(name, count, extra)
 		if params.name:find("armor", 1, true) then
 			local g = {valid = true, equipment = {}}
 			g.clear = function() g.equipment = {} end
-			g.put = function(spec) g.equipment[#g.equipment + 1] = {name = spec.name, position = spec.position}; return g.equipment[#g.equipment] end
+			g.put = function(spec) g.equipment[#g.equipment + 1] = {name = spec.name, position = spec.position, quality = {name = spec.quality}}; return g.equipment[#g.equipment] end
 			s.grid = g
 		end
 		return true
@@ -212,6 +212,7 @@ local util_stub = {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) fn() 
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return util_stub end
 	if name:find("fluid-registry", 1, true) then return {} end
+	if name:find("game-utils", 1, true) then return {read_limit = noop} end
 	error(name)
 end
 local scanner = assert(loadfile(root .. "export_scanners/inventory-scanner.lua", "t", env))()
@@ -688,7 +689,7 @@ local released = {}
 lock_env.require = function(name)
 	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
 	if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-	if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+	if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end} end
 	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
 	if name:find("source-belt-cargo", 1, true) then return {restore = function() return true end} end
 	if name:find("passenger-transit", 1, true) then

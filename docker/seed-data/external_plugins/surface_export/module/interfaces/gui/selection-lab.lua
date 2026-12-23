@@ -48,8 +48,9 @@ local function icon_fluid(key, amount)
 	return string.format("[img=fluid.%s]x%.1f", name, amount)
 end
 
-local function debug_enabled()
-	return storage.surface_export_config and storage.surface_export_config.debug_mode == true
+local function debug_enabled(event)
+	local player = event_player(event)
+	return (not player or player.admin) and storage.surface_export_config and storage.surface_export_config.debug_mode == true
 end
 
 local function physical_census(entities)
@@ -180,15 +181,10 @@ function SelectionLab.copy(event)
 	local copy_ok, copy_err = pcall(function()
 	for _, entity in ipairs(event.entities) do
 		if entity.valid and entity.type == "item-entity" and entity.stack and entity.stack.valid_for_read then
-			local stack = entity.stack
-			records[#records + 1] = {
-				type = "item-on-ground",
-				entity_id = "ground-" .. (#records + 1),
-				name = stack.name,
-				count = stack.count,
-				position = { x = entity.position.x, y = entity.position.y },
-				quality = stack.quality and stack.quality.name or Util.QUALITY_NORMAL,
-			}
+			local record = InventoryScanner.extract_item_properties(entity.stack)
+			record.type, record.entity_id = "item-on-ground", "ground-" .. (#records + 1)
+			record.position = { x = entity.position.x, y = entity.position.y }
+			records[#records + 1] = record
 			minx = math.min(minx, entity.position.x)
 			miny = math.min(miny, entity.position.y)
 		elseif entity.valid and EntityScanner.is_exportable_entity(entity) then
@@ -409,19 +405,17 @@ local function execute_create_and_restore(surface, recs, player, side_groups, fl
 		end
 	end
 	step("entity-state batch", function() EntityStateRestoration.restore_all(records, entity_map) end)
-	for _, rec in ipairs(records) do
-		local entity = entity_map[rec.entity_id]
-		if entity and entity.valid and rec.type == "beacon" then
-			step(rec_label(rec) .. " inventories", function() Deserializer.restore_inventories(entity, rec) end)
+	ActiveStateRestoration.with_full_room({force_name = surface.platform and surface.platform.force.name}, function()
+		for _, beacons in ipairs({true, false}) do
+			for _, rec in ipairs(records) do
+				local entity = entity_map[rec.entity_id]
+				if entity and entity.valid and (rec.type == "beacon") == beacons then
+					step(rec_label(rec) .. " inventories", function() Deserializer.restore_inventories(entity, rec) end)
+				end
+			end
 		end
-	end
-	for _, rec in ipairs(records) do
-		local entity = entity_map[rec.entity_id]
-		if entity and entity.valid and rec.type ~= "beacon" then
-			step(rec_label(rec) .. " inventories", function() Deserializer.restore_inventories(entity, rec) end)
-		end
-	end
-	step("held items", function() ActiveStateRestoration.restore_held_items_only(records, entity_map) end)
+		step("held items", function() ActiveStateRestoration.restore_held_items_only(records, entity_map) end)
+	end)
 	if paste_touches_live_fluid_network(entity_map) then
 		say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] fluids skipped: pasted fluid system connects to live network — fluid restore only runs on isolated pastes",
 			{ r = 1, g = 0.7, b = 0.3 })
@@ -824,7 +818,7 @@ end
 
 function SelectionLab.undo(event)
 	local player = event_player(event)
-	if not debug_enabled() then return lab_result("undo", { outcome = "debug_mode_off" }) end
+	if not debug_enabled(event) then return lab_result("undo", { outcome = "debug_mode_off" }) end
 	local st = pstate(event.player_index)
 	local stack = st.undo
 	local entry = table.remove(stack)
@@ -874,7 +868,7 @@ end
 
 function SelectionLab.redo(event)
 	local player = event_player(event)
-	if not debug_enabled() then return lab_result("redo", { outcome = "debug_mode_off" }) end
+	if not debug_enabled(event) then return lab_result("redo", { outcome = "debug_mode_off" }) end
 	local st = pstate(event.player_index)
 	local stack = st.redo
 	local entry = table.remove(stack)
@@ -969,9 +963,9 @@ function SelectionLab.handle(event, mode)
 	log(string.format("[SelectionLab] event mode=%s item=%s entities=%d", tostring(mode),
 		tostring(event.item), event.entities and #event.entities or -1))
 	if event.item ~= "selection-lab-tool" then return end
-	if not debug_enabled() then
+	if not debug_enabled(event) then
 		local player = event_player(event)
-		if player then say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] debug_mode is off — tool disabled", { r = 1, g = 0.4, b = 0.4 }) end
+		if player then say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] only for administrators, and only while debug_mode is on", { r = 1, g = 0.4, b = 0.4 }) end
 		return
 	end
 	if mode == "copy" then return SelectionLab.copy(event)

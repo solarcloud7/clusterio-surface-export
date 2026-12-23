@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // requires: npm run verify on Node 24 and Git. The plugin and Lua suites use pwsh and Docker.
-// produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
+// produces: a plan or checks for the branch and working tree. A failed check stops the run, but the
+//           reference comparison runs beside the other Gallery checks and both finish first.
 // does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
-import { recordChecks } from "../shared/verification-run.mjs";
+import { recordChecks, runLogged } from "../shared/verification-run.mjs";
 import { writeHandoff } from "./handoff.mjs";
 import { comparisonBase, scopeReview } from "./scope-review.mjs";
 
@@ -38,59 +39,72 @@ export function selectChecks(files, all = false) {
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
 	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
-	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
+	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
-	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
-		"integrity",
-		...(root ? ["repository"] : []),
+		"repository",
 		...(surface || touches(/^tools\//) ? ["lint"] : []),
 		...(surface ? ["plugin", "web"] : []),
 		...(pause ? ["pause"] : []),
 		...(lua ? ["lua"] : []),
 		// Callers can disable rejection even if the property mapping is unchanged.
-		...(integration ? ["gallery", "negative"] : []),
+		...(integration ? galleryChecks : []),
 	];
 }
 
-function run(command, args, cwd = REPO_ROOT) {
-	execFileSync(command, args, { cwd, stdio: "inherit" });
-}
+// The reference pair has its own servers, so it can run beside the other two.
+const galleryLanes = [["gallery", "negative"], ["reference"]];
+export const galleryChecks = galleryLanes.flat();
 
-export function build(target, dir, name = "surface_export") {
-	run("pwsh", ["-NoProfile", "-File", "tools/clusterio/build-plugin.ps1",
-		"-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
+export async function referencePair(dir, dist = join(dir, "surface_export/dist")) {
+	const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
+	const root = join(dir, "reference");
+	mkdirSync(root);
+	const collision = join(root, "collision");
+	mkdirSync(collision);
+	const { gallery } = await import("./disposable-gallery.mjs");
+	await gallery(collision, false, dist, fixture);
+	await gallery(root, false, dist, { ...fixture, distinctResidentTags: true });
 }
 
 function checks(dir) {
+	const run = (group, command, args) => runLogged(join(dir, group + ".log"), command, args);
+	const build = (group, target, name = "surface_export") => run(group, "pwsh", ["-NoProfile", "-File",
+		"tools/clusterio/build-plugin.ps1", "-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
 	return {
-		integrity: () => run(process.execPath, ["tools/tests/testkit/cli.mjs", "check"]),
-		repository: () => run(process.execPath, ["--test", "tests/**/*.test.mjs"]),
-		lint: () => build("lint", dir),
-		plugin: () => build("test", dir),
-		web: () => build("web", dir),
-		pause: () => {
-			build("lint", dir, "cluster_pause");
-			build("test", dir, "cluster_pause");
+		repository: () => run("repository", process.execPath, ["--test", "tests/**/*.test.mjs"]),
+		lint: () => build("lint", "lint"),
+		plugin: () => build("plugin", "test"),
+		web: () => build("web", "web"),
+		pause: async () => {
+			await build("pause", "lint", "cluster_pause");
+			await build("pause", "test", "cluster_pause");
 		},
 		gallery: async () => (await import("./disposable-gallery.mjs")).gallery(dir),
 		negative: async () => (await import("./disposable-gallery.mjs")).gallery(dir, true),
-		lua: () => run("pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
+		reference: () => referencePair(dir),
+		lua: () => run("lua", "pwsh", ["-NoProfile", "-File", "tools/tests/run-lua-tests.ps1",
 			"-PluginDist", join(dir, "surface_export/dist")]),
 	};
 }
 
-export async function executePlan(dir, source, plan, tasks) {
+export async function executePlan(dir, source, plan, tasks, lanes) {
 	let completed = false;
 	try {
 		const full = selectChecks([], true).every(name => plan.includes(name));
-		await recordChecks(dir, plan, tasks, source, undefined, full);
+		await recordChecks(dir, plan, tasks, source, undefined, full, lanes);
 		completed = true;
 	} finally {
-		if (plan.includes("gallery")) {
+		if (plan.includes("gallery") || plan.includes("reference")) {
 			try {
 				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
 				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
+				if (completed && plan.includes("reference")) {
+					// Only publish a completed comparison from an unchanged checkout.
+					const tmp = join(dir, "history.tmp");
+					copyFileSync(join(dir, "reference/observations.json"), tmp);
+					renameSync(tmp, join(dir, "../gallery-history.json"));
+				}
 			} catch (error) {
 				try {
 					const file = join(dir, "verification.json");
@@ -122,8 +136,10 @@ export async function withHandoff(verify, refresh) {
 
 async function main() {
 	const { values } = parseArgs({ options: {
+		reference: { type: "boolean" },
 		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
 	} });
+	if (values.reference && (!values.gallery || values.negative)) throw new Error("Use npm run gallery -- --reference");
 	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
@@ -132,7 +148,7 @@ async function main() {
 	if (values.base && review.unavailable) throw new Error(review.unavailable + " Check --base or use --all.");
 	const full = values.all || !!review.unavailable;
 	const files = full || values.gallery ? [] : changes(REPO_ROOT, values.base);
-	const plan = values.gallery ? ["plugin", "web", "gallery"] : selectChecks(files, full);
+	const plan = values.gallery ? ["plugin", "web", values.reference ? "reference" : "gallery"] : selectChecks(files, full);
 	if (values.negative) plan.push("negative");
 	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
@@ -142,7 +158,7 @@ async function main() {
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);
-	await withHandoff(() => executePlan(dir, source, plan, tasks), () => writeHandoff({ offline: true, review, dir }));
+	await withHandoff(() => executePlan(dir, source, plan, tasks, galleryLanes), () => writeHandoff({ offline: true, review, dir }));
 	console.log("Completed:", plan.join(", "));
 }
 

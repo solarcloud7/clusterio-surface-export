@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createClusterTransport, developmentCluster, CONTROLLER, CTL_CONFIG } from "../../tools/shared/cluster-transport.mjs";
+import { createClusterTransport, developmentCluster } from "../../tools/shared/cluster-transport.mjs";
 import { createBatchLifecycle } from "../lab-gallery/batch-lifecycle.mjs";
 
 const HOSTS = JSON.stringify([{ name: "clusterio-host-1", id: 379776037 }, { name: "clusterio-host-2", id: 814790840 }]);
@@ -10,17 +10,9 @@ const listed = (args, what) => args.slice(-4).join(" ") === `${what} list --outp
 const pinned = (id, name) => ({ forHost: host => ({ id, name, host, container: `surface-export-host-${host}` }),
 	byNameOrId: () => { throw new Error("no override expected"); }, dataDir: () => `/clusterio/data/instances/${name}` });
 
-test("gallery lifecycle constructs with the shared transport before any cluster work", async () => {
-	const lifecycle = createBatchLifecycle({ goldenSourceSave: "source.zip", goldenDestSave: "destination.zip", markerPrefix: "transport-test" });
-	assert.equal(lifecycle.CONTROLLER, CONTROLLER);
-	assert.equal(lifecycle.CTL_CONFIG, CTL_CONFIG);
-	for (const method of ["docker", "ctl", "rcon", "lua", "instanceIds"]) {
-		assert.equal(lifecycle[method], developmentCluster[method]);
-	}
-	const results = {}, errors = [];
-	await lifecycle.restoreLivePair(results, errors);
-	assert.deepEqual(errors, []);
-	assert.deepEqual(results.restored, { skipped: "test worlds never loaded" });
+test("the Gallery reaches its servers only through the transport that names its private containers", () => {
+	const lifecycle = createBatchLifecycle();
+	for (const method of ["docker", "rcon", "lua", "instanceIds"]) assert.equal(lifecycle[method], developmentCluster[method]);
 });
 
 test("transport honors target, request timeout and output bounds without shell interpolation", () => {
@@ -32,7 +24,7 @@ test("transport honors target, request timeout and output bounds without shell i
 	assert.deepEqual(transport.lua(1, "return {success=true,count=2}"), { success: true, count: 2 });
 	const [program, args, options] = calls[0];
 	assert.equal(program, "docker");
-	assert.deepEqual(args.slice(0, -1), ["exec", "isolated-controller", "npx", "clusterioctl", "--log-level", "error",
+	assert.deepEqual(args.slice(0, -1), ["exec", "isolated-controller", "/clusterio/node_modules/.bin/clusterioctl", "--log-level", "error",
 		"--config", "/private/control.json", "instance", "send-rcon", "4242"]);
 	assert.equal(options.timeout, 240_000);
 	assert.equal(options.maxBuffer, 64 * 1024 * 1024);

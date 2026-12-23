@@ -43,7 +43,7 @@ local function initialize_storage()
 	storage.platform_exports = storage.platform_exports or {}
 	storage.pending_platform_imports = storage.pending_platform_imports or {}
 	storage.surface_export = storage.surface_export or {}
-	storage.surface_export_config = storage.surface_export_config or { debug_mode = true }
+	storage.surface_export_config = storage.surface_export_config or { debug_mode = false }
 	storage.surface_export_config.gateways = storage.surface_export_config.gateways or {}
 	AsyncProcessor.init()
 end
@@ -159,6 +159,8 @@ SurfaceExportModule.events = {
 		if player then GameUtils.pcall_warn("[SourceRecovery] quarantine notice", function() SourceRecovery.announce_pending(player) end) end
 	end,
 	[e.on_player_respawned] = refresh_player,
+	[e.on_player_promoted] = refresh_player,
+	[e.on_player_demoted] = refresh_player,
 	[e.on_player_changed_surface] = refresh_player,
 	[e.on_player_controller_changed] = function(event)
 		local player = game.get_player(event.player_index)
@@ -229,6 +231,12 @@ SurfaceExportModule.events = {
 				force_name = platform.force and platform.force.name or "player",
 			})
 		end)
+	end,
+
+	[e.on_space_platform_built_entity] = function(event) SurfaceLock.hub_built(event.platform, event.entity) end,
+	[e.on_space_platform_built_tile] = function(event) SurfaceLock.hub_built(event.platform) end,
+	[e.on_cargo_pod_finished_ascending] = function(event)
+		GameUtils.pcall_warn("[SurfaceLock] turning back a cargo pod", function() SurfaceLock.turn_back(event.cargo_pod) end)
 	end,
 
 	[e.on_surface_deleted] = function(event)

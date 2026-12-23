@@ -14,15 +14,44 @@ local function restore_inserter_held(entity, entity_data)
     if not (sd and sd.held_item and entity.held_stack) then return 0, 0 end
     local want = sd.held_item.count or 1
     local have = entity.held_stack.valid_for_read and entity.held_stack.count or 0
-    if have >= want then return have, 0 end
-    local ok, err = pcall(function() entity.held_stack.set_stack(sd.held_item) end)
-    if not ok then
+    -- Never overwrite an occupied hand on the activation pass. The transfer
+    -- verdict must see any incomplete placement, including a short stack.
+    if have > 0 then return have, math.max(0, want - have) end
+    -- A limit that was lowered by hand or by a circuit stops a new fill, but not what the hand already holds.
+    local control = entity.get_control_behavior()
+    local by_circuit = control and control.circuit_set_stack_size
+    if by_circuit then control.circuit_set_stack_size = false end
+    local limit = entity.inserter_stack_size_override
+    entity.inserter_stack_size_override = 0
+    local ok, placed, err = pcall(Deserializer.place_stack, entity.held_stack, sd.held_item)
+    entity.inserter_stack_size_override = limit
+    if by_circuit then control.circuit_set_stack_size = true end
+    if not ok or not placed then
         log(string.format("[Import] Failed to restore held item '%s' x%d for inserter: %s",
-            sd.held_item.name or "?", want, tostring(err)))
+            sd.held_item.name or "?", want, tostring(ok and err or placed)))
     end
     local got = entity.held_stack.valid_for_read and entity.held_stack.count or 0
-    if got < have then got = have end
     return got, math.max(0, want - got)
+end
+
+-- The highest value Factorio accepts for either inserter bonus.
+local MOST_ROOM = 254
+
+-- Inserter research limits how much a hand and a machine's ingredient slots take, but they keep and use
+-- what they already hold, which can be more than their own server allows. So they are filled with the most
+-- room there is. The bonuses return to their own values before this tick ends, so nothing else ever runs
+-- with the raised ones.
+function ActiveStateRestoration.with_full_room(job, fill)
+    local force = game.forces[job.force_name or "player"]
+    local own = {}
+    for _, bonus in ipairs(force and GameUtils.INSERTER_BONUSES or {}) do own[bonus] = force[bonus] end
+    local ok, result = pcall(function()
+        for bonus in pairs(own) do force[bonus] = MOST_ROOM end
+        return fill()
+    end)
+    for bonus, value in pairs(own) do force[bonus] = value end
+    if not ok then error(result, 0) end
+    return result
 end
 
 function ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)
@@ -138,7 +167,6 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
     local skipped_count = 0
     local held_items_restored = 0
     local held_items_failed = 0
-    local deferred_settings = 0
     
     for _, entity_data in ipairs(entities_to_create) do
         local entity = entity_map[entity_data.entity_id]
@@ -147,9 +175,6 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
             goto continue
         end
 
-        deferred_settings = deferred_settings + Deserializer.restore_deferred_control_behavior(entity, entity_data)
-        
-        
         local was_active = frozen_states[entity_data.entity_id]
         if was_active == nil and entity_data.entity_id ~= nil then
             was_active = frozen_states[tostring(entity_data.entity_id)]
@@ -216,9 +241,6 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
 
     if activated_count > 0 then
         log(string.format("[Import] Activated %d entities (restored to original state)", activated_count))
-    end
-    if deferred_settings > 0 then
-        log(string.format("[Import] Circuit settings written at activation: %d", deferred_settings))
     end
 
     local segmented_units = 0

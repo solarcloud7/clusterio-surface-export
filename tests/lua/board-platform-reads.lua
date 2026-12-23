@@ -88,16 +88,29 @@ local function board(fixtures, entities, platform_name)
 	assert(summary, "the board printed no summary")
 	local by_id = {}
 	for _, result in ipairs(summary.results) do by_id[result.id] = result end
-	return by_id
+	return by_id, summary
 end
 
 do
-	local results = board({fixture("active-state-parity", COUNTS), fixture("declared-only", {})}, strip())
-	assert(results["active-state-parity"].verdict == "pass", "matching counts and reads must pass: "
+	local results, summary = board({fixture("active-state-parity", COUNTS), fixture("declared-only", {})}, strip())
+	assert(summary.ready == 2 and summary.passed == 0)
+	assert(results["active-state-parity"].verdict == "ready", "matching counts and reads only establish readiness: "
 		.. tostring(results["active-state-parity"].detail))
-	assert(results["declared-only"].verdict == "pass", "a platform fixture with declared reads and no meter must pass: "
+	assert(results["declared-only"].verdict == "ready", "a fixture with declared reads and no meter is pending: "
 		.. tostring(results["declared-only"].detail))
-	print("PASS platform fixtures: matching counts and declared reads pass, with and without a meter")
+	print("PASS local checks alone never establish transfer success")
+end
+
+do
+	local subject = fixture("declared-only", {})
+	subject.lifecycle.verify = {{check="physical_read", locator={self=true},
+		read="engine_item_count_mismatches", op="eq", expected=0}}
+	local entities = strip()
+	entities[1].get_item_count = function() error("interrupted read") end
+	local results = board({subject}, entities)
+	assert(results["declared-only"].verdict == "fail" and
+		tostring(results["declared-only"].detail):find("Unknown item count",1,true))
+	print("PASS an unreadable item count fails board readiness")
 end
 
 do

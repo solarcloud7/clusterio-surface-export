@@ -14,12 +14,14 @@ local PayloadEncoder = require("modules/surface_export/utils/payload-encoder")
 local SectionCodec = require("modules/surface_export/utils/section-codec")
 local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local clusterio_api = require("modules/clusterio/api")
 local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local JobResults = require("modules/surface_export/core/job-results")
 -- Saved job.census fields and census_* event keys remain compatible with retained jobs/logs.
 local SourceCargoIntegrity = require("modules/surface_export/export_scanners/source-cargo-integrity")
+local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local BlueprintDiff = require("modules/surface_export/export_scanners/blueprint-diff")
 local ExportCache = require("modules/surface_export/utils/export-cache")
 local ImportPipeline = require("modules/surface_export/core/import-pipeline")
@@ -134,6 +136,56 @@ local function handle_pending_file_write(export_id)
 	storage.pending_file_writes[export_id] = nil
 end
 
+-- Everything the export will read, as the ship is in this tick.
+local function list_ship(job, platform)
+	Timing.start(job.job_id, "entity_collection", "execution", "preparation")
+	local entities = job.surface.find_entities_filtered({})
+	Timing.stop(job.job_id, "entity_collection")
+
+	Timing.start(job.job_id, "entity_sorting", "execution", "preparation")
+	entities = sort_entities_for_placement(entities)
+	Timing.stop(job.job_id, "entity_sorting")
+
+	Timing.start(job.job_id, "tile_scan", "execution", "preparation")
+	local tiles = TileScanner.scan_surface(job.surface)
+	Timing.stop(job.job_id, "tile_scan")
+	log(string.format("[Export] Scanned %d tiles and %d entities from platform %s (sorted for placement, locked)", #tiles, #entities, platform.name))
+
+	job.entities, job.total_entities, job.current_index = entities, #entities, 0
+	job.entities_complete, job.belt_entities, job.circuit_entities = nil, {}, nil
+	job.fluid_registry = FluidRegistry.new()
+	job.census = SourceCargoIntegrity.new(job.fluid_registry)
+	job.listed_tick = game.tick
+	local data = job.export_data
+	data.tick, data.timestamp = game.tick, Util.format_timestamp(game.tick)
+	data.tiles, data.entities = tiles, {}
+	data.stats = {entity_count = #entities, tile_count = #tiles}
+end
+
+-- The hub of a locked ship still places what was planned. A machine placed while the ship was read is not in its list,
+-- so read again. Each attempt reads twice as much per tick. Once the whole ship fits into one tick, it is listed and
+-- read in this one and the export goes on at once, so nothing can come between, however busy the hub is.
+local function read_again(job, batch_size)
+	local platform = game.forces[job.force_name].platforms[job.platform_index]
+	local lock = SurfaceLock.get_lock_data(job.platform_index)
+	if (lock and lock.hub_built_tick or -1) < (job.listed_tick or 0) then return false end
+	if job.destination_instance_id then
+		local requests, err = ConstructionRequests.capture(platform.hub)
+		if not requests then
+			job.census.flag_error = err
+			return false
+		end
+		job.export_data.platform.construction_requests = requests
+	end
+	job.read_speed = (job.read_speed or 1) * 2
+	log(string.format("[Export] The hub of '%s' built something while the ship was read. Reading it again, %dx as fast", platform.name, job.read_speed))
+	list_ship(job, platform)
+	if batch_size * job.read_speed < job.total_entities then return true end
+	job.entities_complete = Timing.scope(job.job_id, "entities", ExportPipeline.process_batch, job,
+		function() return batch_size end, function() return false end)
+	return false
+end
+
 function ExportPipeline.queue(platform_index, force_name, requester_name, destination_instance_id, gateway_target, clone_dest_name, operation_id, expected_uid, route_stop, purpose)
 	if storage.source_recovery_ready ~= true then return nil, "Startup recovery is not ready" end
 	storage.async_job_id_counter = storage.async_job_id_counter + 1
@@ -196,6 +248,15 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	end
 
 
+	local construction_requests
+	if destination_instance_id then
+		local read_error
+		construction_requests, read_error = ConstructionRequests.capture(platform.hub)
+		if not construction_requests then
+			Timing.finish(job_id, "failed")
+			return nil, read_error
+		end
+	end
 	local lock_opts = {
 		kind = (destination_instance_id or resolution) and "transfer" or "export",
 		job_id = job_id,
@@ -233,22 +294,7 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 		schedule_summary.interrupt_count,
 		tostring(schedule_summary.group)))
 
-	Timing.start(job_id, "entity_collection", "execution", "preparation")
-	local entities = surface.find_entities_filtered({})
-	Timing.stop(job_id, "entity_collection")
-	local fluid_registry = FluidRegistry.new()
-
-	Timing.start(job_id, "entity_sorting", "execution", "preparation")
-	entities = sort_entities_for_placement(entities)
-	Timing.stop(job_id, "entity_sorting")
-
-	Timing.start(job_id, "tile_scan", "execution", "preparation")
-	local tiles = TileScanner.scan_surface(surface)
-	Timing.stop(job_id, "tile_scan")
-	log(string.format("[Export] Scanned %d tiles and %d entities from platform %s (sorted for placement, locked)", #tiles, #entities, platform.name))
-
-	Timing.start(job_id, "export_job_setup", "execution", "preparation")
-	storage.async_jobs[job_id] = {
+	local job = {
 		type = "export",
 		job_id = job_id,
 		platform_index = platform_index,
@@ -262,13 +308,6 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 		clone_dest_name = clone_dest_name,
 		started_tick = game.tick,
 		surface = surface,
-
-		entities = entities,
-		total_entities = #entities,
-		current_index = 0,
-		belt_entities = {},
-		census = SourceCargoIntegrity.new(fluid_registry),
-		fluid_registry = fluid_registry,
 		export_data = {
 			schema_version = VersionCompat.PAYLOAD_SCHEMA_VERSION,
 			factorio_version = script.active_mods.base,
@@ -277,25 +316,18 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 			lineage = lineage,
 			generation = lineage_generation,
 			purpose = purpose,
-			tick = game.tick,
-			timestamp = Util.format_timestamp(game.tick),
 			platform = {
 				force = force_name,
 				paused = platform.paused == true,
 				schedule = platform_schedule,
+				construction_requests = construction_requests,
 				gateway_target = gateway_target,
 				route_stop = route_stop,
 			},
-			tiles = tiles,
-			entities = {},
-			stats = {
-				entity_count = #entities,
-				tile_count = #tiles
-			}
 		}
 	}
-
-	Timing.stop(job_id, "export_job_setup")
+	list_ship(job, platform)
+	storage.async_jobs[job_id] = job
 	Timing.stop(job_id, "preparation")
 	Timing.start(job_id, "scheduler_wait", "wait")
 	PhaseProfiler.init(job_id, {"completion", "total"})
@@ -305,27 +337,35 @@ end
 
 function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 	Timing.stop(job.job_id, "scheduler_wait")
-	local batch_size = get_batch_size()
+	local batch_size = get_batch_size() * (job.read_speed or 1)
 	local start_index = job.current_index + 1
 	local end_index = math.min(start_index + batch_size - 1, job.total_entities)
 
+	local lock = SurfaceLock.get_lock_data(job.platform_index)
+	job.census.burner_heat = lock and lock.burner_heat
+	EntityHandlers.burner_heat = job.census.burner_heat
 	EntityHandlers.skip_belt_items = true
 	InventoryScanner.fluid_registry = job.fluid_registry
 	local batch_ok, batch_err = pcall(function()
 		for i = start_index, end_index do
 			local entity = job.entities[i]
+			local closed = lock and entity.valid and entity.type == "space-platform-hub" and lock.hub_closed
+			if closed then GameUtils.open_hub(entity, closed) end
 			if EntityScanner.is_exportable_entity(entity) then
 				local entity_data = EntityScanner.serialize_entity(entity)
 				if entity_data then
+					-- An earlier transfer of this ship may have turned the setting off while it holds the lock.
+					local saved = lock and lock.circuits and lock.circuits[entity.unit_number or 0]
+					if saved and saved.recipe then entity_data.control_behavior.circuit_set_recipe = true end
 					maybe_inject_census_omission(entity_data)
 
 					table.insert(job.export_data.entities, entity_data)
-					-- An older importer would silently drop the consumed inputs of an active craft.
-					if entity_data.specific_data and entity_data.specific_data.furnace_ingredients then
-						job.export_data.schema_version = VersionCompat.FURNACE_SCHEMA_VERSION
-					end
 
 					local category = Util.get_entity_category(entity)
+					if CircuitMemory.remembers(entity.type) or CircuitMemory.takes_recipe(entity_data) then
+						job.circuit_entities = job.circuit_entities or {}
+						job.circuit_entities[#job.export_data.entities] = entity
+					end
 					if GameUtils.BELT_ENTITY_TYPES[category] then
 						local serialized_index = #job.export_data.entities
 						job.belt_entities[serialized_index] = entity
@@ -334,11 +374,17 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					end
 				end
 			end
+			if closed then GameUtils.close_hub(entity) end
 		end
 	end)
 	EntityHandlers.skip_belt_items = false
+	EntityHandlers.burner_heat = nil
 	InventoryScanner.fluid_registry = nil
-	if not batch_ok then error(batch_err) end
+	if not batch_ok then
+		-- A pipe the hub placed can join what was read apart. Then the ship is read again anyway.
+		if game.tick == job.listed_tick or (lock and lock.hub_built_tick or -1) < job.listed_tick then error(batch_err) end
+		return true
+	end
 
 	job.current_index = end_index
 
@@ -385,6 +431,7 @@ local function capture_belts_atomically(job)
 			job.export_data.belt_side_groups = side_groups
 			log(string.format("[Export] Belt side partition: %d side groups captured (same tick)", #side_groups))
 		elseif not sg_ok then
+			if job.destination_instance_id then error("Belt metadata unavailable: " .. tostring(side_groups), 0) end
 			log("[Export] WARNING: capture_side_groups threw: " .. tostring(side_groups)
 				.. " — payload carries NO side partition; a belt-bearing import will REFUSE it (no legacy fallback exists)")
 		end
@@ -393,8 +440,31 @@ local function capture_belts_atomically(job)
 	return belt_scan_count, belt_item_total
 end
 
+-- All in one tick, so a loop of several combinators is saved in a state it really had.
+-- keep: the lock's own table when the belts are about to be emptied. Machines then stop taking their recipe
+-- from the circuit. Without it the belts may be empty already, and what the lock holds is older and right.
+local function capture_circuit_outputs(job, keep)
+	local earlier = not keep and (SurfaceLock.get_lock_data(job.platform_index) or {}).circuits or {}
+	for index, entity in pairs(job.circuit_entities or {}) do
+		local control = entity.valid and entity.get_control_behavior()
+		if control and not CircuitMemory.remembers(entity.type) then
+			if keep then
+				keep[entity.unit_number] = CircuitMemory.recipe_item(entity)
+				control.circuit_set_recipe = false
+			end
+		elseif control then
+			local outputs = (earlier[entity.unit_number] or {}).outputs or CircuitMemory.read_outputs(entity)
+			local record = job.export_data.entities[index]
+			record.specific_data = record.specific_data or {}
+			record.specific_data.output_signals = outputs
+			if keep then keep[entity.unit_number] = { entity = entity, outputs = outputs } end
+		end
+	end
+end
+
 local function prepare_completion(job, staged_belts)
 	PhaseProfiler.start(job.job_id, "completion")
+	if not staged_belts then capture_circuit_outputs(job) end
 
 	storage.platform_exports = storage.platform_exports or {}
 
@@ -404,12 +474,13 @@ local function prepare_completion(job, staged_belts)
 	else
 		belt_scan_count, belt_item_total = capture_belts_atomically(job)
 	end
-	local ground_items = Timing.scope(job.job_id, "ground_items", EntityScanner.scan_items_on_ground, job.surface)
 	Timing.start(job.job_id, "verification_census")
-	for _, ground_item in ipairs(ground_items) do
+	-- An export that an older version started has not read these yet.
+	job.ground_items = job.ground_items or EntityScanner.scan_items_on_ground(job.surface)
+	for _, ground_item in ipairs(job.ground_items) do
 		table.insert(job.export_data.entities, ground_item)
 	end
-	log(string.format("[Export] Atomic ground-item scan: %d loose item stack(s) captured", #ground_items))
+	log(string.format("[Export] Atomic ground-item scan: %d loose item stack(s) captured", #job.ground_items))
 
 	job.export_data.fluid_segments = FluidRegistry.list(job.fluid_registry)
 
@@ -421,10 +492,9 @@ local function prepare_completion(job, staged_belts)
 		item_counts = item_counts,
 		fluid_counts = fluid_counts,
 	}
-	-- An older destination can acknowledge cargo without checking the inserter setting.
-	if job.destination_instance_id and next(job.census.entity_flags or {}) then
-		job.export_data.verification.entity_flags = job.census.entity_flags
-		job.export_data.schema_version = VersionCompat.ENTITY_FLAGS_SCHEMA_VERSION
+	if job.destination_instance_id then
+		-- A peer must distinguish a measured empty set from a missing hub reading.
+		job.export_data.verification.entity_flags = job.census.entity_flags or {}
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)
@@ -465,18 +535,12 @@ local function prepare_completion(job, staged_belts)
 	Timing.start(job.job_id, "finalize_payload")
 	local lock_data = storage.locked_platforms and storage.locked_platforms[job.platform_index]
 	if lock_data and lock_data.frozen_states then
-		job.export_data.frozen_states = lock_data.frozen_states
+		-- The hub may still build machines while the payload is written.
+		local states = {}
+		for id, ran in pairs(lock_data.frozen_states) do states[id] = ran end
+		job.export_data.frozen_states = states
 		log(string.format("[Export] Including frozen_states for %d entities",
 			lock_data.frozen_count or 0))
-	end
-
-	local src_force = game.forces[job.force_name]
-	if src_force and src_force.valid then
-		local force_data = {}
-		for _, prop in ipairs(GameUtils.FORCE_SYNC_PROPS) do
-			force_data[prop] = src_force[prop]
-		end
-		job.export_data.force_data = force_data
 	end
 
 	log(string.format("[Export] Before compression: has_verification=%s", tostring(job.export_data.verification ~= nil)))
@@ -688,21 +752,29 @@ end
 local function belts_staggered(job)
 	if job.destination_instance_id == nil or next(job.belt_entities or {}) == nil then return false end
 	if not SourceBeltCargo.owning_lock(job) then return false end
-	local force = game.forces[job.force_name]
-	local platform = force and force.platforms[job.platform_index]
-	if SurfaceLock.destination_hold_owns_surface(job.surface, platform) then return false end
 	return true
+end
+
+local function refuse_unread(job)
+	job.census_verdict = SourceCargoIntegrity.verdict(job.census)
+	log("[Export] Required entity state could not be confirmed: " .. job.census.flag_error)
+	ExportPipeline.abort_transfer_on_census_mismatch(job)
 end
 
 function ExportPipeline.complete(job, batch_size)
 	if job.completion_stage == nil then
+		if read_again(job, batch_size) then return end
+		-- Before the belts, which take several ticks. The hub may pick these up meanwhile.
+		job.ground_items = Timing.scope(job.job_id, "ground_items", EntityScanner.scan_items_on_ground, job.surface)
 		if job.destination_instance_id and job.census.flag_error then
 			-- Refuse before staggered capture clears any live transport lines.
-			job.census_verdict = SourceCargoIntegrity.verdict(job.census)
-			log("[Export] Required entity state could not be confirmed: " .. job.census.flag_error)
-			ExportPipeline.abort_transfer_on_census_mismatch(job)
+			refuse_unread(job)
 		elseif belts_staggered(job) then
 			Timing.start(job.job_id, "belt_capture")
+			-- Circuits that read a belt react once it is emptied. A refusal gives the original these outputs back.
+			local lock = SourceBeltCargo.owning_lock(job)
+			lock.circuits = {}
+			capture_circuit_outputs(job, lock.circuits)
 			local ok, err = pcall(SourceBeltCargo.begin, job)
 			Timing.stop(job.job_id, "belt_capture")
 			if not ok then
@@ -732,7 +804,10 @@ function ExportPipeline.complete(job, batch_size)
 			stats = result
 		end
 		Timing.stop(job.job_id, "belt_capture")
-		if stats then prepare_completion(job, stats) end
+		if stats and ((SurfaceLock.get_lock_data(job.platform_index) or {}).hub_belt_tick or -1) >= job.belt_capture.started_tick then
+			job.census.flag_error = "The hub built a belt while the ship's belts were being read. Send the ship again."
+			refuse_unread(job)
+		elseif stats then prepare_completion(job, stats) end
 	elseif job.completion_stage == "serialize" then
 		-- Opt-in transfer transport; file exports and clones retain the stored format.
 		if job.section_cursor or (job.section_transport == nil and job.destination_instance_id

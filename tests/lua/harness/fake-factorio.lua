@@ -102,7 +102,7 @@ local stubs = {
 		{__index = function() return noop end}),
 	["modules/surface_export/utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end,
 		summarize = function() return {record_count = 0, interrupt_count = 0} end},
-	["modules/surface_export/import_phases/latch_rearm"] = {pending_on_surface = function() return false end},
+	["modules/surface_export/import_phases/circuit_memory"] = {pending_on_surface = function() return false end},
 	["modules/surface_export/core/passenger-transit"] = {depart = function() return {} end, settle = noop, notify_departed = noop,
 		transfer_released = noop, manifest = function() return {} end},
 	["modules/surface_export/core/passenger-arrival"] = {take_staged = function() return nil, nil end, process_connected = noop},
@@ -208,7 +208,12 @@ end
 function harness.add_hub(index, force_name)
 	local platform = game.forces[force_name or "player"].platforms[index]
 	world.next_unit = world.next_unit + 1
-	platform.hub = {valid = true, unit_number = world.next_unit, name = "space-platform-hub"}
+	local limit = 40
+	local cargo = setmetatable({supports_bar = function() return true end, get_bar = function() return limit end,
+		set_bar = function(bar) limit = bar end}, {__len = function() return 119 end})
+	local deliveries = {{enabled = true}}
+	platform.hub = {valid = true, unit_number = world.next_unit, name = "space-platform-hub",
+		get_inventory = function() return cargo end, get_logistic_point = function() return deliveries end}
 	return world.next_unit
 end
 

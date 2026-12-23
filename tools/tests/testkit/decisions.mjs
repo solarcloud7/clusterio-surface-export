@@ -1,4 +1,4 @@
-export const DISPOSITIONS = ["track", "derived", "ignore"];
+export const DISPOSITIONS = ["track", "derived", "ignore", "defer"];
 
 export function validateTriageEntries(entries) {
 	const problems = [];

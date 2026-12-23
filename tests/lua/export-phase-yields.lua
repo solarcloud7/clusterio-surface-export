@@ -4,7 +4,8 @@ local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
 local function scenario(standalone, error_at, sectioned, clone, purpose)
 local events, modules, attempts = {}, {}, 0
-local env = setmetatable({game = {tick = 100, print = function() error("export phases must not broadcast chat") end, forces = {player = {valid = true, platforms = {}}}},
+local machine = {circuit_set_recipe = true}
+local env = setmetatable({game = {tick = 100, print = function() error("export phases must not broadcast chat") end, forces = {player = {valid = true, platforms = {[3] = {name = "fixture", hub = {get_inventory = function() return {get_contents = function() return {} end} end}}}}}}, defines = {inventory = {}},
     storage = {async_jobs = {}, async_job_results = {}, surface_export_config = {debug_mode = true},
         locked_platforms = {[3] = {kind = "transfer", transfer_job_id = "test"}}},
     log = noop, table_size = size}, {__index = _G})
@@ -15,17 +16,18 @@ local function mark(name)
 end
 local stub = setmetatable({}, {__index = function() return noop end})
 for _, name in ipairs({"utils/surface-lock", "core/import-session", "core/import-pipeline",
-    "core/import-completion", "import_phases/active_state_restoration", "import_phases/latch_rearm",
+    "core/import-completion", "import_phases/active_state_restoration",
     "core/gateway-config-staging", "utils/phase-profiler", "utils/transaction-history", "core/job-results",
     "utils/version-compat", "export_scanners/entity-handlers", "export_scanners/tile_scanner",
     "export_scanners/blueprint-diff", "import_phases/belt_restoration"}) do modules[name] = stub end
+modules["import_phases/circuit_memory"] = {process_tick = noop, remembers = noop, recipe_item = function(entity) return entity end}
 modules["utils/operation-timing"] = {start = noop, stop = noop, finish = noop,
     scope = function(_, stage, fn, ...) mark(stage); return fn(...) end}
-modules["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, pcall_warn = function(_, fn) return pcall(fn) end}
+modules["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) return pcall(fn) end}
 modules["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, job_id)
     assert(index == 3 and job_id == "test", "export cleanup omitted its job identity")
     mark("unlock"); return true
-end, destination_hold_owns_surface = function() return false end}
+end, destination_hold_owns_surface = function() return false end, get_lock_data = noop}
 modules["utils/export-cache"] = {set_concurrency = noop, prune_to_configured_cap = function() mark("prune") end,
     record = function(_, data) mark("cache"); assert((data.payload or (data.sections and data.sections[1])) == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
         assert(data.purpose == purpose, "the cached export lost its resolution purpose") end}
@@ -34,7 +36,9 @@ modules["export_scanners/entity-scanner"] = {scan_items_on_ground = function() r
 modules["export_scanners/inventory-scanner"] = {extract_belt_items = function() mark("belt_read"); return {} end}
 modules["core/source-belt-cargo"] = {budget = function() return 100 end,
     owning_lock = function(job) return env.storage.locked_platforms[job.platform_index] end,
-    begin = function(job) assert(job.destination_instance_id, "a standalone export staggered its belts"); mark("belt_begin") end,
+    begin = function(job) assert(job.destination_instance_id, "a standalone export staggered its belts")
+        assert(env.storage.locked_platforms[3].circuits[1], "the belts were emptied before the circuits were read")
+        assert(not machine.circuit_set_recipe, "an emptied belt could take the recipe from an idle machine"); mark("belt_begin") end,
     step = function() mark("belt_step"); return true end,
     finish = function() return {belts = 1, stacks = 0} end}
 modules["export_scanners/fluid-registry"] = {list = function() return {} end}
@@ -66,7 +70,8 @@ pipeline.process_batch = function() return true end -- entity engine operations 
 local scheduler = env.require("modules/surface_export/core/async-processor")
 local job = {job_id = "test", type = "export", started_tick = 100, current_index = 1, total_entities = 1,
     platform_index = 3, platform_name = "fixture", force_name = "player", destination_instance_id = 2,
-    export_data = payload, belt_entities = {[1] = {valid = true}}, surface = {valid = true}, census = {}}
+    circuit_entities = {{valid = true, unit_number = 1, type = "assembling-machine", position = {}, get_control_behavior = function() return machine end}},
+    export_data = payload, belt_entities = {[1] = {valid = true}}, surface = {valid = true}, census = {}, listed_tick = 100, hub_contents = "", belt_capture = {started_tick = 101}}
 env.storage.async_jobs.test = job
 if standalone then job.destination_instance_id = nil end
 if clone then job.clone_dest_name = "clone-fixture" end
@@ -102,6 +107,7 @@ for tick = 100, 103 + shift do
 end
 assert(events.surface_export_complete, "the finished export was not published")
 if standalone then
+    assert(machine.circuit_set_recipe, "a standalone export changed a machine on the ship")
     assert(events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
 else
     assert(events.belt_begin and events.belt_step and not events.belt_read,

@@ -1,9 +1,10 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
+package.preload["modules/surface_export/utils/ghost-settings"] = function() return {} end
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name, quality) return name .. "@" .. quality end }
 end
-package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {} end
+package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {has_state = function() return false end} end
 package.preload["modules/surface_export/import_phases/connection_restoration"] = function()
   return dofile(root .. "import_phases/connection_restoration.lua")
 end
@@ -179,6 +180,21 @@ test("a machine with a recipe takes its dump leftovers into its recipe slots; wh
   assert(lost.dump_items["ice@normal"] == 18 and lost.dump_items["calcite@normal"] == 2)
 end)
 
+test("a leftover with contents of its own gets a slot of its own", function()
+  local e, lost, slot = crusher("oxide-asteroid-crushing"), losses(), { valid_for_read = false }
+  local other = { valid_for_read = false, set_stack = function() return false end, clear = function() end }
+  slot.set_stack = function(stack) slot.valid_for_read, slot.name, slot.count = true, stack.name, stack.count return true end
+  slot.clear = function() slot.valid_for_read = false end
+  local function restore()
+    e.get_inventory = function() return { other, slot, insert = function() error("the contents would be lost") end } end
+    Deserializer.restore_inventories(e, dump_record({ { name = "power-armor", count = 1, label = "Mine", slot = 1 } }, true), lost)
+  end
+  restore()
+  assert(slot.valid_for_read and slot.name == "power-armor" and lost.total == 0)
+  restore()
+  assert(lost.total == 1, "a leftover without a free slot was not reported")
+end)
+
 test("a machine without a recipe and without circuit control is not given a recipe", function()
   local e, lost = crusher(nil), losses()
   Deserializer.restore_inventories(e, dump_record({ { name = "ice", count = 28, quality = "normal", slot = 1 } }, false), lost)
@@ -225,31 +241,6 @@ local function furnace(quality)
   end
   return f
 end
-
-test("only an export with a running furnace needs an importer that restores consumed inputs", function()
-  local compat = dofile(root .. "utils/version-compat.lua")
-  local env = setmetatable({storage = {}}, {__index = _G})
-  local modules = {
-    ["utils/version-compat"] = compat,
-    ["utils/operation-timing"] = {stop = function() end},
-    ["export_scanners/entity-scanner"] = {is_exportable_entity = function() return true end,
-      serialize_entity = function(saved) return {specific_data = saved} end},
-    ["export_scanners/source-cargo-integrity"] = {record = function() end},
-    ["utils/game-utils"] = {BELT_ENTITY_TYPES = {}},
-    ["utils/util"] = {get_entity_category = function() return "furnace" end},
-  }
-  env.require = function(name) return modules[name:gsub("^modules/surface_export/", "")] or {} end
-  local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
-  local payload = {entities = {}, schema_version = "2.0.0"}
-  local job = {current_index = 0, total_entities = 2, export_data = payload, entities = {{}, furnace().saved}}
-  local function batch() return 1 end
-  local function quiet() return false end
-  assert(not pipeline.process_batch(job, batch, quiet))
-  assert(payload.schema_version == "2.0.0" and compat.check_payload_schema(payload))
-  assert(pipeline.process_batch(job, batch, quiet))
-  assert(payload.schema_version == "2.1.0" and compat.check_payload_schema(payload))
-  assert(not compat.check_payload_schema({schema_version = "unknown"}))
-end)
 
 test("a same-name recipe with different ingredients cannot create cargo after validation", function()
   for _, change in ipairs({{amount = 10}, {name = "copper-plate"}, {type = "fluid"}}) do

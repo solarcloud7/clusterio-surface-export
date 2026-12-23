@@ -6,7 +6,7 @@
 // produces: one PASS/FAIL/UNKNOWN line per instance; exit 0 seeded or undetermined, 40 a non-seeded
 //           save is loaded
 // does not: read any world, assert save CONTENT, decide readiness when the loaded save cannot be
-//           determined (tools/tests/cluster-readiness.mjs stays the gate), or mutate cluster state
+//           determined (the Gallery suite refuses any other save), or mutate cluster state
 
 import { findTable } from "../shared/ctl-table.mjs";
 import { seededInstances } from "../shared/seeded-instances.mjs";
@@ -50,7 +50,7 @@ export function decideSeededBoot(expectations, listings) {
 		if (!listing || listing.error) {
 			results.push({
 				instance, verdict: "unknown",
-				detail: `could not list saves (${listing?.error || "no listing was collected"}) — the readiness gate decides`,
+				detail: `could not list saves (${listing?.error || "no listing was collected"}) — the Gallery suite decides`,
 			});
 			continue;
 		}
@@ -58,7 +58,7 @@ export function decideSeededBoot(expectations, listings) {
 		if (loaded.length !== 1) {
 			results.push({
 				instance, verdict: "unknown",
-				detail: `${loaded.length} save(s) report loaded=true [${loaded.join(", ")}] — the readiness gate decides`,
+				detail: `${loaded.length} save(s) report loaded=true [${loaded.join(", ")}] — the Gallery suite decides`,
 			});
 			continue;
 		}

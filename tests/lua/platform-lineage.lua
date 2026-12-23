@@ -31,6 +31,7 @@ local function recovery_world()
     }
     env.require = function(name)
         if name:find("destination-hold", 1, true) then return {reconcile_legacy = noop} end
+        if name:find("game-utils", 1, true) then return {pcall_warn = noop} end
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
         return lock_api
@@ -156,11 +157,13 @@ do
     env.require = function(name)
         if name:find("platform-identity", 1, true) then return function(p) return "copy:" .. p.index end end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
-        if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+        if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end} end
         if name:find("platform-schedule", 1, true) then
             return {capture = function() return {} end, apply = function() return true end}
         end
-        return {ACTIVATABLE_ENTITY_TYPES = {}}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop,
+            close_hub = function(hub) hub.closed = true; return {limit = 40} end,
+            open_hub = function(hub, closed) assert(closed.limit == 40); hub.closed = false end, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local function protect(index, options)
@@ -173,15 +176,27 @@ do
     end
     local manual = protect(1)
     assert(not locks.lock_platform(manual, force, {kind = "transfer", job_id = "other"}))
+    assert(manual.hub.closed, "the hub of a locked platform can still take a machine away")
     local transfer = protect(2, {kind = "transfer", expires_tick = 2})
     local claim = {kind = "transfer", job_id = "ship"}
     assert(locks.lock_platform(transfer, force, claim), "first job could not claim the transfer lock")
     assert(locks.lock_platform(transfer, force, claim), "retry lost its own transfer lock")
     assert(not locks.lock_platform(transfer, force, {kind = "transfer", job_id = "other"}), "competing job stole the lock")
+    assert(not locks.lock_platform(transfer, force, {kind = "transfer"}), "a second trigger reused a claimed lock")
     local orphan = protect(3, {kind = "export", job_id = "gone"})
     local active = protect(4, {kind = "export", job_id = "live", expires_tick = 2})
     local legacy = protect(5, {kind = "export", job_id = "legacy"})
     env.storage.locked_platforms[5].locked_tick = nil
+    local arriving = add(6, 60)
+    arriving.surface.find_entities_filtered = function() return {} end
+    env.storage.async_jobs = {arriving = {type = "import", target_platform = arriving}}
+    local refused, reason = locks.lock_platform(arriving, force, {kind = "transfer", job_id = "early"})
+    assert(not refused and reason:find("still being imported", 1, true) and not locks.get_lock_data(6), "half a ship could be sent away")
+    assert(locks.lock_platform(arriving, force, {kind = "startup"}), "startup left an unfinished import unprotected")
+    env.storage.async_jobs.arriving.completion_interrupted = true
+    env.storage.locked_platforms[6] = nil
+    assert(locks.lock_platform(arriving, force), "an import that never finishes blocked its platform for good")
+    env.storage.locked_platforms[6] = nil
     env.storage.async_jobs = {live = {}}
     env.game.tick = 36000
     locks.scan_transfer_expiries()
@@ -198,6 +213,55 @@ do
     assert(not active.hidden and transfer.hidden and manual.hidden and legacy.hidden)
     assert(locks.get_source_transfer_lock_state("ship", 2, transfer.name, force.name).state == "committed")
     print("PASS expiry releases only orphaned exports and protects both phases of a transfer")
+
+    for index, flags in ipairs({{false, false}, {false, true}, {true, false}, {true, true}}) do
+        local surface_hidden = flags[1]
+        force.get_surface_hidden = function() return surface_hidden end
+        force.set_surface_hidden = function(_, hidden) surface_hidden = hidden end
+        local platform = add(10 + index, 100 + index)
+        platform.hidden = flags[2]
+        platform.surface.find_entities_filtered = function() return {} end
+        assert(locks.lock_platform(platform, force, {kind = "transfer", job_id = "flags"}))
+        assert(platform.hidden and surface_hidden, "a locked platform stayed visible")
+        assert(locks.unlock_platform(platform.index, nil, nil, nil, "flags"))
+        assert(platform.hidden == flags[2] and surface_hidden == flags[1], "the unlock changed the platform's own visibility")
+        assert(not locks.unlock_platform(platform.index, nil, nil, nil, "flags"), "a second unlock reported success")
+    end
+    print("PASS an unlock restores the visibility the platform had before the lock, once")
+
+    env.defines = {cargo_destination = {station = "station"}, inventory = {}}
+    env.game.planets = {}
+    local first, second = add(20, 200), add(21, 210)
+    local pods = {}
+    for _, ship in ipairs({first, second}) do
+        ship.surface.platform, ship.space_location = ship, {name = "nauvis"}
+        ship.surface.find_entities_filtered = function(filter) return filter.type == "cargo-pod" and pods[ship] or {} end
+    end
+    local function pod(from, to, state)
+        pods = {[from] = {{valid = true, surface = from.surface, cargo_pod_state = state, force_finish_ascending = noop,
+            cargo_pod_destination = {station = {valid = true, surface = to.surface}}}}}
+        return pods[from][1]
+    end
+    local send = {kind = "transfer", job_id = "pods"}
+    local leaving = pod(first, second, "surface_transition")
+    assert(locks.lock_platform(second, force, send) and second.hub.closed)
+    assert(leaving.cargo_pod_destination.station == first.hub, "cargo on its way to a ship that is being sent did not turn back")
+    pod(first, second, "ascending")
+    local sent, why = locks.lock_platform(first, force, send)
+    assert(not sent and why:find("about to come back", 1, true), "a ship was read before its cargo came back")
+    pod(first, first, "surface_transition")
+    assert(not locks.lock_platform(first, force, send), "a pod already turning back was forgotten")
+    pods = {}
+    assert(locks.unlock_platform(21, nil, nil, nil, "pods") and second.hub.closed == false, "the hub's storage stayed closed")
+    assert(locks.lock_platform(first, force, send))
+    pod(first, second, "surface_transition")
+    sent, why = locks.lock_platform(second, force, {kind = "transfer", job_id = "other"})
+    assert(not sent and why:find("on its way here", 1, true), "cargo was turned back to a ship that is being sent")
+    pods = {}
+    env.storage.destination_holds = {ship = {platform_index = 21, surface_index = second.surface.index}}
+    assert(not locks.lock_platform(second, force) and not locks.get_lock_data(21), "a held copy was locked")
+    env.storage.destination_holds = nil
+    print("PASS a ship is sent only when none of its cargo can still come back")
 
     local resume, activated = nil, {}
     local modules = {
@@ -233,7 +297,7 @@ do
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-        return {ACTIVATABLE_ENTITY_TYPES = {}}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local q = {kind = "quarantine", platform_name = "q", force_name = "player", platform_index = 3, surface_index = 8,
@@ -351,7 +415,7 @@ do
             or short == "utils/transfer-receipts" then
             loaded = assert(loadfile(root .. short .. ".lua", "t", env))()
         elseif short == "utils/game-utils" then
-            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, delete_platform = function(p)
+            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, delete_platform = function(p)
                 deleted[#deleted + 1] = p.index; force.platforms[p.index] = nil; p.valid = false; return true end}
         elseif short == "utils/platform-schedule" then
             loaded = {apply = function() return true end, capture = function() return {} end}

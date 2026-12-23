@@ -54,7 +54,8 @@ local function restore_item_scalar_properties(stack, item_data)
     stack.spoil_percent = item_data.spoil_percent
   end
   if item_data.label and stack.is_item_with_label then
-    stack.label = item_data.label.text
+    -- An unlabelled stack reads nil, but the setter accepts only strings.
+    if item_data.label.text ~= nil then stack.label = item_data.label.text end
     if item_data.label.color then
       stack.label_color = item_data.label.color
     end
@@ -68,6 +69,7 @@ local function restore_item_scalar_properties(stack, item_data)
   if item_data.entity_data and stack.prototype.type == "item-with-entity-data" then
     local values = item_data.entity_data
     safe_call(string.format("item entity-data for %s", stack.name), function()
+      if values.entity_label ~= nil then stack.entity_label = values.entity_label end
       if values.entity_color ~= nil then stack.entity_color = values.entity_color end
       if values.entity_enable_logistics_while_moving ~= nil then
         stack.entity_enable_logistics_while_moving = values.entity_enable_logistics_while_moving
@@ -80,6 +82,9 @@ local function restore_item_scalar_properties(stack, item_data)
       end
       if values.entity_logistic_sections ~= nil then
         stack.entity_logistic_sections = values.entity_logistic_sections
+      end
+      for _, field in ipairs({ "entity_driver_is_gunner", "entity_auto_target_with_gunner", "entity_auto_target_without_gunner" }) do
+        if values[field] ~= nil then stack[field] = values[field] end
       end
     end)
   end
@@ -109,6 +114,8 @@ local function restore_export_string_with_session(stack, item, session)
 
   local ok, result = pcall(function() return stack.import_stack(item.export_string) end)
   if ok and result == 0 then
+    -- The text of a blueprint leaves out whether its label may be changed by hand.
+    restore_item_scalar_properties(stack, item)
     session.applied = session.applied + 1
     return true
   end
@@ -155,8 +162,10 @@ local function restore_item_properties(stack, item_data, item_state)
 
   restore_item_scalar_properties(stack, item_data)
 
-  if item_data.grid and stack.grid then
-    Deserializer.restore_equipment_grid(stack.grid, item_data.grid, item_state)
+  if item_data.grid then
+    -- A new packed vehicle has no grid until one is made.
+    local grid = stack.grid or (stack.prototype.type == "item-with-entity-data" and stack.create_grid())
+    Deserializer.restore_equipment_grid(grid, item_data.grid, item_state)
   end
   if item_data.nested_inventory and stack.is_item_with_inventory then
     local sub_inventory = stack.get_inventory(defines.inventory.item_main)
@@ -167,6 +176,26 @@ local function restore_item_properties(stack, item_data, item_state)
 end
 
 Deserializer.restore_item_properties = restore_item_properties
+
+-- Every placed item is read back whole. One that lost anything counts as failed, which refuses the transfer.
+local function restore_placed_stack(stack, item, item_state)
+  if not InventoryScanner.has_state(item) or not stack or not stack.valid_for_read then return true end
+  local session = item_state or Deserializer.new_item_state_session()
+  local before = session.declined + session.failed
+  local restore = item.export_string and restore_export_string_stack or restore_item_properties
+  local ok, err = pcall(function()
+    restore(stack, item, session)
+    if session.declined + session.failed == before then InventoryScanner.verify_item_state(stack, item) end
+  end)
+  if not ok then
+    session.failed = session.failed + 1
+    session.logged = session.logged + 1
+    if session.logged <= 10 then log("[Deserializer] ITEM STATE of " .. stack.name .. " differs: " .. tostring(err)) end
+  end
+  local complete = session.declined + session.failed == before
+  if not item_state then Deserializer.release_item_state_session(session) end
+  return complete, err or "its contents were declined"
+end
 
 local SIMPLE_RESTORE_RULES = {
   { field = "crafting_progress", safecall = true, types = { ["assembling-machine"] = true, ["rocket-silo"] = true } },
@@ -181,16 +210,17 @@ local SIMPLE_RESTORE_RULES = {
   { field = "spoil_priority", prop = "inserter_spoil_priority", safecall = true },
   { field = "filter", prop = "splitter_filter", safecall = true,
     types = { ["splitter"] = true, ["lane-splitter"] = true } },
-  { field = "pickup_from_right_lane", present = true, safecall = true, types = { ["inserter"] = true } },
   { field = "loader_filter_mode", safecall = true, types = { ["loader"] = true, ["loader-1x1"] = true } },
   { field = "loader_belt_stack_size_override", safecall = true,
     types = { ["loader"] = true, ["loader-1x1"] = true } },
   { field = "mining_drill_filter_mode", safecall = true, types = { ["mining-drill"] = true } },
   { field = "storage_filter", safecall = true, types = { ["logistic-container"] = true } },
+  { field = "request_from_buffers", present = true, safecall = true, types = { ["logistic-container"] = true } },
   { field = "valve_threshold_override", safecall = true, types = { ["valve"] = true } },
   { field = "send_to_orbit_automatically", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "use_transitional_requests", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "alert_parameters", safecall = true, types = { ["programmable-speaker"] = true } },
+  { field = "speaker_parameters", prop = "parameters", safecall = true, types = { ["programmable-speaker"] = true } },
   { field = "linked_belt_type", safecall = true, types = { ["linked-belt"] = true } },
   { field = "link_id", safecall = true, types = { ["linked-container"] = true } },
   { field = "override_logistic_mode", safecall = true, types = { ["infinity-container"] = true } },
@@ -322,9 +352,8 @@ function Deserializer.create_entity(surface, entity_data)
       return nil
     end
     params.target = target
-    if sd.insert_plan then
-      params.modules = sd.insert_plan
-    end
+    params.modules = sd.insert_plan
+    params.removal_plan = sd.removal_plan
   end
 
   if entity_data.type == "character-corpse" and entity_data.specific_data
@@ -337,9 +366,9 @@ function Deserializer.create_entity(surface, entity_data)
     if entity_data.specific_data.ghost_quality then
       params.quality = entity_data.specific_data.ghost_quality
     end
-    if entity_data.specific_data.loader_type then
-      params.type = entity_data.specific_data.loader_type
-    end
+    -- The blueprint also gives the end of an underground or linked belt, which cannot be changed later.
+    local settings = entity_data.specific_data.ghost_settings
+    params.type = entity_data.specific_data.loader_type or (settings and settings.blueprint.type)
   elseif entity_data.type == "tile-ghost" and entity_data.specific_data then
     params.inner_name = entity_data.specific_data.ghost_name
   end
@@ -421,14 +450,27 @@ function Deserializer.restore_entity_state(entity, entity_data)
     return
   end
 
-  if entity_data.destructible == false then
-    local ok, err = pcall(function() entity.destructible = false end)
-    if not ok then log("[Deserializer] destructible restore failed for " .. entity.name .. ": " .. tostring(err)) end
+  -- Only mods and scripts set these.
+  for _, field in ipairs({ "destructible", "protected", "local_effect" }) do
+    if entity_data[field] ~= nil then
+      local ok, err = pcall(function() entity[field] = entity_data[field] end)
+      if not ok then log("[Deserializer] " .. field .. " restore failed for " .. entity.name .. ": " .. tostring(err)) end
+    end
   end
 
   if entity_data.name_tag ~= nil then
-    local ok, err = pcall(function() entity.name_tag = entity_data.name_tag end)
+    -- Assigning an occupied tag silently strips its owner, even on another
+    -- surface. Never take it, even temporarily. The transfer gate checks ownership.
+    local ok, err = pcall(function()
+      local owner = game.get_entity_by_tag(entity_data.name_tag)
+      if owner == nil then entity.name_tag = entity_data.name_tag end
+    end)
     if not ok then log("[Deserializer] name_tag restore failed for " .. entity.name .. ": " .. tostring(err)) end
+  end
+
+  if entity_data.backer_name ~= nil then
+    safe_call(string.format("backer_name for %s", entity.name),
+      function() entity.backer_name = entity_data.backer_name end)
   end
 
   if entity_data.custom_status ~= nil then
@@ -495,14 +537,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
     return
   end
 
-  if entity.type == "item-request-proxy" then
-    if data.insert_plan then
-      safe_call(string.format("insert_plan for item-request-proxy targeting %s", tostring(data.target_name)),
-        function() entity.insert_plan = data.insert_plan end)
-    end
-
-    return
-  end
+  if entity.type == "item-request-proxy" then return end
 
   local IS_CRAFTER = { ["assembling-machine"] = true, ["rocket-silo"] = true }
   if data.recipe and IS_CRAFTER[entity.type] then
@@ -517,8 +552,9 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if data.grown_ticks_remaining ~= nil then
+    -- A plant can have been grown for longer than this world exists. The game refuses a date before its start.
     safe_call(string.format("plant grow-tick for %s", entity.name),
-      function() entity.tick_grown = game.tick + data.grown_ticks_remaining end)
+      function() entity.tick_grown = math.max(0, game.tick + data.grown_ticks_remaining) end)
   end
 
   if data.corpse_death_ticks_ago ~= nil then
@@ -571,12 +607,19 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
   
 
+  -- Exports from before each inventory carried its own limit.
   if data.bar then
     safe_call(string.format("inventory bar for %s", entity.name), function()
       local inv = entity.get_inventory(defines.inventory.chest)
       if inv and inv.valid then
         inv.set_bar(data.bar)
       end
+    end)
+  end
+
+  for _, pack in ipairs(data.started_packs or {}) do
+    safe_call(string.format("started %s in %s", pack.name, entity.name), function()
+      entity.set_stored_durability(pack.name, { durability = tonumber(pack.durability), quality = pack.quality })
     end)
   end
 
@@ -595,10 +638,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.type == "train-stop" then
-    if entity_data.backer_name then
-      entity.backer_name = entity_data.backer_name
-    end
-    
     if data.manual_trains_limit and entity.trains_limit ~= nil then
       safe_call(string.format("trains_limit for %s", entity.name),
         function() entity.trains_limit = data.manual_trains_limit end)
@@ -696,6 +735,10 @@ function Deserializer.restore_entity_state(entity, entity_data)
         log(string.format("[Deserializer] Skipped burner currently_burning '%s' for %s (unknown item, mod missing?)",
           tostring(burning.name), entity.name))
       end
+    else
+      -- A new burner inserter starts with free wood.
+      safe_call(string.format("clear burner currently_burning for %s", entity.name),
+        function() entity.burner.currently_burning = nil end)
     end
     if burner_data.remaining_burning_fuel then
       safe_call(string.format("burner remaining_burning_fuel for %s", entity.name),
@@ -784,25 +827,24 @@ local function restore_dump_items(entity, entity_data, inv_data, overflow_losses
 
   for _, item in ipairs(inv_data.items) do
     local placed = 0
-    if not item.export_string then
-      for _, inv_name in ipairs({ "crafter_output", "crafter_input" }) do
-        local inventory = entity.get_inventory(defines.inventory[inv_name])
-        if inventory and placed < item.count then
-          local stack_params = { name = item.name, count = item.count - placed }
-          if item.quality and item.quality ~= Util.QUALITY_NORMAL then
-            stack_params.quality = item.quality
-          end
-          local ok, inserted = pcall(inventory.insert, stack_params)
-          if not ok then
-            log(string.format("[Import] %s: %s refused %s from its dump slots: %s",
-              where, inv_name, item.name, tostring(inserted)))
-          elseif type(inserted) == "number" and inserted > 0 then
-            placed = placed + inserted
-            local stack = inventory.find_item_stack(item.name)
-            if stack and stack.valid_for_read and stack.count == inserted then
-              restore_item_properties(stack, item, item_state)
-            end
-          end
+    -- Such an item needs a slot of its own, where what it holds can be put back and read again.
+    local whole = item.export_string or item.grid or item.label or item.custom_description or item.nested_inventory or item.entity_data
+    for _, inv_name in ipairs({ "crafter_output", "crafter_input" }) do
+      local inventory = entity.get_inventory(defines.inventory[inv_name])
+      if inventory and whole then
+        -- The machine itself refuses the slots of its other ingredients.
+        for i = 1, #inventory do
+          if placed == 0 and Deserializer.place_stack(inventory[i], item, item_state) then placed = item.count end
+        end
+      elseif inventory and not whole and placed < item.count then
+        -- A leftover can join a stack that is already there, so its state goes in with it.
+        local ok, inserted = pcall(inventory.insert, { name = item.name, count = item.count - placed, quality = item.quality,
+          health = item.health, durability = item.durability, ammo = item.ammo, spoil_percent = item.spoil_percent })
+        if not ok then
+          log(string.format("[Import] %s: %s refused %s from its dump slots: %s",
+            where, inv_name, item.name, tostring(inserted)))
+        elseif type(inserted) == "number" and inserted > 0 then
+          placed = placed + inserted
         end
       end
     end
@@ -897,7 +939,7 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
                 .. "%s — its export_string is dropped with it, and the absent item fails the census",
                 item.name, entity.name, tostring(placed_err)))
             else
-              restore_export_string_stack(stack, item, item_state)
+              restore_placed_stack(stack, item, item_state)
             end
           else
             log(string.format("[Deserializer] No free slot in %s for '%s' — the item is dropped and the absent "
@@ -941,7 +983,7 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
           elseif item.slot and item.slot <= #inventory then
             local slot = inventory[item.slot]
             if slot.valid_for_read then
-              restore_item_properties(slot, item, item_state)
+              restore_placed_stack(slot, item, item_state)
             end
             if not slot.valid_for_read or slot.count < item.count then
               local actual_count = slot.valid_for_read and slot.count or 0
@@ -974,10 +1016,14 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
 
             if inserted > 0 then
               local inserted_stack = inventory.find_item_stack(item.name)
-              restore_item_properties(inserted_stack, item, item_state)
+              restore_placed_stack(inserted_stack, item, item_state)
             end
           end
         end
+      end
+      -- Slots behind the limit may be filled, so it comes last.
+      if inv_data.bar then
+        safe_call(string.format("inventory limit of %s", entity.name), function() inventory.set_bar(inv_data.bar) end)
       end
     end
     ::continue::
@@ -1001,12 +1047,19 @@ function Deserializer.restore_equipment_grid(grid, grid_data, item_state)
   
   for _, equip_data in ipairs(equipment_list) do
     local equipment = grid.put({
-      name = equip_data.name,
+      name = equip_data.ghost_name or equip_data.name,
       position = equip_data.position,
-      quality = equip_data.quality
+      quality = equip_data.quality,
+      ghost = equip_data.ghost_name ~= nil
     })
+    if equipment and equip_data.to_be_removed then grid.order_removal(equipment) end
 
     if equipment then
+      -- Only mods and scripts set these. The energy below has to fit the buffer.
+      for field, value in pairs(equip_data.power or {}) do
+        safe_call(string.format("equipment %s for %s", field, tostring(equip_data.name)), function() equipment[field] = value end)
+      end
+
       if equip_data.energy then
         safe_call(string.format("equipment energy for %s", tostring(equip_data.name)),
           function() equipment.energy = equip_data.energy end)
@@ -1048,6 +1101,7 @@ function Deserializer.restore_equipment_grid(grid, grid_data, item_state)
       end
     end
   end
+  if grid_data.inhibit_movement_bonus ~= nil then grid.inhibit_movement_bonus = grid_data.inhibit_movement_bonus end
 end
 
 function Deserializer.restore_nested_inventory(inventory, items_data, item_state)
@@ -1057,130 +1111,53 @@ function Deserializer.restore_nested_inventory(inventory, items_data, item_state
 
   inventory.clear()
 
+  -- Each item gets its own slot, so two of the same kind keep their own contents.
   for _, item in ipairs(items_data) do
-    if item.export_string then
-      local slot_index = nil
-      for i = 1, #inventory do
-        if not inventory[i].valid_for_read then
-          slot_index = i
-          break
-        end
-      end
-
-      if slot_index then
-        local stack = inventory[slot_index]
-        local placed_ok, placed_err = place_plain_stack(stack, item)
-        if not placed_ok then
-          log(string.format("[Deserializer] Failed to place nested item '%s': %s",
-            tostring(item.name), tostring(placed_err)))
-        else
-          restore_export_string_stack(stack, item, item_state)
-        end
-      end
+    local stack = inventory.find_empty_stack()
+    local placed_ok, placed_err = false, "no free slot"
+    if stack then placed_ok, placed_err = place_plain_stack(stack, item) end
+    if not placed_ok then
+      log(string.format("[Deserializer] Failed to place nested item '%s' x%d: %s",
+        tostring(item.name), item.count or 0, tostring(placed_err)))
+    elseif item.export_string then
+      restore_export_string_stack(stack, item, item_state)
     else
-      local insert_params = {
-        name = item.name,
-        count = item.count
-      }
-
-      if item.quality and item.quality ~= Util.QUALITY_NORMAL then
-        insert_params.quality = item.quality
-      end
-
-      local ok, result = pcall(function()
-        return inventory.insert(insert_params)
-      end)
-
-      if not ok then
-        log(string.format("[Deserializer] Failed to insert nested item '%s' x%d: %s",
-          item.name or "?", item.count or 0, tostring(result)))
-      end
-      if ok and result > 0 then
-        local inserted_stack = inventory.find_item_stack(item.name)
-        restore_item_properties(inserted_stack, item, item_state)
-      end
+      restore_item_properties(stack, item, item_state)
     end
   end
 end
 
 function Deserializer.create_ground_item(surface, item_data)
   local stack = { name = item_data.name, count = item_data.count, quality = item_data.quality }
-  local ok, entity = pcall(function()
-    return surface.create_entity({ name = "item-on-ground", position = item_data.position, stack = stack })
-  end)
-  if ok and entity and entity.valid then
-    return entity
-  end
-  if not ok then
-    log(string.format("[Deserializer] create_ground_item '%s' x%s errored on first attempt: %s",
-      tostring(item_data.name), tostring(item_data.count), tostring(entity)))
-  end
-  local pos = surface.find_non_colliding_position("item-on-ground", item_data.position, 8, 0.25)
-  if pos then
-    local ok2, entity2 = pcall(function()
-      return surface.create_entity({ name = "item-on-ground", position = pos, stack = stack })
+  local function create(position, attempt)
+    local ok, entity = pcall(function()
+      return surface.create_entity({ name = "item-on-ground", position = position, stack = stack })
     end)
-    if ok2 and entity2 and entity2.valid then
-      return entity2
-    end
-    if not ok2 then
-      log(string.format("[Deserializer] create_ground_item '%s' x%s errored on retry: %s",
-        tostring(item_data.name), tostring(item_data.count), tostring(entity2)))
-    end
+    if ok then return entity and entity.valid and entity or nil end
+    log(string.format("[Deserializer] create_ground_item '%s' x%s errored on %s: %s",
+      tostring(item_data.name), tostring(item_data.count), attempt, tostring(entity)))
   end
+  local entity = create(item_data.position, "first attempt")
+  if not entity then
+    local pos = surface.find_non_colliding_position("item-on-ground", item_data.position, 8, 0.25)
+    entity = pos and create(pos, "retry")
+  end
+  if not entity then return nil end
+
+  local complete, err = restore_placed_stack(entity.stack, item_data)
+  if complete then return entity end
+  -- The caller counts it as lost, which refuses the transfer.
+  log(string.format("[Deserializer] ground item '%s' could not be fully restored: %s",
+    tostring(item_data.name), tostring(err)))
+  entity.destroy()
   return nil
 end
 
 function Deserializer.place_tiles(surface, tiles)
-  if not surface or not surface.valid or not tiles then
-    return 0, 0
-  end
-
-  local foundation_tiles = {}
-  local other_tiles = {}
-  
-  for _, tile_data in ipairs(tiles) do
-    if tile_data.name == "space-platform-foundation" then
-      table.insert(foundation_tiles, {
-        name = tile_data.name,
-        position = tile_data.position
-      })
-    else
-      table.insert(other_tiles, {
-        name = tile_data.name,
-        position = tile_data.position
-      })
-    end
-  end
-
-  local placed_count = 0
-  local failed_count = 0
-
-  if #foundation_tiles > 0 then
-    local ok, err = pcall(function()
-      surface.set_tiles(foundation_tiles, true, false, true, false)
-    end)
-    if ok then
-      placed_count = placed_count + #foundation_tiles
-    else
-      log(string.format("[FactorioSurfaceExport] Foundation tile placement failed: %s", tostring(err)))
-      failed_count = failed_count + #foundation_tiles
-    end
-  end
-
-  if #other_tiles > 0 then
-    local ok, err = pcall(function()
-      surface.set_tiles(other_tiles, true, false, true, false)
-    end)
-    if ok then
-      placed_count = placed_count + #other_tiles
-    else
-      log(string.format("[FactorioSurfaceExport] Other tile placement failed: %s", tostring(err)))
-      failed_count = failed_count + #other_tiles
-    end
-  end
-
-  return placed_count, failed_count
+  local ok, err = pcall(function() surface.set_tiles(tiles, true, false, true, false) end)
+  if ok then return #tiles, 0 end
+  log("[FactorioSurfaceExport] Tile placement failed: " .. tostring(err))
+  return 0, #tiles
 end
 
 local CONTROL_BEHAVIOR_OWN_RESTORE = {
@@ -1214,7 +1191,24 @@ function Deserializer.restore_deferred_control_behavior(entity, entity_data)
   return written
 end
 
-function Deserializer.restore_control_behavior(entity, entity_data)
+-- Everything in a force that uses a named list shares it. If the destination already has the
+-- name, the section only joins that list, as a blueprint paste does. `groups` keeps apart, for each
+-- force, the names the destination had and the names this import brought.
+local function add_section(owner, force, name, groups)
+  local theirs = false
+  if name ~= nil and name ~= "" then
+    local lists = groups[force.name] or { joined = {}, created = {} }
+    groups[force.name] = lists
+    theirs = true
+    if not lists.joined[name] and not lists.created[name] then
+      theirs = force.get_logistic_group(name) ~= nil
+      lists[theirs and "joined" or "created"][name] = true
+    end
+  end
+  return assert(owner.add_section(name), "no section was added"), not theirs
+end
+
+function Deserializer.restore_control_behavior(entity, entity_data, groups)
   if not entity.valid or not entity_data.control_behavior then
     return
   end
@@ -1270,9 +1264,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
     
     for sec_idx, section_data in ipairs(cb_data.constant_sections) do
-      local success, section = pcall(function()
-        return cb.add_section(section_data.group)
-      end)
+      local success, section, writable = pcall(add_section, cb, entity.force, section_data.group, groups)
       
       if not success then
         log(string.format("[Deserializer Error] add_section %d for %s: %s", sec_idx, entity.name, tostring(section)))
@@ -1284,7 +1276,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
         if not state_ok then
           log(string.format("[Deserializer Error] section state %d for %s: %s", sec_idx, entity.name, tostring(state_err)))
         end
-        for _, filter in ipairs(section_data.filters) do
+        for _, filter in ipairs(writable and section_data.filters or {}) do
           local slot_ok, slot_err = pcall(function()
             section.set_slot(filter.index, {
               value = filter.value,
@@ -1304,6 +1296,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
   end
 
+  -- Compatibility with earlier files. Current speaker settings live in specific_data.
   safe_set("parameters", cb_data.speaker_parameters)
   
   if entity_data.specific_data then
@@ -1315,26 +1308,14 @@ function Deserializer.restore_control_behavior(entity, entity_data)
   end
 end
 
-function Deserializer.restore_logistic_sections(entity, entity_data)
-  local created_groups = {}
+function Deserializer.restore_logistic_sections(entity, entity_data, groups)
   if not entity.valid or entity_data.logistic_sections == nil then
-    return created_groups
+    return
   end
   if type(entity_data.logistic_sections) ~= "table" then
     log(string.format("[Deserializer Error] logistic_sections on %s is a %s, not a table — field skipped",
       entity.name, type(entity_data.logistic_sections)))
-    return created_groups
-  end
-
-  local existing_groups = {}
-  local registry_ok, registry_err = pcall(function()
-    for _, name in pairs(entity.force.get_logistic_groups()) do
-      existing_groups[name] = true
-    end
-  end)
-  if not registry_ok then
-    log(string.format("[Deserializer Error] get_logistic_groups for %s: %s — grouped sections will be linked but no group filters written",
-      entity.name, tostring(registry_err)))
+    return
   end
 
   for _, point_data in ipairs(entity_data.logistic_sections) do
@@ -1347,6 +1328,7 @@ function Deserializer.restore_logistic_sections(entity, entity_data)
         log(string.format("[Deserializer Error] logistic point %s missing on %s: %s",
           tostring(point_data.point_index), entity.name, tostring(pt_ok and "nil point" or point)))
       else
+        if point_data.trash_not_requested then point.trash_not_requested = true end
         local rm_ok, rm_err = pcall(function()
           for i = point.sections_count, 1, -1 do
             local section = point.sections[i]
@@ -1375,24 +1357,18 @@ function Deserializer.restore_logistic_sections(entity, entity_data)
               log(string.format("[Deserializer Error] malformed section record on %s (%s) — section skipped",
                 entity.name, type(sec_data)))
             else
-              local add_ok, section = pcall(function() return point.add_section(sec_data.group) end)
-              if not add_ok or not section then
+              local add_ok, section, writable = pcall(add_section, point, entity.force, sec_data.group, groups)
+              if not add_ok then
                 log(string.format("[Deserializer Error] add_section(%s) failed on %s: %s",
-                  tostring(sec_data.group), entity.name, tostring(add_ok and "nil section" or section)))
+                  tostring(sec_data.group), entity.name, tostring(section)))
               else
-                local is_new_group = sec_data.group ~= nil and registry_ok
-                  and not existing_groups[sec_data.group]
-                if is_new_group then
-                  existing_groups[sec_data.group] = true
-                  table.insert(created_groups, sec_data.group)
-                end
-                local adopted = sec_data.group ~= nil and not is_new_group
-                if not adopted and type(sec_data.filters) == "table" then
+                if writable and type(sec_data.filters) == "table" then
                   for _, f in ipairs(sec_data.filters) do
                     if type(f) ~= "table" or type(f.value) ~= "table" then
                       log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", entity.name))
                     else
-                      local slot = { value = f.value, min = f.min, max = f.max, import_from = f.import_from }
+                      local slot = { value = f.value, min = f.min, max = f.max, import_from = f.import_from,
+                        request_from = f.request_from, minimum_delivery_count = f.minimum_delivery_count }
                       local slot_ok, slot_err = pcall(function() section.set_slot(f.index, slot) end)
                       if not slot_ok and f.import_from then
                         log(string.format("[Deserializer] set_slot with import_from='%s' failed on %s (%s) — retrying without import_from",
@@ -1421,7 +1397,6 @@ function Deserializer.restore_logistic_sections(entity, entity_data)
       end
     end
   end
-  return created_groups
 end
 
 local function restore_slot_filters(entity, entity_data)
@@ -1442,31 +1417,20 @@ local function restore_slot_filters(entity, entity_data)
         return
       end
     end
-    
+  end
+
+  local collector = entity.type == "asteroid-collector"
+  if collector or entity.type == "inserter" or entity.type == "loader" or entity.type == "loader-1x1" then
     for _, filter in ipairs(entity_data.entity_filters) do
       local success, err = pcall(function()
-        entity.set_filter(filter.index, {
+        entity.set_filter(filter.index, collector and filter.name or {
           name = filter.name,
-          quality = filter.quality or Util.QUALITY_NORMAL,
+          quality = filter.quality,
           comparator = filter.comparator
         })
       end)
       if not success then
-        log(string.format("[Deserializer] Failed to set inserter filter at index %d: %s", filter.index, tostring(err)))
-      end
-    end
-  end
-
-  if entity.type == "loader" or entity.type == "loader-1x1" then
-    for _, filter in ipairs(entity_data.entity_filters) do
-      local filt_ok, filt_err = pcall(function()
-        entity.set_filter(filter.index, {
-          name = filter.name,
-          quality = filter.quality or Util.QUALITY_NORMAL
-        })
-      end)
-      if not filt_ok then
-        log(string.format("[Deserializer Error] loader set_filter %d for %s: %s", filter.index, entity.name, tostring(filt_err)))
+        log(string.format("[Deserializer] Failed to set filter %d on %s: %s", filter.index, entity.name, tostring(err)))
       end
     end
   end
@@ -1583,13 +1547,7 @@ function Deserializer.place_stack(stack, item, item_state)
     if stack.valid_for_read then stack.clear() end
     return false, "the slot did not take the whole stack"
   end
-  local restored, restore_err = pcall(function()
-    if item.export_string then
-      restore_export_string_stack(stack, item, item_state)
-    else
-      restore_item_properties(stack, item, item_state)
-    end
-  end)
+  local restored, restore_err = restore_placed_stack(stack, item, item_state)
   if restored then return true end
   stack.clear()
   if stack.valid_for_read then

@@ -4,22 +4,91 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.4
 
+- Update both servers together. A server with this version and an older one refuse each other's transfers,
+  because the older one would drop settings without saying so. Export files from older versions can still be
+  imported here. Older versions refuse files exported by this one.
+
+### Kept by a transfer, lost or changed before
+
+- Every hand-set logistic request keeps its planet and its smallest delivery size. The requests for zero that
+  the hub makes for its own construction are kept too. Without them, planets sent cargo the original never asked for.
+- Labs, radars and roboports keep their names. They used to arrive with a random one.
+- Foundation under concrete or other floor arrives too. Taking the concrete away after a transfer used to leave a hole.
+  The floor beside the hub arrives as it was, and gaps in it are no longer filled.
+- A beacon keeps who built it, like other machines, if that player has already joined the destination server.
+- A plant that was fully grown long ago no longer starts growing again on a younger server.
+- Filters keep their quality rule ("any quality", "rare or better") on inserters, loaders, splitters and infinity
+  chests, and asteroid collectors keep their filters.
+- Machines that are not built yet keep their recipe, filters, signals, priorities, text and description. Nine of ten
+  used to arrive empty.
+- Programmable speakers keep their volume and playback settings.
+- Accumulators, turrets, roboports and lightning collectors arrive with exactly the charge they had.
+- A machine beside a beacon keeps the heat and the extra ingredients that the beacon made room for. The original keeps
+  them as well when a transfer is refused.
+- A burner machine that has used up its fuel no longer arrives with free wood, and a burner generator keeps its heat.
+- An item in an inserter's hand keeps its rounds, wear, freshness and contents.
+- A machine that robots or the hub build while the copy is waiting stays switched on.
+- A named list of requests or signals that the destination already has is used as it is, like a blueprint paste does.
+  It used to be overwritten for every ship and base on that server.
 - A furnace keeps its full input buffer, even when it holds more than a single
   item stack. A furnace transferred mid-craft gets its consumed items back. A running furnace
   resumes its saved progress when it starts the same recipe at the same quality
   within 300 ticks of release. A stopped furnace keeps the items. If the input
   cannot accept them, the recipe uses fluids, or the servers disagree on the ingredients,
-  the transfer fails before source deletion. Update both servers before transferring a
-  furnace mid-craft. Only exports with these crafts require payload schema `2.1.0`.
-  Re-export older mid-craft platforms before transferring them. Standalone imports
-  can still read older exports and skip refunds when the ingredients are unknown.
+  the transfer fails before source deletion. Importing an older export file skips the refund when the
+  ingredients are unknown.
+- An import no longer raises the destination's inserter stack bonuses for good. Inserters and machines still arrive
+  with everything they held, also when the destination has less inserter research.
+- Items arrive complete wherever they lie, including on the floor: damage, wear, rounds, freshness, names and
+  contents. A packed spidertron or tank keeps its equipment, name and targeting settings, and a blueprint keeps
+  the lock on its label. An item that cannot be restored completely refuses the transfer.
+  The exception is what a machine still holds from an earlier recipe: if no slot of the copy takes it, it is left behind
+  and named in the import log.
+- Circuits keep what they remember. Counters, latches and memory cells used to arrive empty. A ship short of
+  power keeps them too, and a refused transfer gives the original's circuits back as they were.
+- An idle machine keeps the recipe its circuit chose, and its ingredients, while the circuit is being restored.
+- Equipment that is planned or marked for removal in armor or a vehicle arrives that way. Planned equipment used to
+  refuse the transfer. A bonus or protection that a mod gave a machine now arrives too.
+- Orders to upgrade or remove machines, floor or loose items stay open after a transfer. Damaged floor stays
+  damaged, and a lab keeps what is left of the science packs it has started.
+- Machines that the hub builds or upgrades while a transfer is being prepared are no longer lost, and cargo it
+  would have sent to a planet meanwhile stays aboard instead of arriving twice.
+- The hub and asteroid collectors keep the limit (red bar) on their slots.
+- A requester chest keeps its "request from buffer chests" and "trash unrequested" switches, and a machine keeps its open module swaps.
 
-- The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`
-  controller setting is removed. A desired-state file that still sets it is refused by `reconcile.mjs`.
-- `surface_export.max_inflight_transfers_per_instance` defaults to 2 on a new cluster. A cluster that
-  already stores a value keeps it.
+### Refusals and recovery
+
+- Before the original is deleted, the contents and many settings of both ships are read separately and compared. If
+  one of them differs or cannot be read, the transfer is refused and the original stays.
+- Not compared: wires, links, circuit conditions, recipes of built machines, decider and selector combinators, circuit
+  memory and damage on machines. They are restored, but if that fails the transfer still succeeds, and at most the
+  server log says so.
+- A transfer that would take a name tag away from a machine is refused.
+- A failed read or an unfinished write while belts are emptied or refilled no longer counts as success.
+- A platform that left a planet with cancelled construction requests is no longer refused.
+- A ship is no longer refused when a planned part is to come from something that was marked for removal later.
+- A platform cannot be locked, exported or sent on while it is still being imported. Before, it could leave without
+  the part that was not placed yet, or stay without hub deliveries.
+- `/resume-platform` refuses a locked platform. `/unlock-platform` puts back everything a lock stopped.
+
+### Limits
+
+- Both servers need the same mods and the same research.
+- Not covered: creatures, surface settings, rocket silo circuits, and special inventories added by mods.
+- A radar starts its current scan again, and the hub may arrive repaired.
+- A mod that keeps its own list of machines is not told that they arrived. Such a machine may have to be picked up and
+  placed again.
+- An arrival location that is not a planet is unlocked for the destination's force.
+
+### Dashboard and settings
+
+- Debug mode is off by default, and its tool that copies and pastes machines is only for administrators. With debug mode
+  on, every player could use it to copy items. It was on by default until now, so an instance created before this version
+  still has it on unless you switched it off. Set `surface_export.debug_mode` to `false` and restart the instance.
+- Only administrators can import a ship from a file with `/plugin-import-file`.
+- Chat Relay can announce a finished platform export. The notice is off until an administrator switches it on.
 - The passenger settings are titled "Transfer player armor" and "Transfer player inventory", and every
   instance setting has a title; the diagnostic ones start with "Diagnostics:".
 - A transfer started from the dashboard no longer leaves a second entry behind that stays "preparing"
@@ -41,6 +110,13 @@ sees; internal refactors are omitted. Pull request numbers refer to
   The tab refuses a number the instance would refuse at startup. "Planets on this server" is shown
   there as planet icons but edited on the instance's own configuration page.
 - The Surface Export page reopens on the tab this browser had open last, instead of always on Gateways.
+- `surface_export.max_inflight_transfers_per_instance` defaults to 2 on a new cluster. A cluster that
+  already stores a value keeps it.
+
+### Removed
+
+- The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`
+  controller setting is removed. A desired-state file that still sets it is refused by `reconcile.mjs`.
 - The `surface_export.max_concurrent_jobs` instance setting ("Jobs advanced per tick") is removed. An instance
   advances one import or export job per tick, which was the default. An instance that stored a higher
   value goes back to one per tick at its next start; the stored value is ignored. A desired-state file
@@ -49,6 +125,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
   instance keeps 10 completed exports in its save, which was the default. A save that stored another
   number goes back to 10 at the instance's next start. An export belonging to a transfer still in flight
   is never discarded, as before. A desired-state file that still sets it is refused by `reconcile.mjs`.
+- The test-only remote functions `run_tests`, `set_test_roster`, `set_test_roster_begin`, `set_test_roster_chunk`,
+  `set_test_roster_commit`, `get_test_roster_summary` and every `*_selftest` except `timing_selftest` and
+  `no_tick_sync_selftest` are removed, with their `_json` forms.
 
 ## 0.13.0-beta.3
 

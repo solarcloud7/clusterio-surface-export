@@ -344,12 +344,6 @@
 		},
 		{
 			"class": "LuaEntity",
-			"attribute": "removal_plan",
-			"disposition": "derived",
-			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
-		},
-		{
-			"class": "LuaEntity",
 			"attribute": "base_damage_modifiers",
 			"disposition": "derived",
 			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
@@ -514,24 +508,6 @@
 			"class": "LuaItemStack",
 			"attribute": "planner_description",
 			"disposition": "derived",
-			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
-		},
-		{
-			"class": "LuaItemStack",
-			"attribute": "entity_auto_target_with_gunner",
-			"disposition": "ignore",
-			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
-		},
-		{
-			"class": "LuaItemStack",
-			"attribute": "entity_auto_target_without_gunner",
-			"disposition": "ignore",
-			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
-		},
-		{
-			"class": "LuaItemStack",
-			"attribute": "entity_driver_is_gunner",
-			"disposition": "ignore",
 			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
 		},
 		{
@@ -791,6 +767,929 @@
 			"attribute": "entity_request_from_buffers",
 			"disposition": "track",
 			"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "surface_index",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "unit_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaItem",
+			"attribute": "item_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "item_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaEquipmentGrid",
+			"attribute": "unique_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaCommandable",
+			"attribute": "unique_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "index",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "index",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "name",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaTrain",
+			"attribute": "id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaSegmentedUnit",
+			"attribute": "unit_number",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "electric_network_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "get_fluid_segment_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaElectricSubNetwork",
+			"attribute": "id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaWireConnector",
+			"attribute": "network_id",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the number is excused: the comparison does not check that the renumbered network still connects the same things"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "gps_tag",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-21: \"Record as derived\". The game assigns this value in the destination world, so it does not have to match. Only the surface name inside the tag is excused, not the position"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "wind_orientation",
+			"disposition": "derived",
+			"residentDrift": true,
+			"reason": "Owner, 2026-12-21: \"record as suggested\". Wind drifts on its own in both worlds without a transfer, so it does not have to match"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "wind_orientation_change",
+			"disposition": "derived",
+			"residentDrift": true,
+			"reason": "Owner, 2026-12-21: \"record as suggested\". Wind drifts on its own in both worlds without a transfer, so it does not have to match"
+		},
+		{
+			"class": "LuaElectricNetwork",
+			"attribute": "flow_last_tick",
+			"disposition": "derived",
+			"residentDrift": true,
+			"reason": "Owner, 2026-12-21: \"record as suggested\". This is one tick of power flow. The charge it reflects is ruled separately under LuaEntity.energy"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "energy",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-21: \"we want accumulators to stay at the same power level before and after\" and \"stored energy must keep\". Charging or draining while the platform runs between two readings is not a transfer loss"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "spoil_percent",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-21: \"item spoilage and stored energy must keep\". Normal ageing while the platform runs between two readings is not a transfer loss"
+		},
+		{
+			"class": "LuaLogisticSection",
+			"attribute": "get_slot",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. The same requests as LuaLogisticSection.filters, read one slot at a time. That ruling decides what must be kept."
+		},
+		{
+			"class": "LuaLogisticPoint",
+			"attribute": "filters",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. The game compiles this list from the sections. LuaLogisticSection.filters decides what must be kept."
+		},
+		{
+			"class": "LuaTile",
+			"attribute": "hidden_tile",
+			"disposition": "track",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. The foundation under concrete has to arrive, or taking the concrete away leaves a hole. This replaces the ignore ruling the agent proposed on 2026-12-22, which had only looked at the tutorial-grid under the test ship's foundation. That grid may still read empty-space on arrival"
+		},
+		{
+			"class": "LuaSurface",
+			"attribute": "ignore_surface_conditions",
+			"disposition": "ignore",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The test ship's generator set it by script. Permission to place new things is a separate rule (owner, 2026-12-21). What is already installed must still arrive"
+		},
+		{
+			"class": "LuaArithmeticCombinatorControlBehavior",
+			"attribute": "parameters",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The game adds a first_constant of 0 whenever the settings are written. Only that added zero is excused, not a changed signal, constant or operation"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "name",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The arrival gets a number after its name only when the destination already has a platform with that name. A name that is free must be kept"
+		},
+		{
+			"class": "LuaSchedule",
+			"attribute": "tick_of_last_activity",
+			"disposition": "derived",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Each server has its own clock. A platform waiting on inactivity may restart that wait, which is untested"
+		},
+		{
+			"class": "LuaBurner",
+			"attribute": "remaining_burning_fuel",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Stored energy must keep (owner, 2026-12-21). The one accepted cost is what a new burner inserter spends extending its arm after release, 14,000 J when measured, because no script can set the arm's position"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "backer_name",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Keep the names of labs, locomotives, radars, roboports and train stops"
+		},
+		{
+			"class": "LuaLogisticSection",
+			"attribute": "filters",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. Requests a player sets by hand must keep everything: item, quality, amounts, order, request_from, import_from and minimum delivery size. In the hub section the game builds from ghosts, item, quality and amount must be kept. Its order and request_from on zero requests do not have to match. Both kinds of zero request were cleared on departure in an offline 2.1.25 trial. Exception, owner, 2026-12-22: \"Use destination's list\". If the destination already has a named list of the same name, the ship uses that one and leaves it as it was, as a blueprint paste and an engine clone do. A new name arrives with the contents it had. The same holds for the signals of constant combinators, built or not."
+		},
+		{
+			"class": "LuaForce",
+			"attribute": "bulk_inserter_capacity_bonus",
+			"disposition": "ignore",
+			"reason": "Owner, 2026-12-22: \"servers should have same research. They could be different but I don't want to support that\". Owner, 2026-12-20: \"a transfer should never change the destination world's forces\". Hands are filled with all the room the game allows, and the destination's own value is back before the tick ends. See Destination forces in tests/lab-gallery/findings.md"
+		},
+		{
+			"class": "LuaForce",
+			"attribute": "inserter_stack_size_bonus",
+			"disposition": "ignore",
+			"reason": "Owner, 2026-12-22: \"servers should have same research. They could be different but I don't want to support that\". Owner, 2026-12-20: \"a transfer should never change the destination world's forces\". Hands are filled with all the room the game allows, and the destination's own value is back before the tick ends. See Destination forces in tests/lab-gallery/findings.md"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "health",
+			"disposition": "track",
+			"reason": "Damage. The hub may arrive repaired: \"I don't think people will mind the hub repairing\" (owner, 2026-12-22). Everything else keeps its damage"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "health",
+			"disposition": "track",
+			"reason": "Damage, rounds, wear and counts belong to the item (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "ammo",
+			"disposition": "track",
+			"reason": "Damage, rounds, wear and counts belong to the item (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "durability",
+			"disposition": "track",
+			"reason": "Damage, rounds, wear and counts belong to the item (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "count",
+			"disposition": "track",
+			"reason": "Damage, rounds, wear and counts belong to the item (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_label",
+			"disposition": "track",
+			"reason": "A player can name a spidertron and carry it packed. Its targeting settings travel with it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_driver_is_gunner",
+			"disposition": "track",
+			"reason": "A player can name a spidertron and carry it packed. Its targeting settings travel with it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)",
+			"original": {
+				"revision": "6ecda05c",
+				"disposition": "ignore",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_auto_target_with_gunner",
+			"disposition": "track",
+			"reason": "A player can name a spidertron and carry it packed. Its targeting settings travel with it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)",
+			"original": {
+				"revision": "6ecda05c",
+				"disposition": "ignore",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_auto_target_without_gunner",
+			"disposition": "track",
+			"reason": "A player can name a spidertron and carry it packed. Its targeting settings travel with it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)",
+			"original": {
+				"revision": "6ecda05c",
+				"disposition": "ignore",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "schedule",
+			"disposition": "track",
+			"reason": "The player sets the route, the pause and the hub's switches. Gateway stops and stops the destination does not know are removed on purpose (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "paused",
+			"disposition": "track",
+			"reason": "The player sets the route, the pause and the hub's switches. Gateway stops and stops the destination does not know are removed on purpose (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "providing_to_other_platforms",
+			"disposition": "track",
+			"reason": "The player sets the route, the pause and the hub's switches. Gateway stops and stops the destination does not know are removed on purpose (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "request_missing_construction_materials",
+			"disposition": "track",
+			"reason": "The player sets the route, the pause and the hub's switches. Gateway stops and stops the destination does not know are removed on purpose (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "request_from_buffers",
+			"disposition": "track",
+			"reason": "The player sets the route, the pause and the hub's switches. Gateway stops and stops the destination does not know are removed on purpose (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "direction",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "mirroring",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "use_filters",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "inserter_filter_mode",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "inserter_spoil_priority",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "inserter_stack_size_override",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "pickup_position",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "drop_position",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "loader_type",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "splitter_filter",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "splitter_input_priority",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "splitter_output_priority",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and one wrong value misroutes a factory (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "artillery_auto_targeting",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "ignore_unprioritised_targets",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "power_switch_state",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "parameters",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "always_on",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "color",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "combinator_description",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "display_panel_text",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "display_panel_always_show",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "display_panel_show_in_chart",
+			"disposition": "track",
+			"reason": "A blueprint keeps it, and the player sets it by hand (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "temperature",
+			"disposition": "track",
+			"reason": "Stored heat and the work already done on a craft (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "crafting_progress",
+			"disposition": "track",
+			"reason": "Stored heat and the work already done on a craft (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "bonus_progress",
+			"disposition": "track",
+			"reason": "Stored heat and the work already done on a craft (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "insert_plan",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "removal_plan",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)",
+			"original": {
+				"revision": "6ecda05c",
+				"disposition": "derived",
+				"reason": "batch triage in the UI, restored from the failed-save recovery (owner, 2026-08-13)"
+			}
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "tags",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "label",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "label_color",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "allow_manual_label_change",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "entity_filters",
+			"disposition": "track",
+			"reason": "The player's building plans (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "disabled_by_script",
+			"disposition": "track",
+			"reason": "The plugin already keeps it, and a machine that arrives switched off or owned by another force looks broken. This is not about the destination's research (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "destructible",
+			"disposition": "track",
+			"reason": "The plugin already keeps it, and a machine that arrives switched off or owned by another force looks broken. This is not about the destination's research (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "infinity_container_filters",
+			"disposition": "track",
+			"reason": "The plugin already keeps it, and a machine that arrives switched off or owned by another force looks broken. This is not about the destination's research (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "remove_unfiltered_items",
+			"disposition": "track",
+			"reason": "The plugin already keeps it, and a machine that arrives switched off or owned by another force looks broken. This is not about the destination's research (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "force",
+			"disposition": "track",
+			"reason": "The plugin already keeps it, and a machine that arrives switched off or owned by another force looks broken. This is not about the destination's research (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "amount",
+			"disposition": "track",
+			"reason": "The plugin already keeps it, and a machine that arrives switched off or owned by another force looks broken. This is not about the destination's research (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "space_location",
+			"disposition": "derived",
+			"reason": "The import chooses where the ship parks and it arrives stopped (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "distance",
+			"disposition": "derived",
+			"reason": "The import chooses where the ship parks and it arrives stopped (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "speed",
+			"disposition": "derived",
+			"reason": "The import chooses where the ship parks and it arrives stopped (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "hidden",
+			"disposition": "derived",
+			"reason": "The import chooses where the ship parks and it arrives stopped (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "orientation",
+			"disposition": "track",
+			"reason": "Machines, turrets and vehicles keep the way they face. Owner, 2026-12-21: a fish may face another way (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "drop_target",
+			"disposition": "derived",
+			"reason": "The game aims turrets, picks the drop target from the position and arms a new mine by itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "timeout",
+			"disposition": "derived",
+			"reason": "The game aims turrets, picks the drop target from the position and arms a new mine by itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "completed_trips",
+			"disposition": "ignore",
+			"reason": "A statistic of trips made. Nothing on the ship depends on it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "local_effect",
+			"disposition": "track",
+			"reason": "Only a mod can set it. A machine keeps what the mod gave it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "protected",
+			"disposition": "track",
+			"reason": "Only a mod can set it. A machine keeps what the mod gave it (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "tags",
+			"disposition": "ignore",
+			"reason": "No unmodded item has it. A modded one carries it in its export string, which is compared after placement (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaItemStack",
+			"attribute": "custom_description",
+			"disposition": "ignore",
+			"reason": "No unmodded item has it. A modded one carries it in its export string, which is compared after placement (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "mining_progress",
+			"disposition": "ignore",
+			"reason": "A platform has no ore to mine and launches no rockets. The rest is a player's own screen or an object that removes itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "bonus_mining_progress",
+			"disposition": "ignore",
+			"reason": "A platform has no ore to mine and launches no rockets. The rest is a player's own screen or an object that removes itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "rocket_parts",
+			"disposition": "ignore",
+			"reason": "A platform has no ore to mine and launches no rockets. The rest is a player's own screen or an object that removes itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "opened",
+			"disposition": "ignore",
+			"reason": "A platform has no ore to mine and launches no rockets. The rest is a player's own screen or an object that removes itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "selected",
+			"disposition": "ignore",
+			"reason": "A platform has no ore to mine and launches no rockets. The rest is a player's own screen or an object that removes itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "time_to_live",
+			"disposition": "ignore",
+			"reason": "A platform has no ore to mine and launches no rockets. The rest is a player's own screen or an object that removes itself (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "autopilot_destination",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "driver_is_gunner",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "enable_logistics_while_moving",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "entity_label",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "selected_gun_index",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "speed",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "vehicle_automatic_targeting_parameters",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "copy_color_from_train_stop",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "train_stop_priority",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "trains_limit",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaTrain",
+			"attribute": "group",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaTrain",
+			"attribute": "schedule",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaTrain",
+			"attribute": "speed",
+			"disposition": "ignore",
+			"reason": "Trains, cars and unpacked spidertrons need gravity, so the unmodded game does not allow them on a platform. Code and tests that carry them stay (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "get_upgrade_target",
+			"disposition": "track",
+			"reason": "Agent call, 2026-12-22, not an owner ruling, after the owner asked about lost upgrades: \"its a serious thing to lose our observability\". An engine clone drops the order. A transfer moves the ship, so it keeps it"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "to_be_deconstructed",
+			"disposition": "track",
+			"reason": "Agent call, 2026-12-22, not an owner ruling, after the owner asked about lost upgrades: \"its a serious thing to lose our observability\". An engine clone keeps the order"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "get_stored_durability",
+			"disposition": "track",
+			"reason": "Agent call, 2026-12-22, not an owner ruling, from \"I want everything working\". An engine clone keeps it"
+		},
+		{
+			"class": "LuaSpacePlatform",
+			"attribute": "damaged_tiles",
+			"disposition": "track",
+			"reason": "Agent call, 2026-12-22, not an owner ruling, from \"I want everything working\". The owner allowed only the hub to arrive repaired. An engine clone repairs the floor"
+		},
+		{
+			"class": "LuaAccumulatorControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaArithmeticCombinatorControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaConstantCombinatorControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaContainerControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaDeciderCombinatorControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaDisplayPanelControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaHeatPipeControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaLogisticContainerControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaProgrammableSpeakerControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaProxyContainerControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaRadarControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaReactorControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaSelectorCombinatorControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaSingleFluidBoxControlBehavior",
+			"attribute": "input_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaArithmeticCombinatorControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaConstantCombinatorControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaDeciderCombinatorControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaDisplayPanelControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaGenericOnOffControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaLampControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaLandMineControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaProgrammableSpeakerControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaPumpControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaRadarControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaSelectorCombinatorControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaSplitterControlBehavior",
+			"attribute": "output_networks",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. These machines have no choice of wire: the setting reads nil and a write changes nothing (offline 2.1.25)"
+		},
+		{
+			"class": "LuaLabControlBehavior",
+			"attribute": "read_fuel",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. No lab in this game burns fuel, so the write is ignored (offline 2.1.25)"
+		},
+		{
+			"class": "LuaLogisticPoint",
+			"attribute": "enabled",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. A player can switch this only on a character or a spidertron. A transfer switches it off on the hub so the ship stays still, and back afterwards"
+		},
+		{
+			"class": "LuaSchedule",
+			"attribute": "group",
+			"disposition": "ignore",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. Only trains can join a schedule group. On a platform the game refuses the write (offline 2.1.25)"
+		},
+		{
+			"class": "LuaEntity",
+			"attribute": "radar_scan_progress",
+			"disposition": "derived",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. The game only lets a script read it. A radar on an arrived ship starts its current scan over."
 		}
 	]
 }

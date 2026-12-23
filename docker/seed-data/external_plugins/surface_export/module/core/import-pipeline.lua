@@ -3,6 +3,7 @@ local clusterio_api = require("modules/clusterio/api")
 local Deserializer = require("modules/surface_export/core/deserializer")
 local Util = require("modules/surface_export/utils/util")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local TileRestoration = require("modules/surface_export/import_phases/tile_restoration")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
@@ -202,7 +203,8 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		tostring(platform_data.factorio_version), tostring(source_bucket), tostring(runtime_bucket)))
 	platform_data = VersionCompat.migrate(platform_data, source_bucket, runtime_bucket)
 
-	local schema_ok, schema_err = VersionCompat.check_payload_schema(platform_data)
+	local transferring = not parsed_data._standaloneImport and (platform_data._transferId or parsed_data._transferId) ~= nil
+	local schema_ok, schema_err = VersionCompat.check_payload_schema(platform_data, transferring)
 	if not schema_ok then
 		log("[Import Queue] REFUSED payload: " .. tostring(schema_err))
 		if pending_job then
@@ -407,6 +409,12 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 				end
 			end
 		end
+		-- The ship brings its own floor. The starter floor would fill gaps beside the hub.
+		local floor = {}
+		for _, tile in pairs(new_platform.surface.find_tiles_filtered({name = {"out-of-map", "empty-space"}, invert = true})) do
+			floor[#floor + 1] = {name = "empty-space", position = tile.position}
+		end
+		new_platform.surface.set_tiles(floor, true, false, true, false)
 
 		Timing.stop(job_id, "starter_cleanup")
 		Timing.start(job_id, "platform_parking", "execution", "platform_preparation")
@@ -509,12 +517,13 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			tiles_to_place = platform_data.tiles or {},
 			tiles_placed = false,
 			entities_to_create = (function()
-				local ordered, proxies = {}, {}
+				-- A machine placed on a ghost deletes the ghost.
+				local ordered, ghosts = {}, {}
 				for _, record in ipairs(platform_data.entities or {}) do
-					if record.type == "item-request-proxy" then proxies[#proxies + 1] = record
-					else ordered[#ordered + 1] = record end
+					local list = record.type == "entity-ghost" and ghosts or ordered
+					list[#list + 1] = record
 				end
-				for _, record in ipairs(proxies) do ordered[#ordered + 1] = record end
+				for _, record in ipairs(ghosts) do ordered[#ordered + 1] = record end
 				return ordered
 			end)(),
 			total_entities = #(platform_data.entities or {}),
@@ -620,38 +629,6 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 
 	job.metrics = job.metrics or {}
 
-	if not job.force_bonuses_synced then
-		job.force_bonuses_synced = true
-		local fd = job.platform_data and job.platform_data.force_data
-		if fd then
-			job.force_bonuses_mismatch = {}
-			local force_names = {}
-			if job.force_name then force_names[job.force_name] = true end
-			for _, ed in ipairs(job.entities_to_create or {}) do
-				force_names[ed.force or "player"] = true
-			end
-			for fname in pairs(force_names) do
-				local dest = game.forces[fname]
-				if dest and dest.valid then
-					for _, prop in ipairs(GameUtils.FORCE_SYNC_PROPS) do
-						local src = fd[prop] or 0
-						local cur = dest[prop]
-						if src > cur then
-							dest[prop] = src
-							table.insert(job.force_bonuses_mismatch,
-								{ force = dest.name, property = prop, source = src, destination = cur, synced_to = src })
-							log(string.format("[Import] Force '%s' %s raised %d->%d to match source platform",
-								dest.name, prop, cur, src))
-						end
-					end
-				end
-			end
-		else
-			log("[Import] payload has no force_data (pre-fix export) — dest force bonuses NOT synced; "
-				.. "held items may be capped if the dest is under-researched")
-		end
-	end
-
 	if not job.tiles_placed then
 		if not job.metrics.tiles_started_tick then
 			PhaseRecorder.start(job, "tiles")
@@ -666,8 +643,13 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 		return false
 	end
 
-	if not job.hub_mapped then
+	if job.construction_proxy then
+		ConstructionRequests.restore(job)
+	elseif not job.hub_mapped then
 		Timing.scope(job.job_id, "hub_mapping", PlatformHubMapping.process, job)
+		if job.transfer_id and not job.platform_data._standaloneImport and ConstructionRequests.restore(job) then
+			return false
+		end
 	end
 
 	if not job.beacons_placed and job.tiles_placed then
@@ -682,9 +664,12 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 				if proto and proto.type == "beacon" then
 					local entity = Deserializer.create_entity(job.target_surface, entity_data)
 					if entity and entity.valid then
+						-- With the generators stopped it would run out of power before the machines are filled.
+						entity.disabled_by_script = true
 						if entity_data.entity_id then
 							job.entity_map[entity_data.entity_id] = entity
 						end
+						Deserializer.restore_entity_state(entity, entity_data)
 						entity_data._beacon_placed = true
 						beacons_created = beacons_created + 1
 					else

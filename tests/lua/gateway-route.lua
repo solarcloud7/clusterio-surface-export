@@ -39,6 +39,37 @@ assert(Gateway.arrival_park(nil, "surfexp_gateway_2") == nil, "without a Gateway
 locations[HUB], locations.surfexp_gateway_2 = hub_location, nil
 print("PASS an arrival parks at the Gateway and a transfer without a route stop drops its Gateway stops")
 
+local place_env = setmetatable({log = function() end,
+	prototypes = {space_location = {nauvis = {type = "planet"}, vulcanus = {type = "planet"}, gleba = {type = "planet"}, [HUB] = {type = "space-location"}}},
+	require = function() return {default_planet = function() return "nauvis" end, is_disabled = function(name) return name == "gleba" end} end}, {__index = _G})
+local ImportTarget = assert(loadfile(root .. "core/import-target.lua", "t", place_env))()
+local function resolves(requested, planet, park)
+	local created, parked, err = ImportTarget.resolve(requested)
+	assert(created == planet and parked == park and (err == nil) == (planet ~= nil), "wrong arrival for " .. tostring(requested))
+end
+resolves(nil, "nauvis")
+resolves("vulcanus", "vulcanus")
+resolves(HUB, "nauvis", HUB)
+resolves("lost", nil)
+resolves("gleba", nil)
+local Schedule = assert(loadfile(root .. "utils/platform-schedule.lua", "t", place_env))()
+local mixed = {records = records("nauvis", "lost", "vulcanus"), interrupts = {{name = "refuel"}}, group = "loop"}
+mixed.records[4] = {temporary = true}
+local kept, dropped
+for current, arrives in pairs({1, 2, 2, 3}) do
+	mixed.current = current
+	kept, dropped = Schedule.filter_for_import(mixed)
+	assert(#kept.records == 3 and kept.records[2].station == "vulcanus" and kept.records[3].temporary and kept.current == arrives
+		and kept.interrupts[1].name == "refuel" and kept.group == "loop", "only the stop this server lacks may go")
+	assert(#dropped.stations == 1 and dropped.stations[1] == "lost" and not dropped.skipped_empty, "a dropped stop was not reported")
+end
+for _, case in ipairs({{loop(), 0}, {{current = 1, records = records("lost", "gone")}, 2}}) do
+	kept, dropped = Schedule.filter_for_import(case[1])
+	assert(kept == case[1] and #dropped.stations == case[2] and dropped.skipped_empty == (case[2] > 0),
+		"a schedule with every stop known, or none, must arrive unchanged")
+end
+print("PASS an unknown arrival is refused, and an arriving schedule loses only stops this server lacks")
+
 env.storage.surface_export_config = nil
 assert(Gateway.is_active_gateway(HUB) and not Gateway.is_active_gateway("surfexp_gateway_1"), "only the Gateway is open before the first config push")
 env.storage.surface_export_config = {active_gateways = {}}

@@ -35,6 +35,10 @@ env.require = function(name)
     if name:find("game-utils", 1, true) then return {
         ACTIVATABLE_ENTITY_TYPES = {inserter = true}, delete_platform = function() deleteCalls = deleteCalls + 1; return deleteAccepted end,
         script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
+        write_burner_heat = function() return true end,
+        pcall_warn = function(_, fn) assert(pcall(fn)) end,
+        stop_hub_deliveries = function(hub) hub.sending = false return true end,
+        restart_hub_deliveries = function(hub) hub.sending = true end,
     } end
     if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
@@ -74,6 +78,39 @@ assert(not holds.stage("released", platform, force, true), "released ID created 
 assert(not holds.go_live("unknown"), "missing receipt manufactured activation success")
 print("PASS activation receipt is idempotent and cannot stage another destination")
 
+do
+    local charged, drained = {valid = true, energy = 0}, {valid = true, energy = 0}
+    local gone = setmetatable({valid = false}, {__newindex = function() error("wrote to a missing entity") end})
+    local broken = setmetatable({valid = true}, {__newindex = function() error("injected energy write failure") end})
+    local staged, hold = holds.stage("energy", platform, force, true)
+    assert(staged)
+    hold.stored_energy = {{entity = broken, energy = 1}, {entity = gone, energy = 1},
+        {entity = charged, energy = 1234567.890625}, {entity = drained, energy = 5000000}}
+    charged.energy, drained.energy = 1240000, 4990000
+    assert(holds.verify("energy") and charged.energy == 1240000, "checking the hold changed the charge")
+    assert(holds.go_live("energy"), "a failed energy write blocked the release")
+    assert(charged.energy == 1234567.890625 and drained.energy == 5000000, "the hold changed the stored energy")
+    charged.energy = 1300000
+    assert(holds.go_live("energy") and charged.energy == 1300000, "a repeated release rewound a running platform")
+    print("PASS release restores the charge an accumulator had before the hold, once")
+end
+
+do
+    local ran = {valid = true, unit_number = 11, type = "inserter", is_updatable = true, active = true, disabled_by_script = false}
+    local stopped = {valid = true, unit_number = 12, type = "inserter", is_updatable = true, active = false, disabled_by_script = true}
+    local built = {valid = true, unit_number = 13, type = "inserter", is_updatable = true, active = true, disabled_by_script = false}
+    local present = {ran, stopped}
+    surface.find_entities_filtered = function(filter) return filter.name and {} or present end
+    assert(holds.stage("built", platform, force, true) and ran.disabled_by_script)
+    ran.active, stopped.active = false, true
+    present[3] = built
+    assert(holds.go_live("built"))
+    assert(not ran.disabled_by_script and stopped.disabled_by_script, "release changed which machines ran on the original")
+    assert(not built.disabled_by_script, "a machine built from a ghost during the hold was switched off for good")
+    surface.find_entities_filtered = function() return {} end
+    print("PASS a machine built during the hold keeps running after release")
+end
+
 platform.hidden = true
 assert(not holds.get("preparing"), "temporary hiding manufactured a validated hold")
 assert(not holds.go_live("preparing"), "temporary hiding authorized activation")
@@ -81,6 +118,33 @@ assert(holds.stage("preparing", platform, force, true, {platform_hidden = false,
 assert(holds.go_live("preparing"))
 assert(platform.hidden == false, "completed import retained temporary preparation visibility")
 print("PASS early preparation visibility is restored only through a validated hold")
+
+do
+    local surface_hidden, fail_once
+    local get_hidden, set_hidden, find = force.get_surface_hidden, force.set_surface_hidden, surface.find_entities_filtered
+    force.get_surface_hidden = function() return surface_hidden end
+    force.set_surface_hidden = function(_, hidden) surface_hidden = hidden end
+    surface.find_entities_filtered = function()
+        if fail_once then fail_once = false error("injected stage failure") end
+        return {}
+    end
+    for index, flags in ipairs({{false, false}, {false, true}, {true, false}, {true, true}}) do
+        local id = "flags-" .. index
+        surface_hidden, platform.hidden, platform.paused = flags[1], flags[2], false
+        fail_once = true
+        assert(not holds.stage(id, platform, force) and not fail_once and not holds.get(id))
+        assert(surface_hidden == flags[1] and platform.hidden == flags[2] and not platform.paused, "a refused hold changed the platform")
+        assert(holds.stage(id, platform, force) and surface_hidden and platform.hidden and platform.paused)
+        assert(holds.go_live(id))
+        assert(surface_hidden == flags[1] and platform.hidden == flags[2] and not platform.paused, "the release changed the platform's own visibility")
+    end
+    local _, old = holds.stage("old-save", platform, force)
+    old.original_platform_hidden = nil
+    assert(holds.go_live("old-save") and platform.hidden, "a hold that saved no platform visibility changed it")
+    force.get_surface_hidden, force.set_surface_hidden, surface.find_entities_filtered = get_hidden, set_hidden, find
+    platform.hidden = false
+    print("PASS a release or a refused hold restores the visibility and pause the platform had")
+end
 
 platform.paused = true
 platform.get_schedule = function() return {current = 2} end
@@ -141,7 +205,8 @@ assert(not holds.go_live("identity"), "stale release receipt acknowledged a repl
 uid = "destination:3"
 print("PASS destination UID and job bind verification, activation, discard, and release receipts")
 
-platform.hub = {valid = true, unit_number = 44}
+platform.hub = {valid = true, unit_number = 44, sending = true}
+surface.find_entities_filtered = function(filter) return {filter.name and platform.hub} end
 local carried = {lineage = "lineage:source-boot:9", generation = 2}
 assert(not holds.stage("bad-lineage", platform, force, true, nil, "import-l", {lineage = "9", generation = 2}),
     "a per-copy uid became a destination lineage")
@@ -149,6 +214,7 @@ assert(not holds.stage("zero-generation", platform, force, true, nil, "import-l"
     "a transfer arrival kept generation zero")
 local staged_lineage, lineage_hold = holds.stage("lineage", platform, force, true, nil, "import-l", carried)
 assert(staged_lineage and lineage_hold.lineage == carried.lineage and lineage_hold.generation == 2)
+assert(platform.hub.sending == false, "a held copy could send its cargo to a planet")
 assert(not holds.stage("lineage", platform, force, true, nil, "import-l", {lineage = "lineage:other:9", generation = 2}),
     "a re-stage changed the held lineage")
 local verified, verified_hold = holds.verify("lineage", "import-l")
@@ -162,6 +228,7 @@ assert(holds.get("lineage") and platform.hidden, "refused release lost the hold"
 force.platforms[7] = nil
 live_copy.valid = false
 assert(holds.go_live("lineage", "import-l"), "a record left by a platform that already departed blocked its return")
+assert(platform.hub.sending == true, "a released ship no longer sends cargo")
 assert(env.storage.surface_export_lineages[3].lineage == carried.lineage and env.storage.surface_export_lineages[3].generation == 2)
 local lineage_receipt = env.storage.surface_export_transfer_receipts.destination_live.records.lineage
 assert(lineage_receipt.lineage == carried.lineage and lineage_receipt.generation == 2)
@@ -171,7 +238,7 @@ local standalone_ok = holds.stage("standalone", platform, force, true, nil, "imp
 assert(standalone_ok and holds.go_live("standalone", "import-s"))
 assert(env.storage.surface_export_lineages[3].lineage == carried.lineage, "a standalone arrival rewrote a lineage")
 env.storage.surface_export_lineages = nil
-platform.hub = nil
+platform.hub, surface.find_entities_filtered = nil, function() return {} end
 print("PASS destination holds carry the transfer lineage and record it only at release")
 
 local function legacy(id)
@@ -222,18 +289,18 @@ assert(not holds.go_live("incomplete"))
 receipts.incomplete=nil
 print("PASS incomplete location metadata retains destination ownership without engine lookup errors")
 
--- Deferred latch work must not execute or consume its job while the hold owns the surface.
+-- Circuit memory must not run or use up its job while the hold owns the surface.
 env.storage = {destination_holds = {transfer = {}}, latch_rearm_jobs = {
-    latch = {transfer_id = "transfer", at_tick = 0, stage = "preflight", items = {}},
+    held = {version = 3, transfer_id = "transfer", at_tick = 0, stage = "supply", items = {}},
 }}
 env.require = function() return {} end
-local rearm = assert(loadfile(root .. "import_phases/latch_rearm.lua", "t", env))()
+local rearm = assert(loadfile(root .. "import_phases/circuit_memory.lua", "t", env))()
 rearm.process_tick()
-assert(env.storage.latch_rearm_jobs.latch.stage == "preflight", "held latch job ran")
-assert(env.storage.latch_rearm_jobs.latch.at_tick == 0, "held latch job was rescheduled")
-print("PASS deferred latch work waits for destination release")
+assert(env.storage.latch_rearm_jobs.held.stage == "supply", "a held job ran")
+assert(env.storage.latch_rearm_jobs.held.at_tick == 0, "a held job was rescheduled")
+print("PASS circuit memory waits for destination release")
 
--- Persistent engine refusal must not lose the original rules.
+-- A job saved by an older plugin version still returns the original rules, however often the engine refuses them.
 local allow_write = false
 local parameters = {original = true}
 local cb = setmetatable({}, {__newindex = function(_, key, value)
@@ -246,16 +313,24 @@ env.storage = {latch_rearm_jobs = {retry = record}}
 for _ = 1, 3 do
     env.game.tick = record.at_tick
     rearm.process_tick()
-    assert(env.storage.latch_rearm_jobs.retry == record and not item.parameters_restored)
+    assert(env.storage.latch_rearm_jobs.retry == record and item.rules == parameters)
+    rearm.process_tick()
 end
 allow_write = true
 env.game.tick = record.at_tick
 rearm.process_tick()
-assert(item.parameters_restored and record.stage == "verify")
-env.game.tick = record.at_tick
+assert(item.rules == nil and record.stage == "finish")
 rearm.process_tick()
 assert(not env.storage.latch_rearm_jobs.retry)
 print("PASS a refused rule restore retains the original rules and completes after engine recovery")
+
+-- Saved before the older version had touched any rules: only the outputs are missing.
+local early = {entity = {valid = false}, captured_parameters = parameters, captured_outputs = {{signal = {name = "signal-A"}, count = 1}}}
+record = {version = 2, stage = "preflight", at_tick = 0, items = {early}}
+env.storage = {latch_rearm_jobs = {early = record}}
+rearm.process_tick()
+assert(early.outputs == early.captured_outputs and not early.rules, "a memory saved before its restoration began was dropped")
+print("PASS a memory restoration saved before it began starts over with its saved outputs")
 
 -- An interrupted restoration may be quarantined, but that hold is never a validated destination.
 local stub = setmetatable({}, {__index = function() return noop end})

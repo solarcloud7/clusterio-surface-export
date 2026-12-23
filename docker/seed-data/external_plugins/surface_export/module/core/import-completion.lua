@@ -6,12 +6,14 @@ local EntityStateRestoration = require("modules/surface_export/import_phases/ent
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
-local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
+local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
+local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
 local Util = require("modules/surface_export/utils/util")
@@ -65,28 +67,23 @@ local function copy_counts(counts)
 	return copy
 end
 
-local function sweep_created_logistic_groups(job)
-	local names = job.created_logistic_groups
-	if type(names) ~= "table" or #names == 0 then
-		return
-	end
-	local force = game.forces[job.force_name]
-	if not force then
-		log(string.format("[Validation] Cannot sweep %d import-created logistic group(s): force '%s' not found",
-			#names, tostring(job.force_name)))
-		return
-	end
-	local swept = 0
-	for _, name in ipairs(names) do
-		local ok, err = pcall(function() force.delete_logistic_group(name) end)
-		if ok then
-			swept = swept + 1
-		else
-			log(string.format("[Validation] delete_logistic_group('%s') failed during discard sweep: %s",
-				tostring(name), tostring(err)))
+-- Another ship or a player can have joined a list since this import brought it. Deleting it would
+-- take the name from their sections, so delete only what nobody else uses.
+local function sweep_created_logistic_groups(job, surface_index)
+	for force_name, lists in pairs(job.logistic_groups or {}) do
+		for name in pairs(lists.created) do
+			local ok, outcome = pcall(function()
+				local force = game.forces[force_name]
+				local group = force.get_logistic_group(name)
+				for _, section in pairs(group and group.members or {}) do
+					if section.owner.surface.index ~= surface_index then return "kept, in use elsewhere" end
+				end
+				force.delete_logistic_group(name)
+				return "deleted"
+			end)
+			log(string.format("[Validation] Logistic group '%s' of the refused import: %s", tostring(name), tostring(outcome)))
 		end
 	end
-	log(string.format("[Validation] Swept %d/%d import-created logistic group(s) after discard", swept, #names))
 end
 
 local function record_item_state(job, session)
@@ -169,6 +166,11 @@ local function restore_belt_batch(job)
 					job.metrics.belt_state_merge_discarded = r_state.merge_discarded
 					job.metrics.belt_state_declined = r_state.declined
 				end
+				if not r_state or r_state.failed ~= 0 or r_state.declined ~= 0
+					or r_state.unmatched ~= 0 or r_state.merge_discarded ~= 0 then
+					job.metrics.belt_restore_error = "Belt stack state restoration incomplete"
+					anomalies = anomalies + 1
+				end
 				progress.cursor = progress.cursor + 1
 				more_belts = unplaced == 0 and anomalies == 0 and progress.cursor <= #progress.batches
 					and (progress.state.failed or 0) == 0 and (progress.state.unmatched or 0) == 0
@@ -221,13 +223,7 @@ function ImportCompletion.run_phase1(job)
 	local entities_to_create = job.entities_to_create or {}
 
 	if not job.phase1_started then
-		PhaseRecorder.start(job, "hub")
-		local hub_item_state = Deserializer.new_item_state_session()
-		local hub_ok, hub_err = pcall(PlatformHubMapping.restore_hub_inventories, job, hub_item_state)
-		Deserializer.release_item_state_session(hub_item_state)
-		record_item_state(job, hub_item_state)
-		if not hub_ok then error(hub_err, 0) end
-		PhaseRecorder.stop(job, "hub")
+		PlatformHubMapping.restore_hub(job)
 		job.phase1_started = true
 		return
 	end
@@ -245,11 +241,55 @@ function ImportCompletion.run_phase1(job)
 	job.metrics.proxies_linked = state_result and state_result.proxies_linked or 0
 	job.metrics.linked_belts_connected = state_result and state_result.linked_belts_connected or 0
 	job.metrics.linked_belts_dropped = state_result and state_result.linked_belts_dropped or 0
-	job.created_logistic_groups = state_result and state_result.created_logistic_groups or nil
+	job.logistic_groups = state_result and state_result.logistic_groups or {}
 
 	Timing.start(job.job_id, "deferred_beacon_wait", "wait")
 	job.pending_beacon_tick = game.tick + 1
 	log(string.format("[Import] Phase 1 complete (tick %d). Inventory restore scheduled for tick %d", game.tick, job.pending_beacon_tick))
+end
+
+-- A held platform still removes marked machines, so this runs in the tick of the final check.
+local function restore_ghost_settings(job, entities_to_create, entity_map)
+	local ghosts = {}
+	for _, record in ipairs(entities_to_create) do
+		local settings = record.type == "entity-ghost" and record.specific_data and record.specific_data.ghost_settings
+		local ghost = settings and entity_map[record.entity_id]
+		if ghost and ghost.valid then ghosts[#ghosts + 1] = { entity = ghost, settings = settings } end
+	end
+	if #ghosts == 0 then return end
+	local known = {}
+	for _, ghost in ipairs(ghosts) do
+		local force = ghost.entity.force
+		if not known[force.name] then
+			local names = {}
+			for _, name in pairs(force.get_logistic_groups()) do names[name] = true end
+			known[force.name] = names
+		end
+	end
+	for _, ghost in ipairs(ghosts) do
+		local ok, err = pcall(GhostSettings.write, ghost.entity, ghost.settings)
+		if not ok then log("[Import] Ghost settings were not restored: " .. tostring(err)) end
+	end
+	-- A paste joins a named list that exists and creates one that does not.
+	job.logistic_groups = job.logistic_groups or {}
+	for force_name, names in pairs(known) do
+		local lists = job.logistic_groups[force_name] or { joined = {}, created = {} }
+		job.logistic_groups[force_name] = lists
+		for _, name in pairs(game.forces[force_name].get_logistic_groups()) do
+			if not names[name] then
+				lists.created[name] = true
+			elseif not lists.created[name] then
+				lists.joined[name] = true
+			end
+		end
+	end
+end
+
+local function ran_on_original(job, id)
+	local states = job.frozen_states or {}
+	local ran = states[id]
+	if ran == nil then ran = states[tostring(id)] end
+	return ran ~= false
 end
 
 local function restore_inventories(job, budget)
@@ -262,30 +302,34 @@ local function restore_inventories(job, budget)
 	PhaseRecorder.start(job, "inventories")
 	local cursor = job.inventory_cursor or {index = 1, beacons = true, restored = 0, skipped = 0}
 	job.inventory_cursor = cursor
+	job.running_beacons = job.running_beacons or {}
+	local beacons_on = false
 	local inv_item_state = Deserializer.new_item_state_session()
 	local inv_ok, inv_err = pcall(function()
 		local work = 0
 		while work < budget do
 			if cursor.index > #entities_to_create then
-				if cursor.disabling_beacons then break end
-				if cursor.beacons then cursor.beacons = false
-				else cursor.disabling_beacons = true end
-				cursor.index = 1
+				if not cursor.beacons then break end
+				cursor.beacons, cursor.index = false, 1
 			end
 			local entity_data = entities_to_create[cursor.index]
 			if not entity_data then break end
 			work = work + 1
-			if cursor.disabling_beacons then
-				local entity = entity_data.entity_id and entity_map[entity_data.entity_id]
-				if entity and entity.valid and entity.type == "beacon" then entity.disabled_by_script = true end
-			elseif entity_data.entity_id and ((entity_data.type == "beacon") == cursor.beacons) then
+			-- A proxy container shows what its target holds, and the target has its own record.
+			if entity_data.entity_id and entity_data ~= job.hub_entity_data and entity_data.type ~= "proxy-container" and ((entity_data.type == "beacon") == cursor.beacons) then
 				local entity = entity_map[entity_data.entity_id]
 				if entity and entity.valid then
+					-- Beacon speed decides how many ingredients fit. Run the beacons only while this
+					-- callback writes, so that they cannot run out of power between callbacks.
+					if not cursor.beacons and not beacons_on then
+						GameUtils.run_beacons(job.running_beacons, true)
+						beacons_on = true
+					end
 					Deserializer.restore_inventories(entity, entity_data, job.inventory_overflow_losses, inv_item_state)
-					-- Beacon speed effects determine ingredient slot capacity. Keep them through
-					-- all inventory writes; disable them in the final bounded pass. Production
-					-- entities remain dormant throughout restoration and between callbacks.
-					if entity.type ~= "beacon" and GameUtils.ACTIVATABLE_ENTITY_TYPES[entity.type] then
+					if cursor.beacons and ran_on_original(job, entity_data.entity_id) then
+						table.insert(job.running_beacons, entity)
+					end
+					if GameUtils.ACTIVATABLE_ENTITY_TYPES[entity.type] then
 						entity.disabled_by_script = true
 					end
 					for _, inventory in ipairs((entity_data.specific_data or {}).inventories or {}) do
@@ -298,11 +342,12 @@ local function restore_inventories(job, budget)
 			cursor.index = cursor.index + 1
 		end
 	end)
+	if beacons_on then GameUtils.run_beacons(job.running_beacons, false) end
 	Deserializer.release_item_state_session(inv_item_state)
 	record_item_state(job, inv_item_state)
 	if not inv_ok then error(inv_err, 0) end
 	PhaseRecorder.stop(job, "inventories")
-	if not cursor.disabling_beacons or cursor.index <= #entities_to_create then
+	if cursor.beacons or cursor.index <= #entities_to_create then
 		job.metrics.inventories_completed_tick = nil
 		return false
 	end
@@ -319,6 +364,91 @@ local function restore_inventories(job, budget)
 	return true
 end
 
+-- Undo any charging or draining since placement. The hold repeats this on release.
+local function restore_stored_energy(records, entity_map)
+	local stored = {}
+	for _, record in ipairs(records) do
+		local energy = GameUtils.ENERGY_STORAGE_TYPES[record.type] and (record.specific_data or {}).energy
+		local entity = energy and entity_map[record.entity_id]
+		if entity and entity.valid then
+			local ok, err = pcall(function() entity.energy = energy end)
+			if not ok then log(string.format("[Import] Stored energy write failed for %s: %s", record.name, tostring(err))) end
+			stored[#stored + 1] = { entity = entity, energy = energy }
+		end
+	end
+	return stored
+end
+
+local function restore_hub_cargo(job)
+	PhaseRecorder.start(job, "hub")
+	local item_state = Deserializer.new_item_state_session()
+	local ok, err = pcall(PlatformHubMapping.restore_hub, job, item_state)
+	Deserializer.release_item_state_session(item_state)
+	record_item_state(job, item_state)
+	PhaseRecorder.stop(job, "hub")
+	if not ok then error(err, 0) end
+end
+
+-- Orders to upgrade or remove something, and damage to the floor. The hub acts on an order as soon as it has
+-- the parts or the room, so these wait for its cargo.
+local function restore_orders(job, records, entity_map)
+	local platform = job.target_platform
+	local function restore(what, write, ...)
+		local ok, err = pcall(write, ...)
+		if not ok then log("[Import] " .. what .. " was not restored: " .. tostring(err)) end
+	end
+	for _, record in ipairs(records) do
+		local entity = record.orders and entity_map[record.entity_id]
+		if entity and entity.valid then
+			restore("An order on " .. entity.name, GameUtils.write_orders, entity, record.orders, platform.force)
+		end
+		for _, tile in ipairs(record.type == "space-platform-hub" and record.specific_data.damaged_tiles or {}) do
+			restore("Floor damage", platform.damage_tile, {position = tile.position, damage = tile.damage})
+		end
+	end
+	for _, item in ipairs(job.marked_items or {}) do
+		if not (item.valid and item.order_deconstruction(platform.force)) then
+			job.lost_order = "An item on the floor lost its removal order"
+		end
+	end
+end
+
+-- Orders to put items into a machine or take them out, such as a module swap. Each names a slot, and
+-- the game drops the parts that do not match what the slot holds.
+local function restore_item_orders(job, records, entity_map)
+	for _, record in ipairs(records) do
+		if EntityCreation.CREATED_LAST[record.type] then
+			local ok, order = pcall(Deserializer.create_entity, job.target_surface, record)
+			local made = ok and order and order.valid
+			if made then entity_map[record.entity_id] = order
+			else
+				job.lost_order = record.type .. " was not restored: " .. tostring(ok and "nothing to attach it to" or order)
+				log("[Import] " .. job.lost_order)
+			end
+			local count = made and "entities_created" or "entities_failed"
+			job.metrics[count] = (job.metrics[count] or 0) + 1
+		end
+	end
+end
+
+-- Modules and beacons change how much heat a machine can hold. The modules are in, and the beacons
+-- that ran on the original run again until the hold stops them in this same tick.
+local function restore_burner_heat(records, entity_map, beacons)
+	local stored = {}
+	for _, record in ipairs(records) do
+		local heat = ((record.specific_data or {}).burner or {}).heat
+		local entity = heat and entity_map[record.entity_id]
+		if entity and entity.valid and entity.burner then stored[#stored + 1] = {entity = entity, heat = heat} end
+	end
+	GameUtils.run_beacons(beacons, true)
+	if not GameUtils.write_burner_heat(stored) then
+		-- An efficiency beacon lowers the limit. On the original it had run out of power.
+		GameUtils.run_beacons(beacons, false)
+		GameUtils.write_burner_heat(stored)
+	end
+	return stored
+end
+
 function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics = job.metrics or {}
 	local entity_map = job.entity_map or {}
@@ -327,16 +457,21 @@ function ImportCompletion.run_phase2(job, batch_size)
 	-- Persist only the next phase; inventory scratch objects are released before yielding.
 	if not job.phase2_stage then
 		Timing.stop(job.job_id, "deferred_beacon_wait")
-		if not restore_inventories(job, (batch_size or 50) * 10) then return end
+		local filled = ActiveStateRestoration.with_full_room(job, function()
+			return restore_inventories(job, (batch_size or 50) * 10)
+		end)
+		if not filled then return end
 		job.phase2_stage = "held_items"
 		return
 	end
 	if job.phase2_stage == "held_items" then
 		PhaseRecorder.start(job, "held_items")
-		ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)
+		ActiveStateRestoration.with_full_room(job, function()
+			ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)
+		end)
 		PhaseRecorder.stop(job, "held_items")
+		-- No yield here. Food in a hand keeps ageing, and the check below compares it with the original.
 		job.phase2_stage = "finish"
-		return
 	end
 
 	local duration_ticks = game.tick - job.started_tick
@@ -350,6 +485,13 @@ function ImportCompletion.run_phase2(job, batch_size)
 	PhaseRecorder.stop(job, "fluids")
 	job.metrics.fluids_restored = fluids_result and fluids_result.count or 0
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
+	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
+	local burner_heat = restore_burner_heat(entities_to_create, entity_map, job.running_beacons or {})
+	restore_hub_cargo(job)
+	restore_orders(job, entities_to_create, entity_map)
+	restore_ghost_settings(job, entities_to_create, entity_map)
+	restore_item_orders(job, entities_to_create, entity_map)
+	GameUtils.pcall_warn("[Import] renewing the hub's own requests", function() ConstructionRequests.relist(job) end)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")
@@ -357,6 +499,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		PhaseRecorder.start(job, "activation")
 		ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states)
 		PhaseRecorder.stop(job, "activation")
+		CircuitMemory.schedule(job)
 	end
 
 	log("[Import] Post-processing complete")
@@ -387,6 +530,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			fluid_counts = copy_counts(job.platform_data.verification.fluid_counts),
 			tiles = job.tiles_to_place,
 		}
+		local injected_item_loss
 		do
 			local _cfg2 = storage.surface_export_config
 			if _cfg2 and _cfg2.debug_mode and _cfg2.test_force_item_loss and _cfg2.test_force_item_loss > 0 then
@@ -430,6 +574,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 						end
 					end
 				end
+				injected_item_loss = { name = best and best.name, removed = removed }
 				log(string.format("[TEST HOOK] Forced item loss: removed %d %s (quality=%s) from destination (requested %d)",
 					removed, best and best.name or "?", best and best.quality or "?", n_want))
 			end
@@ -482,6 +627,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			{ strict = true, segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
 		)
 
+		if injected_item_loss then result.injectedItemLoss = injected_item_loss end
 		local _cfg = storage.surface_export_config
 		if _cfg and _cfg.debug_mode and _cfg.test_force_validation_failure then
 			_cfg.test_force_validation_failure = nil
@@ -505,9 +651,19 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
+		if job.platform_data._standaloneImport ~= true and job.metrics then
+			local writes = { failed = job.metrics.inventory_state_failed, declined = job.metrics.inventory_state_declined }
+			result.exportStringWrites = writes
+			if success and ((writes.failed or 0) > 0 or (writes.declined or 0) > 0) then
+				success, result.success, result.failedStage = false, false, "items"
+				result.mismatchDetails = "An item could not be restored completely"
+			end
+		end
 		if success and job.platform_data._standaloneImport ~= true then
 			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
-				job.platform_data.verification.entity_flags)
+				job.platform_data.verification.entity_flags, job.logistic_groups)
+			if not detail then detail, unknown = ConstructionRequests.check(job) end
+			detail = detail or job.lost_order
 			if detail then
 				success = false
 				result.success = false
@@ -549,9 +705,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.inventoryOverflowLosses = job.inventory_overflow_losses
 		end
 
-		if job.force_bonuses_mismatch and #job.force_bonuses_mismatch > 0 then
-			result.forceDataMismatches = job.force_bonuses_mismatch
-		end
 		if fluids_result and table_size(fluids_result.dropped_fluids or {}) > 0 then
 			result.droppedFluids = fluids_result.dropped_fluids
 		end
@@ -628,12 +781,13 @@ function ImportCompletion.run_phase2(job, batch_size)
 				end
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
+				hold_or_error.stored_energy, hold_or_error.burner_heat = stored_energy, burner_heat
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end
 				end
 				result.destinationHeld = true
-				LatchRearm.schedule(job)
+				CircuitMemory.schedule(job)
 				if job.platform_data._standaloneImport == true then
 					local released, release_error = DestinationHold.go_live(job.transfer_id, job.job_id)
 					assert(released, release_error)
@@ -650,6 +804,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		end
 
 		if not success then
+			GameUtils.run_beacons(job.running_beacons or {}, false)
 			log(string.format(
 				"[Transfer Validation Failed] %s",
 				result.mismatchDetails or "Unknown error"
@@ -666,11 +821,12 @@ function ImportCompletion.run_phase2(job, batch_size)
 			end
 
 			local config = storage.surface_export_config or {}
+			local surface_index = job.target_surface and job.target_surface.valid and job.target_surface.index
 			local preserve_failed = config.debug_mode == true and config.preserve_failed_destination == true
 			if not job.target_platform or not job.target_platform.valid then
 				log("[Validation] Failed destination already invalid — nothing to discard"
 					.. (preserve_failed and "; preserve_failed_destination stays ARMED (nothing to preserve)" or ""))
-				sweep_created_logistic_groups(job)
+				sweep_created_logistic_groups(job, surface_index)
 			elseif preserve_failed then
 				config.preserve_failed_destination = nil
 				result.destinationPreserved = true
@@ -699,7 +855,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				if not delete_ok or delete_result ~= true then Timing.fail(job.job_id, "destination_recovery") end
 				if delete_ok and delete_result == true then
 					log("[Validation] Failed destination discarded after black-box capture")
-					sweep_created_logistic_groups(job)
+					sweep_created_logistic_groups(job, surface_index)
 				else
 					result.cleanup_failed = true
 					result.cleanup_error = string.format("GameUtils.delete_platform failed: %s",

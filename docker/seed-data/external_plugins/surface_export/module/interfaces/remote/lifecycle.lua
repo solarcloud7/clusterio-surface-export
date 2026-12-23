@@ -13,12 +13,12 @@ end
 local function roster_fixture(fixture_id)
   local roster = storage.surface_export_test_roster
   if not (roster and type(roster.fixtures) == "table") then
-    error("no test roster pushed on this instance (push-roster first)")
+    error("no test roster in this save (build it with tests/lab-gallery/prepare-save.mjs)")
   end
   for _, fx in ipairs(roster.fixtures) do
     if fx.id == fixture_id then return fx end
   end
-  error("fixture '" .. tostring(fixture_id) .. "' not in the pushed roster")
+  error("fixture '" .. tostring(fixture_id) .. "' not in the saved roster")
 end
 
 local function platform_by_name(name)
@@ -199,8 +199,11 @@ local function lifecycle_teardown(fixture_id)
   if record then
     local platform = record.scratch_name and platform_by_name(record.scratch_name)
     if platform then
-      GameUtils.delete_platform(platform)
-      deleted = true
+      deleted = GameUtils.delete_platform(platform)
+      if not deleted then
+        LifecycleEngine.cleanup(record.ctx)
+        return { ok = false, error = "Scratch platform deletion failed", deletedScratch = false }
+      end
     end
     LifecycleEngine.cleanup(record.ctx)
     runs_store()[fixture_id] = nil

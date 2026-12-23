@@ -28,7 +28,11 @@ export function sourceIdentity(root, command = runCommand) {
       const stat = lstatSync(path);
       assert.ok(stat.isFile() || stat.isSymbolicLink(), `Unsupported source entry ${file}`);
       value = stat.isSymbolicLink() ? "link:" + readlinkSync(path) : digest(readFileSync(path));
-    } catch (error) { if (error.code !== "ENOENT") throw error; value = "missing"; }
+    } catch (error) {
+      // Git lists a deleted file until the deletion is committed. Counting it would change the identity then.
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
     hash.update(file + "\0" + value + "\0");
   }
   return { head, sourceSha256: hash.digest("hex"), fileCount: files.length,

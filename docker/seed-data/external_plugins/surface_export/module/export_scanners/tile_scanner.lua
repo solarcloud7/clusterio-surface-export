@@ -11,10 +11,13 @@ function TileScanner.scan_surface(surface)
   local tiles = surface.find_tiles_filtered({name = {"out-of-map", "empty-space"}, invert = true})
   
   for _, tile in pairs(tiles) do
-    table.insert(tile_data, {
-      name = tile.name,
-      position = tile.position
-    })
+    local record = {name = tile.name, position = tile.position}
+    -- Concrete covers the foundation. Without it, taking the concrete away leaves a hole.
+    if record.name ~= "space-platform-foundation" then
+      local under = tile.hidden_tile
+      if under ~= "empty-space" then record.under = under end
+    end
+    tile_data[#tile_data + 1] = record
   end
   
   return tile_data

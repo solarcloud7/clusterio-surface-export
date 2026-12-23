@@ -51,7 +51,7 @@ local surface = {valid = true, name = "lab", find_entities_filtered = function(f
 	return found
 end}
 
-local player = {valid = true, index = 1, force = FORCE, surface = surface, print = noop, play_sound = noop}
+local player = {valid = true, admin = true, index = 1, force = FORCE, surface = surface, print = noop, play_sound = noop}
 local box = {collision_box = {left_top = {x = -0.4, y = -0.4}, right_bottom = {x = 0.4, y = 0.4}}}
 local env = setmetatable({
 	storage = {surface_export_config = {debug_mode = true}},
@@ -101,7 +101,8 @@ local modules = {
 		end
 		if during_restore then during_restore(records, entity_map) end
 	end},
-	["import_phases/active_state_restoration"] = {restore_held_items_only = noop, queue_mining_progress = noop},
+	["import_phases/active_state_restoration"] = {restore_held_items_only = noop, queue_mining_progress = noop,
+		with_full_room = function(_, fill) return fill() end},
 	["import_phases/fluid_restoration"] = {restore = noop},
 }
 env.require = function(name)
@@ -167,6 +168,9 @@ end
 
 local SOURCE = {"running", "stopped", "circuit", "both", "unheated", "turret", "turret_stopped", "turret_circuit", "belt"}
 local source = row(0, SOURCE)
+player.admin = false
+assert(drive("copy", 0, source) == nil, "a player who is not an administrator copied machines")
+player.admin = true
 assert(drive("copy", 0, source).outcome == "copied")
 assert_row(0, SOURCE, "source after copy")
 

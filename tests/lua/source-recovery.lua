@@ -32,6 +32,9 @@ local lock_api = {
 }
 env.require = function(name)
     if name:find("destination-hold", 1, true) then return {reconcile_legacy = function() end} end
+    if name:find("game-utils", 1, true) then
+        return {pcall_warn = function(_, fn) fn() end, stop_hub_deliveries = function() return true end, close_hub = function() return {limit = 40} end}
+    end
     if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
     return lock_api
@@ -103,15 +106,17 @@ do
     local p = {valid = true, name = "untouched", index = 3, surface = s, force = f, hidden = false}
     local e = setmetatable({storage = {}, game = {tick = 1, print = function() end}, log = function() end,
         require = function(name)
-            if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
+            if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end} end
             if name:find("platform-schedule", 1, true) then return {capture = function() return {} end} end
-            if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return pending end} end
+            if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return pending end} end
             if name:find("platform-identity", 1, true) then return function() return nil end end
             if name:find("passenger-transit", 1, true) then return {transfer_released = function() end} end
             if name:find("source-belt-cargo", 1, true) then return {restore = function() return true end} end
             error(name)
         end}, {__index = _G})
     local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", e))()
+    local _, refusal = lock.lock_platform(p, f, {kind = "export"})
+    assert(refusal:find("Circuit memory", 1, true), "an export could capture temporary circuit rules")
     assert(lock.lock_platform(p, f, {kind = "startup"}), "startup cannot await suspended latch work")
     assert(finished == 0, "ordinary startup force-finished an unrelated cargo pod")
 end
@@ -162,6 +167,11 @@ rollback.generation = 3; rollback.adoptGeneration = 4
 assert(recovery.reconcile(3, accepted.platformUid, "pending-job", false, verdict(rollback)).quarantined)
 assert(platform.hidden, "save-game mode released unresolved ownership")
 print("PASS save-game adoption, persistent fresh identity, new export IDs, and unresolved ownership protection")
+
+locks[3].hub_closed, locks[3].hub_deliveries = nil, nil
+recovery.startup()
+assert(locks[3].hub_closed.limit == 40 and locks[3].hub_deliveries)
+print("PASS a hub that an older version left at work on a protected ship is stopped at startup")
 
 local unlock_force = {platforms = {}, set_surface_hidden = function() end}
 local unlock_platform = {valid = true, index = 3, surface = {valid = true, index = 8},
@@ -330,6 +340,15 @@ do
     check("a missing lock job cannot authorize deletion", function()
         held.transfer_job_id = nil
         assert(not real_lock.transfer_delete_identity_ok(held, unlock_platform.surface, "new"))
+    end)
+    check("deletion needs a transfer lock, its own job and the locked surface", function()
+        local surface = unlock_platform.surface
+        assert(not real_lock.transfer_delete_identity_ok(nil, surface, "new"))
+        assert(not real_lock.transfer_delete_identity_ok(held, surface, "other"))
+        assert(not real_lock.transfer_delete_identity_ok(held, {valid = true, index = surface.index + 1}, "new"))
+        assert(not real_lock.transfer_delete_identity_ok(held, {valid = false, index = surface.index}, "new"))
+        held.kind = nil
+        assert(not real_lock.transfer_delete_identity_ok(held, surface, "new"))
     end)
     check("a missing lock job cannot certify ownership", function()
         held.transfer_job_id = nil

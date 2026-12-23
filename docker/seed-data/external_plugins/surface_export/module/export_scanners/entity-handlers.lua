@@ -1,11 +1,14 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
 
 local EntityHandlers = {}
 
 EntityHandlers.skip_belt_items = false
+-- What each machine held before the lock stopped the beacons.
+EntityHandlers.burner_heat = nil
 
 function EntityHandlers.attach_missing_inventories(entity, data)
   data = data or {}
@@ -36,9 +39,11 @@ function EntityHandlers.extract_entity_burner(entity)
       quality = quality or GameUtils.QUALITY_NORMAL
     }
   end
+  local locked = (EntityHandlers.burner_heat or {})[entity.unit_number]
   return {
     currently_burning = currently_burning,
-    remaining_burning_fuel = burner.remaining_burning_fuel
+    remaining_burning_fuel = burner.remaining_burning_fuel,
+    heat = locked and locked.before or burner.heat
   }
 end
 
@@ -63,7 +68,7 @@ function EntityHandlers.extract_common_state(entity, data)
 
   -- intentional probe; failure expected on entities without an energy buffer, no log
   local energy_ok, energy = pcall(function() return entity.energy end)
-  if energy_ok and energy and (entity.type == "accumulator" or energy > 0) then
+  if energy_ok and energy and (GameUtils.ENERGY_STORAGE_TYPES[entity.type] or energy > 0) then
     data.energy = energy
   end
 
@@ -179,11 +184,9 @@ EntityHandlers["splitter"] = function(entity)
 
   if entity.splitter_filter then
     local sf = entity.splitter_filter
-    local quality = sf.quality
-    if type(quality) ~= "string" and quality then
-      quality = quality.name
-    end
-    data.filter = { name = sf.name, quality = quality or GameUtils.QUALITY_NORMAL }
+    -- No quality means any quality. A bare item name means normal quality only.
+    data.filter = type(sf) == "string" and { name = sf, quality = GameUtils.QUALITY_NORMAL, comparator = "=" }
+      or { name = sf.name, quality = sf.quality, comparator = sf.comparator }
   end
 
   if entity.splitter_input_priority then
@@ -277,11 +280,6 @@ EntityHandlers["inserter"] = function(entity)
     data.filter_mode = entity.inserter_filter_mode
   end
 
-  local pickup_from_right_lane = GameUtils.safe_get(entity, "pickup_from_right_lane")
-  if pickup_from_right_lane ~= nil then
-    data.pickup_from_right_lane = pickup_from_right_lane
-  end
-  
   data.use_filters = GameUtils.safe_get(entity, "use_filters")
 
   if entity.inserter_stack_size_override and entity.inserter_stack_size_override > 0 then
@@ -299,16 +297,10 @@ EntityHandlers["container"] = function(entity)
   local data = {
     inventories = InventoryScanner.extract_all_inventories(entity)
   }
-  
-  local bar_success, bar = pcall(function() 
-    local inv = entity.get_inventory(defines.inventory.chest)
-    return inv and inv.valid and inv.get_bar() or nil
-  end)
-  if not bar_success then log(string.format("[entity-handlers] read container bar failed on %s: %s", entity.name, tostring(bar))) end
-  if bar_success and bar and bar < 65535 then
-    data.bar = bar
-  end
 
+  if entity.type == "logistic-container" then
+    data.request_from_buffers = GameUtils.safe_get(entity, "request_from_buffers")
+  end
   if entity.type == "logistic-container" and entity.prototype.logistic_mode == "storage" then
     local storage_filter = GameUtils.safe_get(entity, "storage_filter")
     if storage_filter then
@@ -517,21 +509,6 @@ EntityHandlers["combinator"] = function(entity)
     if success and params then
       data.parameters = params
     end
-
-    if entity.type == "decider-combinator" then
-      local sig_ok, sigs = pcall(function() return cb.signals_last_tick end)
-      if not sig_ok then
-        log(string.format("[EntityHandlers] signals_last_tick read failed on %s: %s",
-          entity.name, tostring(sigs)))
-      elseif sigs and #sigs > 0 then
-        local captured = {}
-        for _, s in pairs(sigs) do
-          captured[#captured + 1] = { signal = s.signal, count = s.count }
-        end
-        data.output_signals = captured
-      end
-    end
-
   end
 
   return data
@@ -654,7 +631,8 @@ end
 
 EntityHandlers["lab"] = function(entity)
   return {
-    inventories = InventoryScanner.extract_all_inventories(entity)
+    inventories = InventoryScanner.extract_all_inventories(entity),
+    started_packs = GameUtils.read_started_packs(entity)
   }
 end
 
@@ -745,12 +723,11 @@ EntityHandlers["agricultural-tower"] = function(entity)
 end
 
 EntityHandlers["programmable-speaker"] = function(entity)
-  local data = {}
-
-  local alert_parameters = GameUtils.safe_get(entity, "alert_parameters")
-  if alert_parameters ~= nil then
-    data.alert_parameters = alert_parameters
-  end
+  -- Playback belongs to the entity even when it has no circuit behavior.
+  local data = {
+    speaker_parameters = GameUtils.safe_get(entity, "parameters"),
+    alert_parameters = GameUtils.safe_get(entity, "alert_parameters"),
+  }
 
   return next(data) and data or nil
 end
@@ -778,7 +755,16 @@ EntityHandlers["entity-ghost"] = function(entity)
   if entity.quality and entity.quality.name ~= GameUtils.QUALITY_NORMAL then
     data.ghost_quality = entity.quality.name
   end
-  
+
+  -- Without these the check before a transfer's deletion refuses.
+  local ok, settings = pcall(GhostSettings.read, entity)
+  if ok then
+    data.ghost_settings = settings
+  else
+    log(string.format("[Export] Settings of the %s ghost at (%.1f, %.1f) are unreadable: %s",
+      tostring(entity.ghost_name), entity.position.x, entity.position.y, tostring(settings)))
+  end
+
   return data
 end
 
@@ -797,6 +783,7 @@ EntityHandlers["item-request-proxy"] = function(entity)
   if entity.insert_plan and #entity.insert_plan > 0 then
     data.insert_plan = entity.insert_plan
   end
+  if #entity.removal_plan > 0 then data.removal_plan = entity.removal_plan end
   
   if entity.proxy_target and entity.proxy_target.valid then
     data.target_position = Util.round_position(entity.proxy_target.position, 2)
@@ -813,6 +800,7 @@ EntityHandlers["space-platform-hub"] = function(entity)
   data.providing_to_other_platforms = GameUtils.safe_get(entity, "providing_to_other_platforms")
   data.request_missing_construction_materials = GameUtils.safe_get(entity, "request_missing_construction_materials")
   data.request_from_buffers = GameUtils.safe_get(entity, "request_from_buffers")
+  data.damaged_tiles = entity.surface.platform.damaged_tiles
   return data
 end
 

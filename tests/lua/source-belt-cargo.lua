@@ -16,7 +16,9 @@ env.require = function(path)
     return modules[name]
 end
 modules["core/deserializer"] = {restore_item_properties = noop}
-modules["utils/game-utils"] = {QUALITY_NORMAL = "normal", BELT_ENTITY_TYPES = {["transport-belt"] = true,
+modules["utils/game-utils"] = {QUALITY_NORMAL = "normal",
+    read_orders = function(entity) return entity.orders end,
+    BELT_ENTITY_TYPES = {["transport-belt"] = true,
     ["underground-belt"] = true, ["linked-belt"] = true, ["test-modded-belt"] = true}}
 modules["utils/util"] = {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) assert(pcall(fn)) end,
     make_quality_key = function(n, q) return n .. "/" .. q end}
@@ -26,10 +28,16 @@ end}
 modules["export_scanners/inventory-scanner"] = {
     new_item_state_cache = function() return {} end,
     release_item_state_cache = noop,
+    verify_item_state = noop,
     capture_item_state = function(stack) if stack.name == "pistol" then return {health = 0.5} end return nil end,
 }
 local census_records = {}
 modules["export_scanners/source-cargo-integrity"] = {record = function(acc, entity, entity_data)
+    for _, field in ipairs({"entity_filters", "control_behavior", "circuit_connections"}) do
+        assert(entity_data[field][1] == entity.unit_number, "the source check compares filters with this record's " .. field)
+    end
+    assert(entity_data.orders == entity.orders, "the source check compares orders with this record's")
+    assert(entity_data.specific_data.filter.name == entity.unit_number, "the source check compares a splitter's filter with this record")
     local physical = 0
     for li = 1, entity.get_max_transport_line_index() do
         for _, it in ipairs(entity.get_transport_line(li).get_detailed_contents()) do physical = physical + it.stack.count end
@@ -112,7 +120,8 @@ local function job_for(belts, index)
     local job = {job_id = "job-" .. job_counter, platform_index = index, platform_uid = "uid:" .. index, census = {},
         export_data = {entities = {}}, belt_entities = {}}
     for i, b in ipairs(belts) do
-        job.export_data.entities[i] = {entity_id = "e" .. b.unit_number, name = b.name}
+        job.export_data.entities[i] = {entity_id = "e" .. b.unit_number, name = b.name, orders = b.orders,
+            entity_filters = {b.unit_number}, control_behavior = {b.unit_number}, circuit_connections = {b.unit_number}, specific_data = {filter = {name = b.unit_number}}}
         job.belt_entities[i] = b
     end
     env.storage.locked_platforms[index] = {kind = "transfer", transfer_job_id = job.job_id, platform_name = "Ship"}
@@ -408,9 +417,10 @@ do
     local lock_env = setmetatable({storage = {source_recovery_ready = true, locked_platforms = {}}, log = noop,
         game = {tick = 900, forces = {player = force}}}, {__index = _G})
     lock_env.require = function(name)
-        if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
+        if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, write_burner_heat = function() return true end} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-        if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+        if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end,
+            start = function(restored, items) assert(restored == surface and items == "outputs" and not lock_env.storage.locked_platforms[7]) calls[#calls + 1] = "circuits" end} end
         if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("source-belt-cargo", 1, true) then
@@ -431,8 +441,12 @@ do
     end
     lock()
     assert(surface_lock.unlock_platform(7, nil, nil, nil, "job-1"), "the transfer unlock must succeed after the cargo is back")
-    assert(calls[1] == "restore:Ship" and calls[2] == "unfreeze" and lock_env.storage.locked_platforms[7] == nil,
+    assert(table.concat(calls, ",") == "restore:Ship,unfreeze" and lock_env.storage.locked_platforms[7] == nil,
         "captured cargo goes back before the machines are unfrozen: " .. table.concat(calls, ","))
+    calls = {}
+    lock()
+    lock_env.storage.locked_platforms[7].circuits = "outputs"
+    assert(surface_lock.unlock_platform(7, nil, nil, nil, "job-1") and calls[3] == "circuits", "a refusal left the circuits as the empty belts made them")
     calls = {}
     restore_result = false
     lock()
@@ -455,4 +469,26 @@ do
     assert(not ok and tostring(err):find("destination hold hold-1 owns this surface while captured belt cargo is recorded", 1, true)
         and lock_env.storage.locked_platforms[7] and #calls == 0, "a hold-owned surface with recorded cargo refuses the unlock: " .. tostring(err))
     print("PASS the source unlock puts captured belt cargo back before unfreezing, waits for a running capture, and keeps the protection when it cannot")
+end
+
+do
+    local a = belt(120, {"protected-1", "protected-2"})
+    a.lines[1].seed("pistol")
+    local job, lock = job_for({a})
+    cargo.begin(job)
+    local reader = modules["export_scanners/inventory-scanner"]
+    local capture = reader.capture_item_state
+    reader.capture_item_state = function() error("unavailable health") end
+    local ok, err = pcall(cargo.step, job, 1)
+    assert(not ok and tostring(err):find("unavailable health") and #a.lines[1].items == 1)
+    reader.capture_item_state = capture
+    while not cargo.step(job, 1) do end
+    cargo.finish(job)
+    local writer = modules["core/deserializer"]
+    writer.restore_item_properties = function() error("interrupted setter") end
+    local done = cargo.restore(lock, "Ship", ship_surface)
+    writer.restore_item_properties = noop
+    assert(not done and lock.cleared_belts.attempt and #a.lines[1].items == 1)
+    assert(not cargo.restore(lock, "Ship", ship_surface) and #a.lines[1].items == 1)
+    print("PASS unreadable cargo stays in place and equal counts cannot unlock an interrupted restoration")
 end

@@ -4,14 +4,17 @@ local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function scenario(side, fault)
     local calls, deleted = {}, false
+    local lock_data = fault == "held" and {cleared_belts = {}} or nil
     local function called(name) calls[#calls + 1] = name end
     local timing = setmetatable({scope = function(_, _, fn, ...) return fn(...) end}, {__index = function() return noop end})
     local force = {valid = true, name = "player", platforms = {}, get_surface_hidden = function() return false end,
         set_surface_hidden = function(_, hidden) assert(hidden == true) end}
     local hub = {valid = true, name = "space-platform-hub", position = {x = 0, y = 0},
+        request_missing_construction_materials = false, get_requester_point = function() return {sections = {}} end,
         get_inventory = function() return {clear = function() called("clear") end} end}
-    local entities = {hub}
-    local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end}
+    local entities = {hub, hub, hub}
+    local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end,
+        find_tiles_filtered = function() return {} end, set_tiles = function() end}
     local platform = {valid = true, index = 3, name = "fixture", surface = surface, hub = hub}
     force.platforms[3] = platform
     force.create_space_platform = function(opts)
@@ -22,12 +25,13 @@ local function scenario(side, fault)
     end
     local schedule = {records = {}}
     local modules = {
+        ["core/construction-requests"] = dofile(root .. "core/construction-requests.lua"),
         ["utils/operation-timing"] = timing,
 		["core/source-recovery"] = {platform_uid = function() return "fixture:3" end, export_job_id = function(counter, name) return string.format("%03d_%s_test-epoch", counter, name) end},
         ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return fault == "crossing" and 1 or 0 end,
             delete_platform = function() called("delete"); deleted = true; return true end},
         ["core/source-belt-cargo"] = {describe = function() return "other job" end},
-        ["utils/surface-lock"] = {get_lock_data = function() return fault == "held" and {cleared_belts = {}} or nil end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000,
+        ["utils/surface-lock"] = {get_lock_data = function() return lock_data end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000,
             lock_platform = function() called("lock"); return true end,
             unlock_platform = function() called("unlock"); return true end},
         ["utils/platform-schedule"] = {
@@ -86,6 +90,22 @@ local function scenario(side, fault)
             local exported = env.storage.async_jobs[id].export_data.platform
             assert(exported.gateway_target == "surfexp_gateway_hub" and exported.route_stop == "vulcanus",
                 "the transfer payload carries the Gateway it arrives at and the stop it is routed to")
+            local job = env.storage.async_jobs[id]
+            local function read(why, speed)
+                job.entities_complete, job.current_index, job.export_data.entities = true, job.total_entities, {"stale"}
+                pcall(pipeline.complete, job, 1)
+                assert(job.read_speed == speed, why)
+                return job.current_index == 0 and not job.entities_complete and #job.export_data.entities == 0
+            end
+            assert(not read("an untouched ship was read twice", nil))
+            env.game.tick, lock_data = 101, {hub_built_tick = 100}
+            assert(read("the hub built something that was not listed", 2) and job.export_data.tick == 101)
+            env.game.tick, lock_data = 102, {hub_built_tick = 101}
+            read("the hub built something that was not listed", 4)
+            assert(job.entities_complete and job.current_index == 3 and job.listed_tick == 102 and #job.export_data.entities == 0,
+                "a hub that never rests kept the ship locked: once it fits, the whole ship is read in the tick of its list")
+            env.game.tick = 103
+            assert(not read("a ship its hub left alone was read again", 4))
         end
         if side == "import" then
             assert(env.storage.async_jobs[id].target_platform.hidden == true, "queued destination exposed")
@@ -103,11 +123,14 @@ print("PASS export identity refusals, route stop in the payload, hidden destinat
 -- A source measurement failure must reach neither export storage nor a successful completion event.
 do
     local job = {job_id = "mismatch", platform_index = 3, platform_name = "ship", force_name = "player",
-        destination_instance_id = 2, surface = {valid = true}, export_data = {entities = {}}, census = {}}
+        destination_instance_id = 2, surface = {valid = true}, export_data = {entities = {}}, census = {},
+        listed_tick = 100, hub_contents = ""}
+    local ship = {hub = {get_inventory = function() return {get_contents = function() return {} end} end}}
     local storage = {async_jobs = {mismatch = job}, async_job_results = {}, surface_export_config = {debug_mode = false}}
     local unlocks, completions, diagnostic = {}, {}, nil
     local function empty() return {} end
     local modules = {
+        ["utils/version-compat"] = dofile(root .. "utils/version-compat.lua"),
         ["utils/operation-timing"] = {start = noop, stop = noop, fail = noop, finish = noop,
             scope = function(_, _, fn, ...) return fn(...) end},
         ["utils/phase-profiler"] = {start = noop, discard = noop},
@@ -122,15 +145,15 @@ do
         ["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, id)
             unlocks[#unlocks + 1] = {index, id}
             return true
-        end},
+        end, get_lock_data = noop},
         ["core/job-results"] = {prune = noop},
         ["utils/game-utils"] = {pcall_warn = function(_, fn) fn() end},
         ["modules/clusterio/api"] = {send_json = function(event, payload)
             if event == "surface_export_complete" then completions[#completions + 1] = payload end
         end},
     }
-    local env = setmetatable({storage = storage, game = {tick = 100, forces = {}, print = noop}, log = noop,
-        table_size = function(t) assert(next(t) == nil); return 0 end,
+    local env = setmetatable({storage = storage, game = {tick = 100, forces = {player = {platforms = {[3] = ship}}}, print = noop}, log = noop,
+        defines = {inventory = {}}, table_size = function(t) assert(next(t) == nil); return 0 end,
         require = function(path) return modules[path:gsub("^modules/surface_export/", "")] or {} end}, {__index = _G})
     local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
     pipeline.complete(job)

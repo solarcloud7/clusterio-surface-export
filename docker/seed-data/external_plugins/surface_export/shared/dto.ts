@@ -302,7 +302,6 @@ export interface ValidationResult {
 	};
 	failureBlackBox?: { file: string; tick: number };
 	gatewayParked?: boolean;
-	latchRearmScheduled?: number;
 	cleanup_failed?: boolean;
 	cleanup_error?: string;
 	destinationPreserved?: boolean;
@@ -319,11 +318,4 @@ export interface ValidationResult {
 			lost?: number;
 		}>;
 	};
-	forceDataMismatches?: Array<{
-		force?: string;
-		property?: string;
-		source?: number;
-		destination?: number;
-		synced_to?: number;
-	}>;
 }
