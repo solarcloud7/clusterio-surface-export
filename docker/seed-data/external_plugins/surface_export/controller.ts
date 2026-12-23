@@ -1086,13 +1086,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			const entries = JSON.parse(content);
 			if (!Array.isArray(entries) || entries.some(e => !e || typeof e.transferId !== "string"
 				|| !Number.isInteger(e.sourceInstanceId) || !Number.isInteger(e.targetInstanceId))) throw new Error("Invalid pending transfer records");
-			if (Array.isArray(entries)) {
-				for (const e of entries) {
-					if (e && typeof e.transferId === "string") {
-						this.pendingTransfers.set(e.transferId, e as PendingTransferIntent);
-					}
-				}
-			}
+			for (const entry of entries as PendingTransferIntent[]) this.pendingTransfers.set(entry.transferId, entry);
 			if (this.pendingTransfers.size > 0) {
 				this.logger.info(`Loaded ${this.pendingTransfers.size} pending transfer intent(s) from disk`);
 			}
