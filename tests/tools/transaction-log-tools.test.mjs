@@ -143,6 +143,22 @@ test("get-transaction-log shows the latest stored transfer", { skip: toolSkip },
 	assert.match(result.stdout, /Platform:\s+platform-1/);
 });
 
+test("get-transaction-log prints missing actual counts as unknown and a measured absence as zero", { skip: toolSkip }, t => {
+	const show = actual => {
+		const validation = { itemCountMatch: false, fluidCountMatch: false, expectedItemCounts: { "iron-plate": 81 },
+			expectedFluidCounts: { "water@15C": 100, "fusion-plasma@1000000C": 500 }, ...actual };
+		const result = run(t, getScript, { store: JSON.stringify([{ ...entry(0), summary: { result: "FAILED", validation } }]) });
+		assert.equal(result.status, 0, result.stderr || result.stdout);
+		return result.stdout;
+	};
+	const missing = show({});
+	for (const row of [/iron-plate +81 +unknown +unknown/, /water@15C +100 +unknown +unknown/,
+		/fusion-plasma +500 +unknown +unknown/, /fusion-plasma@1000000C +500 +unknown/]) assert.match(missing, row);
+	const measured = show({ actualItemCounts: {}, actualFluidCounts: { "water@15C": 100 } });
+	for (const row of [/iron-plate +81 +0 +-81/, /water@15C +100 +100 +OK/, /fusion-plasma +500 +0 +-500/]) assert.match(measured, row);
+	assert.doesNotMatch(measured, /unknown/);
+});
+
 test("the store-file probe exits 0 for a present file and 3 for an absent one", { skip: spawnSync("sh", ["-c", "exit 0"]).status !== 0 }, t => {
 	const source = readFileSync(new URL("../../tools/shared/cluster-utils.ps1", import.meta.url), "utf8");
 	const probe = source.match(/^\$script:StoreFileAbsentProbeScript = '([^']+)'\r?$/m)?.[1];
