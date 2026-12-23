@@ -502,15 +502,6 @@ EntityHandlers["combinator"] = function(entity)
     data.player_description = description
   end
 
-  local cb = entity.get_control_behavior()
-  if cb then
-    -- intentional probe; failure expected, no log
-    local success, params = pcall(function() return cb.parameters end)
-    if success and params then
-      data.parameters = params
-    end
-  end
-
   return data
 end
 
@@ -552,34 +543,7 @@ EntityHandlers["turret"] = function(entity)
   end
   
   data.ignore_unprioritised_targets = GameUtils.safe_get(entity, "ignore_unprioritised_targets")
-  
-  local cb = entity.get_control_behavior()
-  if cb then
-    -- intentional probe; failure expected, no log
-    local success, ignore_condition = pcall(function() return cb.ignore_unlisted_targets_condition end)
-    if success and ignore_condition then
-      data.ignore_unlisted_targets_condition = ignore_condition
-    end
-    
-    -- intentional probe; failure expected, no log
-    local success2, set_ignore = pcall(function() return cb.set_ignore_unlisted_targets end)
-    if success2 and set_ignore then
-      data.set_ignore_unlisted_targets = set_ignore
-    end
-    
-    -- intentional probe; failure expected, no log
-    local success3, set_priority = pcall(function() return cb.set_priority_list end)
-    if success3 and set_priority then
-      data.set_priority_list = set_priority
-    end
-    
-    -- intentional probe; failure expected, no log
-    local success4, read_ammo = pcall(function() return cb.read_ammo end)
-    if success4 and read_ammo then
-      data.read_ammo = read_ammo
-    end
-  end
-  
+
   return data
 end
 

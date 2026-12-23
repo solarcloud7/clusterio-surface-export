@@ -16,7 +16,8 @@ defines = {
 	wire_connector_id = { pole_copper = 1 },
 	wire_origin = { player = 11, script = 22 },
 }
-function log() end
+local last_log
+function log(message) last_log = message end
 
 local Attributes = require("modules/surface_export/export_scanners/control-behavior-attributes")
 local Scanner = dofile(root .. "export_scanners/connection-scanner.lua")
@@ -168,9 +169,8 @@ print(string.format("PASS round trip: every attribute of all %d control-behaviou
 local unknown = Scanner.extract_control_behavior(entity("future-entity", behavior("LuaFutureControlBehavior", {
 	circuit_enable_disable = true, read_contents = true, brand_new_setting = true,
 })))
-assert(unknown.circuit_enable_disable == true and unknown.read_contents == true and unknown.brand_new_setting == nil,
-	"a class missing from the table falls back to the fixed list")
-print("PASS export: a control-behaviour class missing from the table still exports the fixed list")
+assert(unknown == nil and last_log:find("LuaFutureControlBehavior", 1, true), "a class missing from the table must be named in the log")
+print("PASS export: a control-behaviour class missing from the table is named in the log")
 
 local old_payload = { control_behavior = {
 	circuit_condition = { comparator = ">", constant = 1 },

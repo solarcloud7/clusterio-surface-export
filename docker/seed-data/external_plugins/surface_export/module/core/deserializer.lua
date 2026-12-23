@@ -567,6 +567,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
     entity.train.schedule = data.schedule
   end
 
+  -- Earlier files carry the combinator parameters here too.
   if data.parameters then
     local cb = entity.get_control_behavior()
     if cb then
@@ -1266,7 +1267,8 @@ function Deserializer.restore_control_behavior(entity, entity_data, groups)
 
   -- Compatibility with earlier files. Current speaker settings live in specific_data.
   safe_set("parameters", cb_data.speaker_parameters)
-  
+
+  -- Earlier files carry these settings of a turret here too.
   if entity_data.specific_data then
     local turret_data = entity_data.specific_data
     safe_set("set_ignore_unlisted_targets", turret_data.set_ignore_unlisted_targets)
