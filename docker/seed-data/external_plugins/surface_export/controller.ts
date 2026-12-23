@@ -28,6 +28,7 @@ import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orch
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
+import { hasRecordedOutcome } from "./shared/operation-lifecycle.js";
 import { importableSnapshot } from "./shared/snapshot.js";
 import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBlueprint } from "./shared/blueprint-import.js";
 import type {
@@ -743,7 +744,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		});
 		(importData as Record<string, unknown>)._operationId = operation.transferId;
 		const uploadExportId = generateOperationId("uploaded");
-		const completedReply = () => ["completed", "failed", "error", "cleanup_failed"].includes(operation.status) ? {
+		const completedReply = () => hasRecordedOutcome(operation.status) ? {
 			success: operation.status === "completed", operationId: operation.transferId,
 			platformName: operation.platformName, targetInstanceId: resolved.id, error: operation.error || undefined,
 		} : null;
@@ -947,7 +948,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			this.logger.warn(`Ignoring mismatched import completion for ${operationId}`);
 			return;
 		}
-		if (["completed", "failed", "error", "cleanup_failed"].includes(operation?.status || retained?.transferInfo.status || "")) return;
+		if (hasRecordedOutcome(operation?.status || retained?.transferInfo.status)) return;
 		if (!operation) {
 			operation = await this.createOperationRecord("import", {
 				operationId,

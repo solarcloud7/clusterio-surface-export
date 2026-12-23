@@ -1,6 +1,7 @@
 import type { IControllerPlugin, HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
 import { getErrorMessage } from "../helpers.js";
 import { recoveryMode } from "../shared/recovery.js";
+import { hasRecordedOutcome } from "../shared/operation-lifecycle.js";
 
 export function modPackIdOf(value: unknown): number | null {
 	return typeof value === "number" && Number.isInteger(value) ? value : null;
@@ -85,12 +86,11 @@ export class PlatformTree {
 			transferStatus: "idle",
 		}));
 
-		const terminalStatuses = new Set(["completed", "failed", "cleanup_failed", "error"]);
 		for (const transfer of this.plugin.activeTransfers.values()) {
 			if (transfer.sourceInstanceId !== instanceId) {
 				continue;
 			}
-			if (terminalStatuses.has(transfer.status)) {
+			if (hasRecordedOutcome(transfer.status)) {
 				continue;
 			}
 

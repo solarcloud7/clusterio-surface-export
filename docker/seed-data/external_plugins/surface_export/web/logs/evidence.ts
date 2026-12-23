@@ -2,6 +2,8 @@ import type { JsonObject, LogDetail, TransferSummary } from "../view-models.js";
 import type { EntityEvidence } from "../../shared/entity-evidence.js";
 import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
+import { hasRecordedOutcome as terminal } from "../../shared/operation-lifecycle.js";
+export { terminal };
 
 export function record(value: unknown): JsonObject {
 	return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
@@ -12,7 +14,6 @@ export function countMap(value: unknown): Record<string, number> | null {
 	return entries.every(([, n]) => typeof n === "number" && Number.isFinite(n) && n >= 0)
 		? Object.fromEntries(entries) as Record<string, number> : null;
 }
-export const terminal = (status?: string) => ["completed", "failed", "error", "cleanup_failed"].includes(status || "");
 export const outcomeGroup = (status?: string) => status === "completed" ? "completed"
 	: ["failed", "error", "cleanup_failed"].includes(status || "") ? "attention" : "active";
 export const statusLabel = (status?: string) => ({

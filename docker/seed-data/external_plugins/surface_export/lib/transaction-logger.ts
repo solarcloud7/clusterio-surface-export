@@ -8,6 +8,7 @@ import { TimingClock } from "./timing.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../shared/recovery.js";
+import { hasRecordedOutcome } from "../shared/operation-lifecycle.js";
 
 export class TransactionLogger {
 	private recoveryHydrated = new WeakSet<object>();
@@ -27,7 +28,7 @@ export class TransactionLogger {
 			if (this.clocks.size >= 1000) {
 				for (const key of this.clocks.keys()) {
 					const active = this.plugin.activeTransfers.get(key);
-					if (active && !["completed", "failed", "error", "cleanup_failed"].includes(active.status)) continue;
+					if (active && !hasRecordedOutcome(active.status)) continue;
 					this.clocks.delete(key);
 					for (const spanKey of this.spans.keys()) if (spanKey.startsWith(`${key}:`)) this.spans.delete(spanKey);
 					this.plugin.logger.warn(`Released retained timing clock ${key}; any later handler uses a new local clock`);
@@ -101,7 +102,7 @@ export class TransactionLogger {
 	private finishObservation(transfer: ActiveTransfer) {
 		if (transfer.timingPendingRecovery) return;
 		if (transfer.observedDurationMs !== undefined) return;
-		if (!["completed", "failed", "error", "cleanup_failed"].includes(transfer.status)) return;
+		if (!hasRecordedOutcome(transfer.status)) return;
 		const clock = this.clocks.get(transfer.transferId);
 		const span = this.spans.get(`${transfer.transferId}:operation`);
 		if (clock && span?.status === "running") {
@@ -477,7 +478,7 @@ export class TransactionLogger {
 				&& ledgerRow?.rowKind === "start"
 				&& transferInfo.startedAt != null
 				&& transferInfo.startedAt === ledgerRow.startedAt
-				&& ["completed", "failed", "error", "cleanup_failed"].includes(transferInfo.status || "");
+				&& hasRecordedOutcome(transferInfo.status);
 			if (existing && !retainedVerdict) {
 				if (existing.registrySource === "persisted" && ledgerRow
 					&& existing.startedAt === transferInfo.startedAt && existing.status === transferInfo.status
