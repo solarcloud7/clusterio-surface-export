@@ -2167,11 +2167,3 @@ export type OperationOptions = {
 export type ExportResult = { success: boolean; exportId?: string; admissionUncertain?: boolean; error?: string };
 
 export type ImportResult = { success: boolean; error?: string; jobId?: string; epoch?: string; attemptId?: string; admissionUncertain?: boolean };
-
-export type PendingTransfer = {
-	platform_index?: number;
-	platform_name?: string;
-	force_name?: string;
-	destination_instance_id?: number;
-	job_id?: number | string;
-};

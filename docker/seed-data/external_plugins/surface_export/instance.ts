@@ -5,7 +5,7 @@ import { parseLuaTiming, TIMING_MARKER, TimingClock, timingContext, timed, timed
 import type { Logger, ParsedFactorioOutput } from "@clusterio/lib";
 import type { Instance, InstancePluginContext } from "@clusterio/host";
 import { delay } from "./lib/delay.js";
-import type { ExportData, ExportResult, ImportResult, PendingTransfer } from "./messages.js";
+import type { ExportData, ExportResult, ImportResult } from "./messages.js";
 import { UploadUncertain } from "./lib/upload-session.js";
 import * as messages from "./messages.js";
 import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
@@ -53,8 +53,6 @@ export class InstancePlugin {
 	private cfg<T = unknown>(key: string): T {
 		return (this.instance.config as { get(k: string): unknown }).get(key) as T;
 	}
-	private controllerManagedTransferExports: Set<string> = new Set();
-	private pendingTransfer: PendingTransfer | null = null;
 	private lua!: LuaInterface;
 	private retirementJournal!: SourceRetirementJournal;
 	private retirementLoadError?: string;
@@ -125,8 +123,6 @@ export class InstancePlugin {
 		this.i.server.handle("surface_export_import_complete", this.handleImportCompleteValidation.bind(this));
 
 		this.i.server.handle("surface_platform_state_changed", this.handlePlatformStateChanged.bind(this));
-
-		this.i.server.handle("surface_transfer_request", this.handleTransferRequest.bind(this));
 
 		this.i.server.handle("surface_teleport_roster_request", this.handleTeleportRosterRequest.bind(this));
 
@@ -520,7 +516,7 @@ export class InstancePlugin {
 	async handleExportCompleteMeasured(data: Record<string, unknown>) {
 		const exportId = String(data.export_id || "").trim();
 		this.logger.info(`Export complete send_json event received: export_id=${exportId}, platform=${data.platform_name}`);
-		this.logger.verbose(`  destination_instance_id=${data.destination_instance_id} (type=${typeof data.destination_instance_id}), job_id=${data.job_id}`);
+		this.logger.verbose(`  destination_instance_id=${data.destination_instance_id} (type=${typeof data.destination_instance_id})`);
 		this.logger.verbose(`  this.i.id=${this.i.id} (type=${typeof this.i.id})`);
 		this.logger.info(`Platform export completed: ${exportId} (${data.platform_name})`);
 
@@ -548,26 +544,12 @@ export class InstancePlugin {
 			this.logger.info(`Sent platform export ${exportId} to controller`);
 
 			if (data.destination_instance_id) {
-				if (data.operation_id || this.controllerManagedTransferExports.has(exportId)) {
-					this.controllerManagedTransferExports.delete(exportId);
+				if (data.operation_id) {
 					this.logger.info(`Skipping instance auto-transfer for controller-managed export ${exportId}`);
 					return;
 				}
 				this.logger.info(`Auto-transfer requested: dest_instance_id=${data.destination_instance_id} (type=${typeof data.destination_instance_id})`);
 				await this.startControllerTransfer(exportId, Number(data.destination_instance_id), Number(data.platform_index), String(data.platform_name || "unknown"));
-				return;
-			}
-
-			if (this.pendingTransfer && this.pendingTransfer.job_id === data.job_id) {
-				const pendingTargetId = Number(this.pendingTransfer.destination_instance_id);
-				if (!Number.isInteger(pendingTargetId) || pendingTargetId <= 0) {
-					this.logger.error(`Pending transfer has invalid target instance: ${this.pendingTransfer.destination_instance_id}`);
-					this.pendingTransfer = null;
-					return;
-				}
-				this.logger.info(`Transfer export complete, initiating transfer to instance ${this.pendingTransfer.destination_instance_id}`);
-				await this.startControllerTransfer(exportId, pendingTargetId, Number(this.pendingTransfer.platform_index), String(data.platform_name || "unknown"));
-				this.pendingTransfer = null;
 			}
 		} catch (err: unknown) {
 			const reason = getErrorMessage(err);
@@ -653,27 +635,6 @@ export class InstancePlugin {
 			this.logger.info(`Tree rebroadcast requested: ${origin}`);
 		} catch (err: unknown) {
 			this.logger.warn(`Platform state change notification failed (${origin}): ${getErrorMessage(err)}`);
-		}
-	}
-
-	async handleTransferRequest(data: Record<string, unknown>) {
-		this.logger.info(`Transfer request send_json event received: platform=${data.platform_name}, dest=${data.destination_instance_id} (type=${typeof data.destination_instance_id}), job_id=${data.job_id}`);
-
-		try {
-			const platformIndex = Number(data.platform_index);
-			const destinationInstanceId = Number(data.destination_instance_id);
-			this.pendingTransfer = {
-				platform_index: Number.isInteger(platformIndex) ? platformIndex : undefined,
-				platform_name: typeof data.platform_name === "string" ? data.platform_name : undefined,
-				force_name: typeof data.force_name === "string" ? data.force_name : undefined,
-				destination_instance_id: Number.isInteger(destinationInstanceId) ? destinationInstanceId : undefined,
-				job_id: typeof data.job_id === "string" || typeof data.job_id === "number" ? data.job_id : undefined,
-			};
-
-			this.logger.info(`Transfer queued: will execute after export ${data.job_id} completes`);
-
-		} catch (err: unknown) {
-			this.logger.error(`Error handling transfer request: ${getErrorMessage(err)}`);
 		}
 	}
 
@@ -866,12 +827,7 @@ export class InstancePlugin {
 	}
 
 	async handleExportPlatformRequestMeasured(request: { operationId?: string; platformUid?: string; platformIndex: number; forceName?: string; targetInstanceId?: number | null }) {
-		const result = await this.exportPlatform(request.platformIndex, request.forceName, request.targetInstanceId ?? null, request.operationId, request.platformUid);
-		const numericTargetInstanceId = Number(request.targetInstanceId);
-		if (result?.success && Number.isInteger(numericTargetInstanceId) && numericTargetInstanceId > 0) {
-			this.controllerManagedTransferExports.add(result.exportId as string);
-		}
-		return result;
+		return this.exportPlatform(request.platformIndex, request.forceName, request.targetInstanceId ?? null, request.operationId, request.platformUid);
 	}
 
 	async handleImportBlueprintPlatformRequest(request: { blueprintString: string; platformName: string; targetPlanet: string }): Promise<ReturnType<typeof messages.ImportBlueprintPlatformRequest.Response.fromJSON>> {

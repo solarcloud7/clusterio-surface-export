@@ -80,9 +80,10 @@ test("a player's transfer that stops after its export is announced once in the g
 	]) {
 		const { plugin, order } = sourcePlugin(null);
 		const lua = new LuaInterface({ sendRcon: async () => reply }, {});
-		plugin.controllerManagedTransferExports = new Set();
 		plugin.lua.getExportJson = id => lua.getExportJson(id);
+		let requests = 0;
 		plugin.instance.sendTo = async (_target, message) => {
+			if (message instanceof TransferPlatformRequest) requests += 1;
 			assert.ok(lostMessage, "a transfer without its export must send nothing");
 			if (message instanceof lostMessage) throw new Error("session lost");
 		};
@@ -92,6 +93,7 @@ test("a player's transfer that stops after its export is announced once in the g
 		if (expected === sendFailed) assert.doesNotMatch(order[0][1], /unlock-platform/);
 		await plugin.handleExportCompleteMeasured({ ...completed, operation_id: "4:job-7" });
 		assert.equal(order.length, 1, "the controller reports the transfers it started");
+		assert.equal(requests, lostMessage === TransferPlatformRequest ? 1 : 0, "an export with an operation id must not start a second transfer");
 	}
 });
 
