@@ -157,10 +157,9 @@ arrival area do not, so run the tool before opening the server.
 4. Restart the affected processes and instances while retaining saves, configuration,
    history and recovery journals. Verify loaded versions and a supervised transfer.
 
-Update both servers together before transferring a platform with inserters.
-The destination needs the source's separate left-lane pickup measurement
-to confirm that each setting survived. If either server lacks this check,
-keep the original platform and start a fresh transfer after the update.
+Update every server that takes part in transfers together. From `0.13.0-beta.4` on, a
+server refuses a transfer to or from an older version, and the original platform stays
+where it is. Older export files can still be imported.
 
 Do not create fresh worlds, delete volumes or rerun a development seed/reset script
 to update the plugin. Fresh-install acceptance does not establish compatibility with
