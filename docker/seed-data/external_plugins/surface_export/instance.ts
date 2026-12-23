@@ -186,12 +186,9 @@ export class InstancePlugin {
 		this.logger.info("Instance started - Surface Export recovery reconciled and plugin ready");
 	}
 
-	private async sourceRecoveryCall(action: "begin" | "reconcile" | "finish" | "identity" | "presence", ...args: Array<string | number | boolean | null>) {
-		const raw = await this.lua.sourceRecovery(action, ...args);
-		let response;
-		try { response = JSON.parse(raw); }
-		catch (error) { throw new Error(`Source recovery ${action} returned invalid JSON: ${raw.slice(0, 500)}`, { cause: error }); }
-		if (!response || response.success !== true) throw new Error(String(response?.error || "Source recovery refused"));
+	private async sourceRecoveryCall(action: "begin" | "reconcile" | "finish" | "identity" | "presence", ...args: Array<string | number | boolean | null>): Promise<any> {
+		const response = this.parseLuaJson(await this.lua.sourceRecovery(action, ...args), `Source recovery ${action}`);
+		if (response?.success !== true) throw new Error(String(response?.error || "Source recovery refused"));
 		return response;
 	}
 
@@ -824,11 +821,8 @@ export class InstancePlugin {
 	}
 
 	async handleExportPlatformRequest(request: { operationId?: string; platformUid?: string; platformIndex: number; forceName?: string; targetInstanceId?: number | null }) {
-		return this.withTiming(request.operationId || `export-request:${randomUUID()}`, undefined, "Export request handling", () => this.handleExportPlatformRequestMeasured(request));
-	}
-
-	async handleExportPlatformRequestMeasured(request: { operationId?: string; platformUid?: string; platformIndex: number; forceName?: string; targetInstanceId?: number | null }) {
-		return this.exportPlatform(request.platformIndex, request.forceName, request.targetInstanceId ?? null, request.operationId, request.platformUid);
+		return this.withTiming(request.operationId || `export-request:${randomUUID()}`, undefined, "Export request handling", () =>
+			this.exportPlatform(request.platformIndex, request.forceName, request.targetInstanceId ?? null, request.operationId, request.platformUid));
 	}
 
 	async handleImportBlueprintPlatformRequest(request: { blueprintString: string; platformName: string; targetPlanet: string }): Promise<ReturnType<typeof messages.ImportBlueprintPlatformRequest.Response.fromJSON>> {
