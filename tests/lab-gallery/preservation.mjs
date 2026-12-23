@@ -36,7 +36,7 @@ const historical = {
 		link_id: [525, "Keep linked chest ID 4242"],
 		last_user: [529, "Keep the player name with the same roster on both games"],
 		proxy_target_entity: [579, "Reconnect the proxy to the same target by name and location"],
-		proxy_target_inventory: [579, "Reconnect the proxy to the target chest inventory"],
+		proxy_target_inventory: [579, "Keep the chosen inventory of a proxy, also while nothing is linked"],
 	},
 	time: {
 		tick_grown: [408, "Preserve remaining growth ticks relative to the new clock"],

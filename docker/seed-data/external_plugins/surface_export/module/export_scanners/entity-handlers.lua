@@ -322,10 +322,11 @@ EntityHandlers["container"] = function(entity)
   end
 
   if entity.type == "proxy-container" then
+    -- The chosen inventory stays while nothing is linked.
     local target = entity.proxy_target_entity
+    data.proxy_target_inventory = entity.proxy_target_inventory
     if target and target.valid then
       data.proxy_target_id = target.unit_number or GameUtils.make_stable_id(target)
-      data.proxy_target_inventory = entity.proxy_target_inventory
     end
   end
 

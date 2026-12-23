@@ -283,8 +283,9 @@ do
  check=setup(belt,{});belt.linked_belt_neighbour=nil;check() -- a link that leaves the ship belongs to its mod
  local proxy={type='proxy-container',surface=ship,proxy_target_entity=target(3),proxy_target_inventory=1}
  check=setup(proxy,{})
- proxy.proxy_target_inventory=2;check('proxy_target_entity on proxy-container #4 differs: source=chest 3.00 1.50 1 live=chest 3.00 1.50 2',false)
- proxy.proxy_target_entity=nil;check('live=false',false)
+ proxy.proxy_target_inventory=2;check('proxy_target_inventory on proxy-container #4 differs: source=1 live=2',false)
+ proxy.proxy_target_entity=nil;check('proxy_target_entity on proxy-container #4 differs: source=chest 3.00 1.50 live=false',false)
+ check=setup(proxy,{});proxy.proxy_target_inventory=0;check('proxy_target_inventory on proxy-container #4 differs: source=2 live=0',false)
 
  local function prototype(name) return {name=name} end
  local burner={currently_burning={name=prototype('coal'),quality=prototype('normal')},remaining_burning_fuel=483440.5,heat=640}
@@ -733,7 +734,7 @@ do
  bar,record.specific_data.inventories=2,{}
  assert(flags.capture_source(box,record,{}),"a limit the payload lacks was approved")
  -- It shows another inventory, here a locked hub's closed one, which the copy's hub does not have.
- box.type,record.type,record.specific_data.inventories="proxy-container","proxy-container",saved
+ box.type,record.type,record.specific_data.inventories,box.proxy_target_inventory="proxy-container","proxy-container",saved,0
  readings={}
  assert(not flags.capture_source(box,record,readings))
  bar=3

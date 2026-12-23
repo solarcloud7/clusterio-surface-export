@@ -408,7 +408,7 @@ export const expectedState = {
 	entity_request_from_buffers: false, entity_logistic_sections: [2, 1, 3, 2, 7],
 	linked_belt_type: "output", link_id: 4242, proxy_target_entity: [true, "steel-chest", 33.5, 4.5, true],
 	direction: true, corpse_loot: [25, 123], book_label: "fixture-book", page_count: 2,
-	proxy_target_inventory: true, bar: 20, planner: { name: "steel-chest" },
+	proxy_target_inventory: [true, 4], bar: 20, planner: { name: "steel-chest" },
 	book: [["page-1", 1, "transport-belt", 0.5, 0.5], ["page-2", 1, "inserter", 0.5, 0.5]],
 };
 

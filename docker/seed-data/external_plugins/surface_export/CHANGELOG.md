@@ -11,6 +11,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - A transfer is now refused when a wire, a link or a machine setting that a blueprint keeps differs on the copy, or
   when damage on a machine was lost. That includes recipes, circuit conditions and every kind of combinator. Values
   that a circuit is changing at that moment, and circuit memory, are still restored without a comparison.
+- A dock or other container that shows another machine's contents keeps the inventory a player chose, also while
+  nothing is docked.
 - When a transfer stops after its export, the player who started it gets a message in the game.
 - A transfer, import or blueprint build for a server number that does not exist is refused at once.
 - The Gateways page says so when the ships of a server cannot be read, with the reason.

@@ -292,7 +292,7 @@ local required = {
   },
   {
     -- A blueprint leaves these out. A link that leaves the ship belongs to the mod that made it.
-    key = "links", member = "LuaEntity", fields = {"linked_belt_neighbour", "proxy_target_entity"},
+    key = "links", member = "LuaEntity", fields = {"linked_belt_neighbour", "proxy_target_entity", "proxy_target_inventory"},
     applies = function(owner) return owner.type == "linked-belt" or owner.type == "proxy-container" end,
     read = function(entity)
       local function place(target)
@@ -301,10 +301,10 @@ local required = {
         return string.format("%s %.2f %.2f", target.name, at.x, at.y)
       end
       if entity.type == "linked-belt" then
-        return {linked_belt_neighbour = place(entity.linked_belt_neighbour), proxy_target_entity = false}
+        return {linked_belt_neighbour = place(entity.linked_belt_neighbour), proxy_target_entity = false, proxy_target_inventory = false}
       end
-      local target = place(entity.proxy_target_entity)
-      return {linked_belt_neighbour = false, proxy_target_entity = target and target .. " " .. tostring(entity.proxy_target_inventory)}
+      return {linked_belt_neighbour = false, proxy_target_entity = place(entity.proxy_target_entity),
+        proxy_target_inventory = entity.proxy_target_inventory}
     end,
   },
   {

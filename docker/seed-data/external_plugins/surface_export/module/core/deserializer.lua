@@ -1317,23 +1317,23 @@ function Deserializer.restore_proxy_targets(entity, entity_data, entity_map)
   end
 
   local data = entity_data.specific_data
-  if not data or data.proxy_target_id == nil or data.proxy_target_inventory == nil then
+  if not data or data.proxy_target_inventory == nil then
     return 0
   end
 
-  local target = entity_map[data.proxy_target_id]
-  if not (target and target.valid) then
+  local target = data.proxy_target_id ~= nil and entity_map[data.proxy_target_id] or nil
+  if data.proxy_target_id ~= nil and not (target and target.valid) then
+    target = nil
     log(string.format("[Deserializer] proxy-container at (%.1f, %.1f): target %s absent from entity_map — link dropped",
       entity.position.x, entity.position.y, tostring(data.proxy_target_id)))
-    return 0
   end
 
-  local linked = safe_call(string.format("proxy target for %s", entity.name), function()
-    entity.proxy_target_entity = target
+  local restored = safe_call(string.format("proxy target for %s", entity.name), function()
+    if target then entity.proxy_target_entity = target end
     entity.proxy_target_inventory = data.proxy_target_inventory
   end)
 
-  return linked and 1 or 0
+  return restored and target and 1 or 0
 end
 
 function Deserializer.restore_linked_belts(entity, entity_data, entity_map)
