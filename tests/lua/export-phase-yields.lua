@@ -2,7 +2,7 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
-local function scenario(standalone, error_at, sectioned, clone, purpose)
+local function scenario(standalone, error_at, clone, purpose)
 local events, modules, attempts = {}, {}, 0
 local machine = {circuit_set_recipe = true}
 local env = setmetatable({game = {tick = 100, print = function() error("export phases must not broadcast chat") end, forces = {player = {valid = true, platforms = {[3] = {name = "fixture", hub = {get_inventory = function() return {get_contents = function() return {} end} end}}}}}}, defines = {inventory = {}},
@@ -29,7 +29,7 @@ modules["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, job_
     mark("unlock"); return true
 end, destination_hold_owns_surface = function() return false end, get_lock_data = noop}
 modules["utils/export-cache"] = {set_concurrency = noop, prune_to_configured_cap = function() mark("prune") end,
-    record = function(_, data) mark("cache"); assert((data.payload or (data.sections and data.sections[1])) == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
+    record = function(_, data) mark("cache"); assert(data.payload == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
         assert(data.purpose == purpose, "the cached export lost its resolution purpose") end}
 modules["utils/platform-schedule"] = {summarize = function() return {} end}
 modules["export_scanners/entity-scanner"] = {scan_items_on_ground = function() return {} end}
@@ -79,7 +79,6 @@ job.purpose = purpose
 local shift = standalone and 0 or 1
 for tick = 100, 103 + shift do
     env.game.tick = tick
-    if sectioned and tick == 103 + shift then job.compressed_sections={"compressed"} end
     pcall(scheduler.process_tick)
     if error_at and events[error_at] then
         local count = size(events)
@@ -130,11 +129,9 @@ end
 end
 scenario(false)
 scenario(true)
-scenario(true, nil, false, true)
-scenario(true, nil, false, "refused")
-scenario(false, nil, true)
-scenario(true, nil, false, nil, "resolution")
-scenario(true, nil, true, nil, "resolution")
+scenario(true, nil, true)
+scenario(true, nil, "refused")
+scenario(true, nil, nil, "resolution")
 scenario(false, "surface_export_complete")
 scenario(false, "belt_step")
 print("PASS transfer/standalone export completion, staggered transfer belt capture, one-callback standalone capture and interrupted exports")

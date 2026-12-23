@@ -13,7 +13,7 @@ function Status.snapshot(job)
   elseif not job.phase1_started then phase = "hub"
   elseif not job.belts_complete then phase = "belts"
   else phase = "state" end
-  local section, inventory = job.section_cursor or job.json_cursor or {}, job.inventory_cursor or {}
+  local section, inventory = job.json_cursor or {}, job.inventory_cursor or {}
   local work = {
     entities = job.current_index or 0, tiles = ((job.tile_cursor or {}).index or 1) - 1,
     tilePass = (job.tile_cursor or {}).foundation == false and 2 or 1,
