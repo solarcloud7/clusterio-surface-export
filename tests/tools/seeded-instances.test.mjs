@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { seededHosts, seededInstanceNames, seededInstances } from "../../tools/shared/seeded-instances.mjs";
+import { seededHosts, seededInstances } from "../../tools/shared/seeded-instances.mjs";
 
 function tree(spec) {
 	const root = mkdtempSync(join(tmpdir(), "seeded-instances-"));
@@ -19,7 +19,7 @@ function tree(spec) {
 }
 
 test("the live seed tree derives the two-host cluster every tool used to hard-code", () => {
-	assert.deepEqual(seededInstanceNames(), ["Dev One", "Dev Two"]);
+	assert.deepEqual(seededInstances().map(r => r.instance), ["Dev One", "Dev Two"]);
 	const hosts = seededHosts();
 	assert.equal(hosts[1].container, "surface-export-host-1");
 	assert.equal(hosts[2].container, "surface-export-host-2");

@@ -7,7 +7,6 @@ import { redactDiagnostic } from "./diagnostics.mjs";
 
 export const contract = { requires: ["synchronous executable"], produces: ["bounded redacted command evidence"],
 	"does not": ["record argv, stdin or environment options", "guarantee arbitrary output contains no secrets"] };
-export const STAGE_BUFFER_BYTES = 16 * 1024 * 1024;
 
 export function projectInspection(file, args, stdout, stderr) {
 	if (!/^docker(?:\.exe)?$/i.test(basename(file)) || !(args[0] === "inspect"

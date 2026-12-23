@@ -35,10 +35,6 @@ export function seededInstances(root = REPO_ROOT) {
 	return records;
 }
 
-export function seededInstanceNames(root = REPO_ROOT) {
-	return seededInstances(root).map(r => r.instance);
-}
-
 export function seededHosts(root = REPO_ROOT) {
 	const byNumber = new Map();
 	for (const r of seededInstances(root)) {

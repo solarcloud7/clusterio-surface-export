@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findTable, parseTable, requireColumns } from "../../tools/shared/ctl-table.mjs";
+import { parseTable, requireColumns } from "../../tools/shared/ctl-table.mjs";
 import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
 import { parseTable as reconcileParseTable } from "../../tools/clusterio/reconcile.mjs";
 
@@ -43,14 +43,13 @@ test("rows of the Clusterio 2.1.2 instance, host and save tables are keyed by th
 
 test("a named column selects the header row, so a preceding line with a bar is not taken for it", () => {
 	const noisy = `(node:7) warning: a | b\n${SAVE_LIST}\nCommand ran successfully`;
-	assert.deepEqual(findTable(noisy, ["name", "loaded"]).columns.slice(0, 3), ["instanceId", "type", "name"]);
-	assert.equal(parseTable(noisy, ["name", "loaded"]).length, 3);
-	assert.deepEqual(findTable(noisy).columns, ["(node:7) warning: a", "b"]);
+	assert.deepEqual(parseTable(noisy, ["name", "loaded"]), parseTable(SAVE_LIST));
+	assert.deepEqual(Object.keys(parseTable(noisy)[0]), ["(node:7) warning: a", "b"]);
 });
 
 test("a column is matched as a whole cell, never as part of another header", () => {
-	assert.equal(findTable(SAVE_LIST, ["Id"]), undefined);
-	assert.equal(findTable(SAVE_LIST, ["load"]), undefined);
+	assert.deepEqual(parseTable(SAVE_LIST, ["Id"]), []);
+	assert.deepEqual(parseTable(SAVE_LIST, ["load"]), []);
 	assert.deepEqual(parseTable(SAVE_LIST, ["status"]), []);
 });
 
@@ -66,7 +65,7 @@ test("output without the required header row is an error carrying it, rows alone
 test("a short row reads its missing cells as empty and an empty table has no rows", () => {
 	assert.deepEqual(parseTable("name | id | status\n-----|----|-------\nDev One | 7"), [{ name: "Dev One", id: "7", status: "" }]);
 	assert.deepEqual(parseTable(""), []);
-	assert.equal(findTable("no table here"), undefined);
+	assert.deepEqual(parseTable("no table here"), []);
 });
 
 test("the instance and reconcile readers share this parser's rows", () => {
