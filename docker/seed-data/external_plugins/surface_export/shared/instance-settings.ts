@@ -29,7 +29,6 @@ export const INSTANCE_SETTINGS: readonly InstanceSetting[] = [
 	{ name: "surface_export.belt_batch_size", kind: "number", group: "work", unit: "items", min: 1, max: BELT_BUDGET_MAX },
 	{ name: "surface_export.belt_capture_budget", kind: "number", group: "work", unit: "belts", min: 1, max: BELT_BUDGET_MAX },
 	{ name: "surface_export.show_progress", kind: "boolean", group: "work" },
-	{ name: "surface_export.sectioned_codec", kind: "boolean", group: "work" },
 	{ name: "surface_export.debug_mode", kind: "boolean", group: "diagnostics" },
 	{ name: "surface_export.belt_trace", kind: "boolean", group: "diagnostics" },
 	{ name: "surface_export.profile_batches", kind: "boolean", group: "diagnostics" },

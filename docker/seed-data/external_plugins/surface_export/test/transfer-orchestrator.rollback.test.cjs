@@ -9,7 +9,7 @@ const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-or
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, mirrorHold, presenceOf } = require("./lineage-harness.cjs");
-const { normalizeSectionExport, prepareSectionImport } = require(path.join(distNode, "lib", "section-codec.js"));
+const { normalizeSectionExport } = require(path.join(distNode, "lib", "section-codec.js"));
 const { deflateSync } = require("node:zlib");
 
 function sessionLost(message = "Session Closed") {
@@ -1438,10 +1438,9 @@ test("a destination that already holds any copy of the lineage is refused before
 });
 
 test("a sectioned resolution snapshot keeps its purpose and is never transferred", async () => {
-	const payload = deflateSync(JSON.stringify(withLineage({ platform: { force: "player" }, entities: [{ id: 1 }], purpose: "resolution" }))).toString("base64");
-	const sectioned = await prepareSectionImport({ compressed: true, payload });
-	assert.equal(sectioned.section_codec, 1);
-	const exportData = await normalizeSectionExport(sectioned);
+	const sections = Object.entries(withLineage({ platform: { force: "player" }, purpose: "resolution" })).map(([key, value], index) =>
+		deflateSync(JSON.stringify({ version: 1, seq: index + 1, key, value })).toString("base64"));
+	const exportData = await normalizeSectionExport({ section_codec: 1, section_count: sections.length, sections });
 	assert.equal(exportData.purpose, "resolution", "the sectioned codec dropped the resolution purpose");
 	const h = makeHarness(() => assert.fail("a sectioned resolution snapshot reached the destination"));
 	h.plugin.platformStorage.get = () => ({ exportData, platformName: "p", platformIndex: 3, instanceId: 1, size: 1 });

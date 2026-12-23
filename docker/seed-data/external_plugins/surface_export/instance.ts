@@ -365,7 +365,6 @@ export class InstancePlugin {
 				beltCaptureBudget: this.cfg<number>("surface_export.belt_capture_budget"),
 				beltTrace: this.cfg<boolean>("surface_export.belt_trace"),
 				debugDestinationSnapshot: this.cfg<boolean>("surface_export.debug_destination_snapshot"),
-				sectionedCodec: this.cfg<boolean>("surface_export.sectioned_codec"),
 				profileBatches: this.cfg<boolean>("surface_export.profile_batches") });
 			this.appliedDebugMode = debugMode === true;
 			this.logger.info(`Configuration sent to Lua: batch_size=${batchSize}, show_progress=${showProgress}, debug_mode=${debugMode}`);

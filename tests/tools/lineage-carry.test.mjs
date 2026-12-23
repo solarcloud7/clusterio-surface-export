@@ -15,12 +15,11 @@ function loadPlugin() {
 	return { ...require(path.join(DIST, "instance.js")), ...require(path.join(DIST, "lib", "lua-interface.js")) };
 }
 
-async function transportFor(exportData, sectioned) {
+async function transportFor(exportData) {
 	const { InstancePlugin, LuaInterface } = loadPlugin();
 	const plugin = Object.create(InstancePlugin.prototype);
 	plugin.logger = { info() {}, warn() {}, error() {}, verbose() {} };
 	plugin.lua = new LuaInterface({ sendRcon: async () => { throw new Error("no RCON in this test"); } }, plugin.logger);
-	plugin.lua.sectionedCodec = sectioned;
 	let sent;
 	plugin.lua.uploads = { send: async (_operation, _name, _force, data) => { sent = data; return { jobId: "import_1", epoch: "e", attemptId: "a" }; } };
 	const result = await plugin.handleImportPlatformRequestMeasured({ exportData, forceName: "player" });
@@ -45,23 +44,20 @@ test("lineage carry: a controller transfer delivers its lineage from the instanc
 	if (!binary) return t.skip("set SE_TEST_LUA (CI runs this on Lua 5.2 after building the plugin)");
 	const inner = { schema_version: 1, platform_name: "ship", platform: { force: "player", schedule: { records: [] } },
 		entities: [{ name: "space-platform-hub", position: { x: 0, y: 0 } }], tiles: [], lineage: LINEAGE, generation: 1 };
+	const sections = Object.entries(inner).map(([key, value], index) => deflateSync(JSON.stringify({ version: 1, seq: index + 1, key,
+		...(key === "entities" ? { first: 1, values: value } : { value }) })).toString("base64"));
 	const envelopes = {
 		plain: inner,
 		compressed: { compressed: true, compression: "deflate", payload: deflateSync(JSON.stringify(inner)).toString("base64"),
 			platform_name: "ship", lineage: LINEAGE, generation: 1 },
+		sectioned: { section_codec: 1, section_count: sections.length, sections },
 	};
 	for (const [codec, envelope] of Object.entries(envelopes)) {
-		for (const sectioned of [false, true]) {
-			const label = `${codec}${sectioned ? " sectioned" : ""}`;
-			const transfer = { ...envelope, _transferId: "7:job-carry", _sourceInstanceId: 7, _lineage: LINEAGE, _lineageGeneration: 1 };
-			const transport = await transportFor(transfer, sectioned);
-			if (sectioned) assert.equal(transport.section_codec, 1, `${label} did not use the section codec`);
-			const carried = luaCarry(binary, transport);
-			assert.deepEqual([carried.lineage, carried.generation, carried.holdLineage, carried.holdGeneration, carried.error],
-				[LINEAGE, "1", LINEAGE, "2", "nil"], `${label} lost the lineage between the instance and the Lua hold`);
-			const standalone = await transportFor({ ...transfer, _transferId: "restore:x", _standaloneImport: true }, sectioned);
-			const refused = luaCarry(binary, standalone);
-			assert.equal(refused.holdLineage, "nil", `${label} standalone import adopted the payload lineage`);
-		}
+		const transfer = { ...envelope, _transferId: "7:job-carry", _sourceInstanceId: 7, _lineage: LINEAGE, _lineageGeneration: 1 };
+		const carried = luaCarry(binary, await transportFor(transfer));
+		assert.deepEqual([carried.lineage, carried.generation, carried.holdLineage, carried.holdGeneration, carried.error],
+			[LINEAGE, "1", LINEAGE, "2", "nil"], `${codec} lost the lineage between the instance and the Lua hold`);
+		const refused = luaCarry(binary, await transportFor({ ...transfer, _transferId: "restore:x", _standaloneImport: true }));
+		assert.equal(refused.holdLineage, "nil", `${codec} standalone import adopted the payload lineage`);
 	}
 });

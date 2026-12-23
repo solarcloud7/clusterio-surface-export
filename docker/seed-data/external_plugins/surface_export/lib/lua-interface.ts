@@ -1,5 +1,5 @@
 import { timed, timedSync } from "./timing.js";
-import { normalizeSectionExport, prepareSectionImport } from "./section-codec.js";
+import { normalizeSectionExport } from "./section-codec.js";
 import { escapeString } from "@clusterio/lib";
 import type { ExportData, PassengerCarry, PassengerManifestEntry } from "../messages.js";
 import { UploadSessions, type UploadReceipt } from "./upload-session.js";
@@ -25,7 +25,6 @@ export interface LuaConfigure {
 	debugMode: boolean;
 	debugDestinationSnapshot?: boolean;
 	profileBatches?: boolean;
-	sectionedCodec?: boolean;
 	beltBatchSize?: number;
 	beltCaptureBudget?: number;
 	beltTrace?: boolean;
@@ -33,7 +32,6 @@ export interface LuaConfigure {
 
 export class LuaInterface {
 	private readonly host: RconHost;
-	private sectionedCodec = false;
 	readonly uploads: UploadSessions;
  constructor(host: RconHost, private readonly logger: ChunkLogger) {
   this.host = { sendRcon: (command, expectEmpty) => timed("RCON request round trip", "round-trip", () => host.sendRcon(command, expectEmpty)) };
@@ -44,7 +42,6 @@ export class LuaInterface {
 		if (!Number.isInteger(cfg.batchSize) || cfg.batchSize < 1) {
 			throw new Error("Lua batch size must be a positive integer");
 		}
-		this.sectionedCodec = cfg.sectionedCodec === true;
 		const beltBudget = cfg.beltBatchSize ?? 500;
 		if (!Number.isInteger(beltBudget) || beltBudget < 1 || beltBudget > BELT_BUDGET_MAX) {
 			throw new Error("belt_batch_size must be an integer from 1 to 1000000");
@@ -61,7 +58,7 @@ export class LuaInterface {
 			`show_progress=${cfg.showProgress}, ` +
 			`debug_mode=${cfg.debugMode}, ` +
 			`debug_destination_snapshot=${cfg.debugDestinationSnapshot === true}, ` +
-			`profile_batches=${cfg.profileBatches === true}, sectioned_codec=${this.sectionedCodec}, ` +
+			`profile_batches=${cfg.profileBatches === true}, ` +
 			`max_export_cache_size=${EXPORTS_KEPT_IN_SAVE}` +
 			`}); rcon.print(helpers.table_to_json({configured=storage.surface_export_configuration_received == true, debugMode=storage.surface_export_config.debug_mode == true})) ` +
 			`end`;
@@ -226,9 +223,7 @@ export class LuaInterface {
 		forceName: string,
 		exportData: ExportData | Record<string, unknown>,
 	): Promise<UploadReceipt> {
-		const transportData = this.sectionedCodec
-			? await timed("Sectioned payload preparation", "inclusive", () => prepareSectionImport(exportData)) : exportData;
-		return this.uploads.send(String(exportData._operationId || exportData._transferId || ""), targetName, forceName, transportData);
+		return this.uploads.send(String(exportData._operationId || exportData._transferId || ""), targetName, forceName, exportData);
 	}
 
 	private async protocolCall<T>(endpoint: string, request: unknown, action?: string): Promise<T> {

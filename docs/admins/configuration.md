@@ -47,7 +47,6 @@ time, and refuses a number the instance would refuse when it starts. It shows
 | `show_progress` | `true` | In-game batch progress notifications. |
 | `belt_trace` | `false` | Additional belt positions after successful restoration; failures retain evidence independently. |
 | `profile_batches` | `false` | Up to 2,000 individual batch timing records per job. Phase totals remain available when off. |
-| `sectioned_codec` | `false` | Experimental section encoding/decoding spread over ticks. |
 | `debug_mode` | `false` | Diagnostic JSON output and development instruments. These include a tool for administrators that can copy items. Normal transfer logs and validation do not depend on this flag. |
 | `debug_destination_snapshot` | `false` | Additional full destination scan after successful validation; also requires debug mode. |
 

@@ -97,12 +97,6 @@ export const plugin = {
 			initialValue: true,
 			optional: true,
 		},
-		[`${PLUGIN_NAME}.sectioned_codec`]: {
-			title: "Experimental: pack transfer data over several ticks",
-			description: "Experimental. Encodes and decodes the sections of a transfer payload across game ticks instead of in one. "
-				+ "Leave off outside acceptance tests until rollout is verified.",
-			type: "boolean", initialValue: false,
-		},
 		[`${PLUGIN_NAME}.profile_batches`]: {
 			title: "Diagnostics: time each batch",
 			description: "For investigating a slow transfer. Saves how long each batch took, for up to 2,000 batches per job. "
