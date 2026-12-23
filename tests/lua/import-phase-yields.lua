@@ -141,13 +141,12 @@ local function scenario(options)
     end}
     cache["validators/transfer-validation"] = {
         validate_import = function(_, expected, opts)
-            mark("validate"); assert(opts.strict and opts.segment_temps.witness == 15)
+            mark("validate"); assert(opts.segment_temps.witness == 15)
             assert(expected.tiles == env.storage.async_jobs.test.tiles_to_place, "transfer validation must receive the payload tiles")
             local store = env.storage.async_jobs.test.entity_map[3]
             if store then assert(store.energy == 500, "validated the charge gained during preparation") end
             return not options.reject, {success = not options.reject, mismatchDetails = "injected rejection"}
         end,
-        store_validation_result = noop,
     }
     env.require = function(path)
         local name = path:match("^modules/surface_export/(.*)$")

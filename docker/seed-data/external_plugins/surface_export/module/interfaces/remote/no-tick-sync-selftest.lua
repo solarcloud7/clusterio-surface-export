@@ -246,8 +246,7 @@ local function run_lab(surface)
 		{
 			item_counts = { [Util.make_quality_key("iron-plate", "normal")] = 1 },
 			fluid_counts = {},
-		},
-		{ strict = true }
+		}
 	)
 	local tick_after = game.tick
 	local crafting_progress_after = machine.crafting_progress

@@ -871,7 +871,7 @@ entity.get_max_inventory_index=function()return 1 end
 entity.get_inventory=function()return inventory end
 entity.get_inventory_name=function()return 'chest' end
 local surface={valid=true,find_entities_filtered=function(filter)if filter.type=='item-entity'then return {}end return {entity}end}
-local function gate(expected)return validation.validate_import(surface,{item_counts=expected,fluid_counts={}},{strict=true})end
+local function gate(expected)return validation.validate_import(surface,{item_counts=expected,fluid_counts={}})end
 -- Control: source code's actual scanner/counter sees inventory quantities.
 assert(counter.count_entity_items(entity)['iron-plate']==10)
 assert(gate({['iron-plate']=10})==true)
@@ -996,7 +996,7 @@ local repeat_totals=accumulator.verdict(acc).totals
 assert(repeat_totals.physical_items['iron-plate']==20,'a repeat read must still add the cargo it read')
 print('PASS a repeat read of the same entity adds its cargo')
 -- Drive actual run_phase2 through expected-count adjustments and actual validator.
--- Stop immediately at store_validation_result to exclude activation and other mocked boundaries.
+-- Stop at the first step after a passed or failed verdict, to exclude activation and other mocked boundaries.
 local stub=setmetatable({},{__index=function()return noop end})
 for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','utils/platform-schedule','export_scanners/entity-scanner','core/gateway','utils/phase-profiler','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
 cache['import_phases/active_state_restoration']=setmetatable({with_full_room=function(_,fill)return fill()end},{__index=stub})
@@ -1005,7 +1005,12 @@ local fluid_result={count=0}
 cache['import_phases/fluid_restoration']={restore=function()return fluid_result end}
 local completion=loadmod('core/import-completion')
 local captured
-validation.store_validation_result=function(_,result)captured=result;error('REVIEW_BOUNDARY')end
+local validate=validation.validate_import
+validation.validate_import=function(...)local ok,result=validate(...);captured=result;return ok,result end
+local boundary
+local function stop(passed)boundary=passed;error('REVIEW_BOUNDARY')end
+loadmod('core/import-reporting').capture_destination=function()stop(true)end
+cache['utils/operation-timing'].start=function(_,stage)if stage=='failure_diagnostics'then stop(false)end end
 local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_hook)
  inventory[1].count=5
  entity.fluids_count=0
@@ -1018,7 +1023,7 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_h
  job.platform_data.platform={construction_requests={enabled=false,size=0,zeros={}}}
  job.target_platform={valid=true,hub={request_missing_construction_materials=false,get_requester_point=function()return {sections={}}end}}
  job.test_forced_entity_failure=forced_hook
- captured=nil
+ captured,boundary=nil,nil
  local good,err
  -- Drain bounded phase visits to the actual validation boundary. Inventory batching
  -- may yield before the held-item and final validation phases; a fixed three calls
@@ -1029,7 +1034,7 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_h
   env.game.tick=env.game.tick+1
  end
  assert(not good and tostring(err):find('REVIEW_BOUNDARY',1,true),tostring(err))
- assert(captured and captured.success==expected_success,label)
+ assert(captured and captured.success==expected_success and boundary==expected_success,label)
  print('PASS '..label..': success='..tostring(captured.success)..' expectedItems='..captured.totalExpectedItems..' actualItems='..captured.totalActualItems..' expectedFluids='..captured.totalExpectedFluids..' actualFluids='..captured.totalActualFluids)
 end
 run('unadjusted item shortage rejects',{['iron-plate']=10},nil,nil,nil,nil,false)

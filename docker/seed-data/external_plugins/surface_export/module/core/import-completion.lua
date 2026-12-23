@@ -475,7 +475,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 	end
 
 	local duration_ticks = game.tick - job.started_tick
-	local validation_result_id = job.transfer_id or job.job_id
 	local frozen_states = job.frozen_states or {}
 	-- Keep injection, the exact cargo gate and activation in one callback: fluid
 	-- temperatures and amounts may change if the simulation advances between them.
@@ -624,7 +623,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		local success, result = TransferValidation.validate_import(
 			job.target_surface,
 			cargo_expectations,
-			{ strict = true, segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
+			{ segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
 		)
 
 		if injected_item_loss then result.injectedItemLoss = injected_item_loss end
@@ -712,7 +711,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.writeRejectedFluids = fluids_result.write_rejected
 		end
 
-		TransferValidation.store_validation_result(validation_result_id, result)
 		if success then ImportReporting.capture_destination(job) end
 
 		-- Finalize and hold in one callback: no simulation tick runs between activation

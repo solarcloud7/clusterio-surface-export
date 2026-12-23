@@ -163,7 +163,7 @@ cache["export_scanners/fluid-registry"] = {}
 cache["utils/operation-timing"] = {start = noop, stop = noop, fail = noop, finish = noop}
 local validation = loadmod("validators/transfer-validation")
 local function validate(target)
-	return validation.validate_import(target, {item_counts = {}, fluid_counts = {}, tiles = tiles}, {strict = true})
+	return validation.validate_import(target, {item_counts = {}, fluid_counts = {}, tiles = tiles})
 end
 
 local passed, result = validate(surface)
@@ -202,6 +202,6 @@ gained.set_tiles({{name = FOUNDATION, position = {x = 9, y = 0}}})
 assert(validate(gained) == true, "extra destination tile failed validation")
 print("PASS extra destination tiles do not fail validation")
 
-passed = validation.validate_import(surface, {item_counts = {}, fluid_counts = {}}, {strict = true})
+passed = validation.validate_import(surface, {item_counts = {}, fluid_counts = {}})
 assert(passed == true, "payload without tiles must skip the tile census")
 print("PASS payload without tile expectations skips the census")

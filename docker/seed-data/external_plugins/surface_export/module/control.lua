@@ -45,6 +45,7 @@ local function initialize_storage()
 	storage.surface_export = storage.surface_export or {}
 	storage.surface_export_config = storage.surface_export_config or { debug_mode = false }
 	storage.surface_export_config.gateways = storage.surface_export_config.gateways or {}
+	storage.validation_results = nil -- older versions kept up to 100 results here
 	AsyncProcessor.init()
 end
 

@@ -8,7 +8,6 @@ local TransferValidation = {}
 local Timing = require("modules/surface_export/utils/operation-timing")
 
 local EXACT_EPSILON = 1e-6
-local MAX_STORED_RESULTS = 100
 
 local function aggregate_fluid_counts_by_name(fluid_counts)
     local by_name = {}
@@ -19,7 +18,7 @@ local function aggregate_fluid_counts_by_name(fluid_counts)
     return by_name
 end
 
-local function validate_fluid_counts(expected_fluid_counts, actual_fluid_counts, strict)
+local function validate_fluid_counts(expected_fluid_counts, actual_fluid_counts)
     local fluid_mismatches = {}
     local fluid_match = true
     local recon = LossAnalysis.reconcile_fluids(expected_fluid_counts, actual_fluid_counts)
@@ -39,28 +38,13 @@ local function validate_fluid_counts(expected_fluid_counts, actual_fluid_counts,
         local actual_volume = actual_by_name[name] or 0
         local delta = actual_volume - expected_volume
 
-        if strict then
-            if math.abs(delta) > EXACT_EPSILON then
-                fluid_match = false
-                local direction = delta > 0 and "GAINED" or "LOST"
-                table.insert(fluid_mismatches, string.format(
-                    "%s: %s fluid - expected %.6f, got %.6f (delta %.6f)",
-                    name, direction, expected_volume, actual_volume, delta
-                ))
-            end
-        elseif delta > 500 then
+        if math.abs(delta) > EXACT_EPSILON then
             fluid_match = false
+            local direction = delta > 0 and "GAINED" or "LOST"
             table.insert(fluid_mismatches, string.format(
-                "%s: GAINED fluid - expected %.1f, got %.1f", name, expected_volume, actual_volume
+                "%s: %s fluid - expected %.6f, got %.6f (delta %.6f)",
+                name, direction, expected_volume, actual_volume, delta
             ))
-        elseif -delta > math.max(25, math.min(500, expected_volume * 0.05)) then
-            fluid_match = false
-            table.insert(fluid_mismatches, string.format(
-                "%s: LOST fluid - expected %.1f, got %.1f", name, expected_volume, actual_volume
-            ))
-        elseif (recon.allHighTempNames or {})[name] then
-            log(string.format("[TransferValidation] Fluid %s: expected=%.1f actual=%.1f (name-aggregate reconciled)",
-                name, expected_volume, actual_volume))
         end
     end
 
@@ -146,37 +130,10 @@ local function validate_import(surface, expected_verification, options)
         error("Cargo integrity: destination surface unavailable")
     end
 
-    local STORAGE_ENTITY_TYPES = {
-        ["container"] = true,
-        ["logistic-container"] = true,
-        ["cargo-wagon"] = true,
-        ["car"] = true,
-        ["spider-vehicle"] = true,
-        ["cargo-landing-pad"] = true,
-        ["cargo-bay"] = true,
-        ["rocket-silo"] = true,
-    }
-    
-    local CONSUMER_ENTITY_TYPES = {
-        ["assembling-machine"] = true,
-        ["furnace"] = true,
-        ["mining-drill"] = true,
-        ["lab"] = true,
-        ["reactor"] = true,
-        ["boiler"] = true,
-        ["burner-generator"] = true,
-        ["generator"] = true,
-        ["agricultural-tower"] = true,
-        ["rocket-silo"] = true,
-    }
-
     Timing.start(options.timing_job_id, "item_census", "execution", "exact_verification")
     local entities = surface.find_entities_filtered({})
     
-    local storage_item_counts = {}
-    local consumer_item_counts = {}
     local total_item_counts = {}
-    
     local entity_type_counts = {}
 
     for _, entity in ipairs(entities) do
@@ -184,28 +141,19 @@ local function validate_import(surface, expected_verification, options)
         local entity_name = entity.name
         entity_type_counts[entity_name] = (entity_type_counts[entity_name] or 0) + 1
         local entity_type = entity.type
-        local is_storage = STORAGE_ENTITY_TYPES[entity_type]
-        local is_consumer = CONSUMER_ENTITY_TYPES[entity_type]
 
         for key, count in pairs(CargoCounter.count_entity_items(entity, "inventories")) do
             total_item_counts[key] = (total_item_counts[key] or 0) + count
-            if is_storage then
-                storage_item_counts[key] = (storage_item_counts[key] or 0) + count
-            elseif is_consumer then
-                consumer_item_counts[key] = (consumer_item_counts[key] or 0) + count
-            end
         end
 
         if GameUtils.BELT_ENTITY_TYPES[entity_type] then
             for key, count in pairs(CargoCounter.count_entity_items(entity, "belts")) do
                 total_item_counts[key] = (total_item_counts[key] or 0) + count
-                storage_item_counts[key] = (storage_item_counts[key] or 0) + count
             end
         end
         if entity_type == "inserter" then
             for key, count in pairs(CargoCounter.count_entity_items(entity, "held")) do
                 total_item_counts[key] = (total_item_counts[key] or 0) + count
-                storage_item_counts[key] = (storage_item_counts[key] or 0) + count
             end
         end
     end
@@ -213,11 +161,9 @@ local function validate_import(surface, expected_verification, options)
     local ground_totals = CargoCounter.count_ground_items(surface)
     for key, count in pairs(ground_totals) do
         total_item_counts[key] = (total_item_counts[key] or 0) + count
-        storage_item_counts[key] = (storage_item_counts[key] or 0) + count
     end
 
     Timing.stop(options.timing_job_id, "item_census")
-    local strict = options.strict == true
     Timing.start(options.timing_job_id, "fluid_census", "execution", "exact_verification")
     local actual_fluid_counts = CargoCounter.count_fluids(surface, options.segment_temps)
     Timing.stop(options.timing_job_id, "fluid_census")
@@ -229,68 +175,43 @@ local function validate_import(surface, expected_verification, options)
     end
     Timing.start(options.timing_job_id, "item_comparison", "execution", "exact_verification")
 
-    
     local item_mismatches = {}
     local item_match = true
-    
-    local STORAGE_TOLERANCE = 5
-    local TOTAL_LOSS_TOLERANCE = 0.95
-    local MIN_ABSOLUTE_LOSS = 100
 
     for item_name, expected_count in pairs(expected_verification.item_counts or {}) do
         local actual_count = total_item_counts[item_name] or 0
         local diff = expected_count - actual_count
 
-        if strict then
-            if actual_count > expected_count then
-                item_match = false
-                table.insert(item_mismatches, string.format(
-                    "%s: GAINED items - expected %d, got %d",
-                    item_name, expected_count, actual_count
-                ))
-            elseif diff > 0 then
-                item_match = false
-                table.insert(item_mismatches, string.format(
-                    "%s: loss - expected %d, got %d (lost %d)",
-                    item_name, expected_count, actual_count, diff
-                ))
-            end
-        else
-            if actual_count > expected_count + STORAGE_TOLERANCE then
-                item_match = false
-                table.insert(item_mismatches, string.format(
-                    "%s: GAINED items - expected %d, got %d",
-                    item_name, expected_count, actual_count
-                ))
-            elseif diff > expected_count * TOTAL_LOSS_TOLERANCE and diff > MIN_ABSOLUTE_LOSS then
-                item_match = false
-                table.insert(item_mismatches, string.format(
-                    "%s: excessive loss - expected %d, got %d (lost %d, %.0f%%)",
-                    item_name, expected_count, actual_count, diff, (diff/expected_count)*100
-                ))
-            end
+        if actual_count > expected_count then
+            item_match = false
+            table.insert(item_mismatches, string.format(
+                "%s: GAINED items - expected %d, got %d",
+                item_name, expected_count, actual_count
+            ))
+        elseif diff > 0 then
+            item_match = false
+            table.insert(item_mismatches, string.format(
+                "%s: loss - expected %d, got %d (lost %d)",
+                item_name, expected_count, actual_count, diff
+            ))
         end
     end
 
     for item_name, actual_count in pairs(total_item_counts) do
         if not expected_verification.item_counts[item_name] then
-            if strict or actual_count > 20 then
-                item_match = false
-                table.insert(item_mismatches, string.format(
-                    "%s: unexpected item (got %d)",
-                    item_name, actual_count
-                ))
-            end
+            item_match = false
+            table.insert(item_mismatches, string.format(
+                "%s: unexpected item (got %d)",
+                item_name, actual_count
+            ))
         end
     end
 
     Timing.stop(options.timing_job_id, "item_comparison")
     if not item_match then Timing.fail(options.timing_job_id, "item_comparison") end
     Timing.start(options.timing_job_id, "fluid_comparison", "execution", "exact_verification")
-    local fluid_mismatches = {}
-    local fluid_match, fluid_reconciliation = true, nil
-    fluid_match, fluid_mismatches, fluid_reconciliation = validate_fluid_counts(
-        expected_verification.fluid_counts or {}, actual_fluid_counts or {}, strict)
+    local fluid_match, fluid_mismatches, fluid_reconciliation = validate_fluid_counts(
+        expected_verification.fluid_counts or {}, actual_fluid_counts or {})
 
     Timing.stop(options.timing_job_id, "fluid_comparison")
     if not fluid_match then Timing.fail(options.timing_job_id, "fluid_comparison") end
@@ -382,7 +303,7 @@ local function validate_import(surface, expected_verification, options)
     end
 
     if total_item_loss > 0 then
-        log(string.format("[TransferValidation] FIDELITY: %d item(s) short across %d type(s) (gate may tolerate; see itemLossByType)",
+        log(string.format("[TransferValidation] FIDELITY: %d item(s) short across %d type(s) (see itemLossByType)",
             total_item_loss, table_size(item_loss_by_type)))
     end
 
@@ -415,55 +336,6 @@ function TransferValidation.validate_import(surface, expected_verification, opti
         expectedItemCounts = expected_verification and expected_verification.item_counts,
         expectedFluidCounts = expected_verification and expected_verification.fluid_counts,
     }
-end
-
-function TransferValidation.store_validation_result(result_id, validation_result)
-    if type(result_id) ~= "string" or result_id == "" then
-        return false, "result_id is required"
-    end
-    if not storage.validation_results then
-        storage.validation_results = {}
-    end
-
-    storage.validation_results[result_id] = {
-        result = validation_result,
-        timestamp = game.tick
-    }
-
-    local older = {}
-    for id, entry in pairs(storage.validation_results) do
-        if id ~= result_id then
-            older[#older + 1] = {id = id, timestamp = type(entry) == "table" and tonumber(entry.timestamp) or -1}
-        end
-    end
-    if #older >= MAX_STORED_RESULTS then
-        table.sort(older, function(a, b)
-            if a.timestamp ~= b.timestamp then
-                return a.timestamp > b.timestamp
-            end
-            return tostring(a.id) > tostring(b.id)
-        end)
-        for index = MAX_STORED_RESULTS, #older do
-            storage.validation_results[older[index].id] = nil
-        end
-    end
-    return true
-end
-
-function TransferValidation.get_validation_result(result_id)
-    if type(result_id) ~= "string" or result_id == "" then
-        error("validation result id is required")
-    end
-    if not storage.validation_results then
-        return nil
-    end
-
-    local stored = storage.validation_results[result_id]
-    if stored then
-        return stored.result
-    end
-
-    return nil
 end
 
 return TransferValidation
