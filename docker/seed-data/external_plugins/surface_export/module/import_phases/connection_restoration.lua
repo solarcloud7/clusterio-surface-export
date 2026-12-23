@@ -11,11 +11,6 @@ function ConnectionRestoration.restore_circuit_connections(entity, entity_data, 
 
   local connected_count = 0
 
-  log(string.format("[Import] Restoring %d circuit connections for %s (id=%s)",
-    #entity_data.circuit_connections,
-    entity.name,
-    tostring(entity_data.entity_id)))
-
   for _, conn in ipairs(entity_data.circuit_connections) do
     local target = entity_map[conn.target_entity_id]
 

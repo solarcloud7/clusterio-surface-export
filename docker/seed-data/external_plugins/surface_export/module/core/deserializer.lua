@@ -285,15 +285,6 @@ function Deserializer.create_entity(surface, entity_data)
     return nil
   end
   
-  if entity_data.type == "assembling-machine" or entity_data.type == "furnace" then
-    log(string.format("[DEBUG] Creating %s at (%.1f, %.1f) with direction=%s (type=%s)",
-      entity_data.name,
-      entity_data.position.x or entity_data.position[1],
-      entity_data.position.y or entity_data.position[2],
-      tostring(entity_data.direction),
-      type(entity_data.direction)))
-  end
-  
   local params = {
     name = entity_data.name,
     position = entity_data.position,
@@ -402,14 +393,6 @@ function Deserializer.create_entity(surface, entity_data)
         entity.direction = entity_data.direction
       end
     end
-  end
-
-  if (entity_data.type == "assembling-machine" or entity_data.type == "furnace") and entity.valid then
-    log(string.format("[DEBUG] Created %s - requested direction=%s, actual direction=%s, recipe=%s",
-      entity_data.name,
-      tostring(entity_data.direction),
-      tostring(entity.direction),
-      tostring(entity_data.specific_data and entity_data.specific_data.recipe or "none")))
   end
 
   if entity_data.mirror then
@@ -965,12 +948,6 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
                 inventory[item.slot].set_stack(stack_params)
               end
             end)
-            if entity.name == "beacon" then
-              local slot = inventory[item.slot]
-              log(string.format("[DiagBeacon] set_stack slot=%d item=%s q=%s ok=%s err=%s valid=%s count=%s",
-                item.slot, item.name, tostring(item.quality), tostring(ok), tostring(err),
-                tostring(slot.valid_for_read), tostring(slot.valid_for_read and slot.count or "n/a")))
-            end
           else
             ok, err = pcall(function()
               return inventory.insert(stack_params)
