@@ -2062,7 +2062,7 @@ export interface IControllerPlugin {
 		resolvePlatformUid(instanceId: number, platformIndex: number, forceName: string, expectedUid?: string): Promise<string>;
 		resolveInstanceName: (instanceId: number) => string | null;
 		buildPlatformTree: (forceName?: string) => Promise<{ hosts: unknown[]; unassignedInstances: unknown[] }>;
-		resolveTargetInstance: (target: unknown) => { id: number; instance: unknown } | null;
+		resolveTargetInstance: (id: number) => { id: number; instance: unknown } | null;
 		requestInstancePlatforms: (instanceId: number, forceName?: string) => Promise<{ platforms: Array<Record<string, unknown>>; autoPause?: boolean; tickPaused?: boolean | null; error: string | null }>;
 	};
 	activeTransfers: Map<string, ActiveTransfer>;

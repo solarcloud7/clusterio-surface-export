@@ -94,6 +94,15 @@ test("tree status joins the selected copy rather than a matching name or index",
 	assert.deepEqual(result.map(p => p.transferId), ["20:job", null, null, null]);
 });
 
+test("a target server is found by its own id only", () => {
+	const { tree } = makeTree([[10, "running"], [11, "running"]]);
+	assert.deepEqual(tree.resolveTargetInstance(10), { id: 10, instance: tree.plugin.controller.instances.get(10) });
+	assert.equal(tree.resolveTargetInstance(1), null, "1 is the host of both servers, not a server");
+	assert.equal(tree.resolveTargetInstance("instance-10"), null);
+	tree.plugin.controller.instances.get(11).isDeleted = true;
+	assert.equal(tree.resolveTargetInstance(11), null);
+});
+
 test("source UID survives request serialization and a delayed admission", async () => {
 	const messages = require(path.join(__dirname, "..", "dist", "node", "messages.js"));
 	for (const Message of [messages.StartPlatformTransferRequest, messages.ExportPlatformForDownloadRequest]) {

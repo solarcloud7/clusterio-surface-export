@@ -37,38 +37,9 @@ export class PlatformTree {
 		return null;
 	}
 
-	resolveTargetInstance(target: unknown) {
-		const logger = this.plugin.logger;
-		logger.info(`[resolveTargetInstance] Looking up target=${target} (type=${typeof target})`);
-
-		const numericTarget = Number(target);
-		const direct = Number.isInteger(numericTarget) ? this.plugin.controller.instances.get(numericTarget) : undefined;
-		if (direct) {
-			logger.info(`[resolveTargetInstance] Direct ID match: ${numericTarget}`);
-			return { id: numericTarget, instance: direct };
-		}
-		logger.info(`[resolveTargetInstance] No direct ID match for ${target}, searching by name/host...`);
-
-		let checked = 0;
-		for (const inst of this.plugin.controller.instances.values()) {
-			checked += 1;
-			const id = inst.id;
-			const instName = inst.config && inst.config.get("instance.name");
-			const assignedHost = inst.config && inst.config.get("instance.assigned_host");
-
-			if (instName === String(target)) {
-				logger.info(`[resolveTargetInstance] Name match: '${instName}' -> id=${id}`);
-				return { id, instance: inst };
-			}
-			if (assignedHost === target) {
-				logger.info(`[resolveTargetInstance] Host ID match: host=${assignedHost} -> id=${id} (name='${instName}')`);
-				return { id, instance: inst };
-			}
-			logger.verbose(`[resolveTargetInstance]   Checked: id=${id}, name='${instName}', host=${assignedHost} - no match`);
-		}
-
-		logger.warn(`[resolveTargetInstance] FAILED: No instance found for target=${target} (checked ${checked} instances)`);
-		return null;
+	resolveTargetInstance(id: number) {
+		const instance = this.plugin.controller.instances.get(id);
+		return instance && !instance.isDeleted ? { id, instance } : null;
 	}
 
 	async requestInstancePlatforms(instanceId: number, forceName = "player") {

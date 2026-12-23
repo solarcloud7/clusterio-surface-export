@@ -661,8 +661,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (refusal) return { success: false, error: refusal };
 
 		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
-		const resolvedInstance = resolved?.instance as { isDeleted?: boolean } | null;
-		if (!resolved || !resolvedInstance || resolvedInstance.isDeleted) {
+		if (!resolved) {
 			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
 		}
 		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
@@ -713,8 +712,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 
 		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
-		const resolvedInstance = resolved?.instance as { isDeleted?: boolean } | null;
-		if (!resolved || !resolvedInstance || resolvedInstance.isDeleted) {
+		if (!resolved) {
 			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
 		}
 		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
