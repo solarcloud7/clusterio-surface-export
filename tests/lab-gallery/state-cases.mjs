@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { settled, waitForOwnership } from "./transfer-ownership.mjs";
 import { history } from "./preservation.mjs";
 
-const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^--.*$/gm, "").replace(/\s+/g, " ");
+const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^\s*--.*$/gm, "").replace(/\s+/g, " ");
 
 // The destination already has a list named gallery-shared, used by a combinator of its own. The ship's
 // list of that name asks for 4321 wood and the destination's for 8765. The other two names are new there.

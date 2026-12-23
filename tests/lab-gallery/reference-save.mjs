@@ -102,7 +102,7 @@ async function standalone(mode) {
 		const lua = async body => {
 			const command = "/sc local ok,value=pcall(function() " + body +
 				" end) rcon.print(helpers.table_to_json({ok=ok,value=value}))";
-			const result = JSON.parse(await client.send(command.replace(/^--.*$/gm, "").replace(/[\r\n\t]/g, " ")));
+			const result = JSON.parse(await client.send(command.replace(/^\s*--.*$/gm, "").replace(/[\r\n\t]/g, " ")));
 			assert.equal(result.ok, true, String(result.value));
 			return result.value;
 		};

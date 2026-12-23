@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const probe = readFileSync(new URL("./speaker-circuit.lua", import.meta.url), "utf8")
-	.replace(/^--.*$/gm, "").replace(/\s+/g, " ");
+	.replace(/^\s*--.*$/gm, "").replace(/\s+/g, " ");
 // The note trigger T is independent of the selected volume. Keep the other
 // world's volume signal on this wire at 97 to expose a swapped selection.
 const sequence = [
