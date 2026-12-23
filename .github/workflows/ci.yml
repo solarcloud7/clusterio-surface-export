@@ -399,9 +399,6 @@ jobs:
             ci-artifacts/verify-*/reference/*.md
             ci-artifacts/verify-*/support.md
 
-      # if: always() — the one-of-each sweep's per-type report (stagedOnFixture, maxDrift, per-row
-      # source/destination samples) is only worth citing from a GREEN run, which the failure-only
-      # upload below would discard.
       - name: Upload instrument reports
         if: always()
         uses: actions/upload-artifact@v7
