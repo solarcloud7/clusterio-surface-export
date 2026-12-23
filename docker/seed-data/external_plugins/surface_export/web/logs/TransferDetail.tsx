@@ -13,9 +13,9 @@ import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../../messages.js";
 import type { RestoreSnapshot } from "../ImportModal.js";
 
-export default function TransferDetail({ row, detail, loading, error, onRetry, plugin, preview = false, onRestore }: {
+export default function TransferDetail({ row, detail, loading, error, onRetry, plugin, onRestore }: {
 	row: TransferSummary; detail?: LogDetail; loading?: boolean; error?: string; onRetry?: () => void;
-	plugin?: SurfaceExportPlugin; preview?: boolean;
+	plugin?: SurfaceExportPlugin;
 	onRestore?: (snapshot: RestoreSnapshot) => void;
 }) {
 	const account = useAccount();
@@ -33,9 +33,8 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 	const reason = row.error || model.summary?.error || model.validation.mismatchDetails;
 	const failed = ["failed", "error"].includes(model.status);
 	const failureTitle = model.operation === "import" ? "Import failed" : model.operation === "export" ? "Export failed" : "Transfer failed";
-	const canDownload = !preview && !!plugin && !!row.downloadable && !!row.exportId;
-	const unavailableReason = preview ? "Preview data has no downloadable platform."
-		: "The stored platform export is no longer available for this operation.";
+	const canDownload = !!plugin && !!row.downloadable && !!row.exportId;
+	const unavailableReason = "The stored platform export is no longer available for this operation.";
 	const download = async () => {
 		if (!canDownload || !plugin || !row.exportId) return;
 		setDownloading(true);
@@ -93,7 +92,7 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 	</>;
 	return <section className="se-transfer-detail" data-testid="transfer-detail" aria-label="Selected operation">
 		<header className="se-detail-header">
-			<Space wrap><Tag>{model.operation}</Tag>{preview && <Tag color="purple">Preview</Tag>}{model.isTest && <Tag color="gold">Intentional test</Tag>}</Space>
+			<Space wrap><Tag>{model.operation}</Tag>{model.isTest && <Tag color="gold">Intentional test</Tag>}</Space>
 			<h2>{row.platformName || "Unnamed platform"}</h2><p className="se-route">{route(row)}</p>
 			<Alert className="se-operation-outcome" data-testid="operation-outcome" showIcon
 				type={model.tone as "info" | "success" | "error"} message={failed ? failureTitle : model.outcome}
@@ -119,7 +118,7 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 				<Tooltip title={canRestore ? "Create a new import from this snapshot" : row.restoreUnavailableReason || (canDownload ? "Restoration requires permission to transfer exports." : unavailableReason)}><span>
 					<Button disabled={!canRestore} onClick={restore}>Restore from snapshot</Button>
 				</span></Tooltip>
-				<Button onClick={() => downloadJson(diagnosticReport(row, detail, preview), `transfer-${row.transferId.replace(/[^\w-]+/g, "_")}.json`)}>Download diagnostic report</Button></Space>
+				<Button onClick={() => downloadJson(diagnosticReport(row, detail), `transfer-${row.transferId.replace(/[^\w-]+/g, "_")}.json`)}>Download diagnostic report</Button></Space>
 		</header>
 		{loading && !detail ? <div className="se-loading" role="status"><Spin /><p>Loading recorded evidence…</p></div> : error ?
 			<Alert type="error" showIcon message="Could not load operation details" description={error} action={<Button onClick={onRetry}>Retry</Button>} /> : <>

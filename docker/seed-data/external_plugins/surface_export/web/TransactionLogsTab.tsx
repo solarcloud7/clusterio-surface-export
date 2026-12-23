@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Empty, Input, Pagination, Select, Spin, Tag } from "antd";
-import { BugOutlined, SearchOutlined } from "@ant-design/icons";
+import { SearchOutlined } from "@ant-design/icons";
 import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import { getErrorMessage, statusColor } from "./utils.js";
 import { formatMs } from "../shared/utils.js";
 import { duration, outcomeGroup, route, statusLabel } from "./logs/evidence.js";
 import TransferDetail from "./logs/TransferDetail.js";
-import LogPreview from "./logs/LogPreview.js";
-import { hasDebugInstance } from "./gateway/debug-mode.js";
 import ImportModal, { type RestoreSnapshot } from "./ImportModal.js";
 import "./logs/style.css";
 
@@ -16,9 +14,7 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 	const [restore, setRestore] = useState<RestoreSnapshot | null>(null);
 	const [search, setSearch] = useState(""), [outcome, setOutcome] = useState("all"), [operation, setOperation] = useState("all");
 	const [platform, setPlatform] = useState<string | null>(() => new URLSearchParams(window.location.search).get("platform") || null);
-	const [page, setPage] = useState(1), [preview, setPreview] = useState(false);
-	const debugAvailable = hasDebugInstance(state.tree);
-	useEffect(() => { if (!debugAvailable) setPreview(false); }, [debugAvailable]);
+	const [page, setPage] = useState(1);
 	const [requests, setRequests] = useState<Record<string, { loading: boolean; error?: string }>>({});
 	const generations = useRef(new Map<string, number>());
 	const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -60,8 +56,7 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 	const row = sorted.find(entry => entry.transferId === selected);
 	const request = selected ? requests[selected] : undefined;
 	return <div className="se-logs" data-testid="transfer-logs">
-		<div className="se-logs-heading"><div><h2>Transfer history</h2><p className="se-muted">Follow each operation. Inspect recorded step timings and item-by-item, fluid-by-fluid audit evidence.</p></div>
-			{debugAvailable && <Button aria-label="Preview logs" icon={<BugOutlined />} onClick={() => setPreview(true)}>Preview logs</Button>}</div>
+		<div className="se-logs-heading"><div><h2>Transfer history</h2><p className="se-muted">Follow each operation. Inspect recorded step timings and item-by-item, fluid-by-fluid audit evidence.</p></div></div>
 		{state.liveStatus !== "live" && <Alert showIcon type="warning" message={state.liveStatus === "reconnecting" ? "Reconnecting — displayed history may be out of date" : "Live updates unavailable"} description={state.liveError || "Existing history remains available while the connection recovers."} />}
 		{state.treeError && <Alert type="error" showIcon message="Could not refresh loaded history" description={state.treeError}
 			action={plugin.refreshSnapshots && <Button onClick={() => void plugin.refreshSnapshots!()}>Retry history</Button>} />}
@@ -96,7 +91,6 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 			<div className="se-detail-panel">{row ? <TransferDetail row={row} detail={state.logDetails[row.transferId]} loading={state.liveStatus === "live" && (request?.loading ?? true)}
 				 error={request?.error} onRetry={() => load(row.transferId)} plugin={plugin} onRestore={setRestore} /> : <Empty description="Select an operation to inspect its evidence" />}</div>
 		</div>
-		{debugAvailable && preview && <LogPreview onClose={() => setPreview(false)} />}
 		{restore && <ImportModal open onClose={() => setRestore(null)} plugin={plugin} state={state} snapshot={restore} />}
 	</div>;
 }

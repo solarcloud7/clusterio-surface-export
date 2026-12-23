@@ -57,5 +57,5 @@ can remain after its payload or detailed rows are removed. An unavailable payloa
 disables snapshot restoration with an explanation. Restoring creates a new import
 record; it does not overwrite the original failure or replay source deletion.
 
-The debug **Preview logs** and map motion previews use synthetic examples. They
-help inspect the interface, not prove a real transfer succeeded.
+The debug map motion preview uses synthetic examples. It helps inspect the
+interface, not prove a real transfer succeeded.

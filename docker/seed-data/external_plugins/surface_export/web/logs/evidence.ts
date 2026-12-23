@@ -116,8 +116,8 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 export type Evidence = ReturnType<typeof evidence>;
 export type Audit = Evidence["items"];
 
-export function diagnosticReport(row: TransferSummary, detail?: LogDetail, preview = false) {
-	return { schemaVersion: 1, exportedAt: new Date().toISOString(), transferId: row.transferId, preview,
+export function diagnosticReport(row: TransferSummary, detail?: LogDetail) {
+	return { schemaVersion: 1, exportedAt: new Date().toISOString(), transferId: row.transferId,
 		detailRetention: !detail ? "unavailable" : detail.detailRetained === false ? "summary-only" : "retained",
 		operation: row, transferInfo: detail?.transferInfo ?? null, summary: detail?.summary ?? null, events: detail?.events ?? [] };
 }
