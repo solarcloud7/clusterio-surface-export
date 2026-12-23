@@ -202,7 +202,7 @@ test("Lua cleanup guards execute and reject independent guard removals", t => {
 	assert.ifError(check.error);
 	assert.equal(check.status, 0, check.stderr);
 	const query = cleanupProbeLua(platform(33, "destination-clone"));
-	const execute = input => spawnSync(binary, ["tests/lua/probe-cleanup.lua"], { input, encoding: "utf8", timeout: 5000 });
+	const execute = input => spawnSync(binary, ["tests/lua/harness/probe-cleanup.lua"], { input, encoding: "utf8", timeout: 5000 });
 	const baseline = execute(query);
 	assert.equal(baseline.status, 0, baseline.stderr);
 	for (const guard of [

@@ -60,78 +60,17 @@ jobs:
           npm run lint
           npm test
 
-      - name: Test (repo root — manifest, meters, pins, testkit)
-        run: npm test
-
-      - name: Test (gateway mod layout, restore behaviour and cargo integrity)
+      - name: Test (Lua modules and gateway mod)
         run: |
           sudo apt-get update
           sudo apt-get install -y lua5.2
-          lua5.2 tests/mods/gateway-layout.lua
-          lua5.2 tests/lua/restore-behavior.lua
-          lua5.2 tests/lua/furnace-recipe-restore.lua
-          lua5.2 tests/lua/control-behavior-settings.lua
-          lua5.2 tests/lua/cargo-integrity.lua
-          lua5.2 tests/lua/inventory-scanner-kinds.lua
-          lua5.2 tests/lua/belt-batches.lua
-          lua5.2 tests/lua/belt-entity-types.lua
-          lua5.2 tests/lua/belt-line-groups.lua
-          lua5.2 tests/lua/source-belt-cargo.lua
-          lua5.2 tests/lua/belt-position.lua
-          lua5.2 tests/lua/import-phase-yields.lua
-          lua5.2 tests/lua/import-reporting.lua
-          lua5.2 tests/lua/source-delete-gate.lua
-          lua5.2 tests/lua/gateway-evacuation.lua
-          lua5.2 tests/lua/planet-policy.lua
-          lua5.2 tests/lua/platform-boarding.lua
-          lua5.2 tests/lua/gateway-dialog.lua
-          lua5.2 tests/lua/gateway-portal.lua
-          lua5.2 tests/lua/gateway-transfer-command.lua
-          lua5.2 tests/lua/gateway-route.lua
-          lua5.2 tests/lua/planet-route.lua
-          lua5.2 tests/lua/planet-directory.lua
-          lua5.2 tests/lua/cluster-route.lua
-          lua5.2 tests/lua/community-links.lua
-          lua5.2 tests/lua/teleport-window.lua
-          lua5.2 tests/lua/passenger-transit.lua
-          lua5.2 tests/lua/passenger-arrival.lua
-          lua5.2 tests/lua/remote-debug-gates.lua
-          lua5.2 tests/lua/control-display-guards.lua
-          lua5.2 tests/lua/list-platforms.lua
-          lua5.2 tests/lua/player-travel.lua
-          lua5.2 tests/lua/export-cache-protection.lua
-          lua5.2 tests/lua/sync-mode-gate.lua
-          lua5.2 tests/lua/command-player-context.lua
-          lua5.2 tests/lua/transaction-dashboard.lua
-          lua5.2 tests/lua/source-recovery.lua
-          lua5.2 tests/lua/source-lock-state.lua
-          lua5.2 tests/lua/script-state-capture.lua
-          lua5.2 tests/lua/transfer-asteroids.lua
-          lua5.2 tests/lua/selection-lab-script-state.lua
-          lua5.2 tests/lua/board-platform-reads.lua
-          lua5.2 tests/lua/platform-lineage.lua
-          lua5.2 tests/lua/lineage-resolution.lua
-          lua5.2 tests/lua/export-phase-yields.lua
-          lua5.2 tests/lua/underground-placement-order.lua
-          lua5.2 tests/lua/belt-orientation-check.lua
-          lua5.2 tests/lua/preparation-timing.lua
-          lua5.2 tests/lua/import-setup-cleanup.lua
-          lua5.2 tests/lua/tile-scanner.lua
-          lua5.2 tests/lua/tile-batching.lua
-          lua5.2 tests/lua/tile-chunk-generation.lua
-          lua5.2 tests/lua/payload-encoder.lua
-          lua5.2 tests/lua/section-codec.lua
-          lua5.2 tests/lua/section-import.lua
-          lua5.2 tests/lua/small-modules.lua
-          lua5.2 tests/lua/shared-work-budget.lua
-          lua5.2 tests/lua/chunk-operation-isolation.lua
-          lua5.2 tests/lua/upload-sessions.lua
-          lua5.2 tests/lua/job-status.lua
-          lua5.2 tests/lua/validation-results.lua
-          lua5.2 tests/lua/cluster-pause.lua
-          SE_TEST_LUA=lua5.2 node --test --test-name-pattern "Lua cleanup guards|generated Lua status|lineage carry|lineage seams" tests/tools/probe-transfer.test.mjs tests/lab-gallery/clone-fixture.test.mjs tests/tools/lineage-carry.test.mjs tests/tools/lineage-seams.test.mjs
-          lua5.2 tests/lua/destination-transfer-gate.lua
-          lua5.2 tests/lua/debug-destination-snapshot.lua
+          for file in tests/lua/*.lua tests/mods/*.lua; do lua5.2 "$file"; done
+
+      # With Lua and the built plugin, this also runs the Node tests that start Lua.
+      - name: Test (repo root — manifest, meters, pins, testkit)
+        env:
+          SE_TEST_LUA: lua5.2
+        run: npm test
 
   # ===========================================================================
   # Gallery — the same disposable servers and checks as npm run verify

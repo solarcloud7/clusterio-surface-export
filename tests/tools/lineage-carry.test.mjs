@@ -33,7 +33,7 @@ function luaCarry(binary, transport) {
 	for (const value of [transport.payload, ...(transport.sections || [])]) {
 		if (typeof value === "string") decoded[value] = inflateSync(Buffer.from(value, "base64")).toString("utf8");
 	}
-	const run = spawnSync(binary, ["tests/lua/lineage-carry.lua"], { cwd: ROOT, input: JSON.stringify({ transport, decoded }),
+	const run = spawnSync(binary, ["tests/lua/harness/lineage-carry.lua"], { cwd: ROOT, input: JSON.stringify({ transport, decoded }),
 		encoding: "utf8", timeout: 20000, maxBuffer: 16 * 1024 * 1024 });
 	assert.equal(run.status, 0, run.stderr || run.stdout);
 	const [, lineage, generation, holdLineage, holdGeneration, error] = run.stdout.trim().split(/\s+/);

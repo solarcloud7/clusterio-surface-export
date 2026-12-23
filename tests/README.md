@@ -164,17 +164,17 @@ The [investigation history](lab-gallery/findings.md) travels with the checkout.
 | Directory or runner | Scope |
 |---|---|
 | `tests/integration/gallery-suite/` | The Gallery suite. `npm run gallery` and CI start it on their own servers, and it refuses to run on any others. |
-| `tests/lua/` | Standalone Lua regressions with simulated engine objects. |
+| `tests/lua/` | Standalone Lua regressions with simulated engine objects. Node tests start the files in `harness/`. |
 | [Gallery](lab-gallery/) | Baked save manifests, pads and physical observations. |
 
 Plugin Node regressions live under
 `docker/seed-data/external_plugins/surface_export/test/`.
 
-For local Lua checks, `./tools/tests/run-lua-tests.ps1 -List` lists the existing
-CI selection; `-Test tests/lua/chunk-operation-isolation.lua` runs one check in
-Lua 5.2 inside an isolated Docker container. Its elapsed time includes startup and
-is not Factorio profiling. Host-only test loaders are not evidence of availability
-inside Factorio's sandbox.
+For local Lua checks, `./tools/tests/run-lua-tests.ps1 -List` lists the files in
+`tests/lua/` and `tests/mods/`, which CI also runs. `-Test tests/lua/job-status.lua`
+runs one check in Lua 5.2 inside an isolated Docker container. Its elapsed time includes
+startup and is not Factorio profiling. Host-only test loaders are not evidence of
+availability inside Factorio's sandbox.
 
 Use `npm run gallery` for an isolated acceptance run. This is included in
 `npm run verify -- --all`. It builds into a fresh verification directory, uses
