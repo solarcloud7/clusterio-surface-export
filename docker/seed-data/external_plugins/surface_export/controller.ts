@@ -346,6 +346,12 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 	}
 
+	private async pushGateways(gateways: GatewayConfig, what: string) {
+		for (const [instanceId, error] of await gateways.pushGatewayConfigToAllSources()) {
+			if (error) this.logger.warn(`${what} for instance ${instanceId} failed: ${error}`);
+		}
+	}
+
 	async onInstanceStatusChanged(instance?: InstanceStatusChange) {
 		if (instance) this.trackStarting(instance.id, instance.status);
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
@@ -353,30 +359,19 @@ export class ControllerPlugin implements IControllerPlugin {
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
 		if (instance?.status === "deleted") await gateways.forgetDeletedInstance(instance.id);
-		const results = await gateways.pushGatewayConfigToAllSources();
-		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Gateway status refresh for instance ${sourceInstanceId} failed: ${error}`);
-		}
+		await this.pushGateways(gateways, "Gateway status refresh");
 	}
 
 	async onInstanceConfigFieldChanged(_instance: InstanceRecord, field: string) {
 		if (TREE_INSTANCE_CONFIG_FIELDS.has(field)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		const gateways = this.gatewayConfig;
 		if (!GATEWAY_INSTANCE_CONFIG_FIELDS.has(field) || !gateways) return;
-		const results = await gateways.pushGatewayConfigToAllSources();
-		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Gateway refresh for instance ${sourceInstanceId} failed: ${error}`);
-		}
+		await this.pushGateways(gateways, "Gateway refresh");
 	}
 
 	async onControllerConfigFieldChanged(field: string) {
 		if (field !== "surface_export.passenger_carry_armor" && field !== "surface_export.passenger_carry_inventory") return;
-		const gateways = this.gatewayConfig;
-		if (!gateways) return;
-		const results = await gateways.pushGatewayConfigToAllSources();
-		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Passenger carry refresh for instance ${sourceInstanceId} failed: ${error}`);
-		}
+		if (this.gatewayConfig) await this.pushGateways(this.gatewayConfig, "Passenger carry refresh");
 	}
 
 	// Payload retention can be as low as one. Keep recent delivery attempts separate
