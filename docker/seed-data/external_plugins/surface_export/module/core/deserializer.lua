@@ -69,21 +69,9 @@ local function restore_item_scalar_properties(stack, item_data)
   if item_data.entity_data and stack.prototype.type == "item-with-entity-data" then
     local values = item_data.entity_data
     safe_call(string.format("item entity-data for %s", stack.name), function()
-      if values.entity_label ~= nil then stack.entity_label = values.entity_label end
-      if values.entity_color ~= nil then stack.entity_color = values.entity_color end
-      if values.entity_enable_logistics_while_moving ~= nil then
-        stack.entity_enable_logistics_while_moving = values.entity_enable_logistics_while_moving
-      end
-      if values.entity_logistics_enabled ~= nil then
-        stack.entity_logistics_enabled = values.entity_logistics_enabled
-      end
-      if values.entity_request_from_buffers ~= nil then
-        stack.entity_request_from_buffers = values.entity_request_from_buffers
-      end
-      if values.entity_logistic_sections ~= nil then
-        stack.entity_logistic_sections = values.entity_logistic_sections
-      end
-      for _, field in ipairs({ "entity_driver_is_gunner", "entity_auto_target_with_gunner", "entity_auto_target_without_gunner" }) do
+      for _, field in ipairs({ "entity_label", "entity_color", "entity_enable_logistics_while_moving", "entity_logistics_enabled",
+        "entity_request_from_buffers", "entity_logistic_sections", "entity_driver_is_gunner", "entity_auto_target_with_gunner",
+        "entity_auto_target_without_gunner" }) do
         if values[field] ~= nil then stack[field] = values[field] end
       end
     end)
@@ -251,12 +239,7 @@ end
 local function apply_simple_restore_rules(entity, data)
   for _, rule in ipairs(SIMPLE_RESTORE_RULES) do
     local value = data[rule.field]
-    local has_value
-    if rule.present then
-      has_value = value ~= nil
-    else
-      has_value = value and true or false
-    end
+    local has_value = value ~= nil and (rule.present or value ~= false)
     local prop = rule.prop or rule.field
     local applies
     if rule.types then
@@ -496,21 +479,10 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.type == "display-panel" then
-    if data.display_panel_text ~= nil then
-      safe_call(string.format("display_panel_text for %s", entity.name),
-        function() entity.display_panel_text = data.display_panel_text end)
-    end
-    if data.display_panel_always_show ~= nil then
-      safe_call(string.format("display_panel_always_show for %s", entity.name),
-        function() entity.display_panel_always_show = data.display_panel_always_show end)
-    end
-    if data.display_panel_show_in_chart ~= nil then
-      safe_call(string.format("display_panel_show_in_chart for %s", entity.name),
-        function() entity.display_panel_show_in_chart = data.display_panel_show_in_chart end)
-    end
-    if data.display_panel_icon ~= nil then
-      safe_call(string.format("display_panel_icon for %s", entity.name),
-        function() entity.display_panel_icon = data.display_panel_icon end)
+    for _, field in ipairs({ "display_panel_text", "display_panel_always_show", "display_panel_show_in_chart", "display_panel_icon" }) do
+      if data[field] ~= nil then
+        safe_call(string.format("%s for %s", field, entity.name), function() entity[field] = data[field] end)
+      end
     end
     if data.display_panel_messages then
       safe_call(string.format("display-panel messages for %s", entity.name), function()
@@ -631,11 +603,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
       safe_call(string.format("train-stop priority for %s", entity.name),
         function() entity.train_stop_priority = data.priority end)
     end
-    
-    if data.color and entity.color ~= nil then
-      safe_call(string.format("train-stop color for %s", entity.name),
-        function() entity.color = data.color end)
-    end
   end
 
   if data.equipment_grid and entity.grid and entity.grid.valid then
@@ -643,11 +610,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.train then
-    if data.color and entity.color ~= nil then
-      safe_call(string.format("train color for %s", entity.name),
-        function() entity.color = data.color end)
-    end
-    
     if data.enable_logistics_while_moving ~= nil and entity.enable_logistics_while_moving ~= nil then
       safe_call(string.format("enable_logistics_while_moving for %s", entity.name),
         function() entity.enable_logistics_while_moving = data.enable_logistics_while_moving end)
@@ -673,11 +635,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.type == "car" or entity.type == "spider-vehicle" then
-    if data.color and entity.color ~= nil then
-      safe_call(string.format("vehicle color for %s", entity.name),
-        function() entity.color = data.color end)
-    end
-    
     if data.orientation and entity.orientation ~= nil then
       safe_call(string.format("vehicle orientation for %s", entity.name),
         function() entity.orientation = data.orientation end)
@@ -864,17 +821,10 @@ local function restore_dump_items(entity, entity_data, inv_data, overflow_losses
 end
 
 function Deserializer.restore_inventories(entity, entity_data, overflow_losses, item_state)
-  if not entity.valid or not entity_data.specific_data then
-    return
-  end
-  
-  local has_inventories = entity_data.specific_data.inventories ~= nil
-
-  if not has_inventories then
+  if not entity.valid or not entity_data.specific_data or entity_data.specific_data.inventories == nil then
     return
   end
 
-  if has_inventories then
   local sorted_inventories = {}
   for _, inv_data in ipairs(entity_data.specific_data.inventories) do
     if inv_data.type == "crafter_modules" then
@@ -985,9 +935,6 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
   if dump_data then
     restore_dump_items(entity, entity_data, dump_data, overflow_losses, item_state)
   end
-  end
-
-
 end
 
 function Deserializer.restore_equipment_grid(grid, grid_data, item_state)
@@ -1134,12 +1081,9 @@ function Deserializer.restore_deferred_control_behavior(entity, entity_data)
   for name in pairs(CONTROL_BEHAVIOR_DEFERRED) do
     local value = cb_data[name]
     if value ~= nil then
-      local ok, err = pcall(function() entity.get_or_create_control_behavior()[name] = value end)
-      if ok then
-        written = written + 1
-      else
-        log(string.format("[Deserializer Error] cb.%s for %s: %s", name, entity.name, tostring(err)))
-      end
+      local ok = safe_call(string.format("cb.%s for %s", name, entity.name),
+        function() entity.get_or_create_control_behavior()[name] = value end)
+      if ok then written = written + 1 end
     end
   end
   return written
@@ -1229,10 +1173,7 @@ function Deserializer.restore_control_behavior(entity, entity_data, groups)
 
   local function safe_set(prop, value)
     if value ~= nil then
-      local ok, err = pcall(function() cb[prop] = value end)
-      if not ok then
-        log(string.format("[Deserializer Error] cb.%s for %s: %s", prop, entity.name, tostring(err)))
-      end
+      safe_call(string.format("cb.%s for %s", prop, entity.name), function() cb[prop] = value end)
     end
   end
 
@@ -1248,16 +1189,10 @@ function Deserializer.restore_control_behavior(entity, entity_data, groups)
   end
 
   if cb_data.empty_slots_signal_cleared then
-    local ok, err = pcall(function() cb.empty_slots_signal = nil end)
-    if not ok then
-      log(string.format("[Deserializer Error] clearing cb.empty_slots_signal for %s: %s", entity.name, tostring(err)))
-    end
+    safe_call("clearing cb.empty_slots_signal for " .. entity.name, function() cb.empty_slots_signal = nil end)
   end
   for _, name in ipairs(cb_data.cleared_signals or {}) do
-    local ok, err = pcall(function() cb[name] = nil end)
-    if not ok then
-      log(string.format("[Deserializer Error] clearing cb.%s for %s: %s", tostring(name), entity.name, tostring(err)))
-    end
+    safe_call(string.format("clearing cb.%s for %s", tostring(name), entity.name), function() cb[name] = nil end)
   end
 
   if cb_data.constant_sections then restore_sections(cb, cb_data.constant_sections, entity, groups) end
@@ -1342,15 +1277,12 @@ local function restore_slot_filters(entity, entity_data)
     local inventory = entity.get_inventory(defines.inventory.cargo_wagon)
     if inventory and inventory.valid then
       for _, filter in ipairs(entity_data.entity_filters) do
-        local filt_ok, filt_err = pcall(function()
+        safe_call(string.format("cargo wagon filter %s for %s", tostring(filter.index), entity.name), function()
           inventory.set_filter(filter.index, {
             name = filter.name,
             quality = filter.quality or Util.QUALITY_NORMAL
           })
         end)
-        if not filt_ok then
-          log(string.format("[Deserializer Error] cargo wagon filter %d for %s: %s", filter.index, entity.name, tostring(filt_err)))
-        end
       end
     end
   end
@@ -1364,28 +1296,16 @@ function Deserializer.restore_entity_filters(entity, entity_data)
   restore_slot_filters(entity, entity_data)
 
   if entity_data.infinity_filters then
-    local inf_ok, inf_err = pcall(function()
-      entity.infinity_container_filters = entity_data.infinity_filters
-    end)
-    if not inf_ok then
-      log(string.format("[Deserializer Error] infinity_container_filters for %s: %s", entity.name, tostring(inf_err)))
-    end
+    safe_call("infinity_container_filters for " .. entity.name,
+      function() entity.infinity_container_filters = entity_data.infinity_filters end)
   end
   if entity_data.infinity_pipe_filter then
-    local pf_ok, pf_err = pcall(function()
-      entity.set_infinity_pipe_filter(entity_data.infinity_pipe_filter)
-    end)
-    if not pf_ok then
-      log(string.format("[Deserializer Error] set_infinity_pipe_filter for %s: %s", entity.name, tostring(pf_err)))
-    end
+    safe_call("set_infinity_pipe_filter for " .. entity.name,
+      function() entity.set_infinity_pipe_filter(entity_data.infinity_pipe_filter) end)
   end
   if entity_data.infinity_remove_unfiltered ~= nil then
-    local ru_ok, ru_err = pcall(function()
-      entity.remove_unfiltered_items = entity_data.infinity_remove_unfiltered
-    end)
-    if not ru_ok then
-      log(string.format("[Deserializer Error] remove_unfiltered_items for %s: %s", entity.name, tostring(ru_err)))
-    end
+    safe_call("remove_unfiltered_items for " .. entity.name,
+      function() entity.remove_unfiltered_items = entity_data.infinity_remove_unfiltered end)
   end
 end
 

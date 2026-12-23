@@ -90,7 +90,6 @@ GameUtils.TYPE_TO_CATEGORY = {
   ["rocket-silo-rocket"] = "rocket-silo",
   ["rocket-silo-rocket-shadow"] = "rocket-silo",
   ["selector-combinator"] = "combinator",
-  ["storage-tank"] = "fluid-storage",
   ["temporary-container"] = "container",
 }
 
