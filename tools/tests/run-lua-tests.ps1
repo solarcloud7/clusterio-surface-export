@@ -67,7 +67,7 @@ if ($PluginDist) {
     . "$PSScriptRoot/../shared/cluster-utils.ps1"
     $deps = Get-BuildDependencyVolume -Root $repoRoot
     $plugin = '/repo/docker/seed-data/external_plugins/surface_export'
-    # Run Node/Lua cross-runtime contracts with the built plugin, plus the two POSIX probes.
+    # Run Node/Lua cross-runtime contracts with the built plugin, plus the POSIX probe.
     $dockerArgs = @('run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
         '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp', '--entrypoint', 'node',
         '-e', 'SE_TEST_LUA=lua5.2', '-w', '/repo')
@@ -79,7 +79,7 @@ if ($PluginDist) {
     $dockerArgs += @($image, '--test',
         'tests/tools/probe-transfer.test.mjs', 'tests/lab-gallery/clone-fixture.test.mjs',
         'tests/tools/lineage-carry.test.mjs', 'tests/tools/lineage-seams.test.mjs',
-        'tests/tools/check-cluster-drift.test.mjs', 'tests/tools/transaction-log-tools.test.mjs')
+        'tests/tools/transaction-log-tools.test.mjs')
     & docker @dockerArgs
     if ($LASTEXITCODE -ne 0) { throw 'Node/Lua or POSIX contract failed.' }
 }

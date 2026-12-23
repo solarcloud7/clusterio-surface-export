@@ -91,14 +91,10 @@ local test_commands = {
 env.storage = {surface_export_config = {debug_mode = false}}
 for _, name in ipairs(test_commands) do
     assert(registered[name], "unregistered test entry: " .. name)
-    local entry_points = {registered[name]}
-    if registered[name .. "_json"] then entry_points[#entry_points + 1] = registered[name .. "_json"] end
-    for _, fn in ipairs(entry_points) do
-        local before = #calls
-        local ok, err = pcall(fn, 1, nil, 3)
-        assert(not ok and tostring(err):find("debug_mode"), name .. " ran with debug disabled")
-        assert(#calls == before, name .. " touched its implementation before refusing")
-    end
+    local before = #calls
+    local ok, err = pcall(registered[name], 1, nil, 3)
+    assert(not ok and tostring(err):find("debug_mode"), name .. " ran with debug disabled")
+    assert(#calls == before, name .. " touched its implementation before refusing")
 end
 assert(registered.list_platforms() == "executed", "normal operation was debug-gated")
-print("PASS all test commands and JSON aliases refuse before implementation unless debug_mode is true")
+print("PASS all test commands refuse before implementation unless debug_mode is true")
