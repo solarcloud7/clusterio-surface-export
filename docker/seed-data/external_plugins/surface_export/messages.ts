@@ -1825,7 +1825,7 @@ export interface ActiveTransfer {
 	importMetrics?: ImportMetrics | null;
 	validationResult?: ValidationResult | null;
 	failedStage?: ValidationResult['failedStage'];
-	sourceVerification?: { itemCounts: Record<string, number>; fluidCounts: Record<string, number> };
+	sourceVerification?: { itemCounts?: Record<string, number>; fluidCounts?: Record<string, number> };
 	validationTimeout?: ReturnType<typeof setTimeout> | null;
 	armedValidationTimeoutMs?: number | null;
 	phases?: Record<string, PhaseRecord>;

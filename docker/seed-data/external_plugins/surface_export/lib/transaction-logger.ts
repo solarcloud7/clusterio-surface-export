@@ -378,13 +378,8 @@ export class TransactionLogger {
 		const endAt = info.completedAt || info.failedAt || lastEventAt || Date.now();
 		const durationMs = transfer.observedDurationMs ?? (transfer.timing?.v === 1 ? null : info.startedAt ? Math.max(0, endAt - info.startedAt) : null);
 		const validation = transfer.validationResult || null;
-		let sourceVerification = transfer.sourceVerification || null;
-		if (!sourceVerification && validation) {
-			sourceVerification = {
-				itemCounts: validation.expectedItemCounts || {},
-				fluidCounts: validation.expectedFluidCounts || {},
-			};
-		}
+		const sourceVerification = transfer.sourceVerification
+			|| (validation && { itemCounts: validation.expectedItemCounts, fluidCounts: validation.expectedFluidCounts });
 
 		return {
 			transferId,

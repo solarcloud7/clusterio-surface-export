@@ -7,6 +7,7 @@ const path = require("node:path");
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
+const { buildPayloadMetrics } = require(path.join(distNode, "helpers.js"));
 const { createOperationRecord } = require(path.join(distNode, "lib", "operation-record.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const { recordOperationOutcome } = require(path.join(distNode, "lib", "metrics.js"));
@@ -495,6 +496,14 @@ test("an operation with no verdict is given none", async () => {
 	assert.equal(summary.validation, null,
 		"TransactionLogsTab gates on Boolean(validation) to show 'No validation data available yet'");
 	assert.equal(summary.sourceVerification, null);
+});
+
+test("missing expected counts stay absent instead of reading as empty cargo", () => {
+	const { operation } = makeControllerHarness();
+	operation.validationResult = { success: false, itemCountMatch: false, fluidCountMatch: false, measurementAvailable: false };
+	const summary = makeSummaryHarness().buildDetailedTransferSummary(operation.transferId, operation);
+	const { itemCounts, fluidCounts } = buildPayloadMetrics({});
+	assert.equal(JSON.stringify([summary.sourceVerification, { itemCounts, fluidCounts }]), "[{},{}]");
 });
 
 test("auto-pause admission requires a confirmed false value and a successful status request", async () => {

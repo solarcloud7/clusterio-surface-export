@@ -119,8 +119,8 @@ export function buildPayloadMetrics(exportData: ExportData | Record<string, unkn
 			uniqueFluidTypes: Object.keys(fluidCounts).length,
 			totalFluidVolume: Math.round(Object.values(fluidCounts).reduce((sum, c) => sum + c, 0) * 10) / 10,
 		},
-		itemCounts,
-		fluidCounts,
+		itemCounts: verification.item_counts,
+		fluidCounts: verification.fluid_counts,
 	};
 }
 
