@@ -4,16 +4,14 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {setImmediate: settle} = require("node:timers/promises");
-const { ControllerPlugin } = require("../dist/node/controller");
+const { PlayerTravel } = require("../dist/node/lib/player-travel.js");
 
 function setup() {
 	const instances = new Map([1, 2, 3].map(id => [id, { id, config: { get: key => key === "instance.name" ? `fact${id}` : true } }]));
 	const sent = [], warnings = [];
-	const plugin = Object.create(ControllerPlugin.prototype);
-	plugin.playerLocations = new Map();
-	plugin.controller = { instances, sendTo: async (target, request) => { sent.push({ target, request }); return { success: true }; } };
-	plugin.logger = { warn: message => warnings.push(message) };
-	return { plugin, sent, warnings, emit: (id, type) => plugin.onPlayerEvent(instances.get(id), { name: "Solar", type }) };
+	const controller = { instances, sendTo: async (target, request) => { sent.push({ target, request }); return { success: true }; } };
+	const travel = new PlayerTravel(controller, { warn: message => warnings.push(message) });
+	return { controller, travel, sent, warnings, emit: (id, type) => travel.onPlayerEvent(instances.get(id), { name: "Solar", type }) };
 }
 
 test("travel is announced only after joining another instance, including a late source leave", async () => {
@@ -45,9 +43,9 @@ test("a first observed departure establishes the source, but other player events
 });
 
 test("announcement failure does not replay a completed arrival on another join event", async () => {
-	const { plugin, emit, warnings } = setup();
+	const { controller, emit, warnings } = setup();
 	let attempts = 0;
-	plugin.controller.sendTo = async () => { attempts++; throw Error("offline"); };
+	controller.sendTo = async () => { attempts++; throw Error("offline"); };
 	await emit(1, "join");
 	await emit(2, "join");
 	await emit(2, "join");
@@ -62,10 +60,10 @@ for (const order of ["join-first", "leave-first"]) {
 		t.after(() => fs.rm(directory, {recursive: true, force: true}));
 		const file = path.join(directory, "locations.json");
 		const first = setup();
-		await first.plugin.loadPlayerLocations(file);
+		await first.travel.load(file);
 		await first.emit(1, "join");
 		const restarted = setup();
-		await restarted.plugin.loadPlayerLocations(file);
+		await restarted.travel.load(file);
 		if (order === "leave-first") await restarted.emit(1, "leave");
 		await restarted.emit(2, "join");
 		if (order === "join-first") await restarted.emit(1, "leave");
@@ -73,7 +71,7 @@ for (const order of ["join-first", "leave-first"]) {
 		assert.equal(restarted.sent.length, 1);
 		assert.equal(restarted.sent[0].request.sourceName, "fact1");
 		const again = setup();
-		await again.plugin.loadPlayerLocations(file);
+		await again.travel.load(file);
 		await again.emit(2, "join");
 		assert.equal(again.sent.length, 0);
 		await again.emit(3, "join");
@@ -82,10 +80,10 @@ for (const order of ["join-first", "leave-first"]) {
 }
 
 test("slow announcements cannot hold the player hook or manufacture a source from stale online records", async () => {
-	const {plugin, emit} = setup();
-	plugin.controller.users = {getByName: () => ({instances: new Set([99]), instanceStats: new Map([[99, {lastJoinAt: new Date(9999999999999)}]])})};
+	const {controller, emit} = setup();
+	controller.users = {getByName: () => ({instances: new Set([99]), instanceStats: new Map([[99, {lastJoinAt: new Date(9999999999999)}]])})};
 	let sends = 0, resolve;
-	plugin.controller.sendTo = () => { sends++; return new Promise(done => {resolve = done;}); };
+	controller.sendTo = () => { sends++; return new Promise(done => {resolve = done;}); };
 	await emit(1, "join");
 	assert.equal(sends, 0);
 	await emit(2, "join");
@@ -100,8 +98,8 @@ test("unreadable history is retained, and subsequent observations work without g
 	t.after(() => fs.rm(directory, {recursive: true, force: true}));
 	const file = path.join(directory, "locations.json");
 	await fs.writeFile(file, "broken history");
-	const {plugin, emit, sent, warnings} = setup();
-	await plugin.loadPlayerLocations(file);
+	const {travel, emit, sent, warnings} = setup();
+	await travel.load(file);
 	await emit(1, "join");
 	assert.equal(sent.length, 0);
 	await emit(2, "join");
