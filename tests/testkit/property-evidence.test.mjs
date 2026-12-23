@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assessProperties } from "../../tools/tests/testkit/property-evidence.mjs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { acceptedRuns, assessProperties } from "../../tools/tests/testkit/property-evidence.mjs";
 import requirements from "../lab-gallery/requirements.json" with { type: "json" };
 
 function assessLane(...args) {
@@ -43,6 +46,26 @@ test("interleaved fixtures retain independent results and the ordering within ea
 		assert.deepEqual(assessProperties(run, source, pin, [...readings, ...second.with(2, { ...second[2], value: true })],
 			[original, other]).map(r => r.verification), ["passed", "failed"]);
 	}
+});
+
+test("separate runs are accepted together only on the same files, until a newer one of any kind does not pass", t => {
+	const root = mkdtempSync(join(tmpdir(), "accepted-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	let second = 10;
+	const record = (name, sourceSha256, checks, status = "passed") => {
+		mkdirSync(join(root, "verify-" + name));
+		writeFileSync(join(root, "verify-" + name, "verification.json"), JSON.stringify({ started: "2026-01-01T00:00:" + second++,
+			source: { head: "revision", sourceSha256 }, status, checks: checks.map(name => ({ name, status: status === "passed" ? status : "running" })) }));
+	};
+	const accepted = () => Object.values(acceptedRuns(root) ?? {}).map(r => r.directory.slice("verify-".length));
+	record("pair", "one", ["gallery", "negative"]);
+	record("other", "two", ["reference"]);
+	assert.deepEqual(accepted(), []);
+	record("full", "three", ["lint", "gallery", "negative", "reference"]);
+	record("same", "one", ["reference"]);
+	assert.deepEqual(accepted(), ["pair", "pair", "same"]);
+	record("rerun", "one", ["gallery"], "incomplete");
+	assert.deepEqual(accepted(), ["full", "full", "full"]);
 });
 
 test("a fourth observation can disprove preservation even when the rest of the run failed", () => {

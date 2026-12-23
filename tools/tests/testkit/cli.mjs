@@ -259,26 +259,37 @@ async function cmdCoverage() {
 	if (rest[0] === "status") {
 		if (rest.length > 1) fail("usage: coverage status");
 		const { arrivalDifferences, coverageOffline, remaining } = await import("./coverage.mjs");
-		const { galleryEvidence } = await import("./property-evidence.mjs");
+		const { acceptedRuns, galleryEvidence } = await import("./property-evidence.mjs");
 		const { loadIndex } = await import("./api-oracle.mjs");
 		const { latestRun } = await import("../../shared/verification-run.mjs");
 		const { sourceIdentity } = await import("../../shared/verification-evidence.mjs");
 		const { REPO_ROOT } = await import("../../shared/seeded-instances.mjs");
 		const { join } = await import("node:path");
 		const artifacts = join(REPO_ROOT, "ci-artifacts");
-		const run = existsSync(artifacts) ? latestRun(artifacts, r => r.full && r.status === "passed") : undefined;
-		if (!run) {
-			console.log(remaining(coverageOffline()).join("\n") + "\nNo full run has passed on this computer.");
+		const runs = existsSync(artifacts) ? acceptedRuns(artifacts) : undefined;
+		if (!runs) {
+			console.log(remaining(coverageOffline()).join("\n") + "\nNo files have passed every Gallery check on this computer.");
 			return;
 		}
-		// Today's rulings against the last full pass, named so nobody reads it as today's files.
-		const runDirectory = join(artifacts, run.directory);
-		const gallery = galleryEvidence(loadIndex().application_version, { runDirectory, current: run.source });
-		console.log(remaining(coverageOffline({ gallery }), arrivalDifferences(runDirectory).members).join("\n"));
-		console.log("Evidence " + run.directory + ", started " + run.started +
-			(sourceIdentity(REPO_ROOT).sourceSha256 === run.source.sourceSha256 ? ". The files match this checkout." : ". The files have changed since."));
-		const newest = latestRun(artifacts, r => r.checks.some(c => ["gallery", "negative", "reference"].includes(c.name)));
-		if (newest.started > run.started && newest.status !== "passed") console.log("A newer run, " + newest.directory + ", did not pass (" + newest.status + ").");
+		// Today's rulings against the last files that passed, named so nobody reads it as today's files.
+		const { gallery: arrivals, negative: refusals, reference } = runs;
+		const gallery = galleryEvidence(loadIndex().application_version, { artifacts, current: reference.source });
+		let lines = remaining(coverageOffline({ gallery }), arrivalDifferences(join(artifacts, reference.directory)).members);
+		const older = [gallery.control, gallery.fault].find(e => e.verification === "unknown" && !e.reason.startsWith("Could not"));
+		if (older) {
+			const kept = lines.filter(line => !line.endsWith(" — unknown"));
+			lines = [...kept, (lines.length - kept.length) + " are unknown. These runs passed against older expectations (" + older.reason.split(/:?\n/)[0] + ")"];
+		}
+		console.log(lines.join("\n"));
+		const full = reference.full && [arrivals, refusals].every(r => r.directory === reference.directory);
+		console.log((full ? "Evidence " + reference.directory : "Not a full run, so lint, unit and Lua tests may not have run on these files. Arrivals " +
+			arrivals.directory + ", refusals " + refusals.directory + ", name tags and differences " + reference.directory) + ", started " + reference.started +
+			(sourceIdentity(REPO_ROOT).sourceSha256 === reference.source.sourceSha256 ? ". The files match this checkout." : ". The files have changed since."));
+		const newest = [...["gallery", "negative", "reference"].map(kind => latestRun(artifacts, r => r.checks.some(c => c.name === kind))),
+			latestRun(artifacts, r => r.full && r.source.sourceSha256 === reference.source.sourceSha256)];
+		for (const line of new Set(newest.filter(r => r && r.status !== "passed").map(r => "Another run, " + r.directory + ", did not pass (" + r.status + ")."))) {
+			console.log(line);
+		}
 		return;
 	}
 	const VALUE_FLAGS = new Set(["--class", "--per-type", "--host", "--md", "--json"]);

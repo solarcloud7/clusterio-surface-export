@@ -181,7 +181,8 @@ Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
 The full run includes the Node/Lua and POSIX checks in Linux. The native Node
 runner reports unavailable platform-specific tests as skipped. Static integrity
-checks skip live anchors. The command stops at the first failing group.
+checks skip live anchors. The command stops at the first failing group, except that
+the same-save comparison and the other Gallery checks run side by side and both finish.
 
 Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
@@ -253,12 +254,12 @@ Machine activity can change the other ships' totals between runs.
 
 Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
 **Round trip** shows the platform, inserter and chest at each checkpoint.
-**Broken restore** shows the isolated rejection test from the same run.
+**Broken restore** shows the isolated rejection test from the newest run that had one.
 If a measured change stops the trip, the dashboard shows the failure at that
-checkpoint. Later checkpoints stay unknown. A run without a rejection test
-cannot reuse a previous run’s result.
+checkpoint. Later checkpoints stay unknown. Separate runs count together only
+on the same files, and a newer failed or unfinished run of the same kind replaces an older pass.
 The simulation buttons recheck edited copies in memory. The protection section
-uses real refusals from the same run. Run `npm run gallery -- --negative` and
+uses real refusals from that run. Run `npm run gallery -- --negative` and
 select **Refresh** to record both kinds of evidence.
 
 The local board only checks that transfer scenarios are ready. The control run then

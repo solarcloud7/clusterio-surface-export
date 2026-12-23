@@ -3,7 +3,7 @@
 // produces: ci-artifacts/handoff.md with source identity, evidence, owner review and diagnostics
 //           With --run or --property it only prints why that run failed or what it read.
 // does not: publish notes, unlock sources or contact the running cluster in offline mode
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, stripVTControlCharacters } from "node:util";
@@ -145,6 +145,18 @@ export function inspectRun(dir, { run: name, property }, current) {
 	return { found: any, lines };
 }
 
+// The first drifted reading to look at. A ruling that it need not match covers a changed arrival. No ruling
+// excuses the resident platform, or a reading that failed or was never taken.
+export function nextReading(drift, members) {
+	const open = new Set(members.filter(m => !m.ruling || m.ruling === "track").flatMap(m => m.rows.map(r => r.path)));
+	for (const side of ["resident", "transfer"]) {
+		for (const key of ["missingEvidence", "newlyUnreadable", "new"]) {
+			const path = drift[side][key].find(p => side === "resident" || key !== "new" || open.has(p));
+			if (path) return side + " readings for `" + clean(path) + "`";
+		}
+	}
+}
+
 export function referenceSummary(dir, run, current, pin) {
 	if (!run || !matches(run, current)) return;
 	const check = run.checks.find(c => c.name === "reference");
@@ -159,30 +171,25 @@ export function referenceSummary(dir, run, current, pin) {
 		...evidence.claims.map(c => "- " + c.behavior + " — " + c.verification),
 		"- " + ["tags.json", "collision/comparison.json", "drift.json", "engine.json", "crafting.json"]
 			.map(file => link(run, file, "reference/" + file)).join(" · ")];
-	let next;
 	for (const side of ["resident", "transfer"]) {
 		const g = drift[side];
 		lines.push("- " + side + " — " + g.new.length + " new, " + g.recurring.length + " recurring, " +
 			g.unpaired.length + " unpaired, " + g.newlyUnreadable.length + " newly unreadable, " +
 			g.missingEvidence.length + " missing observations, " + g.unreadable.length + " total unreadable");
-		for (const key of ["missingEvidence", "newlyUnreadable", "new"]) {
-			if (g[key].length) next ??= "Inspect " + side + " readings for `" + clean(g[key][0]) + "` in " +
-				link(run, "the comparison", "reference/review.md") + " and establish the player impact.";
-		}
 	}
-	const { rows, members } = arrivalDifferences(root);
+	const { members } = arrivalDifferences(root), reading = nextReading(drift, members);
 	lines.push("- " + members.filter(m => !m.ruling).length + " of " + members.length + " API members that differ on arrival have no owner ruling");
-	const missing = rows.find(r => r.status === "missing" && r.path.includes(".filters["));
-	if (missing) next ??= "Compare hub requests by item, quality and count before and after transfer. Determine whether " +
-		"missing filter positions represent lost requests or reordered entries in " + link(run, "the readings", "reference/original-vs-arrival.json") + ".";
-	return { lines, next: next ?? "Review remaining differences and failed reads in " + link(run, "the comparison", "reference/review.md") + "." };
+	const comparison = link(run, "the comparison", "reference/review.md");
+	return { lines, next: reading ? "Inspect " + reading + " in " + comparison + " and establish the player impact." :
+		"Review remaining differences and failed reads in " + comparison + "." };
 }
 
 export function handoff(current, run, doctor, issues = [], context = {}) {
-	const { generated = new Date().toISOString(), full, review, report, objective, fault, historyError, artifacts = [] } = context;
+	const { generated = new Date().toISOString(), full, review, report, objective, written, fault, historyError, artifacts = [] } = context;
 	const lines = ["# Surface Export handoff", "", "Generated " + generated,
 		"", "Checkout `" + current.head + "` (" + (current.dirty ? "uncommitted changes" : "clean") + ")",
 		"", "Objective — " + (objective ? clean(objective) : "Preserve the incoming platform and existing worlds, or refuse safely."),
+		...(written ? ["", "The saved objective and findings were written on " + written + "."] : []),
 		"", "[Earlier investigations and limits](../tests/lab-gallery/findings.md)", "",
 		...(context.reference?.lines ?? ["No matching, verified same-save comparison available."]), "",
 		...(context.failure?.length ? ["## Why the last run did not pass", "", ...context.failure] : [])];
@@ -253,7 +260,7 @@ export function savedNotes(dir, options) {
 	if (options.issue) notes.issues = options.issue.map(clean);
 	if (options.objective) notes.objective = clean(options.objective);
 	if (options.clear || options.issue || options.objective) writeFileSync(path, JSON.stringify(notes, null, 2) + "\n");
-	return notes;
+	return notes.objective || notes.issues ? { ...notes, written: statSync(path).mtime.toISOString().slice(0, 10) } : notes;
 }
 
 export async function writeHandoff(options = { offline: true }) {
@@ -289,7 +296,7 @@ export async function writeHandoff(options = { offline: true }) {
 	} catch (error) { historyError = error.message; }
 	const failure = run && run.status !== "passed" ? whyFailed(join(dir, run.directory), run) : [];
 	const summary = handoff(current, run, doctor, notes.issues, {
-		full, failure, review, report, artifacts, historyError, fault, objective: notes.objective, reference,
+		full, failure, review, report, artifacts, historyError, fault, objective: notes.objective, written: notes.written, reference,
 	});
 	writeFileSync(file, summary);
 	console.log(summary.split("## Verification")[0].trimEnd());

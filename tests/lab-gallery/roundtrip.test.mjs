@@ -263,6 +263,18 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { delete d.state.beacons.refused.after.heat; d.state.beacons.refused.after.index = 0; }, /beacon transfer/, "unknown");
 	await run(d => { d.state.beacons.moved.ownership.transfer = "beacons-refused"; }, /Reused transfer/, "unknown");
 	await run(d => { d.state.before.vacant = 0; }, /state cases/, "unknown");
+	// A refused transfer must still show damage to the destination's own list.
+	for (const [list, reason, verification] of [["1 wood 4321", /shared_list changed from/, "failed"],
+		["1 wood 8765", /missing specimen transfer/, "unknown"], [undefined, /Missing destination list/, "unknown"]]) {
+		await run(d => {
+			d.measurements.length = 1;
+			d.observations = d.observations.filter(r => r.stage === "source");
+			for (const key of ["after", "ownership", "writes", "power", "transferMs"]) delete d.state[key];
+			d.state.residents.after.list = list;
+		}, reason, verification);
+	}
+	await run(d => { delete d.state.residents.after; }, /Missing destination list/, "unknown");
+	await run(d => { d.state.residents.after.list = "1 wood 4321"; }, /shared_list changed from/, "failed");
 	// The arrival charged while it was held, and could as well have drained.
 	for (const gained of [5500, -5500, 1]) {
 		await run(d => { d.state.after.power.charge += gained; d.state.power.charge += gained; }, /stored_energy changed from/, "failed");
@@ -519,7 +531,7 @@ test("a failed transfer shows the measured loss at arrival without inventing a r
 	assert.equal(galleryVerdict(same, pin).verification, "unknown");
 });
 
-test("a failed broken restore keeps its own diagnosis and a later single run cannot inherit a fault result", async t => {
+test("a failed broken restore keeps its own diagnosis and each kind of run counts by its newest on the same files", async t => {
 	const artifacts = mkdtempSync(join(tmpdir(), "dashboard-pairs-"));
 	t.after(() => rmSync(artifacts, { recursive: true, force: true }));
 	const current = { head: "revision", sourceSha256: "checkout" };
@@ -556,8 +568,21 @@ test("a failed broken restore keeps its own diagnosis and a later single run can
 	await run(() => {});
 	assert.equal(faultEvidence(artifacts, current, pin).verification, "passed");
 	await run(() => {}, false);
-	assert.equal(read().control.verification, "passed");
-	assert.equal(faultEvidence(artifacts, current, pin).verification, "unknown");
+	const results = () => [read().control.verification, faultEvidence(artifacts, current, pin).verification];
+	assert.deepEqual(results(), ["passed", "passed"]);
+	// Only a newer run of the same kind on the same files counts against an older pass.
+	const started = new Date(Date.now() + 1000).toISOString();
+	for (const [name, status, source, expected] of [["reference", "failed", current, "passed"], ["gallery", "failed", { ...current, sourceSha256: "edited" }, "passed"],
+		["gallery", "incomplete", current, "unknown"], ["gallery", "failed", current, "unknown"], ["gallery", "source changed", current, "unknown"]]) {
+		const dir = mkdtempSync(join(artifacts, "verify-"));
+		writeFileSync(join(dir, "verification.json"), JSON.stringify({ started, source, status, checks: [{ name, status: status === "incomplete" ? "running" : "failed" }] }));
+		assert.deepEqual(results(), [expected, "passed"], name + " " + status);
+		rmSync(dir, { recursive: true });
+	}
+	const broken = mkdtempSync(join(artifacts, "verify-"));
+	writeFileSync(join(broken, "verification.json"), JSON.stringify({ started, source: current, status: "passed", checks: [] }));
+	assert.deepEqual(results(), ["unknown", "unknown"]);
+	rmSync(broken, { recursive: true });
 	for (const paired of [true, false]) {
 		await assert.rejects(run(edit(d => d.observations.unshift(null)), paired), /Unexpected property observation/);
 		assert.equal(faultEvidence(artifacts, current, pin).verification, "unknown");

@@ -92,17 +92,22 @@ export function apiMember(path, ...maps) {
 	}
 }
 
-// Readings inside something that exists in only one world belong to that one difference.
+// Readings inside something that exists in only one world belong to that one difference. So do those of
+// a slot whose item spoiled into another, except how many there are and their quality.
 // A ruling labels a difference. It never removes one.
 export function differingMembers(changes, rulings = new Map()) {
 	const lone = new Set(changes.filter(r => r.status === "added" || r.status === "missing").map(r => r.path));
-	const inside = path => {
+	const renamed = new Set(changes.filter(r => r.member === "LuaItemStack.name" && r.status === "changed" && r.before[0] === r.after[0])
+		.map(r => r.path.slice(0, -".name".length)));
+	const inside = (path, set) => {
 		for (let i = path.length - 1; i > 0; i--) {
-			if ((path[i] === "." || path[i] === "[") && lone.has(path.slice(0, i))) return true;
+			if ((path[i] === "." || path[i] === "[") && set.has(path.slice(0, i))) return true;
 		}
 		return false;
 	};
-	const groups = Map.groupBy(changes.filter(r => !inside(r.path)), r => r.member ?? r.path.replace(/\[.*/, ""));
+	const own = changes.filter(r => !inside(r.path, lone) &&
+		(/^LuaItemStack\.(name|count|quality)$/.test(r.member) || !inside(r.path, renamed)));
+	const groups = Map.groupBy(own, r => r.member ?? r.path.replace(/\[.*/, ""));
 	return [...groups].map(([member, rows]) => ({ member, rows, ruling: rulings.get(member)?.disposition ?? null }))
 		.sort((a, b) => b.rows.length - a.rows.length);
 }

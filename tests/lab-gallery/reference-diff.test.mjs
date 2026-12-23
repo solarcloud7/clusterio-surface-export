@@ -71,6 +71,18 @@ test("Every difference shares a ledger key with its ruling, and a ruling never r
 		[["entity", 2, null], ["LuaEntity.backer_name", 1, "ignore"], ["LuaItemStack.ammo", 1, null]]);
 });
 
+test("A spoiled item counts once by its new name, and a lost count or quality beside it stays visible", () => {
+	const slot = 'entity["chest@1.5,2.5"].get_inventory[1].slot[2]', fresh = ["value", "bacteria"], ore = ["value", "ore"];
+	const row = (name, before, after, status = "changed") => ({ path: slot + name, status, before, after, member: "LuaItemStack" + name.replace(".item", "") });
+	const rest = [row(".spoil_percent", ["value", 0.8], ["value", 0]), row(".item.ammo", ["unknown", "Item is not ammo."], null, "unknown")];
+	const listed = changes => differingMembers(changes).map(m => m.member);
+	assert.deepEqual(listed([row(".name", fresh, ore), ...rest]), ["LuaItemStack.name"]);
+	assert.deepEqual(listed([row(".name", fresh, ore), ...rest, row(".count", ["value", 5], ["value", 4]), row(".quality", ["reference", "rare"], ["unknown", "failed"], "unknown")]),
+		["LuaItemStack.name", "LuaItemStack.count", "LuaItemStack.quality"]);
+	assert.deepEqual(listed([row(".name", fresh, ["nil"]), ...rest]), ["LuaItemStack.name", "LuaItemStack.spoil_percent", "LuaItemStack.ammo"]);
+	assert.deepEqual(listed([{ ...row(".name", fresh, ore), member: "LuaEntity.name" }, ...rest]), ["LuaEntity.name", "LuaItemStack.spoil_percent", "LuaItemStack.ammo"]);
+});
+
 test("The observation wire distinguishes adjacent doubles at completion and preserves large integers", () => {
 	const hi = 2 ** 27 - 1;
 	const lo = 2 ** 26 - 1;

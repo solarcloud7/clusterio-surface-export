@@ -32,12 +32,9 @@ function scenario(data, verdict) {
 
 export function transferEvidence({ record, control, fault }, pin) {
 	const round = control.data;
-	if (!round) return { record, round: control, fault };
-	const result = {
-		record, magazines,
-		round: scenario(round, control),
-		fault: fault.data ? scenario(fault.data, fault) : fault,
-	};
+	const rejected = fault.data ? scenario(fault.data, fault) : fault;
+	if (!round) return { record, magazines, round: control, fault: rejected };
+	const result = { record, magazines, round: scenario(round, control), fault: rejected };
 	if (control.verification !== "passed") return result;
 	const { state, itemLoss } = round;
 	result.checked = {

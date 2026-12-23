@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { recordChecks, latestRun, runLogged } from "../../tools/shared/verification-run.mjs";
 import { withHandoff } from "../../tools/tests/verify.mjs";
-import { failureText, handoff, inspectRun, savedNotes, whyFailed } from "../../tools/tests/handoff.mjs";
+import { failureText, handoff, inspectRun, nextReading, savedNotes, whyFailed } from "../../tools/tests/handoff.mjs";
 
 const source = { head: "abc123", sourceSha256: "one", dirty: true };
 const offline = { offline: true, checks: [] };
@@ -192,7 +192,7 @@ test("a short run leaves the last full result dated and separate from current fi
 	const focused = { directory: "verify-part", started: "now", status: "incomplete", source, checks: [{ name: "lint", status: "running" }] };
 	const current = { ...source, sourceSha256: "different" };
 	const render = () => handoff(current, focused, offline, notes.issues, {
-		full, objective: notes.objective, generated: "fixed", review: { changed: [], base: "base" },
+		full, objective: notes.objective, written: notes.written, generated: "fixed", review: { changed: [], base: "base" },
 		report: { pin: "fixture", byClass: [{ universal: [
 			{ disposition: "track", verification: "unknown" }, { disposition: "ignore", verification: "unknown" }, { disposition: null },
 		], subclassSections: [] }] },
@@ -201,7 +201,7 @@ test("a short run leaves the last full result dated and separate from current fi
 	assert.match(render(), /lint — running/);
 	assert.match(render(), /verify-full.*earlier.*passed.*stale/);
 	assert.match(render(), /1 wanted.*1 unknown · 0 deferred · 1 undecided/);
-	assert.match(render(), /Check rollback/);
+	assert.match(render(), /Check rollback[^]*written on \d{4}-\d\d-\d\d\./);
 	assert.doesNotMatch(render(), /private/);
 	assert.deepEqual(savedNotes(root, { clear: true }), {});
 });
@@ -229,6 +229,20 @@ test("a matching comparison puts unresolved player behavior ahead of merge admin
 	assert.match(summary, /Check missing hub requests\./);
 	assert.ok(summary.indexOf("Check missing hub requests.") < summary.indexOf("Owner review required"));
 	assert.doesNotMatch(summary, /npm run dashboard/);
+});
+
+test("the next reading skips an arrival that need not match, but never a must-keep one, the resident or a failed reading", () => {
+	const none = { missingEvidence: [], newlyUnreadable: [], new: [] };
+	const members = [{ ruling: "derived", rows: [{ path: "a.energy" }] }, { ruling: null, rows: [{ path: "a.speed" }] },
+		{ ruling: "track", rows: [{ path: "hub.request_from" }] }];
+	const next = (resident, transfer) => nextReading({ resident: { ...none, ...resident }, transfer: { ...none, ...transfer } }, members);
+	assert.equal(next({}, { new: ["a.energy", "a.speed"] }), "transfer readings for `a.speed`");
+	assert.equal(next({}, { new: ["a.energy"] }), undefined);
+	assert.equal(next({}, { new: ["a.energy", "hub.request_from"] }), "transfer readings for `hub.request_from`");
+	assert.equal(next({ new: ["a.energy"] }, { new: ["a.speed"] }), "resident readings for `a.energy`");
+	for (const key of ["missingEvidence", "newlyUnreadable"]) {
+		assert.equal(next({}, { [key]: ["a.energy"], new: ["a.speed"] }), "transfer readings for `a.energy`");
+	}
 });
 
 test("refresh after either outcome and retain the primary failure if the report also fails", async () => {

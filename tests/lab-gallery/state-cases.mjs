@@ -219,8 +219,9 @@ function checkGhostRefusal(proof, index, pin, used) {
 // A transfer never writes a list the destination already has. A refused one takes its own lists back.
 function checkResidents({ residents }, arrived) {
 	assert.deepEqual(residents?.before, { list: "1 wood 8765", requests: false, signals: false });
-	if (residents.after?.list !== residents.before.list) {
-		throw new StateMismatch("shared_list", residents.before.list, residents.after?.list, "in the destination world");
+	assert.equal(typeof residents.after?.list, "string", "Missing destination list");
+	if (residents.after.list !== residents.before.list) {
+		throw new StateMismatch("shared_list", residents.before.list, residents.after.list, "in the destination world");
 	}
 	assert.deepEqual([residents.after.requests, residents.after.signals], [arrived, arrived], "The ship's own lists");
 }
@@ -433,10 +434,10 @@ export function checkState(proof, pin, setup = false) {
 	if (setup) return;
 	checkBeacons(proof.beacons);
 	checkResidents(proof, true);
-	assert.deepEqual(proof.writes, { failed: 0, declined: 0 }, "incomplete inventory restoration");
 	assert.ok(ownership?.source === 1 && ownership.destination === 2 && ownership.index === before.index &&
 		settled(ownership, false) && after.index === ownership.to.platform && typeof ownership.transfer === "string" &&
 		ownership.transfer && Number.isSafeInteger(proof.transferMs) && proof.transferMs > 0, "missing specimen transfer");
+	assert.deepEqual(proof.writes, { failed: 0, declined: 0 }, "incomplete inventory restoration");
 	assert.equal(after.engine, pin);
 	assert.ok(Number.isSafeInteger(after.ms) && after.ms >= 0 && Number.isSafeInteger(after.tick));
 	const values = after.values;
