@@ -34,6 +34,13 @@ for _, batch in ipairs(calls) do for _, tile in ipairs(batch) do
 end end
 for i = 1, 15 do assert(seen[i], "missing tile") end
 assert(seen[1] == "space-platform-foundation modded-floor " and seen[3] == "modded-floor ", "covered foundation was not laid first")
+-- Files from before 3.0.0 do not say what lies under a floor. A gap stays a gap.
+calls = {}
+local old = {tiles_to_place = {{name = "concrete", position = {x = 1, y = 0}}}, target_surface = surface, tile_chunks_generated = true,
+    platform_data = {schema_version = "2.0.0"}}
+repeat assert(loadfile(path, "t", env))().process(old, 5) until old.tiles_placed
+assert(#calls == 2 and calls[1][1].name == "space-platform-foundation" and calls[1][1].position.x == 1 and calls[2][1].name == "concrete",
+    "an old file lost the foundation under its concrete")
 fail = true
 local broken = {tiles_to_place = {{name = "space-platform-foundation"}}, target_surface = surface, tile_chunks_generated = true}
 local ok = pcall(assert(loadfile(path, "t", env))().process, broken, 1)

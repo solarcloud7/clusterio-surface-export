@@ -83,11 +83,13 @@ function TileRestoration.process(job, budget)
     -- Bound inspection as well as placement. Finish every foundation batch before
     -- starting overlays, including when the payload interleaves both kinds.
     -- What an overlay covers is laid first too. Written in later, it adds no weight to the ship.
+    -- Files from before 3.0.0 do not say what that was. A floor can only be built on foundation.
+    local assumed = job.platform_data and job.platform_data.schema_version == "2.0.0" and "space-platform-foundation" or nil
     for i = state.index, last do
         local tile = tiles[i]
         local overlay = tile.name ~= "space-platform-foundation"
         local name = tile.name
-        if state.foundation and overlay then name = tile.under end
+        if state.foundation and overlay then name = tile.under or assumed end
         if name and (state.foundation or overlay) then
             batch[#batch + 1] = {name = name, position = tile.position}
         end
