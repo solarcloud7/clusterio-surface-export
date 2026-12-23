@@ -54,7 +54,7 @@ stub.migrate = function(value) captured=value;return value end
 -- A complete, decoded upload can be refused before creating a destination.
 -- Its sender must receive a terminal failure. The interrupted decode above stays protected.
 stub.check_payload_schema = dofile(root.."utils/version-compat.lua").check_payload_schema
-decoded.schema={version=1,seq=1,key="schema_version",value="2.2.0"}
+decoded.schema={version=1,seq=1,key="schema_version",value="3.0.0"}
 local refused=pipeline.queue({section_codec=1,section_count=1,sections={"schema"},_transferId="1:new",
   _sourceInstanceId=1},"bad schema","player","RCON")
 local pending=env.storage.async_jobs[refused]

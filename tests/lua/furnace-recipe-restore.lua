@@ -227,32 +227,6 @@ local function furnace(quality)
   return f
 end
 
-test("only an export with a running furnace needs an importer that restores consumed inputs", function()
-  local compat = dofile(root .. "utils/version-compat.lua")
-  local env = setmetatable({storage = {}}, {__index = _G})
-  local modules = {
-    ["utils/version-compat"] = compat,
-    ["utils/operation-timing"] = {stop = function() end},
-    ["export_scanners/entity-scanner"] = {is_exportable_entity = function() return true end,
-      serialize_entity = function(saved) return {specific_data = saved} end},
-    ["export_scanners/source-cargo-integrity"] = {record = function() end},
-    ["utils/game-utils"] = {BELT_ENTITY_TYPES = {}},
-    ["utils/surface-lock"] = {get_lock_data = function() return nil end},
-    ["utils/util"] = {get_entity_category = function() return "furnace" end},
-  }
-  env.require = function(name) return modules[name:gsub("^modules/surface_export/", "")] or {} end
-  local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
-  local payload = {entities = {}, schema_version = "2.0.0"}
-  local job = {current_index = 0, total_entities = 2, census = {}, export_data = payload, entities = {{}, furnace().saved}}
-  local function batch() return 1 end
-  local function quiet() return false end
-  assert(not pipeline.process_batch(job, batch, quiet))
-  assert(payload.schema_version == "2.0.0" and compat.check_payload_schema(payload))
-  assert(pipeline.process_batch(job, batch, quiet))
-  assert(payload.schema_version == "2.1.0" and compat.check_payload_schema(payload))
-  assert(not compat.check_payload_schema({schema_version = "unknown"}))
-end)
-
 test("a same-name recipe with different ingredients cannot create cargo after validation", function()
   for _, change in ipairs({{amount = 10}, {name = "copper-plate"}, {type = "fluid"}}) do
     local f = furnace()

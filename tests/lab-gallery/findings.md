@@ -214,9 +214,8 @@ state should prevent source deletion.
 
 The [stack capture](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361)
 and [placement](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L11)
-paths now use the inventory item routines. Transfer schema 2.8 carries
+paths now use the inventory item routines. A transfer carries
 [a separate reading for each hand](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-hand.lua).
-Update both servers before transferring a platform with inserters.
 An empty hand requires a valid stack reporting false for occupancy.
 Missing readings and mismatches prevent approval.
 
@@ -575,7 +574,7 @@ were not measured.
 
 Owner decisions, 2026-12-22, in the ledger. All three are compared with a separate
 source reading before the original is deleted, and any other difference refuses the
-transfer. Payload schema `2.13.0` stops an older server from skipping the comparison.
+transfer.
 
 - **Platform name.** The arrival is numbered only while another platform on the
   destination has its name. If that platform is renamed or deleted during the transfer,
@@ -636,7 +635,6 @@ already was the name, and nothing saved collector filters. Infinity chests had t
 mistake.
 
 All three are now compared with a separate source reading before the original is deleted.
-Payload schema `2.14.0` stops an older server from skipping that.
 
 **Filters set by a circuit.** In an offline 2.1.25 trial on 2026-12-22 the circuit replaced
 the filters of an inserter, a loader, a splitter and a collector, and each reads back the
@@ -666,7 +664,6 @@ ghost is created. The import now creates it with the saved end, and the test shi
 The export now saves the game's own blueprint of each ghost, and the import pastes it onto
 the copy in the tick of the final check. Before the original is deleted, the game's
 blueprint of the copy is compared field by field with a separate reading of the original.
-Payload schema `2.15.0` stops an older server from skipping that.
 
 Offline 2.1.25 trials on 2026-12-22 set these limits:
 
@@ -789,7 +786,88 @@ every force that owns a payload entity. Nothing lowers them.
 [`force-bonus-held`](manifest.json) still requires the raise and
 `inserter-held-capacity` still describes it as the law.
 
-Open questions. Without the raise, does a destination with a lower bonus refuse a
-full inserter hand or lose items? The same import also calls `unlock_space_location`
-for its parking location on the destination force, and the hold hides the arriving
-surface until release. Neither has been classified against this decision.
+A hand keeps what it already holds when the bonus drops. It survived a save and a
+reload and then delivered every magazine. Six inserters already working in that world
+never held more than one item afterwards.
+
+A machine's ingredient slots depend on the bulk inserter bonus too, four items for each
+point. In a real Gallery transfer the 15,250-entity ship was refused because two chemical
+plants took only 70 of 89 calcite and 70 of 71 sulfur. Offline, one slot took:
+
+| Ingredient | Bonus 0 | Bonus 4 | Bonus 11 |
+|---|---:|---:|---:|
+| Calcite for acid neutralisation | 70 | 86 | 114 |
+| Iron plates for gears | 120 | 136 | 164 |
+| Copper cable for circuits | 220 | 236 | 264 |
+
+The machines kept the surplus when the bonus dropped and then used it. So the import
+raises both bonuses to 254, the most the game accepts, fills machines and hands, and puts
+the destination's own values back before each tick ends. Matching the ship's own server
+is not enough, because a hand can hold more than that server allows after an earlier move.
+A belt took stacks of four with a belt stacking bonus of 0.
+
+An inserter's own stack limit clips a new fill too, whether a player or a circuit set it.
+A hand that was already full kept all three plates when its limit dropped to one. The
+import lifts the limit while it fills the hand and then puts it back.
+
+- **Assumed.** An inserter owned by another force than the platform's is filled with
+  that force's own bonuses. If its hand comes up short, the transfer is refused.
+- **Unknown.** The import also calls `unlock_space_location` for its parking location
+  on the destination force, and the hold hides the arriving surface until release.
+  Neither has been classified against these decisions.
+
+## Items with their own contents
+
+Every item is now read back after it is placed, wherever it lies: a chest, a machine, the
+hub, a hand, a passenger's inventory or the floor. It must have the same health, wear,
+rounds, freshness, label, color, equipment, packed vehicle settings and contents. Any
+difference refuses the transfer, except for two things the game changes itself:
+
+- Freshness may be off by one tick, because the game stores a tick and the export a
+  fraction. Offline that happened in 48 of 350 tries.
+- A blueprint whose text reads differently must match what the game makes of that text. A
+  real transfer refused a good ship over this. Its blueprint has a request section that is
+  switched off and empty, below another empty one, and each paste adds one more empty
+  section. Sections with requests arrived unchanged, switched on or off.
+
+Food in an inserter's hand ages even while a script keeps the inserter stopped: 66 ticks in
+66 ticks. The hand check added on 2026-12-21 compared freshness exactly, one tick after the
+hand was filled, so it would have refused every ship with food in a hand. Hands are now
+filled in the tick of the check. That check was never published.
+
+What this and the changed settings of the same-save comparison exposed on 2026-12-22:
+
+| Lost before | Evidence |
+|---|---|
+| Damage, rounds, wear and freshness of items on the floor | Read from the code |
+| All equipment in a packed spidertron or tank. A new one has no grid until it is asked to create one | Comparison and offline trial |
+| The name, automatic targeting and gunner settings of a packed spidertron or tank | Name in the comparison, the rest from the code |
+| The lock on a blueprint's label | Comparison |
+| A requester chest's switch to take from buffer chests | Comparison |
+| A switched-off movement bonus of armor or a vehicle | Read from the code |
+| A module swap that a machine was still waiting for | Comparison and offline trial |
+| Equipment still planned in a grid, which refused the ship, and removal marks | Offline trial |
+| Freshness or damage of dump slot leftovers that joined another stack | Read from the code |
+| A speed or other bonus, or protection, that a mod gave a machine | Offline trial |
+
+Leftovers from a machine's dump slots go in with their own freshness and damage. The game
+then averages them with a stack that is already there, as it does for a player.
+
+The module swap was lost in two steps. The export did not save which module had to come out.
+With that saved, the comparison still showed no order on the arrival, although the transfer
+had passed. An order names a slot. In an offline trial the game dropped the "take out" half
+within 126 ticks while the slot was empty, and an order to fill a slot that already held a
+module disappeared. The import made the orders before it put the modules back. It now makes
+them last, in the tick of the final check, which compares both halves and the machine.
+
+In a bag added by a mod, two items of the same name used to share the first one's contents.
+Each now has its own slot. No such mod was tested. Tags of a modded item travel in its export
+string, which the reading after placement compares too.
+
+## One payload version
+
+The payload had a new version for every kind of reading added since December 8, up to
+`2.15.0`, with a rule for each. None of them was ever published: every npm release up to
+`0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, `3.0.0`, written
+when an export starts, so an export that began before an update keeps its old version. A
+`2.0.0` export can still be imported as a file. It cannot authorize deleting an original.

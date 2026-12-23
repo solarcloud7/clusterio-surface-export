@@ -11,10 +11,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
   resumes its saved progress when it starts the same recipe at the same quality
   within 300 ticks of release. A stopped furnace keeps the items. If the input
   cannot accept them, the recipe uses fluids, or the servers disagree on the ingredients,
-  the transfer fails before source deletion. Update both servers before transferring a
-  furnace mid-craft. Only exports with these crafts require payload schema `2.1.0`.
-  Re-export older mid-craft platforms before transferring them. Standalone imports
-  can still read older exports and skip refunds when the ingredients are unknown.
+  the transfer fails before source deletion. Importing an older export file skips the refund when the
+  ingredients are unknown.
+- Update both servers together. A server with this version and an older one refuse each other's transfers,
+  because the older one would drop settings without saying so. Export files from older versions can still be
+  imported here. Older versions refuse files exported by this one.
 
 - The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`
   controller setting is removed. A desired-state file that still sets it is refused by `reconcile.mjs`.

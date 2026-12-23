@@ -17,7 +17,7 @@ env.require=function(path)
 end
 cache['utils/version-compat']={}
 local gu=loadmod('utils/game-utils')
-local util={QUALITY_NORMAL='normal',HIGH_TEMP_THRESHOLD=10000,make_quality_key=gu.make_quality_key,make_fluid_temp_key=gu.make_fluid_temp_key,parse_fluid_temp_key=gu.parse_fluid_temp_key,sum_items=sum,sum_fluids=sum}
+local util={round_position=gu.round_position,QUALITY_NORMAL='normal',HIGH_TEMP_THRESHOLD=10000,make_quality_key=gu.make_quality_key,make_fluid_temp_key=gu.make_fluid_temp_key,parse_fluid_temp_key=gu.parse_fluid_temp_key,sum_items=sum,sum_fluids=sum}
 cache['utils/util']=util
 cache['export_scanners/fluid-registry']={}
 cache['utils/operation-timing']={start=noop,stop=noop,fail=noop,finish=noop}
@@ -27,7 +27,6 @@ local verification=loadmod('validators/verification')
 local accumulator=loadmod('export_scanners/source-cargo-integrity')
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local function settings(controlled, name)
   return {playback_volume=0.375,playback_mode='local',allow_polyphony=false,
    volume_controlled_by_signal=controlled,volume_signal_id=name and {type='virtual',name=name}}
@@ -83,14 +82,6 @@ do
  detail,unknown=flags.capture_source(speaker,record,{})
  assert(detail and unknown)
  capture(true,'signal-C')
- local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-  platform={construction_requests={}},entities={record}}
- assert(payload.schema_version=='2.7.0' and compat.check_payload_schema(payload,true))
- payload.schema_version=compat.transfer_schema({})
- assert(payload.schema_version=='2.6.0' and not compat.check_payload_schema(payload,true))
- payload.entities={}
- payload.verification.entity_flags={}
- assert(compat.check_payload_schema(payload,true))
  readings.entity_43.speaker.volume_signal_id=nil
  check('volume_signal_id',true)
  readings={}
@@ -117,12 +108,6 @@ do
  inserter.pickup_from_right_lane=true
  assert(flags.check_destination({},{},readings), 'missing destination record passed')
  assert(flags.check_destination({record,record},{[7]=inserter},readings), 'duplicate destination passed')
- local compat=dofile(root..'utils/version-compat.lua')
- assert(not compat.check_payload_schema({schema_version='2.2.0',verification={}}))
- assert(compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags=readings}}))
- assert(compat.check_payload_schema({schema_version='2.3.0',verification={entity_flags={}}}))
- assert(not compat.check_payload_schema({schema_version='2.3.0',verification={}}))
- assert(not compat.check_payload_schema({schema_version='2.2.0',verification={entity_flags={}}}))
  local omitted=census(nil)
  assert(not omitted.ok and not omitted.measurementAvailable and omitted.flagError:find('pickup_from_left_lane'))
  local flipped=census(true)
@@ -135,7 +120,6 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
   prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
  local arm={valid=true,get_logistic_point=noop,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
@@ -151,14 +135,6 @@ do
   assert(reason and reason:find(field,1,true) and missing==unknown,tostring(reason))
  end
  check()
- local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-  platform={construction_requests={}},entities={record}}
- assert(payload.schema_version=="2.9.0" and compat.check_payload_schema(payload,true))
- assert(compat.transfer_schema({{speaker={}},{hand={occupied=false}}})=="2.9.0")
- payload.schema_version="2.8.0"
- assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
- payload.schema_version="2.7.0"
- assert(not compat.check_payload_schema(payload,true) and compat.check_payload_schema(payload,false))
  stack.ammo=10
  check("live.ammo",false)
  data.held_item.ammo=10
@@ -244,8 +220,6 @@ do
  assert(detail and unknown, 'source omitted a live name tag')
  record.name_tag=wall.name_tag
  assert(not flags.capture_source(wall,record,readings))
- local payload={schema_version='2.5.0',verification={entity_flags=readings}}
- assert(compat.check_payload_schema(payload))
  local function check() return flags.check_destination({record},{[9]=wall},readings) end
  env.game.get_entity_by_tag=function(tag)assert(tag=='original') return wall end
  assert(not check())
@@ -265,14 +239,12 @@ do
  assert(detail:find('read failed') and unknown)
  record.name_tag='original'
  readings.entity_9.name_tag=nil
- assert(not compat.check_payload_schema(payload))
  detail,unknown=check()
  assert(detail and unknown, 'missing source name-tag evidence passed')
  print('PASS name tags require a source reading and the expected live owner')
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local filter={value={type='item',name='iron-plate',quality='normal',comparator='='},min=100,request_from='all'}
  local section={is_manual=true,group='',multiplier=1,active=true,filters_count=1,get_slot=function()return filter end}
  local chest={valid=true,type='logistic-container',name='requester-chest',
@@ -287,27 +259,17 @@ do
  local detail,unknown=check()
  assert(detail:find('slot 1 request_from differs: source=all live=false',1,true) and not unknown,detail)
  filter.request_from='all'
- local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-  platform={construction_requests={}},entities={record}}
- assert(payload.schema_version=='2.10.0' and compat.check_payload_schema(payload,true))
- assert(compat.transfer_schema({{requests={}},{hand={occupied=false}},{speaker={}}})=='2.10.0')
  record.logistic_sections={}
- for _,older in ipairs({'2.6.0','2.7.0','2.8.0','2.9.0'}) do
-  payload.schema_version=older
-  local accepted,reason=compat.check_payload_schema(payload,true)
-  assert(not accepted and reason:find('logistic request',1,true) and compat.check_payload_schema(payload,false),older)
- end
  readings.entity_5.requests=nil
  detail,unknown=check()
  assert(detail:find('missing source reading',1,true) and unknown,'requests without a source reading passed')
  chest.get_logistic_point=function()error('lost point')end
  detail,unknown=flags.capture_source(chest,record,{})
  assert(detail:find('lost point',1,true) and unknown,'failed source read passed')
- print('PASS hand-set requests are measured on every entity and required by the transfer schema')
+ print('PASS hand-set requests are measured on every entity')
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  for _,kind in ipairs({'lab','radar','roboport','locomotive','train-stop'}) do
   local machine={valid=true,get_logistic_point=noop,type=kind,name=kind,backer_name='Hellberg',energy=5}
   local record={entity_id=8,type=kind,name=kind,specific_data={energy=5}}
@@ -329,18 +291,6 @@ do
   record.backer_name='other';check('differs from source in payload',false)
   record.backer_name=nil;check('missing from the payload',true)
   record.backer_name='Hellberg'
-  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-   platform={construction_requests={}},entities={record}}
-  assert(payload.schema_version=='2.12.0' and compat.check_payload_schema(payload,true))
-  for _,older in ipairs({'2.6.0','2.10.0','2.11.0'}) do
-   payload.schema_version=older
-   local accepted,reason=compat.check_payload_schema(payload,true)
-   assert(not accepted and reason:find('entity name',1,true) and compat.check_payload_schema(payload,false),older)
-  end
-  payload.schema_version='2.12.0'
-  payload.entities={record,{entity_id=9,type=kind,name=kind}}
-  local accepted,reason=compat.check_payload_schema(payload,true)
-  assert(not accepted and reason:find('entity name',1,true),'a machine exported without its name was accepted')
   readings.entity_8.backer_name=nil
   check('missing source reading',true)
   machine.valid=false
@@ -350,12 +300,10 @@ do
   detail,unknown=flags.capture_source(machine,record,{})
   assert(detail:find('read failed',1,true) and unknown,'failed source read passed')
  end
- assert(compat.transfer_schema({{energy=0},{backer_name=''},{requests={}}})=='2.12.0','an empty name is a reading')
  print('PASS labs, radars, roboports, locomotives and train stops keep their names or refuse the transfer')
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local scanner=loadmod('export_scanners/connection-scanner')
  local handlers=loadmod('export_scanners/entity-handlers')
  -- The game returns item filters as tables of names and a chunk filter as its prototype, which has no quality.
@@ -384,12 +332,6 @@ do
   local detail=flags.capture_source(entity,record,readings)
   assert(not detail and readings.entity_11.slot_filters.filters==case.text,detail or readings.entity_11.slot_filters.filters)
   assert(not flags.check_destination({record},{[11]=entity},readings))
-  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-   platform={construction_requests={}},entities={record}}
-  assert(payload.schema_version=='2.14.0' and compat.check_payload_schema(payload,true),kind)
-  payload.schema_version='2.13.0'
-  local accepted,reason=compat.check_payload_schema(payload,true)
-  assert(not accepted and reason:find('loader, splitter or asteroid collector',1,true) and compat.check_payload_schema(payload,false),kind)
   local function check(text,expected)
    local failure,unknown=flags.check_destination({record},{[11]=entity},readings)
    assert(failure and failure:find(text,1,true) and (unknown==true)==expected,failure or 'a changed filter was approved')
@@ -428,7 +370,6 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local function copy(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=copy(v) end return c end
  local function setup(entity,record)
   entity.valid,entity.get_logistic_point,entity.name=true,noop,entity.type
@@ -436,12 +377,6 @@ do
   local readings={}
   local detail=flags.capture_source(entity,record,readings)
   assert(not detail,detail)
-  local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-   platform={construction_requests={}},entities={record}}
-  assert(payload.schema_version=='2.13.0' and compat.check_payload_schema(payload,true),entity.type)
-  payload.schema_version='2.12.0'
-  local accepted,reason=compat.check_payload_schema(payload,true)
-  assert(not accepted and reason:find('platform name, burner or combinator',1,true) and compat.check_payload_schema(payload,false),entity.type)
   local function check(text,expected)
    local detail,unknown=flags.check_destination({record},{[4]=entity},readings)
    if not text then assert(not detail,detail) return end
@@ -554,15 +489,6 @@ do
   check('LuaEntity.energy on accumulator #6 differs: source=3998050.00000016',false)
  end
  store.energy=readings.entity_6.energy
- local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},
-  platform={construction_requests={}},entities={record}}
- assert(payload.schema_version=='2.11.0' and compat.check_payload_schema(payload,true))
- assert(compat.transfer_schema({{energy=0},{requests={}},{hand={occupied=false}},{speaker={}}})=='2.11.0')
- for _,older in ipairs({'2.6.0','2.7.0','2.8.0','2.9.0','2.10.0'}) do
-  payload.schema_version=older
-  local accepted,reason=compat.check_payload_schema(payload,true)
-  assert(not accepted and reason:find('accumulator charge',1,true) and compat.check_payload_schema(payload,false),older)
- end
  record.specific_data.energy=1
  check('differs from source in payload',false)
  record.specific_data.energy=nil
@@ -586,9 +512,14 @@ end
 do
  local requests = loadmod('core/construction-requests')
  local compat = dofile(root..'utils/version-compat.lua')
- local old = {schema_version='2.3.0',verification={entity_flags={}}}
- assert(compat.check_payload_schema(old) and not compat.check_payload_schema(old,true),
-  'a legacy file can be imported but cannot authorize source deletion')
+ local function accepts(version,readings,platform)
+  local payload={schema_version=version,verification={entity_flags=readings},platform=platform}
+  return compat.check_payload_schema(payload,true) and 'transfer' or compat.check_payload_schema(payload) and 'file' or 'neither'
+ end
+ local current,measured=compat.PAYLOAD_SCHEMA_VERSION,{construction_requests={}}
+ assert(accepts(current,{},measured)=='transfer' and accepts(current,nil,measured)=='file' and accepts(current,{},{})=='file')
+ assert(accepts('2.0.0',{},measured)=='file','a published file can be imported but cannot authorize source deletion')
+ assert(accepts('2.15.0',{},measured)=='neither' and accepts(nil,{},measured)=='neither')
  local definesBefore = env.defines
  env.defines = {logistic_section_type={request_missing_materials_controlled=3}}
  local section = {type=3,active=true,filters_count=1}
@@ -659,7 +590,6 @@ local function blueprints(ghost,record,others)
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local settings=loadmod('utils/ghost-settings')
  local definesBefore=env.defines
  local function machine(name,x,marked)
@@ -689,11 +619,6 @@ do
  state.offset=2;check() -- a shape that does not cover its own position
  state.offset=9;check('no blueprint entry was found for this ghost',true)
  state.offset=nil
- local payload={schema_version=compat.transfer_schema(readings),verification={entity_flags=readings},platform={construction_requests={}},entities={record}}
- assert(payload.schema_version=='2.15.0' and compat.check_payload_schema(payload,true))
- payload.schema_version='2.14.0'
- local accepted,reason=compat.check_payload_schema(payload,true)
- assert(not accepted and reason:find('ghost setting',1,true) and compat.check_payload_schema(payload,false))
  state.record.recipe='iron-gear-wheel'
  check('Ghost setting recipe on entity-ghost #8 differs: source=electronic-circuit live=iron-gear-wheel',false)
  state.record.recipe=nil
@@ -777,7 +702,6 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
  local a={name="speed-module",quality="normal",count=1}
  local b={name="efficiency-module",quality="uncommon",count=1}
  local ghost={valid=true,get_logistic_point=noop,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
@@ -792,8 +716,6 @@ do
   local detail,unavailable=check()
   assert(detail and unavailable==unknown,'expected ghost refusal with unavailable='..tostring(unknown))
  end
- assert(compat.check_payload_schema({schema_version='2.4.0',verification={entity_flags=readings}}))
- assert(not compat.check_payload_schema({schema_version='2.4.0',verification={entity_flags={entity_7={pickup_from_left_lane=true}}}}))
  ghost.item_requests={b,a}
  assert(not check(),'equivalent requests reordered by the engine')
  ghost.position.x=14.5

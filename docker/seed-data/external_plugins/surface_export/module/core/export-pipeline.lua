@@ -334,10 +334,6 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					maybe_inject_census_omission(entity_data)
 
 					table.insert(job.export_data.entities, entity_data)
-					-- An older importer would silently drop the consumed inputs of an active craft.
-					if entity_data.specific_data and entity_data.specific_data.furnace_ingredients then
-						job.export_data.schema_version = VersionCompat.FURNACE_SCHEMA_VERSION
-					end
 
 					local category = Util.get_entity_category(entity)
 					if GameUtils.BELT_ENTITY_TYPES[category] then
@@ -440,7 +436,6 @@ local function prepare_completion(job, staged_belts)
 	if job.destination_instance_id then
 		-- A peer must distinguish a measured empty set from a missing hub reading.
 		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		job.export_data.schema_version = VersionCompat.transfer_schema(job.export_data.verification.entity_flags)
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)
