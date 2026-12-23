@@ -26,17 +26,13 @@ export async function loadStoredExports(state: ExportStorageState) {
 	try {
 		const content = await fs.readFile(state.storagePath, "utf8");
 		const entries = JSON.parse(content);
-		if (Array.isArray(entries)) {
-			for (const rawEntry of entries) {
-				if (rawEntry && rawEntry.exportId) {
-					const entry = rawEntry as StoredExport;
-					if (!entry.size && entry.exportData) {
-						entry.size = Buffer.byteLength(JSON.stringify(entry.exportData), "utf8");
-					}
-					const stored = canonicalizeStoredExport(state, entry);
-					state.platformStorage.set(stored.exportId, stored);
-				}
+		if (!Array.isArray(entries) || entries.some(entry => !entry?.exportId)) throw new Error("expected a list of exports that each have an exportId");
+		for (const entry of entries as StoredExport[]) {
+			if (!entry.size && entry.exportData) {
+				entry.size = Buffer.byteLength(JSON.stringify(entry.exportData), "utf8");
 			}
+			const stored = canonicalizeStoredExport(state, entry);
+			state.platformStorage.set(stored.exportId, stored);
 		}
 		state.storageLoadError = null;
 		state.logger.info(`Loaded ${state.platformStorage.size} stored platforms from disk`);
