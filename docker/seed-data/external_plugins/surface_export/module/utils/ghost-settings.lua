@@ -119,10 +119,23 @@ local function text(value)
   return "{" .. table.concat(rows, ",") .. "}"
 end
 
+-- A named list belongs to its world, and the destination may already have one of that name. Give
+-- each list a text of its own, so that the check can tell it from the ghost's settings.
+local function without_lists(value, texts)
+  if type(value) ~= "table" then return value end
+  local rest = {}
+  for key, child in pairs(value) do rest[key] = without_lists(child, texts) end
+  if rest.filters ~= nil and type(rest.group) == "string" and rest.group ~= "" then
+    texts["list " .. rest.group] = text(rest.filters)
+    rest.filters = nil
+  end
+  return rest
+end
+
 -- One text per setting. The same settings give the same texts before and after they travel as JSON.
 function GhostSettings.texts(settings)
   local texts = {}
-  for field, value in pairs(settings.blueprint) do texts[field] = text(value) end
+  for field, value in pairs(settings.blueprint) do texts[field] = text(without_lists(value, texts)) end
   for field, value in pairs(settings) do
     if field ~= "blueprint" then texts[field] = text(value) end
   end

@@ -121,6 +121,28 @@ do
         fault.after = found[1].held_stack.ammo
     end
 end
+-- Raise one amount in the hub's requests and one in a combinator's signals.
+do
+    local function raise(fault, section, item)
+        local slot = section.get_slot(1)
+        assert(slot.value.name == item)
+        fault.count = fault.count + 1
+        fault.before = slot.min
+        section.set_slot(1, {value=slot.value,min=slot.min+1})
+        fault.after = section.get_slot(1).min
+    end
+    local requests, signals = storage.sx_gallery_request, storage.sx_gallery_signal
+    if requests then
+        for _, section in pairs(job.target_platform.hub.get_requester_point().sections) do
+            if section.group == "gallery-requests" then raise(requests, section, "stone") end
+        end
+    end
+    if signals then
+        local found = job.target_surface.find_entities_filtered{name="constant-combinator"}
+        assert(#found == 1)
+        raise(signals, found[1].get_control_behavior().get_section(1), "iron-plate")
+    end
+end
 -- Give the lab another name after its own was restored.
 do
     local fault = storage.sx_gallery_name

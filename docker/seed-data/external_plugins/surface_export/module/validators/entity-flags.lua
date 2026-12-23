@@ -159,8 +159,14 @@ local function check_ghost(entity, record, source, capture)
   if data.insert_plan and #data.insert_plan ~= original.plan then return label .. " changed plan in payload", false end
 end
 
+-- The named lists the destination already had. The copy uses those as they are.
+local function joined_lists(entity, groups)
+  local lists = groups and entity and entity.valid and groups[entity.force.name]
+  return lists and lists.joined
+end
+
 -- Every setting the game would write into a blueprint of the ghost.
-local function check_ghost_settings(entity, record, source, capture)
+local function check_ghost_settings(entity, record, source, capture, groups)
   local owner = " on entity-ghost #" .. tostring(record.entity_id)
   local ok, live = pcall(function() return GhostSettings.texts(GhostSettings.read(entity)) end)
   if not ok then return "Ghost settings" .. owner .. " unreadable: " .. tostring(live), true end
@@ -175,11 +181,13 @@ local function check_ghost_settings(entity, record, source, capture)
     return "Ghost settings" .. owner .. " missing source reading", true
   end
   local function show(value) return value and value:sub(1, 200) or "nothing" end
+  local joined = joined_lists(entity, groups)
   for _, side in ipairs({ { "payload", saved }, { "live", live } }) do
     local name, texts = side[1], side[2]
     for _, fields in ipairs({ original, texts }) do
       for field in pairs(fields) do
-        if original[field] ~= texts[field] then
+        local theirs = name == "live" and joined and joined[field:match("^list (.+)$") or ""]
+        if original[field] ~= texts[field] and not theirs then
           return "Ghost setting " .. field .. owner .. " differs: source=" .. show(original[field])
             .. " " .. name .. "=" .. show(texts[field]), false
         end
@@ -459,7 +467,7 @@ local function check_required(kind, entity, record, source, capture, heat)
   end
 end
 
-local function check(entity, record, readings, capture, seen, heat)
+local function check(entity, record, readings, capture, seen, heat, groups)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
   local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
   local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
@@ -511,7 +519,8 @@ local function check(entity, record, readings, capture, seen, heat)
     if detail then return detail, unknown end
   end
   if requests and not capture then
-    local detail, unknown = LogisticRequests.check(entity, record, type(readings[key]) == "table" and readings[key].requests)
+    local detail, unknown = LogisticRequests.check(entity, record, type(readings[key]) == "table" and readings[key].requests,
+      joined_lists(entity, groups))
     if detail then return detail, unknown end
   end
   if energy then
@@ -521,7 +530,7 @@ local function check(entity, record, readings, capture, seen, heat)
   if ghost then
     local detail, unknown = check_ghost(entity, record, readings[key], capture)
     if detail then return detail, unknown end
-    detail, unknown = check_ghost_settings(entity, record, readings[key], capture)
+    detail, unknown = check_ghost_settings(entity, record, readings[key], capture, groups)
     if detail then return detail, unknown end
   end
   for _, kind in ipairs(kinds) do
@@ -550,12 +559,12 @@ function EntityFlags.capture_source(entity, record, readings, heat)
   return check(entity, record, readings, true, nil, heat)
 end
 
-function EntityFlags.check_destination(records, entity_map, readings)
+function EntityFlags.check_destination(records, entity_map, readings, groups)
   if readings == nil then readings = {} end
   if type(readings) ~= "table" then return "Invalid entity flag measurements", true end
   local seen = {}
   for _, record in ipairs(records) do
-    local detail, unknown = check(entity_map[record.entity_id], record, readings, false, seen)
+    local detail, unknown = check(entity_map[record.entity_id], record, readings, false, seen, nil, groups)
     if detail then return detail, unknown end
   end
   for key in pairs(readings) do

@@ -11,7 +11,7 @@ import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mj
 import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
-import { expectedState, storedCharge } from "./state-cases.mjs";
+import { arrivedState, expectedState, storedCharge } from "./state-cases.mjs";
 import { galleryRoster } from "./roster.mjs";
 import { transferScenarios } from "./item-loss.mjs";
 import requirements from "./requirements.json" with { type: "json" };
@@ -133,8 +133,9 @@ function control(file) {
 	const live = { success: true, platform: 4, live: 4, receiptMatches: true, held: false };
 	for (const proof of scenarioSamples(gone, live)) world.recordScenario(proof);
 	const sample = stateSample(world.reply.engine);
-	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, index: 4, power: { charge: storedCharge + 5500, capacity: 5000000, sun: 1, shared: true } },
+	world.recordState({ writes: { failed: 0, declined: 0 }, armed: sample, before: sample, after: { ...sample, values: arrivedState(sample.values), index: 4, power: { charge: storedCharge + 5500, capacity: 5000000, sun: 1, shared: true } },
 		power: { released: sample.tick - 2, tick: sample.tick + 4, charge: storedCharge + 16500 },
+		residents: { before: { list: "1 wood 8765", requests: false, signals: false }, after: { list: "1 wood 8765", requests: true, signals: true } },
 		destination: { user: "player", tick: 690000 }, transferMs: 1234, beacons: beaconSample(gone, live),
 		ownership: { source: 1, destination: 2, transfer: "specimen", index: 8, from: gone, to: live } });
 	world.reply.owner = { ...world.reply.owner, index: 4 };
@@ -171,9 +172,9 @@ function fault(file) {
 	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
 		sourceRefusal: { unit: 25, source: 1, index: 8, stage: "export", present: true, locked: false,
 			reason: "LuaEntity.name_tag on turbo-loader #25 differs from source", after: { n: 1, unit: 25 } },
-		groupRefusal: { original: { ...sample, tick: sample.tick + 5 }, stage: "entities", available: true, group: { present: true, filters: 0 },
-			ownership: { ...ownership, index: 8, transfer: "group", from: { ...ownership.from, platform: 8 } },
-			mismatch: "LuaLogisticSection.filters on space-platform-hub #30 section 3 size differs: source=1 live=0" },
+		residents: { before: { list: "1 wood 8765", requests: false, signals: false }, after: { list: "1 wood 8765", requests: false, signals: false } },
+		requestRefusal: lost("request", 5, 7, 8, "LuaLogisticSection.filters on space-platform-hub #30 section 3 slot 1 min differs: source=7 live=8"),
+		signalRefusal: lost("signal", 5, 42, 43, "LuaLogisticSection.filters on constant-combinator #38 section 1 slot 1 min differs: source=42 live=43"),
 		energyRefusal: { original: { ...sample, tick: sample.tick + 6 }, stage: "entities", available: true,
 			fault: { count: 1, before: storedCharge, after: storedCharge - 1, left: 0 },
 			ownership: { ...ownership, index: 8, transfer: "energy", from: { ...ownership.from, platform: 8 } },
@@ -336,10 +337,10 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	for (const corrupt of [d => { d.fault.count = 0; }, d => { d.fault.count = 2; },
 		d => { delete d.state.sourceRefusal; }, d => { d.state.sourceRefusal.after.unit++; },
 		d => { d.state.sourceRefusal.locked = true; }, d => { d.state.sourceRefusal.reason = "unrelated"; },
-		d => { delete d.state.groupRefusal; }, d => { d.state.groupRefusal.group.filters = 1; },
-		d => { d.state.groupRefusal.group.present = false; }, d => { d.state.groupRefusal.ownership.from.locked = true; },
-		d => { d.state.groupRefusal.original.values.hub_requests = ""; }, d => { d.state.groupRefusal.mismatch = "other refusal"; },
-		d => { d.state.groupRefusal.ownership.transfer = d.state.refusals[0].ownership.transfer; },
+		d => { delete d.state.residents; }, d => { d.state.residents.after.list = "1 wood 4321"; },
+		d => { d.state.residents.after.requests = true; }, d => { d.state.residents.after.signals = true; },
+		d => { d.state.requestRefusal.original.values.hub_requests = ""; },
+		d => { d.state.requestRefusal.ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { delete d.state.energyRefusal; }, d => { d.state.energyRefusal.fault.count = 0; },
 		d => { d.state.energyRefusal.fault.before++; }, d => { d.state.energyRefusal.mismatch = "other refusal"; },
 		d => { d.state.energyRefusal.original.power.charge--; }, d => { d.state.energyRefusal.ownership.from.locked = true; },
@@ -347,7 +348,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
 		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
 		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
-		...["platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "recipeRefusal", "fuelRefusal"].flatMap(field => [
+		...["requestRefusal", "signalRefusal", "platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "recipeRefusal", "fuelRefusal"].flatMap(field => [
 			d => { delete d.state[field]; }, d => { d.state[field].fault.count = 0; }, d => { d.state[field].fault.left = 1; },
 			d => { d.state[field].fault.after = d.state[field].fault.before; }, d => { d.state[field].mismatch = "other refusal"; },
 			d => { d.state[field].ownership.from.locked = true; },

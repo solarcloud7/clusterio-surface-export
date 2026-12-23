@@ -1,6 +1,8 @@
--- Requests a player sets by hand. Every slot must arrive at the same index with
--- the same settings. The section the game builds from ghosts has its own order
--- and lifetime. core/construction-requests.lua decides what must survive there.
+-- Requests a player sets by hand, and the signals of a constant combinator, which are kept in
+-- the same kind of section. Every slot must arrive at the same index with the same settings.
+-- The exception is a named list the destination already had. The ship then uses that one.
+-- The section the game builds from ghosts has its own order and lifetime.
+-- core/construction-requests.lua decides what must survive there.
 local fields = {"type", "name", "quality", "comparator", "min", "max", "import_from", "request_from", "minimum_delivery_count"}
 
 -- An empty slot has no members. False records a member that was read as absent.
@@ -20,9 +22,15 @@ local function read_slot(section, index)
   }
 end
 
+local function points_of(entity)
+  if entity.type ~= "constant-combinator" then return entity.get_logistic_point() or {} end
+  local control = entity.get_control_behavior()
+  return control and {{logistic_member_index = 0, sections = control.sections}} or {}
+end
+
 local function read(entity)
   local points = {}
-  for _, point in pairs(entity.get_logistic_point() or {}) do
+  for _, point in pairs(points_of(entity)) do
     local sections = {}
     for _, section in pairs(point.sections) do
       if section.is_manual then
@@ -45,7 +53,7 @@ local function differs(where, field, source, live)
   return where .. " " .. field .. " differs: source=" .. tostring(source) .. " live=" .. tostring(live), false
 end
 
-local function compare(label, original, live)
+local function compare(label, original, live, joined)
   if #original ~= #live then return differs(label, "point count", #original, #live) end
   for p, point in ipairs(original) do
     local arrived = live[p]
@@ -59,11 +67,14 @@ local function compare(label, original, live)
       if type(section.slots) ~= "table" or section.size ~= #section.slots then
         return where .. " incomplete source reading", true
       end
+      local theirs = section.group ~= "" and joined[section.group]
       for _, field in ipairs({"group", "multiplier", "active", "size"}) do
         if section[field] == nil then return where .. " missing source " .. field, true end
-        if section[field] ~= actual[field] then return differs(where, field, section[field], actual[field]) end
+        if section[field] ~= actual[field] and not (theirs and field == "size") then
+          return differs(where, field, section[field], actual[field])
+        end
       end
-      for i, slot in ipairs(section.slots) do
+      for i, slot in ipairs(theirs and {} or section.slots) do
         local found = actual.slots[i]
         if slot.index ~= found.index then return differs(where, "slot index", slot.index, found.index) end
         for _, field in ipairs(fields) do
@@ -86,13 +97,13 @@ function Requests.read(entity, record)
     .. " unreadable: " .. tostring(result)
 end
 
-function Requests.check(entity, record, original)
+function Requests.check(entity, record, original, joined)
   local label = "LuaLogisticSection.filters on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   if type(original) ~= "table" then return label .. " missing source reading", true end
   if not (entity and entity.valid and entity.name == record.name) then return label .. " has no matching live entity", true end
   local live, failure = Requests.read(entity, record)
   if not live then return failure, true end
-  return compare(label, original, live)
+  return compare(label, original, live, joined or {})
 end
 
 return Requests

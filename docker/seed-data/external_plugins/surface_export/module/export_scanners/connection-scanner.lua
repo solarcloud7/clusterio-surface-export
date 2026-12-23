@@ -167,9 +167,8 @@ function ConnectionScanner.extract_control_behavior(entity)
       end
     end
     
-    if #sections_data > 0 then
-      data.constant_sections = sections_data
-    end
+    -- A new combinator starts with one section, so a player who removed them all is saved as none.
+    if success then data.constant_sections = sections_data end
   end
 
   if entity.name:find("selector%-combinator") then

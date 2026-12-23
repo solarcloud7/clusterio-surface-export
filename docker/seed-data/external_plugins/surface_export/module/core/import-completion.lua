@@ -67,28 +67,23 @@ local function copy_counts(counts)
 	return copy
 end
 
-local function sweep_created_logistic_groups(job)
-	local names = job.created_logistic_groups
-	if type(names) ~= "table" or #names == 0 then
-		return
-	end
-	local force = game.forces[job.force_name]
-	if not force then
-		log(string.format("[Validation] Cannot sweep %d import-created logistic group(s): force '%s' not found",
-			#names, tostring(job.force_name)))
-		return
-	end
-	local swept = 0
-	for _, name in ipairs(names) do
-		local ok, err = pcall(function() force.delete_logistic_group(name) end)
-		if ok then
-			swept = swept + 1
-		else
-			log(string.format("[Validation] delete_logistic_group('%s') failed during discard sweep: %s",
-				tostring(name), tostring(err)))
+-- Another ship or a player can have joined a list since this import brought it. Deleting it would
+-- take the name from their sections, so delete only what nobody else uses.
+local function sweep_created_logistic_groups(job, surface_index)
+	for force_name, lists in pairs(job.logistic_groups or {}) do
+		for name in pairs(lists.created) do
+			local ok, outcome = pcall(function()
+				local force = game.forces[force_name]
+				local group = force.get_logistic_group(name)
+				for _, section in pairs(group and group.members or {}) do
+					if section.owner.surface.index ~= surface_index then return "kept, in use elsewhere" end
+				end
+				force.delete_logistic_group(name)
+				return "deleted"
+			end)
+			log(string.format("[Validation] Logistic group '%s' of the refused import: %s", tostring(name), tostring(outcome)))
 		end
 	end
-	log(string.format("[Validation] Swept %d/%d import-created logistic group(s) after discard", swept, #names))
 end
 
 local function record_item_state(job, session)
@@ -252,7 +247,7 @@ function ImportCompletion.run_phase1(job)
 	job.metrics.proxies_linked = state_result and state_result.proxies_linked or 0
 	job.metrics.linked_belts_connected = state_result and state_result.linked_belts_connected or 0
 	job.metrics.linked_belts_dropped = state_result and state_result.linked_belts_dropped or 0
-	job.created_logistic_groups = state_result and state_result.created_logistic_groups or nil
+	job.logistic_groups = state_result and state_result.logistic_groups or {}
 
 	Timing.start(job.job_id, "deferred_beacon_wait", "wait")
 	job.pending_beacon_tick = game.tick + 1
@@ -268,16 +263,31 @@ local function restore_ghost_settings(job, entities_to_create, entity_map)
 		if ghost and ghost.valid then ghosts[#ghosts + 1] = { entity = ghost, settings = settings } end
 	end
 	if #ghosts == 0 then return end
-	local force, known = ghosts[1].entity.force, {}
-	for _, name in pairs(force.get_logistic_groups()) do known[name] = true end
+	local known = {}
+	for _, ghost in ipairs(ghosts) do
+		local force = ghost.entity.force
+		if not known[force.name] then
+			local names = {}
+			for _, name in pairs(force.get_logistic_groups()) do names[name] = true end
+			known[force.name] = names
+		end
+	end
 	for _, ghost in ipairs(ghosts) do
 		local ok, err = pcall(GhostSettings.write, ghost.entity, ghost.settings)
 		if not ok then log("[Import] Ghost settings were not restored: " .. tostring(err)) end
 	end
-	-- A paste can create a request group. A refused import deletes the groups it created.
-	job.created_logistic_groups = job.created_logistic_groups or {}
-	for _, name in pairs(force.get_logistic_groups()) do
-		if not known[name] then table.insert(job.created_logistic_groups, name) end
+	-- A paste joins a named list that exists and creates one that does not.
+	job.logistic_groups = job.logistic_groups or {}
+	for force_name, names in pairs(known) do
+		local lists = job.logistic_groups[force_name] or { joined = {}, created = {} }
+		job.logistic_groups[force_name] = lists
+		for _, name in pairs(game.forces[force_name].get_logistic_groups()) do
+			if not names[name] then
+				lists.created[name] = true
+			elseif not lists.created[name] then
+				lists.joined[name] = true
+			end
+		end
 	end
 end
 
@@ -594,7 +604,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		end
 		if success and job.platform_data._standaloneImport ~= true then
 			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
-				job.platform_data.verification.entity_flags)
+				job.platform_data.verification.entity_flags, job.logistic_groups)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			if detail then
 				success = false
@@ -756,11 +766,12 @@ function ImportCompletion.run_phase2(job, batch_size)
 			end
 
 			local config = storage.surface_export_config or {}
+			local surface_index = job.target_surface and job.target_surface.valid and job.target_surface.index
 			local preserve_failed = config.debug_mode == true and config.preserve_failed_destination == true
 			if not job.target_platform or not job.target_platform.valid then
 				log("[Validation] Failed destination already invalid — nothing to discard"
 					.. (preserve_failed and "; preserve_failed_destination stays ARMED (nothing to preserve)" or ""))
-				sweep_created_logistic_groups(job)
+				sweep_created_logistic_groups(job, surface_index)
 			elseif preserve_failed then
 				config.preserve_failed_destination = nil
 				result.destinationPreserved = true
@@ -789,7 +800,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				if not delete_ok or delete_result ~= true then Timing.fail(job.job_id, "destination_recovery") end
 				if delete_ok and delete_result == true then
 					log("[Validation] Failed destination discarded after black-box capture")
-					sweep_created_logistic_groups(job)
+					sweep_created_logistic_groups(job, surface_index)
 				else
 					result.cleanup_failed = true
 					result.cleanup_error = string.format("GameUtils.delete_platform failed: %s",

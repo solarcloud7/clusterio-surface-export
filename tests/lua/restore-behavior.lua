@@ -204,7 +204,10 @@ test("hand-set requests keep every setting, and any loss refuses the transfer", 
     end
     function point.remove_section(i) table.remove(point.sections, i) return true end
     local made = entity("space-platform-hub", 1)
-    made.force = {get_logistic_groups = function() local names = {} for name in pairs(groups) do names[#names + 1] = name end return names end}
+    made.force = {name = "player", get_logistic_group = function(name)
+      assert(type(name) == "string" and name ~= "")
+      return groups[name] and {filters = groups[name]}
+    end}
     made.get_logistic_point = function(index) if index then return point end return {point} end
     return made, point
   end
@@ -220,21 +223,25 @@ test("hand-set requests keep every setting, and any loss refuses the transfer", 
   table.insert(original.sections, 1, {is_manual = false, filters_count = 1, get_slot = function() error("not a hand-set request") end})
   local record = {entity_id = 1, name = source.name, logistic_sections = Scanner.extract_logistic_sections(source)}
   local reading = assert(Requests.read(source, record))
+  local lists
   local function arrive(groups)
     local copy, point = hub(groups or {}, {})
     point.add_section()
-    Deserializer.restore_logistic_sections(copy, record)
+    local found = {}
+    Deserializer.restore_logistic_sections(copy, record, found)
+    lists = found.player
     return copy, point
   end
   local copy, point = arrive()
-  local detail = Requests.check(copy, record, reading)
+  local detail = Requests.check(copy, record, reading, lists.joined)
   assert(not detail, detail)
+  assert(lists.created.shared and not next(lists.joined), "a new list was not recorded as brought by the ship")
   local slot = point.sections[2].get_slot(1)
   assert(slot.request_from == "all" and slot.minimum_delivery_count == 50 and slot.import_from.name == "nauvis")
   local function refuses(text, unknown, alter)
     local damaged, live = arrive()
     alter(live, damaged)
-    local reason, missing = Requests.check(damaged, record, reading)
+    local reason, missing = Requests.check(damaged, record, reading, lists.joined)
     assert(reason and reason:find(text, 1, true) and missing == unknown, text .. ": " .. tostring(reason))
   end
   for field, value in pairs({request_from = "planet", minimum_delivery_count = 49, min = 99, max = 201}) do
@@ -249,23 +256,114 @@ test("hand-set requests keep every setting, and any loss refuses the transfer", 
   refuses("multiplier", false, function(p) p.sections[2].multiplier = 1 end)
   refuses("active", false, function(p) p.sections[2].active = true end)
   refuses("group", false, function(p) p.sections[3].group = "other" end)
+  refuses("section 3 slot 2 min", false, function(p) p.sections[3].slots[2].min = 8 end)
+  refuses("section 3 size", false, function(p) p.sections[3].slots[2] = nil end)
   refuses("section count", false, function(p) table.remove(p.sections) end)
   refuses("incomplete slot", true, function(p) p.sections[2].slots[1] = {min = 100} end)
   refuses("lost read", true, function(p) p.sections[2].get_slot = function() error("lost read") end end)
   refuses("no matching live entity", true, function(_, entity) entity.valid = false end)
   detail, slot = Requests.check(copy, record, nil)
   assert(detail and slot == true, "missing source reading accepted")
-  -- A group that already exists keeps the destination's requests. Different ones refuse.
+  -- The ship joins a list the destination already has and leaves it as it was.
   local shared = {}
-  hub(shared).get_logistic_point(0).add_section("shared").set_slot(2, {value = item("stone"), min = 7, request_from = "all"})
-  assert(not Requests.check(arrive(shared), record, reading), "an identical shared group was refused")
-  shared.shared[2].min = 8
-  detail = Requests.check(arrive(shared), record, reading)
-  assert(detail and detail:find("slot 2 min", 1, true), tostring(detail))
-  assert(shared.shared[2].min == 8, "the destination's group was changed")
+  hub(shared).get_logistic_point(0).add_section("shared").set_slot(1, {value = item("wood"), min = 8})
+  copy, point = arrive(shared)
+  detail = Requests.check(copy, record, reading, lists.joined)
+  assert(not detail, detail)
+  assert(lists.joined.shared and not next(lists.created), "a refusal would delete the destination's list")
+  assert(#shared.shared == 1 and shared.shared[1].min == 8 and shared.shared[1].value.name == "wood", "the destination's list was changed")
+  assert(point.sections[3].get_slot(1).min == 8)
+  detail = Requests.check(copy, record, reading)
+  assert(detail and detail:find("section 3", 1, true), "a different list passed without proof that the destination had it")
+  point.sections[3].multiplier = 9
+  detail = Requests.check(copy, record, reading, lists.joined)
+  assert(detail and detail:find("section 3 multiplier", 1, true), "the ship's own multiplier was not checked")
+  -- Without an answer about the name the section is left out, and the check refuses.
+  copy, point = hub({}, {})
+  copy.force.get_logistic_group = function() error("lost lookup") end
+  Deserializer.restore_logistic_sections(copy, record, {})
+  detail = Requests.check(copy, record, reading, {})
+  assert(#point.sections == 2 and detail:find("section count", 1, true), tostring(detail))
   source.get_logistic_point = function() error("lost point") end
   reading, detail = Requests.read(source, record)
   assert(not reading and detail:find("lost point", 1, true), "failed source read accepted as no requests")
+end)
+
+test("constant combinators share a new list, join an existing one and never write it", function()
+  local Scanner = dofile(root .. "export_scanners/connection-scanner.lua")
+  local Requests = dofile(root .. "validators/logistic-requests.lua")
+  local function signal(name, amount) return {value = {type = "item", name = name, quality = "normal", comparator = "="}, min = amount} end
+  local function combinator(groups, id, owner)
+    local control = {sections = {}, writes = 0}
+    function control.add_section(name)
+      name = name or ""
+      local slots = name ~= "" and groups[name] or {}
+      if name ~= "" then groups[name] = slots end
+      local section = setmetatable({is_manual = true, group = name, multiplier = 1, active = true},
+        {__index = function(_, key) return key == "filters_count" and #slots or nil end})
+      function section.get_slot(i) return slots[i] or {} end
+      function section.set_slot(i, filter) control.writes = control.writes + 1 slots[i] = signal(filter.value.name, filter.min) end
+      control.sections[#control.sections + 1] = section
+      return section
+    end
+    function control.remove_section(i) table.remove(control.sections, i) end
+    local made = entity("constant-combinator", id)
+    made.force = {name = owner or "player", get_logistic_group = function(name) return groups[name] and {} end}
+    made.get_logistic_point = function() error("a combinator has no logistic point") end
+    made.get_control_behavior = function() return control end
+    made.get_or_create_control_behavior = made.get_control_behavior
+    return made, control
+  end
+  local home, ships = {}, {}
+  for id = 1, 2 do
+    local made, control = combinator(home, id)
+    control.add_section().set_slot(1, signal("iron-plate", id))
+    control.add_section("fuel").multiplier = id
+    if id == 1 then control.sections[2].set_slot(1, signal("coal", 100)) end
+    ships[id] = made
+  end
+  local records = {}
+  for id, made in ipairs(ships) do
+    records[id] = {entity_id = id, name = made.name, control_behavior = Scanner.extract_control_behavior(made)}
+  end
+  local function arrive(groups)
+    local found, copies = {}, {}
+    for id, record in ipairs(records) do
+      local copy, control = combinator(groups, id)
+      control.add_section()
+      Deserializer.restore_control_behavior(copy, record, found)
+      local detail = Requests.check(copy, record, assert(Requests.read(ships[id], record)), found.player.joined)
+      assert(not detail, detail)
+      copies[id] = {entity = copy, control = control}
+    end
+    return found.player, copies
+  end
+  local away = {}
+  local lists, copies = arrive(away)
+  assert(lists.created.fuel and not next(lists.joined) and away.fuel[1].min == 100)
+  assert(copies[1].control.writes == 2 and copies[2].control.writes == 1, "the second combinator wrote the list again")
+  copies[1].control.sections[1].set_slot(1, signal("iron-plate", 5))
+  local detail = Requests.check(copies[1].entity, records[1], assert(Requests.read(ships[1], records[1])), lists.joined)
+  assert(detail and detail:find("constant-combinator #1 section 1 slot 1 min differs: source=1 live=5", 1, true), tostring(detail))
+  away = {fuel = {signal("coal", 200)}}
+  lists, copies = arrive(away)
+  assert(lists.joined.fuel and not next(lists.created) and away.fuel[1].min == 200, "the destination's list was overwritten")
+  assert(copies[1].control.writes == 1 and copies[2].control.sections[2].multiplier == 2)
+  -- Each force has lists of its own. A name one force has can be new to another.
+  local found, blue = {}, {}
+  for id, owner in ipairs({"player", "blue"}) do
+    local copy = combinator(id == 1 and away or blue, id, owner)
+    Deserializer.restore_control_behavior(copy, records[1], found)
+  end
+  assert(found.player.joined.fuel and found.blue.created.fuel and away.fuel[1].min == 200 and blue.fuel[1].min == 100,
+    "one force's list decided for another force")
+  -- A player can remove every section. A new combinator starts with one.
+  local bare = combinator({}, 3)
+  local saved = {entity_id = 3, name = bare.name, control_behavior = Scanner.extract_control_behavior(bare)}
+  local copy, control = combinator({}, 3)
+  control.add_section()
+  Deserializer.restore_control_behavior(copy, saved, {})
+  assert(#control.sections == 0 and not Requests.check(copy, saved, assert(Requests.read(bare, saved)), {}))
 end)
 
 print(string.format("Lua restore behavior: %d/%d passed", passed, passed))

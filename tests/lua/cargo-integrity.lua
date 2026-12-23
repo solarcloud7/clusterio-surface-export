@@ -721,6 +721,34 @@ do
  check('read failed',true)
  ghost.surface.find_entities_filtered=find
 
+ -- A list the destination already had may differ. One the ship brought may not.
+ local function lists(fuel,ore)
+  local function section(group,amount)return {index=1,group=group,multiplier=2,filters={{index=1,name='coal',count=amount}}}end
+  local with=original();with.control_behavior.sections={sections={section('fuel',fuel),section('ore',ore),section(nil,3)}}
+  return with
+ end
+ state.record=lists(100,7)
+ record.specific_data.ghost_settings=settings.read(ghost)
+ readings={};assert(not flags.capture_source(ghost,record,readings));check()
+ ghost.force={name='player'}
+ local groups={player={joined={fuel=true},created={ore=true}}}
+ local function arrived(altered)
+  state.record=altered
+  return flags.check_destination({record},{[8]=ghost},readings,groups)
+ end
+ assert(not arrived(lists(200,7)),'a ghost that joined a list was refused')
+ detail=arrived(lists(100,8))
+ assert(detail:find('Ghost setting list ore on entity-ghost #8 differs',1,true),detail)
+ for _,alter in ipairs({function(s)s[1].multiplier=1 end,function(s)s[1].group='iron' end,function(s)s[3].filters[1].count=4 end}) do
+  local other=lists(200,7);alter(other.control_behavior.sections.sections)
+  detail=arrived(other)
+  assert(detail and detail:find('Ghost setting control_behavior',1,true) or detail:find('Ghost setting list iron',1,true),tostring(detail))
+ end
+ groups={blue=groups.player}
+ assert(arrived(lists(200,7)):find('Ghost setting list fuel',1,true),'a changed list passed without proof that the destination had it')
+ state.record=original();record.specific_data.ghost_settings=deep(saved)
+ readings={};assert(not flags.capture_source(ghost,record,readings));check()
+
  -- The copy starts bare, on the same two chests, neither of them marked.
  local marked,beside=machine('steel-chest',9.5,false),machine('steel-chest',10.5,false)
  local copy={valid=true,get_logistic_point=noop,type='entity-ghost',ghost_name=ghost.ghost_name,ghost_type='inserter',position=ghost.position,item_requests={},insert_plan={},

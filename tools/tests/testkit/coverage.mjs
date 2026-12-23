@@ -131,7 +131,7 @@ export function unmarkTriage({ class: className, attribute }) {
 const additionalCases = new Map([
 	["LuaEntity.item_requests", ["ghost_a_requests", "ghost_b_requests", "proxy_requests"]],
 	["LuaEntity.ghost_name / settings", ["ghost_settings"]],
-	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests"]],
+	["LuaLogisticSection.filters", ["hub_requests", "hub_automatic_requests", "signals", "shared_list"]],
 	["LuaEntity.energy", ["stored_energy"]],
 	["LuaEntity.backer_name", ["backer_name"]],
 	["LuaSpacePlatform.name", ["platform_name"]],
@@ -152,9 +152,9 @@ export const testShipFields = property => additionalCases.get(property) ??
 // Must-keep properties with a demonstrated arrival and a demonstrated refusal.
 const refusedLosses = new Map([
 	["LuaLogisticSection.filters", {
-		contract: "Keep every hand-set request exactly. Keep item, quality and amount of each automatic request.",
-		arrival: "Hand-set and automatic hub requests reached an empty destination after travel",
-		refusal: "A destination group with different requests refused the transfer",
+		contract: "Keep every hand-set request and constant combinator signal exactly. Keep item, quality and amount of each automatic request. Join a named list the destination already has and leave it as it was.",
+		arrival: "Hub requests and combinator signals arrived unchanged, and joined the destination's own list of the same name",
+		refusal: "One raised amount in the hub's requests or a combinator's signals refused the transfer",
 	}],
 	["LuaEntity.energy", {
 		contract: "Release accumulators, turrets, roboports and lightning collectors with the charge their originals held.",

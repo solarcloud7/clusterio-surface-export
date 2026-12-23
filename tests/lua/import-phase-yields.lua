@@ -238,21 +238,44 @@ local function scenario(options)
     end
     if options.ghosts then
         table.insert(job.entities_to_create, {entity_id = 4, name = "entity-ghost", type = "entity-ghost",
-            specific_data = {ghost_name = "lab", insert_plan = {}, ghost_settings = {blueprint = {name = "saved"}}}})
+            specific_data = {ghost_name = "lab", insert_plan = {},
+                ghost_settings = {blueprint = {name = "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}}})
         local groups = {"existing"}
         job.force_name = "player"
-        env.game.forces.player = {get_logistic_groups = function() return groups end,
+        -- Members of the pasted list: this copy's own section, and another ship's in one scenario.
+        local function user(surface) return {owner = {surface = {index = surface}}} end
+        env.game.forces.player = {name = "player", get_logistic_groups = function() return groups end,
+            get_logistic_group = function()
+                if options.shared == "unreadable" then error("lost members") end
+                return {members = {user(job.target_surface.index), options.shared and user(999) or nil}}
+            end,
             delete_logistic_group = function(name) mark("sweep " .. name) end}
-        job.entity_map[4] = {valid = true, type = "entity-ghost", force = env.game.forces.player, get_logistic_point = noop,
-            ghost_name = "lab", position = {x = 3, y = 4}, item_requests = {}, insert_plan = {}, settings = "none"}
+        local function ghost(force)
+            return {valid = true, type = "entity-ghost", force = force, get_logistic_point = noop,
+                ghost_name = "lab", position = {x = 3, y = 4}, item_requests = {}, insert_plan = {}, settings = "none"}
+        end
+        job.entity_map[4] = ghost(env.game.forces.player)
         cache["utils/ghost-settings"] = {
             write = function(ghost, settings)
                 mark("ghosts"); ghost.settings = settings.blueprint.name; groups = {"existing", "pasted"}
             end,
-            read = function(ghost) return {blueprint = {name = ghost.settings}} end,
+            read = function(ghost)
+                return {blueprint = {name = ghost.settings, ["list existing"] = "theirs",
+                    ["list pasted"] = options.ghosts == "list" and "changed" or "ours"}}
+            end,
             texts = function(settings) return settings.blueprint end}
         job.platform_data.verification.entity_flags.entity_4 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
-            ghost_settings = {name = options.ghosts == "lost" and "other" or "saved"}}
+            ghost_settings = {name = options.ghosts == "lost" and "other" or "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}
+        if options.secondForce then
+            local blue = {name = "blue", delete_logistic_group = function(name) mark("sweep blue " .. name) end}
+            for _, call in ipairs({"get_logistic_groups", "get_logistic_group"}) do blue[call] = env.game.forces.player[call] end
+            env.game.forces.blue = blue
+            table.insert(job.entities_to_create, {entity_id = 5, name = "entity-ghost", type = "entity-ghost",
+                specific_data = job.entities_to_create[#job.entities_to_create].specific_data})
+            job.entity_map[5] = ghost(blue)
+            job.platform_data.verification.entity_flags.entity_5 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
+                ghost_settings = {name = "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}
+        end
         job.entity_map[1].get_logistic_point = noop
     end
     if options.largeInventory then
@@ -372,10 +395,15 @@ local function scenario(options)
         before("fluids", "ghosts"); before("ghosts", "validate")
         assert(eventTicks("ghosts")[1] == eventTicks("validate")[1], "a held platform could act on a removal mark before the check")
         assert(#eventTicks("sweep existing") == 0, "a refusal deleted a request group of the destination")
-        assert(#eventTicks("sweep pasted") == (options.ghosts == "lost" and 1 or 0), tostring(result.validation.mismatchDetails))
-        if options.ghosts == "lost" then
+        assert(#eventTicks("sweep blue existing") == 0 and #eventTicks("sweep blue pasted") == (options.secondForce and options.ghosts == "lost" and 1 or 0),
+            "a refusal did not remove exactly what a second force's ghosts brought")
+        assert(#eventTicks("sweep pasted") == ((options.ghosts == "kept" or options.shared) and 0 or 1), tostring(result.validation.mismatchDetails))
+        if options.ghosts == "list" then
+            assert(result.validation.mismatchDetails:find("Ghost setting list pasted", 1, true), result.validation.mismatchDetails)
+        end
+        if options.ghosts ~= "kept" then
             assert(result.validation.success == false and #eventTicks("hold") == 0)
-            assert(result.validation.mismatchDetails:find("Ghost setting name on entity-ghost #4 differs: source=other", 1, true), result.validation.mismatchDetails)
+            assert(options.ghosts == "list" or result.validation.mismatchDetails:find("Ghost setting name on entity-ghost #4 differs: source=other", 1, true), result.validation.mismatchDetails)
         else assert(result.validation.success, tostring(result.validation.mismatchDetails)) end
     end
     if options.largeInventory then
@@ -385,7 +413,7 @@ local function scenario(options)
         local stored = assert(options.stagedHold.burner_heat[1], "the hold cannot restore the heat on release")
         assert(stored.entity == job.entity_map[1] and stored.heat == 30000)
     end
-    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or options.ghosts == "lost" then
+    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -459,6 +487,12 @@ scenario({label = "a charge gained during preparation is undone before validatio
 scenario({label = "refuse a charge that differs from the original", storedEnergy = "lost"})
 scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
 scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
+scenario({label = "a changed list that the ship brought refuses the import", ghosts = "list"})
+scenario({label = "a refused import leaves a list that another ship has joined", ghosts = "lost", shared = "joined"})
+scenario({label = "a refused import leaves a list whose users cannot be read", ghosts = "lost", shared = "unreadable"})
+scenario({label = "ghosts of a second force use the lists that force has", ghosts = "kept", secondForce = true})
+scenario({label = "a refused import removes what each force's ghosts brought", ghosts = "lost", secondForce = true})
+scenario({label = "an import saved before the update pastes its ghosts", ghosts = "kept", legacyWait = true})
 scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})

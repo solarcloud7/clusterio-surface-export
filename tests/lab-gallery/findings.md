@@ -463,10 +463,35 @@ delivery of 50 (`verify-1DjPKd`). The scanner never recorded either field.
 
 The [request check](../../docker/seed-data/external_plugins/surface_export/module/validators/logistic-requests.lua)
 now reads every entity's hand-set sections on the source and compares them on
-arrival. The game shares a named group across a force, and the import keeps a group
-the destination already has. If its requests differ, the transfer now refuses and
-leaves that group unchanged. Before this check it passed with the destination's
-requests. The platform is moved by script, not flown with thrusters.
+arrival. The platform is moved by script, not flown with thrusters.
+
+## Named lists shared by a world
+
+Owner decisions, 2026-12-22: **"Use destination's list"**, for a list name the destination
+already has with other contents, and **"Match what factorio does!"**, for how this project
+decides what a transfer should do.
+
+A named group of requests or signals is one list. Everything of the same force that uses the
+name shares it: the hub, constant combinators and their ghosts. Only the multiplier and the
+on/off state belong to each user. An offline 2.1.25 trial on 2026-12-22 measured what the game
+does with a name that is already in use:
+
+| Action | Existing list with other contents | New name |
+|---|---|---|
+| Blueprint paste, as a ghost or over a built combinator | Joined, unchanged | Created with the blueprint's contents |
+| `LuaEntity.clone` or `clone_area` into another force | Joined, unchanged | Created with the original's contents |
+| Writing a slot after joining, as the import did | **Changed for every user** | |
+
+A real Gallery transfer at `482f09ba` then passed, deleted the original and changed the
+destination's list from 8,765 wood to the ship's 4,321. The hub joined that list but the import
+wrote the combinator's slots into it, which also made the final check agree.
+
+The import now does what the game does. It writes a list only if the name is new, and only once.
+The check compares the name, multiplier and on/off state of every section, and the contents
+unless the destination already had the list. The signals of built constant combinators are now
+checked as well. A refused import removes the lists it brought, unless another ship or a player
+uses them by then. Deleting a list in use leaves each user its contents but clears the name.
+Platform schedules have no shared groups. The game accepts a schedule group only on trains.
 
 ## Accumulator charge
 
@@ -630,18 +655,11 @@ Offline 2.1.25 trials on 2026-12-22 set these limits:
   marked, and cancelling the mark deletes the ghost. The marks under a ghost are saved,
   restored and compared.
 - **Placing a machine on a ghost deletes the ghost.** Ghosts are now created after machines.
-- **Shared signal groups.** A paste joins an existing group and leaves its contents alone.
-  The check then refuses if they differ from the original's.
 
-**A built constant combinator can change the destination (open).** In the same trials,
-adding a section with the name of an existing group and setting a slot changed the other
-combinator in that group from 7 to 99. The import does this for a built constant
-combinator, so an arriving ship can overwrite a group of the destination world. The calls
-were measured offline. No transfer has reproduced it.
-
-**Groups left behind by a late refusal (open).** A refusal by the check deletes the request
-groups its import created. If the controller refuses later, while the copy is held, the
-copy is discarded and the new groups stay on the destination. This is read from the code.
+**Lists left behind by a late refusal (open).** A refusal by the check deletes the named lists
+its import created. If the controller refuses later, while the copy is held, the copy is
+discarded and the new lists stay on the destination. This is read from the code. The owner was
+told that this and the marks below would be skipped unless someone asks.
 
 **Removal and upgrade marks (open).** The import does not restore marks on machines that
 have no ghost on top. This is read from the code and has not been reproduced.

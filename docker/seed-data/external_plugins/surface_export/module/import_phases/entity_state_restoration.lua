@@ -5,12 +5,14 @@ function EntityStateRestoration.restore_all(entities_to_create, entity_map)
     local circuits_connected = 0
     local copper_pruned = 0
     local proxies_linked = 0
+    -- For each force, the named lists the destination already had and those this import brought.
+    local logistic_groups = {}
 
     log("[Import] Restoring control behavior...")
     for _, entity_data in ipairs(entities_to_create) do
       local entity = entity_map[entity_data.entity_id]
       if entity and entity.valid then
-        Deserializer.restore_control_behavior(entity, entity_data)
+        Deserializer.restore_control_behavior(entity, entity_data, logistic_groups)
       end
     end
     
@@ -36,13 +38,10 @@ function EntityStateRestoration.restore_all(entities_to_create, entity_map)
     end
 
     log("[Import] Restoring logistic sections...")
-    local created_logistic_groups = {}
     for _, entity_data in ipairs(entities_to_create) do
       local entity = entity_map[entity_data.entity_id]
       if entity and entity.valid then
-        for _, group_name in ipairs(Deserializer.restore_logistic_sections(entity, entity_data)) do
-          table.insert(created_logistic_groups, group_name)
-        end
+        Deserializer.restore_logistic_sections(entity, entity_data, logistic_groups)
       end
     end
 
@@ -86,7 +85,7 @@ function EntityStateRestoration.restore_all(entities_to_create, entity_map)
       proxies_linked = proxies_linked,
       linked_belts_connected = linked_belts_connected,
       linked_belts_dropped = linked_belts_dropped,
-      created_logistic_groups = created_logistic_groups,
+      logistic_groups = logistic_groups,
     }
 end
 

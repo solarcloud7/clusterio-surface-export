@@ -1225,7 +1225,24 @@ function Deserializer.restore_deferred_control_behavior(entity, entity_data)
   return written
 end
 
-function Deserializer.restore_control_behavior(entity, entity_data)
+-- Everything in a force that uses a named list shares it. If the destination already has the
+-- name, the section only joins that list, as a blueprint paste does. `groups` keeps apart, for each
+-- force, the names the destination had and the names this import brought.
+local function add_section(owner, force, name, groups)
+  local theirs = false
+  if name ~= nil and name ~= "" then
+    local lists = groups[force.name] or { joined = {}, created = {} }
+    groups[force.name] = lists
+    theirs = true
+    if not lists.joined[name] and not lists.created[name] then
+      theirs = force.get_logistic_group(name) ~= nil
+      lists[theirs and "joined" or "created"][name] = true
+    end
+  end
+  return assert(owner.add_section(name), "no section was added"), not theirs
+end
+
+function Deserializer.restore_control_behavior(entity, entity_data, groups)
   if not entity.valid or not entity_data.control_behavior then
     return
   end
@@ -1281,9 +1298,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
     end
     
     for sec_idx, section_data in ipairs(cb_data.constant_sections) do
-      local success, section = pcall(function()
-        return cb.add_section(section_data.group)
-      end)
+      local success, section, writable = pcall(add_section, cb, entity.force, section_data.group, groups)
       
       if not success then
         log(string.format("[Deserializer Error] add_section %d for %s: %s", sec_idx, entity.name, tostring(section)))
@@ -1295,7 +1310,7 @@ function Deserializer.restore_control_behavior(entity, entity_data)
         if not state_ok then
           log(string.format("[Deserializer Error] section state %d for %s: %s", sec_idx, entity.name, tostring(state_err)))
         end
-        for _, filter in ipairs(section_data.filters) do
+        for _, filter in ipairs(writable and section_data.filters or {}) do
           local slot_ok, slot_err = pcall(function()
             section.set_slot(filter.index, {
               value = filter.value,
@@ -1327,26 +1342,14 @@ function Deserializer.restore_control_behavior(entity, entity_data)
   end
 end
 
-function Deserializer.restore_logistic_sections(entity, entity_data)
-  local created_groups = {}
+function Deserializer.restore_logistic_sections(entity, entity_data, groups)
   if not entity.valid or entity_data.logistic_sections == nil then
-    return created_groups
+    return
   end
   if type(entity_data.logistic_sections) ~= "table" then
     log(string.format("[Deserializer Error] logistic_sections on %s is a %s, not a table — field skipped",
       entity.name, type(entity_data.logistic_sections)))
-    return created_groups
-  end
-
-  local existing_groups = {}
-  local registry_ok, registry_err = pcall(function()
-    for _, name in pairs(entity.force.get_logistic_groups()) do
-      existing_groups[name] = true
-    end
-  end)
-  if not registry_ok then
-    log(string.format("[Deserializer Error] get_logistic_groups for %s: %s — grouped sections will be linked but no group filters written",
-      entity.name, tostring(registry_err)))
+    return
   end
 
   for _, point_data in ipairs(entity_data.logistic_sections) do
@@ -1387,19 +1390,12 @@ function Deserializer.restore_logistic_sections(entity, entity_data)
               log(string.format("[Deserializer Error] malformed section record on %s (%s) — section skipped",
                 entity.name, type(sec_data)))
             else
-              local add_ok, section = pcall(function() return point.add_section(sec_data.group) end)
-              if not add_ok or not section then
+              local add_ok, section, writable = pcall(add_section, point, entity.force, sec_data.group, groups)
+              if not add_ok then
                 log(string.format("[Deserializer Error] add_section(%s) failed on %s: %s",
-                  tostring(sec_data.group), entity.name, tostring(add_ok and "nil section" or section)))
+                  tostring(sec_data.group), entity.name, tostring(section)))
               else
-                local is_new_group = sec_data.group ~= nil and registry_ok
-                  and not existing_groups[sec_data.group]
-                if is_new_group then
-                  existing_groups[sec_data.group] = true
-                  table.insert(created_groups, sec_data.group)
-                end
-                local adopted = sec_data.group ~= nil and not is_new_group
-                if not adopted and type(sec_data.filters) == "table" then
+                if writable and type(sec_data.filters) == "table" then
                   for _, f in ipairs(sec_data.filters) do
                     if type(f) ~= "table" or type(f.value) ~= "table" then
                       log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", entity.name))
@@ -1434,7 +1430,6 @@ function Deserializer.restore_logistic_sections(entity, entity_data)
       end
     end
   end
-  return created_groups
 end
 
 local function restore_slot_filters(entity, entity_data)

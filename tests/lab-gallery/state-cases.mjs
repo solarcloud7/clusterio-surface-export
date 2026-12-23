@@ -6,6 +6,21 @@ import { history } from "./preservation.mjs";
 
 const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^--.*$/gm, "").replace(/\s+/g, " ");
 
+// The destination already has a list named gallery-shared, used by a combinator of its own. The ship's
+// list of that name asks for 4321 wood and the destination's for 8765. The other two names are new there.
+const resident = (cluster, create = false) => {
+	const read = cluster.lua(2, `local f=game.forces.player if ${create} then
+		for _,name in pairs{"gallery-shared","gallery-requests","gallery-signals"} do assert(not f.get_logistic_group(name),name) end
+		local s=game.surfaces.nauvis local at=assert(s.find_non_colliding_position("constant-combinator",{0,0},200,1))
+		local e=assert(s.create_entity{name="constant-combinator",position=at,force="player"}) e.name_tag="gallery-resident"
+		e.get_or_create_control_behavior().add_section("gallery-shared").set_slot(1,{value={type="item",name="wood",quality="normal",comparator="="},min=8765}) end
+		local list for _,x in pairs(game.get_entity_by_tag("gallery-resident").get_control_behavior().sections) do
+		if x.group=="gallery-shared" then local v=x.get_slot(1) list=x.filters_count.." "..v.value.name.." "..v.min end end
+		return {list=list,requests=f.get_logistic_group("gallery-requests")~=nil,signals=f.get_logistic_group("gallery-signals")~=nil}`.replace(/\s+/g, " "));
+	assert.equal(typeof read.list, "string", read.error);
+	return read;
+};
+
 function prepareState(cluster, pin, record) {
 	const destination = cluster.lua(2, "return {tick=game.tick,user=game.players[1].name}");
 	assert.ok(destination.tick >= 8000);
@@ -23,7 +38,7 @@ function prepareState(cluster, pin, record) {
 		p.space_location="vulcanus" p.space_location="nauvis" return {at=p.space_location.name}`.replace(/\s+/g, " "));
 	assert.equal(travel.at, "nauvis", travel.error);
 	const before = read(1);
-	const proof = { armed, before, destination };
+	const proof = { armed, before, destination, residents: { before: resident(cluster, true) } };
 	record(proof);
 	checkState(proof, pin, true);
 	return { proof, read };
@@ -88,6 +103,8 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 	await exerciseBeacons(cluster, destinationId, beacons => { proof.beacons = beacons; record(proof); });
 	const start = performance.now();
 	const result = await cluster.transfer(1, before.index, destinationId, "state-cases");
+	proof.residents.after = resident(cluster);
+	record(proof);
 	assert.equal(result.validation_success, true, result.validation_result?.mismatchDetails);
 	proof.writes = result.validation_result.exportStringWrites;
 	proof.ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index: before.index,
@@ -124,18 +141,6 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 	checkSourceRefusal(proof);
 	step("refusal.sourceTag", true, proof.sourceRefusal.reason + ", original tag owner retained and unlocked");
 	const used = new Set();
-	// The destination already has this group without the request. Writing it would change that world.
-	const group = action => cluster.lua(2, `local f=game.forces.player local g=f.get_logistic_group("gallery-requests")
-		${action} return {present=g~=nil,filters=g and #g.filters}`.replace(/\s+/g, " "));
-	assert.equal(group('f.create_logistic_group("gallery-requests")').present, false);
-	const refused = await cluster.transfer(1, index, destinationId, "different-group");
-	proof.groupRefusal = { ownership: await waitForOwnership(cluster, { source: 1, destination: 2, index,
-		name: "gallery-preservation", result: refused, rollback: true }), original: read(1),
-	available: refused.validation_result.measurementAvailable, stage: refused.validation_result.failedStage,
-	mismatch: refused.validation_result.mismatchDetails, group: group('if g then f.delete_logistic_group("gallery-requests") end') };
-	record(proof);
-	checkGroupRefusal(proof, pin, used);
-	step("refusal.requestGroup", true, proof.groupRefusal.mismatch + ", source unchanged and unlocked, destination group unchanged");
 	for (const { field, key, name, transfer } of losses) {
 		assert.equal(cluster.lua(2, `storage.${key}={count=0} return {ok=true}`).ok, true);
 		const lost = await cluster.transfer(1, index, destinationId, transfer);
@@ -168,6 +173,10 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 		checkGhostRefusal(proof, proof.refusals.length - 1, pin, used);
 		step("refusal." + field, true, row.mismatch + ", source unchanged and unlocked, copy discarded");
 	}
+	proof.residents.after = resident(cluster);
+	record(proof);
+	checkResidents(proof, false);
+	step("refusal.sharedLists", true, "destination list unchanged and no list of the refused ship left behind");
 }
 
 function checkRequests(items, expected) {
@@ -207,10 +216,13 @@ function checkGhostRefusal(proof, index, pin, used) {
 	assert.ok(row.original.tick > (previous ? previous.original : proof.before).tick, "Missing fresh source reading");
 }
 
-function checkGroupRefusal(proof, pin, used) {
-	assert.match(proof.groupRefusal?.mismatch, /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 size differs: source=1 live=0$/);
-	assert.deepEqual(proof.groupRefusal.group, { present: true, filters: 0 }, "The refused transfer changed the destination's request group");
-	checkProtected(proof, proof.groupRefusal, pin, used);
+// A transfer never writes a list the destination already has. A refused one takes its own lists back.
+function checkResidents({ residents }, arrived) {
+	assert.deepEqual(residents?.before, { list: "1 wood 8765", requests: false, signals: false });
+	if (residents.after?.list !== residents.before.list) {
+		throw new StateMismatch("shared_list", residents.before.list, residents.after?.list, "in the destination world");
+	}
+	assert.deepEqual([residents.after.requests, residents.after.signals], [arrived, arrived], "The ship's own lists");
 }
 
 function checkLossRefusal(proof, field, pin, used) {
@@ -248,7 +260,7 @@ function checkSourceRefusal(proof) {
 export function checkStateRefusals(proof, pin, used) {
 	checkState(proof, pin, true);
 	checkSourceRefusal(proof);
-	checkGroupRefusal(proof, pin, used);
+	checkResidents(proof, false);
 	for (const { field } of losses) checkLossRefusal(proof, field, pin, used);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
@@ -256,7 +268,10 @@ export function checkStateRefusals(proof, pin, used) {
 
 export const expectedState = {
 	hub_requests: "section  x1 true, section  x2 true, 1 iron-plate normal = 100 200 nauvis all 50, 3 copper-plate rare = 5 none any default default, "
-		+ "section gallery-requests x1 true, 1 stone normal = 7 none any default default",
+		+ "section gallery-requests x1 true, 1 stone normal = 7 none any default default, "
+		+ "section gallery-shared x1 true, 1 wood normal = 4321 none any default default",
+	signals: [false, "section  x1 true, 1 iron-plate rare 42, 3 signal-A normal -7, section gallery-signals x1 false, 1 coal normal 9, "
+		+ "section gallery-shared x3 true, 1 wood normal 4321"],
 	hub_automatic_requests: "assembling-machine-3 normal 3, asteroid-collector normal 1, constant-combinator normal 1, "
 		+ "decider-combinator normal 1, display-panel normal 1, efficiency-module uncommon 1, gun-turret normal 1, inserter normal 1, "
 		+ "iron-plate normal 10, lab normal 1, productivity-module rare 2, speed-module normal 1, splitter normal 1, turbo-loader normal 1, underground-belt normal 1",
@@ -268,7 +283,8 @@ export const expectedState = {
 		inserter: [true, "blacklist", ["iron-plate any any", "empty", "steel-plate rare >", "empty"], 2, false, true],
 		loader: ["output", "blacklist", ["empty", "iron-plate rare >", "empty", "empty"]],
 		splitter: ["iron-plate rare >", "none", "left"], collector: ["empty", "empty", "oxide-asteroid-chunk", "empty"],
-		constants: [false, " 1 iron-plate rare 42,  3 signal-A normal -7, gallery-signals 1 coal normal 9"],
+		constants: [false, "section  x1 true, 1 iron-plate rare 42, 3 signal-A normal -7, section gallery-signals x1 true, 1 coal normal 9, "
+			+ "section gallery-shared x1 true, 1 wood normal 4321"],
 		decider: ["signal-A", ">", 3, "iron-plate", 5, "fixture-decider"], turret: ["small-metallic-asteroid", true],
 		tunnel: ["output", 4],
 		panel: ["fixture-panel", "iron-plate", true], lab: "Unbuilt lab",
@@ -297,6 +313,10 @@ export const expectedState = {
 	book: [["page-1", 1, "transport-belt", 0.5, 0.5], ["page-2", 1, "inserter", 0.5, 0.5]],
 };
 
+// On arrival the ship uses the destination's list of the same name.
+export const arrivedState = values => JSON.parse(JSON.stringify(values).replaceAll("wood normal = 4321", "wood normal = 8765")
+	.replaceAll("wood normal 4321", "wood normal 8765"));
+
 export const storedCharge = 1234567.890625;
 
 // Each alters one thing on the copy after it was restored. The transfer must refuse.
@@ -313,6 +333,12 @@ const losses = [
 	{ field: "combinatorRefusal", key: "sx_gallery_combinator", name: "combinatorSettings", transfer: "lost-constant",
 		before: -7, after: -6,
 		refusal: /^LuaArithmeticCombinatorControlBehavior\.parameters\.second_constant on arithmetic-combinator #\d+ differs: source=-7 live=-6$/ },
+	{ field: "requestRefusal", key: "sx_gallery_request", name: "hubRequest", transfer: "lost-request",
+		before: 7, after: 8,
+		refusal: /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 slot 1 min differs: source=7 live=8$/ },
+	{ field: "signalRefusal", key: "sx_gallery_signal", name: "combinatorSignal", transfer: "lost-signal",
+		before: 42, after: 43,
+		refusal: /^LuaLogisticSection\.filters on constant-combinator #\d+ section 1 slot 1 min differs: source=42 live=43$/ },
 	{ field: "filterRefusal", key: "sx_gallery_filter", name: "loaderFilter", transfer: "lost-filter",
 		before: "rare", after: "normal",
 		refusal: /^LuaEntity\.filters on turbo-loader #\d+ differs: source=1:iron-plate\/any\/any 2:iron-plate\/rare\/= 4:copper-plate\/uncommon\/> live=1:iron-plate\/any\/any 2:iron-plate\/normal\/= 4:copper-plate\/uncommon\/>$/ },
@@ -406,6 +432,7 @@ export function checkState(proof, pin, setup = false) {
 	}
 	if (setup) return;
 	checkBeacons(proof.beacons);
+	checkResidents(proof, true);
 	assert.deepEqual(proof.writes, { failed: 0, declined: 0 }, "incomplete inventory restoration");
 	assert.ok(ownership?.source === 1 && ownership.destination === 2 && ownership.index === before.index &&
 		settled(ownership, false) && after.index === ownership.to.platform && typeof ownership.transfer === "string" &&
@@ -413,7 +440,7 @@ export function checkState(proof, pin, setup = false) {
 	assert.equal(after.engine, pin);
 	assert.ok(Number.isSafeInteger(after.ms) && after.ms >= 0 && Number.isSafeInteger(after.tick));
 	const values = after.values;
-	for (const [key, required] of Object.entries(expected)) {
+	for (const [key, required] of Object.entries(arrivedState(expected))) {
 		const got = values[key];
 		if (["ghost_a_requests", "ghost_b_requests", "proxy_requests"].includes(key)) {
 			assert.ok(Array.isArray(got) && typeof got[0] === typeof required[0] && Number.isSafeInteger(got[1]) &&

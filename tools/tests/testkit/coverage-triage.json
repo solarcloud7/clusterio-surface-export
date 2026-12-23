@@ -932,12 +932,6 @@
 		},
 		{
 			"class": "LuaLogisticSection",
-			"attribute": "filters",
-			"disposition": "track",
-			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. Requests a player sets by hand must keep everything: item, quality, amounts, order, request_from, import_from and minimum delivery size. In the hub section the game builds from ghosts, item, quality and amount must be kept. Its order and request_from on zero requests do not have to match. Both kinds of zero request were cleared on departure in an offline 2.1.25 trial."
-		},
-		{
-			"class": "LuaLogisticSection",
 			"attribute": "get_slot",
 			"disposition": "derived",
 			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. The same requests as LuaLogisticSection.filters, read one slot at a time. That ruling decides what must be kept."
@@ -989,6 +983,12 @@
 			"attribute": "backer_name",
 			"disposition": "track",
 			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Keep the names of labs, locomotives, radars, roboports and train stops"
+		},
+		{
+			"class": "LuaLogisticSection",
+			"attribute": "filters",
+			"disposition": "track",
+			"reason": "Owner, 2026-12-22: \"Record and fix both\", accepting the proposed ruling. Requests a player sets by hand must keep everything: item, quality, amounts, order, request_from, import_from and minimum delivery size. In the hub section the game builds from ghosts, item, quality and amount must be kept. Its order and request_from on zero requests do not have to match. Both kinds of zero request were cleared on departure in an offline 2.1.25 trial. Exception, owner, 2026-12-22: \"Use destination's list\". If the destination already has a named list of the same name, the ship uses that one and leaves it as it was, as a blueprint paste and an engine clone do. A new name arrives with the contents it had. The same holds for the signals of constant combinators, built or not."
 		}
 	]
 }

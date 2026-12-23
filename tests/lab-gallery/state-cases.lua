@@ -80,6 +80,8 @@ for x=0.5,15.5,3 do at("solar-panel",x,22.5) end
 -- With power this combinator switches its signal on and off, so the copy's loader filter never holds still.
 local blinker,switched = at("decider-combinator",22,22.5,{direction=defines.direction.east}),at("express-loader",19.5,23)
 local splitter,collector = at("splitter",19,14.5),at("asteroid-collector",29,12,{direction=defines.direction.east})
+-- The machines on a ship can share a named list with others in the same world.
+local station = at("constant-combinator",13.5,-8.5)
 -- Unbuilt machines with settings. The platform has none of the items, so none gets built.
 local function ghost(proto,x,y,params)
     params=params or {}
@@ -175,6 +177,14 @@ if create then
     own.set_slot(1,{value={type="item",name="iron-plate",quality="rare",comparator="="},min=42})
     own.set_slot(3,{value={type="virtual",name="signal-A",quality="normal",comparator="="},min=-7})
     constants.add_section("gallery-signals").set_slot(1,{value={type="item",name="coal",quality="normal",comparator="="},min=9})
+    constants.add_section("gallery-shared").set_slot(1,{value={type="item",name="wood",quality="normal",comparator="="},min=4321})
+    local board=station.get_or_create_control_behavior()
+    board.enabled=false
+    local first=board.get_section(1) or board.add_section()
+    first.set_slot(1,{value={type="item",name="iron-plate",quality="rare",comparator="="},min=42})
+    first.set_slot(3,{value={type="virtual",name="signal-A",quality="normal",comparator="="},min=-7})
+    board.add_section("gallery-signals").active=false
+    board.add_section("gallery-shared").multiplier=3
     plans.decider.get_or_create_control_behavior().parameters={conditions={{first_signal={type="virtual",name="signal-A"},comparator=">",constant=3}},
         outputs={{signal={type="item",name="iron-plate"},copy_count_from_input=false,constant=5}}}
     plans.decider.combinator_description="fixture-decider"
@@ -231,6 +241,7 @@ if create then
     wanted.multiplier=2
 -- The game shares a named group's requests across the whole force.
     p.hub.get_requester_point().add_section("gallery-requests").set_slot(1,{value={type="item",name="stone",quality="normal",comparator="="},min=7})
+    p.hub.get_requester_point().add_section("gallery-shared")
 end
 local function id(v)
     if type(v)=="string" then return v end
@@ -264,18 +275,22 @@ local function hand(entity)
     if not stack.valid_for_read then return {"nothing","none",0,0} end
     return {stack.name,id(stack.quality),stack.count,stack.is_ammo and stack.ammo or 0}
 end
+local function signals(entity)
+    local control=entity.get_control_behavior()
+    local rows={}
+    for _,section in pairs(control and control.sections or {}) do
+        rows[#rows+1]="section "..section.group.." x"..section.multiplier.." "..tostring(section.active)
+        for i=1,section.filters_count do
+            local f=section.get_slot(i)
+            if f.value then rows[#rows+1]=table.concat({i,f.value.name,f.value.quality,f.min}," ") end
+        end
+    end
+    return {control and control.enabled or false,table.concat(rows,", ")}
+end
 -- Read each setting from the ghost itself. The plugin reads the game's blueprint of it.
 local function planned()
     local q=plans
     local recipe,grade=q.machine.get_recipe()
-    local signals={}
-    local constants=q.constants.get_control_behavior()
-    for _,section in pairs(constants and constants.sections or {}) do
-        for i=1,section.filters_count do
-            local f=section.get_slot(i)
-            if f.value then signals[#signals+1]=table.concat({section.group,i,f.value.name,f.value.quality,f.min}," ") end
-        end
-    end
     local rules=q.decider.get_control_behavior()
     local rule=rules and rules.parameters.conditions[1]
     local result=rules and rules.parameters.outputs[1]
@@ -287,7 +302,7 @@ local function planned()
             q.inserter.pickup_from_left_lane,q.inserter.pickup_from_right_lane},
         loader={q.loader.loader_type,q.loader.loader_filter_mode or "none",slots(q.loader)},
         splitter={wanted(q.splitter.splitter_filter),q.splitter.splitter_input_priority,q.splitter.splitter_output_priority},
-        collector=slots(q.collector),constants={constants and constants.enabled or false,table.concat(signals,", ")},
+        collector=slots(q.collector),constants=signals(q.constants),
         decider={rule and rule.first_signal and id(rule.first_signal.name) or "none",rule and rule.comparator or "none",rule and rule.constant or 0,
             result and result.signal and id(result.signal.name) or "none",result and result.constant or 0,q.decider.combinator_description},
         tunnel={q.tunnel.belt_to_ground_type,q.tunnel.direction},
@@ -348,7 +363,7 @@ for _,proto in pairs(prototypes.entity) do
 end
 return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,
     power={charge=accumulator.energy,capacity=accumulator.electric_buffer_size,sun=p.surface.solar_power_multiplier,shared=p.surface.has_global_electric_network},values={
-    hub_requests=hubRows,hub_automatic_requests=hubAutomatic,
+    hub_requests=hubRows,hub_automatic_requests=hubAutomatic,signals=signals(station),
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
     proxy_requests=pending(requestProxy,requestProxy.proxy_target==targetChest),ghost_settings=planned(),
     pickup_from_left_lane=arm.pickup_from_left_lane,pickup_from_right_lane=arm.pickup_from_right_lane,
