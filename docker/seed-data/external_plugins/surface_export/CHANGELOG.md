@@ -6,6 +6,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Update both servers together. This version and 0.13.0-beta.4 refuse each other's transfers, because beta.4 would skip
+  the new comparisons without saying so. Export files from earlier versions can still be imported.
 - A transfer is now refused when a wire, a link or a machine setting that a blueprint keeps differs on the copy, or
   when damage on a machine was lost. That includes recipes, circuit conditions and every kind of combinator. Values
   that a circuit is changing at that moment, and circuit memory, are still restored without a comparison.

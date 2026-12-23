@@ -955,6 +955,8 @@ string, which the reading after placement compares too.
 
 The payload had a new version for every kind of reading added since December 8, up to
 `2.15.0`, with a rule for each. None of them was ever published: every npm release up to
-`0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, `3.0.0`, written
+`0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, written
 when an export starts, so an export that began before an update keeps its old version. A
 `2.0.0` export can still be imported as a file. It cannot authorize deleting an original.
+`0.13.0-beta.4` writes `3.0.0`. The next version writes `3.1.0`, because it compares wires and
+settings that beta.4 would skip without saying so.

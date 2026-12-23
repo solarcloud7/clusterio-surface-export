@@ -1,14 +1,14 @@
 local VersionCompat = {}
 
 -- Change this whenever a payload carries something an older server would drop without saying so.
-VersionCompat.PAYLOAD_SCHEMA_VERSION = "3.0.0"
--- Every published version up to 0.13.0-beta.3 wrote this. It can be imported as a file, but it has no
--- readings of the original to compare with, so it cannot authorize deleting one.
-local PUBLISHED = "2.0.0"
+VersionCompat.PAYLOAD_SCHEMA_VERSION = "3.1.0"
+-- What earlier versions wrote: up to 0.13.0-beta.3, and 0.13.0-beta.4. It can be imported as a file, but
+-- it lacks readings of the original to compare with, so it cannot authorize deleting one.
+local IMPORTABLE = {["2.0.0"] = true, ["3.0.0"] = true}
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version
-  if got == PUBLISHED and not transferring then return true, nil end
+  if IMPORTABLE[got] and not transferring then return true, nil end
   if got ~= VersionCompat.PAYLOAD_SCHEMA_VERSION then
     return false, string.format(
       "Cannot %s payload schema %s. This build accepts %s. Update both servers and export again.",
@@ -17,6 +17,9 @@ function VersionCompat.check_payload_schema(payload, transferring)
   if transferring then
     if type(payload.verification) ~= "table" or type(payload.verification.entity_flags) ~= "table" then
       return false, "Missing source entity settings. Export again."
+    end
+    if type(payload.verification.settings) ~= "table" then
+      return false, "Missing source machine settings. Export again."
     end
     if type(payload.platform) ~= "table" or type(payload.platform.construction_requests) ~= "table" then
       return false, "Missing source construction requests. Export again."

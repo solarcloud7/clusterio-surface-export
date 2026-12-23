@@ -447,13 +447,16 @@ end
 do
  local requests = loadmod('core/construction-requests')
  local compat = dofile(root..'utils/version-compat.lua')
- local function accepts(version,readings,platform)
-  local payload={schema_version=version,verification={entity_flags=readings},platform=platform}
+ local function accepts(version,readings,platform,unread)
+  local payload={schema_version=version,verification={entity_flags=readings,settings=not unread and {} or nil},platform=platform}
   return compat.check_payload_schema(payload,true) and 'transfer' or compat.check_payload_schema(payload) and 'file' or 'neither'
  end
  local current,measured=compat.PAYLOAD_SCHEMA_VERSION,{construction_requests={}}
  assert(accepts(current,{},measured)=='transfer' and accepts(current,nil,measured)=='file' and accepts(current,{},{})=='file')
- assert(accepts('2.0.0',{},measured)=='file','a published file can be imported but cannot authorize source deletion')
+ assert(accepts(current,{},measured,true)=='file','a ship without a reading of its settings may be deleted')
+ for _,older in ipairs({'2.0.0','3.0.0'}) do
+  assert(accepts(older,{},measured)=='file','an older export can be imported but cannot authorize source deletion')
+ end
  assert(accepts('2.15.0',{},measured)=='neither' and accepts(nil,{},measured)=='neither')
  local definesBefore = env.defines
  env.defines = {logistic_section_type={request_missing_materials_controlled=3}}
