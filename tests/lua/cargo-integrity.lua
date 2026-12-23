@@ -630,6 +630,13 @@ do
  section.get_slot=function()return slot('normal') end
  local detail,unknown = requests.check(job)
  assert(detail:find('iron%-plate/rare') and not unknown, 'different quality accepted')
+ local asking=slot('rare') asking.min=1
+ section.get_slot=function()return asking end
+ assert(not requests.check(job),'a part that a removal will supply blocked the transfer')
+ section.filters_count=2
+ section.get_slot=function(i)return i==1 and asking or slot('normal') end
+ assert(requests.check(job):find('Unexpected zero'),'a zero the original never had was approved')
+ section.filters_count=1
  section.get_slot=function()error('failed slot read')end
  assert(not requests.capture(hub))
  detail,unknown=requests.check(job)

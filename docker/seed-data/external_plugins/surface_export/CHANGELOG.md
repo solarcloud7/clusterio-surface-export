@@ -31,6 +31,7 @@ sees; internal refactors are omitted. Pull request numbers refer to
   damaged, and a lab keeps what is left of the science packs it has started.
 - Machines that the hub builds or upgrades while a transfer is being prepared are no longer lost, and cargo it
   would have sent to a planet meanwhile stays aboard instead of arriving twice.
+- A ship is no longer refused when a planned part is to come from something that was marked for removal later.
 - The hub and asteroid collectors keep the limit (red bar) on their slots.
 - `/resume-platform` refuses a locked platform. `/unlock-platform` puts back everything a lock stopped.
 - A requester chest keeps its "request from buffer chests" and "trash unrequested" switches, and a machine keeps its open module swaps.

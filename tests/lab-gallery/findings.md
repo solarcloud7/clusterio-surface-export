@@ -477,6 +477,12 @@ its hub asked for one and then dropped to zero, after the check. Switching the h
 on clears that and leaves requests set by hand alone, measured offline. The import now does so once everything
 is back. It would also drop the zeros the original had, so a ship that has some can still arrive with one more.
 
+In the opposite order the original has the zero: the part is planned first and the other splitter marked later.
+Its copy still asked for the part when it was compared, one update before the zero, so a healthy ship was
+refused on every attempt (`verify-0YMpFU`, "Missing zero construction request: splitter/normal"). Such a request
+now counts as the zero, and the same ship arrived complete (`verify-kCgZyT`). The suite keeps the first order. A unit
+test covers this one.
+
 ## Hub requests set by hand
 
 Owner decision, 2026-12-22: **"Record and fix both"**, accepting this proposal.
@@ -759,6 +765,10 @@ on 2026-12-23:
 - **Building.** A closed hub still places planned entities and tiles. A ship is read again if that happened
   after it was listed, twice as fast each time. Once it fits into one tick, it is listed and read in the same
   one, so the read always ends.
+- **Planned parts over existing belts.** A splitter and an underground belt pasted over belts also mark those
+  belts for removal. In the same offline trial an open hub swapped both in and a closed one neither. So the
+  belts of a locked ship stay while they are read. A script could not make such a plan without the marks: it was
+  refused, or the old belt was gone at once. A player placing one by hand was not measured.
 - **Two attempts that failed.** Cancelling the orders on belts for the read deletes a ghost planned on the
   same spot, and a refused ship would not get it back. Counting removals as work never ended
   (`verify-8lMhTk`): a hub without room reports a marked floor tile as mined in every tick.
@@ -766,6 +776,8 @@ on 2026-12-23:
   100 tungsten plates and the same 100 arrived with the ship. The hub's deliveries are now off from the lock
   until the release, on the copy until its cargo is aboard, and a pod still on its way up is turned back. A ship
   whose cargo could still come back is refused for the few seconds that takes.
+- **Pods that land on a closed hub.** Nothing is lost. An offline pod with 50 iron plates left them on the floor,
+  as it does at a full hub, and the hub took them in once its storage was open again.
 - **Repairs.** The hub also keeps repairing machines. The owner accepts a repaired hub.
 
 **Limits.** The red bar was saved only for chests. The hub and the asteroid collector have one too. A

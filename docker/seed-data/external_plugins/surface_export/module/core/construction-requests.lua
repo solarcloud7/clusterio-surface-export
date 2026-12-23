@@ -2,7 +2,8 @@
 -- Manual sections have a different lifetime and cannot represent this state.
 local Requests = {}
 
-local function read(hub)
+-- asked: receives what the hub still requests.
+local function read(hub, asked)
   local enabled = hub.request_missing_construction_materials
   assert(type(enabled) == "boolean", "missing auto-request setting")
   local point = assert(hub.get_requester_point(), "missing hub requester")
@@ -27,6 +28,8 @@ local function read(hub)
             and not slot.minimum_delivery_count and (slot.request_from == nil or slot.request_from == "all"),
             "unsupported zero request")
           zeros[#zeros + 1] = {name = value.name, quality = value.quality}
+        elseif value and asked then
+          asked[value.name .. "/" .. value.quality] = true
         end
       end
     end
@@ -35,8 +38,8 @@ local function read(hub)
   return {enabled = enabled, size = #zeros, zeros = zeros}
 end
 
-function Requests.capture(hub)
-  local ok, result = pcall(read, hub)
+function Requests.capture(hub, asked)
+  local ok, result = pcall(read, hub, asked)
   if ok then return result end
   return nil, "Hub construction requests unreadable: " .. tostring(result)
 end
@@ -110,23 +113,28 @@ function Requests.check(job)
   if job.construction_error or job.construction_proxy then
     return "Hub construction request restoration failed: " .. (job.construction_error or "pending order"), true
   end
-  local actual, err = Requests.capture(job.target_platform and job.target_platform.valid and job.target_platform.hub)
+  local asked = {}
+  local actual, err = Requests.capture(job.target_platform and job.target_platform.valid and job.target_platform.hub, asked)
   if not actual then return err, true end
   if actual.enabled ~= source.enabled then return "Hub auto-request setting changed", false end
   local remaining = {}
   for _, id in ipairs(actual.zeros) do
-    local by_quality = remaining[id.name] or {}
-    by_quality[id.quality] = (by_quality[id.quality] or 0) + 1
-    remaining[id.name] = by_quality
+    local key = id.name .. "/" .. id.quality
+    remaining[key] = (remaining[key] or 0) + 1
   end
   for _, id in ipairs(source.zeros) do
-    local by_quality = remaining[id.name]
-    if not by_quality or (by_quality[id.quality] or 0) == 0 then
-      return "Missing zero construction request: " .. id.name .. "/" .. id.quality, false
+    local key = id.name .. "/" .. id.quality
+    if (remaining[key] or 0) > 0 then
+      remaining[key] = remaining[key] - 1
+    -- A planned part that comes from something marked for removal. The mark came back in this tick, and the
+    -- hub lowers its request to zero on its next update.
+    elseif not asked[key] then
+      return "Missing zero construction request: " .. key, false
     end
-    by_quality[id.quality] = by_quality[id.quality] - 1
   end
-  if actual.size ~= source.size then return "Unexpected zero construction request on destination hub", false end
+  for _, left in pairs(remaining) do
+    if left > 0 then return "Unexpected zero construction request on destination hub", false end
+  end
 end
 
 return Requests
