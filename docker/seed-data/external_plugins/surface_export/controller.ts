@@ -315,7 +315,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (request.planets === undefined) this.unreportedPlanets(request.instanceId);
 		this.recoveryReservations.delete(request.instanceId);
 		this.startingInstances?.delete(request.instanceId);
-		this.clusterPause?.onRecoveryFinished(request.instanceId);
 		this.clusterPauseHoldsChanged();
 		this.refreshGatewaysAfterRecovery(request.instanceId);
 		return session;
@@ -417,8 +416,6 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async onInstanceStatusChanged(instance?: InstanceStatusChange) {
-		if (instance) this.clusterPause?.onInstanceStatus(instance.id, instance.status,
-			this.c.instances.get(instance.id)?.config.get("surface_export.load_plugin") !== false);
 		if (instance) this.trackStarting(instance.id, instance.status);
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		if (instance && instance.status === "running" && this.routeAlerts) await this.routeAlerts.replayTo(instance.id);
@@ -1247,8 +1244,10 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	trackStarting(instanceId: number, status: string | undefined): void {
 		const loaded = this.c.instances.get(instanceId)?.config.get("surface_export.load_plugin") !== false;
+		const before = this.startingInstances.size;
 		if (status === "starting" && loaded) this.startingInstances.add(instanceId);
 		else if (status !== "running") this.startingInstances.delete(instanceId);
+		if (this.startingInstances.size !== before) this.clusterPauseHoldsChanged();
 	}
 
 	isInstanceOnline(instanceId: number): boolean {
