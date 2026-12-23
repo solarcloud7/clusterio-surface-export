@@ -70,29 +70,6 @@ local function build_table_rows(table_elem, limit)
 	end
 end
 
-local function build_phase_details(container, entry)
-	if not entry.phase_snapshots then
-		container.add{type = "label", caption = "No phase timing data available"}
-		return
-	end
-	
-	local phase_table = container.add{
-		type = "table",
-		column_count = 2,
-		name = "phase_timing_table"
-	}
-	phase_table.style.column_alignments[1] = "right"
-	phase_table.style.horizontal_spacing = 12
-	
-	local header1 = phase_table.add{type = "label", caption = "Phase", style = "heading_3_label"}
-	local header2 = phase_table.add{type = "label", caption = "Duration", style = "heading_3_label"}
-	
-	for phase_name, snapshot in pairs(entry.phase_snapshots) do
-		phase_table.add{type = "label", caption = phase_name}
-		phase_table.add{type = "label", caption = snapshot}
-	end
-end
-
 function TransactionDashboard.open_details(player, seq)
 	local entries = TransactionHistory.list(200)
 	local entry = nil
@@ -134,10 +111,6 @@ function TransactionDashboard.open_details(player, seq)
 		end
 		metadata_flow.add{type = "label", caption = {"", "[font=default-bold]Validation:[/font] ", val_text}}
 	end
-	
-	metadata_flow.add{type = "line"}
-	metadata_flow.add{type = "label", caption = "Phase Timing", style = "heading_2_label"}
-	build_phase_details(metadata_flow, entry)
 	
 	local button_flow = frame.add{type = "flow", direction = "horizontal"}
 	button_flow.style.top_margin = 8

@@ -24,6 +24,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - Recovery does not start while the controller's record of past transfers cannot be read. It used to continue as if
   no transfer had ever happened.
 - Saves no longer keep every past transfer check, and an import no longer writes a log line for each machine.
+- A player who joins during a transfer can no longer fall out of sync over the timings in the in-game transfer history.
+  Those timings are now only in the web transaction log.
 - The experimental instance setting `surface_export.sectioned_codec` is removed. A desired-state file that still sets
   it is refused by `reconcile.mjs`.
 - Removed: the "Preview logs" button and the map's debug panel, `/test-entity`, `/test-entity-at`, `/step-tick`,
