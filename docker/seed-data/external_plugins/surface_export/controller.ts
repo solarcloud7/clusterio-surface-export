@@ -11,7 +11,7 @@ import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateway-links.js";
 import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage-registry.js";
 import { LineageResolver } from "./lib/lineage-resolution.js";
 import { ControllerLineage } from "./lib/controller-lineage.js";
-import type { PlatformFacts, Presence } from "./lib/lineage-classifier.js";
+import type { Presence } from "./lib/lineage-classifier.js";
 import { RouteAlertRelay } from "./lib/route-alert-relay.js";
 import { ClusterPauseParticipant } from "./lib/cluster-pause-participant.js";
 
@@ -21,7 +21,7 @@ import { TransactionLogger } from "./lib/transaction-logger.js";
 import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
-import { canonicalizeStoredExport, loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
+import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
 import { loadControllerAudit, migrateControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
@@ -365,16 +365,6 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	hasLineageHistory() { return this.lineage.hasLineageHistory(); }
-
-	lineageInTransit(lineage: string | null) { return this.lineage.lineageInTransit(lineage); }
-
-	owningSourceJob(instanceId: number, platform: PlatformFacts) { return this.lineage.owningSourceJob(instanceId, platform); }
-
-	completedTransferFrom(instanceId: number, uid: string | null) { return this.lineage.completedTransferFrom(instanceId, uid); }
-
-	transferIntoTrip(instanceId: number, lineage: string | null, generation: number | null) {
-		return this.lineage.transferIntoTrip(instanceId, lineage, generation);
-	}
 
 	lineagePresence(wanted: Map<number, Set<string>>): Promise<Map<string, Presence>> {
 		return this.lineage.lineagePresence(wanted);
@@ -1114,10 +1104,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 
 		return { success: false, error: `Transaction log not found for transfer: ${transferId}` };
-	}
-
-	canonicalizeStoredExport(entry: StoredExport): StoredExport {
-		return canonicalizeStoredExport(this, entry);
 	}
 
 	async loadStorage() {

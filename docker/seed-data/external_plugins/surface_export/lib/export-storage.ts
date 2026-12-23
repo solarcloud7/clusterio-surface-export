@@ -9,7 +9,7 @@ type ExportStorageState = Pick<IControllerPlugin, "logger" | "platformStorage"> 
 	consecutiveStorageWriteFailures: number;
 };
 
-export function canonicalizeStoredExport(state: Pick<ExportStorageState, "logger">, entry: StoredExport): StoredExport {
+function canonicalizeStoredExport(state: Pick<ExportStorageState, "logger">, entry: StoredExport): StoredExport {
 	const parsed = parseCanonicalTransferId(entry.exportId);
 	if (parsed) {
 		return { ...entry, exportId: entry.exportId, sourceExportId: entry.sourceExportId || parsed.sourceJobId };

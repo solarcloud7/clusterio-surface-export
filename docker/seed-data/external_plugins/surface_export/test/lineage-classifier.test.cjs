@@ -240,31 +240,31 @@ test("only history that implies a registry write makes a missing registry unread
 
 test("an in-progress resolution holds its lineage in transit until it ends", async () => {
 	const { plugin } = controllerHarness();
-	assert.equal(plugin.lineageInTransit(L), false);
+	assert.equal(plugin.lineage.lineageInTransit(L), false);
 	const record = { requestId: "req-00000001", signature: "[]", action: "keep_this", instanceId: I, platformIndex: 3, platformUid: "boot-old:15",
 		step: "delete", status: "in_progress", lineage: L };
 	await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set(record.requestId, record); });
-	assert.equal(plugin.lineageInTransit(L), true, "a transfer or adoption could start while a resolution of the lineage is in progress");
-	assert.equal(plugin.lineageInTransit("lineage:boot-old:16"), false);
+	assert.equal(plugin.lineage.lineageInTransit(L), true, "a transfer or adoption could start while a resolution of the lineage is in progress");
+	assert.equal(plugin.lineage.lineageInTransit("lineage:boot-old:16"), false);
 	await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set(record.requestId, { ...record, status: "failed", step: "failed" }); });
-	assert.equal(plugin.lineageInTransit(L), false);
+	assert.equal(plugin.lineage.lineageInTransit(L), false);
 	for (const action of ["adopt", "new_platform", "release"]) {
 		const id = `req-${action}-0001`;
 		await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set(id, { ...record, requestId: id, action, step: action === "new_platform" ? "minted" : "delete" }); });
-		assert.equal(plugin.lineageInTransit(L), true, `${action} did not hold its lineage in transit`);
+		assert.equal(plugin.lineage.lineageInTransit(L), true, `${action} did not hold its lineage in transit`);
 		await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set(id, { ...record, requestId: id, action, status: "completed", step: "completed" }); });
 	}
 	await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set("req-both-0001", { ...record, requestId: "req-both-0001", action: "new_platform", step: "admitted" }); });
-	assert.equal(plugin.lineageInTransit(L), false,
+	assert.equal(plugin.lineage.lineageInTransit(L), false,
 		"keep both held the OTHER copy's lineage in transit before minting its own; a holder restart in that window would quarantine the live copy");
 	await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set("req-both-0001", { ...record, requestId: "req-both-0001", action: "new_platform", step: "minted", lineage: "lineage:boot-new:15" }); });
-	assert.equal(plugin.lineageInTransit(L), false);
-	assert.equal(plugin.lineageInTransit("lineage:boot-new:15"), true, "the minted lineage was not held in transit until the claim");
+	assert.equal(plugin.lineage.lineageInTransit(L), false);
+	assert.equal(plugin.lineage.lineageInTransit("lineage:boot-new:15"), true, "the minted lineage was not held in transit until the claim");
 	await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set("req-both-0001", { ...record, requestId: "req-both-0001", action: "new_platform", status: "completed", step: "completed", lineage: "lineage:boot-new:15" }); });
 	for (const action of ["stale_copy", "keep_other"]) {
 		const id = `req-${action}-0001`;
 		await plugin.lineageRegistry.update((_draft, resolutions) => { resolutions.set(id, { ...record, requestId: id, action }); });
-		assert.equal(plugin.lineageInTransit(L), false, `a delete-only ${action} quarantined other copies of its lineage`);
+		assert.equal(plugin.lineage.lineageInTransit(L), false, `a delete-only ${action} quarantined other copies of its lineage`);
 	}
 });
 
@@ -299,25 +299,25 @@ test("an in-transit or unresolved handoff quarantine records the owning source j
 	const intent = (id, overrides) => ({ transferId: `1:${id}`, sourceExportId: id, sourceInstanceId: I, targetInstanceId: J, sourcePlatformIndex: 3,
 		sourcePlatformName: "ship", forceName: "player", startedAt: 1, exportId: `1:${id}`, lineage: L, lineageGeneration: 0, ...overrides });
 	plugin.pendingTransfers.set("1:job-a", intent("job-a"));
-	assert.equal(plugin.owningSourceJob(I, facts()), "job-a");
-	assert.equal(plugin.owningSourceJob(J, facts()), null, "another instance's transfer owns this copy");
-	assert.equal(plugin.owningSourceJob(I, facts({ lineage: "lineage:other:1" })), null);
-	assert.equal(plugin.owningSourceJob(I, facts({ lineage: null, generation: null })), "job-a", "an unlineaged source lost its handoff owner");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts()), "job-a");
+	assert.equal(plugin.lineage.owningSourceJob(J, facts()), null, "another instance's transfer owns this copy");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts({ lineage: "lineage:other:1" })), null);
+	assert.equal(plugin.lineage.owningSourceJob(I, facts({ lineage: null, generation: null })), "job-a", "an unlineaged source lost its handoff owner");
 	plugin.platformStorage = new Map([["1:job-a", { exportData: { platform_uid: "boot-old:99" } }]]);
-	assert.equal(plugin.owningSourceJob(I, facts({ lineage: null, generation: null })), null, "a reused index gave another platform's handoff owner");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts({ lineage: null, generation: null })), null, "a reused index gave another platform's handoff owner");
 	plugin.platformStorage.set("1:job-a", { exportData: { platform_uid: facts().platformUid } });
-	assert.equal(plugin.owningSourceJob(I, facts({ lineage: null, generation: null })), "job-a");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts({ lineage: null, generation: null })), "job-a");
 	plugin.platformStorage.clear();
 	plugin.activeTransfers.set("1:other", { transferId: "1:other", operationType: "transfer", status: "awaiting_validation", sourceInstanceId: I,
 		targetInstanceId: J, platformIndex: 7, platformUid: "boot-old:98", sourceExportId: "job-other" });
-	assert.equal(plugin.owningSourceJob(I, facts({ platformIndex: 7, lineage: null, generation: null })), null, "an active transfer of another platform owned a reused index");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts({ platformIndex: 7, lineage: null, generation: null })), null, "an active transfer of another platform owned a reused index");
 	plugin.activeTransfers.clear();
 	plugin.pendingTransfers.set("1:job-b", intent("job-b"));
-	assert.equal(plugin.owningSourceJob(I, facts()), null, "an ambiguous owner was recorded");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts()), null, "an ambiguous owner was recorded");
 	plugin.pendingTransfers.clear();
 	plugin.activeTransfers.set("1:live", { transferId: "1:live", operationType: "transfer", status: "awaiting_validation", sourceInstanceId: I,
 		targetInstanceId: J, platformIndex: 3, lineage: L, sourceExportId: "job-live" });
-	assert.equal(plugin.owningSourceJob(I, facts()), "job-live");
+	assert.equal(plugin.lineage.owningSourceJob(I, facts()), "job-live");
 	const { verdicts } = await classify(plugin, [facts()]);
 	assert.deepEqual([verdicts[0].verdict, verdicts[0].ownerJobId], ["in_transit", "job-live"]);
 });

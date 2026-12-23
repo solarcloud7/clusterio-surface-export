@@ -59,14 +59,11 @@ export function normalizeExportMetrics(raw: Record<string, unknown> | null | und
 		return {};
 	}
 
-	const normalized: Record<string, number | unknown> = {};
+	const normalized: Record<string, unknown> = {};
 	const mappings: Array<[string, string]> = [
 		["requestExportAndLockMs", "requestExportAndLockMs"],
 		["waitForControllerStoreMs", "waitForControllerStoreMs"],
 		["controllerExportPrepTotalMs", "controllerExportPrepTotalMs"],
-		["exportRequestMs", "requestExportAndLockMs"],
-		["waitForStoredMs", "waitForControllerStoreMs"],
-		["exportPrepTotalMs", "controllerExportPrepTotalMs"],
 		["async_export_ticks", "instanceAsyncExportTicks"],
 		["async_export_ms", "instanceAsyncExportMs"],
 		["async_export_seconds", "instanceAsyncExportSeconds"],
@@ -82,36 +79,8 @@ export function normalizeExportMetrics(raw: Record<string, unknown> | null | und
 	];
 
 	for (const [fromKey, toKey] of mappings) {
-		if ((raw as Record<string, unknown>)[fromKey] !== undefined && (raw as Record<string, unknown>)[fromKey] !== null) {
-			normalized[toKey] = (raw as Record<string, unknown>)[fromKey];
-		}
-	}
-
-
-	for (const key of [
-		"requestExportAndLockMs",
-		"waitForControllerStoreMs",
-		"controllerExportPrepTotalMs",
-		"instanceAsyncExportTicks",
-		"instanceAsyncExportMs",
-		"instanceAsyncExportSeconds",
-		"exportedEntityCount",
-		"exportedTileCount",
-		"atomicBeltEntitiesScanned",
-		"atomicBeltItemStacksCaptured",
-		"uncompressedPayloadBytes",
-		"compressedPayloadBytes",
-		"compressionReductionPct",
-		"scheduleRecordCount",
-		"scheduleInterruptCount",
-	]) {
-		if (normalized[key] === undefined || normalized[key] === null) {
-			continue;
-		}
-		const numeric = toFiniteNumber(normalized[key] as unknown);
-		if (numeric !== null) {
-			normalized[key] = numeric;
-		}
+		const value = raw[fromKey];
+		if (value !== undefined && value !== null) normalized[toKey] = toFiniteNumber(value) ?? value;
 	}
 
 	return normalized as Record<string, number>;
