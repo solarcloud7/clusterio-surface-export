@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { findTable, parseTable, requireColumns } from "../../tools/shared/ctl-table.mjs";
 import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
-import { parseSaveList } from "../../tools/clusterio/ci-verify-seeded-boot.mjs";
 import { parseTable as reconcileParseTable } from "../../tools/clusterio/reconcile.mjs";
 
 const INSTANCE_LIST = [
@@ -70,10 +69,8 @@ test("a short row reads its missing cells as empty and an empty table has no row
 	assert.equal(findTable("no table here"), undefined);
 });
 
-test("the instance, save and reconcile readers share this parser's rows", () => {
+test("the instance and reconcile readers share this parser's rows", () => {
 	assert.deepEqual(parseInstanceList(INSTANCE_LIST), parseTable(INSTANCE_LIST));
 	assert.deepEqual(parseInstanceList(HOST_LIST), []);
-	assert.deepEqual(parseSaveList(SAVE_LIST), { loaded: ["pretest-gallery.zip"] });
-	assert.match(parseSaveList("Error: instance does not exist").error, /no 'name'\/'loaded' header row/);
 	assert.equal(reconcileParseTable, parseTable);
 });

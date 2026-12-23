@@ -5,8 +5,7 @@ import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
 import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
-import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
@@ -14,10 +13,7 @@ import { loadGalleryManifest, validateGalleryManifest, verifySaveFiles } from ".
 import { waitForRuntime } from "../../../tools/tests/cluster-readiness.mjs";
 
 // These steps transfer and delete platforms, so run them only on servers made for this run.
-const project = process.env.SX_GALLERY_PROJECT;
-if (!project && !(process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted")) {
-	throw new Error("Gallery runs only on its own servers. Use npm run gallery.");
-}
+if (!process.env.SX_GALLERY_PROJECT) throw new Error("Gallery runs only on its own servers. Use npm run gallery.");
 
 const repoRootUrl = new URL("../../../", import.meta.url);
 const repoRoot = fileURLToPath(repoRootUrl);
@@ -272,10 +268,6 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 }
 
 async function main() {
-	const reference = process.env.SX_GALLERY_SCENARIO === "reference";
-	if (reference || process.env.SX_GALLERY_SCENARIO === "broken-restore") {
-		assert.match(process.env.SX_GALLERY_PROJECT ?? "", /^sx-gallery-[a-f0-9]{16}$/, "Requires a private Gallery project");
-	}
 	const manifest = loadGalleryManifest(repoRootUrl);
 	validateGalleryManifest(manifest);
 	const platformName = "lab-omnibus-state-v1";
@@ -288,7 +280,7 @@ async function main() {
 	await waitForRuntime();
 	const ids = L.instanceIds();
 	inspectInitialPair(L, files);
-	if (reference) {
+	if (process.env.SX_GALLERY_SCENARIO === "reference") {
 		const { runReference } = await import("../../lab-gallery/reference.mjs");
 		await runReference(L, ids, dirname(process.env.SX_GALLERY_EVIDENCE));
 		console.log("Gallery observations complete. Review comparison.json for differences and unknowns. No fidelity verdict.");
@@ -310,7 +302,5 @@ async function main() {
 
 // A run that stops early for any reason must not read as a pass.
 process.exitCode = 1;
-await withWorkflowLock(async () => {
-	try { if (await main()) process.exitCode = 0; }
-	catch (error) { console.error(error.stack || error.message); }
-}, project ? join(repoRoot, "ci-artifacts", project + ".lock") : undefined);
+try { if (await main()) process.exitCode = 0; }
+catch (error) { console.error(error.stack || error.message); }

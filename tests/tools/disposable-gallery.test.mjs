@@ -48,7 +48,7 @@ test("only a unique pair of running servers is linked, in seed order", () => {
 		[one, { ...two, status: "starting" }]]) assert.equal(runningIds(rows, names), null);
 });
 
-test("partial startup and failed transfers both release disposable volumes and still fail the run", async () => {
+test("partial startup and failed transfers keep the server logs, release disposable volumes and still fail the run", async () => {
 	for (const failure of ["up", "transfer", "down"]) {
 		const calls = [];
 		const compose = async (action, ...options) => {
@@ -60,8 +60,8 @@ test("partial startup and failed transfers both release disposable volumes and s
 		await assert.rejects(runProject(compose, async () => {
 			calls.push("transfer");
 			if (failure === "transfer") throw new Error(failure);
-		}), new RegExp(failure));
-		assert.deepEqual(calls, failure === "up" ? ["up", "down"] : ["up", "transfer", "down"]);
+		}, () => calls.push("logs")), new RegExp(failure));
+		assert.deepEqual(calls, { up: ["up", "logs", "down"], transfer: ["up", "transfer", "logs", "down"], down: ["up", "transfer", "down"] }[failure]);
 	}
 });
 
@@ -79,7 +79,7 @@ test("interrupting Gallery at any point tears down the project before returning"
 		await assert.rejects(runProject(reach, async signal => {
 			await reach("transfer");
 			assert.equal(signal.aborted, point === "transfer");
-		}, events), /interrupted/);
+		}, () => {}, events), /interrupted/);
 		assert.deepEqual(calls, { up: ["up", "down"], transfer: ["up", "transfer", "down"], down: ["up", "transfer", "down", "down"] }[point]);
 		assert.equal(events.listenerCount("SIGINT"), 0);
 	}
@@ -98,12 +98,9 @@ test("the Gallery child targets its private controller and hosts and refuses the
 test("the suite refuses to run on the development servers", () => {
 	const suite = fileURLToPath(new URL("../integration/gallery-suite/run-tests.mjs", import.meta.url));
 	// No PATH, so a broken refusal still cannot reach Docker.
-	const env = { ...process.env, PATH: "", Path: "", SX_GALLERY_PROJECT: undefined, GITHUB_ACTIONS: undefined, RUNNER_ENVIRONMENT: undefined };
-	for (const values of [{}, { GITHUB_ACTIONS: "true" }, { RUNNER_ENVIRONMENT: "github-hosted" }]) {
-		const refused = spawnSync(process.execPath, [suite], { env: { ...env, ...values }, encoding: "utf8" });
-		assert.equal(refused.status, 1);
-		assert.match(refused.stderr, /own servers\. Use npm run gallery/);
-	}
+	const refused = spawnSync(process.execPath, [suite], { env: { ...process.env, PATH: "", Path: "", SX_GALLERY_PROJECT: undefined }, encoding: "utf8" });
+	assert.equal(refused.status, 1);
+	assert.match(refused.stderr, /own servers\. Use npm run gallery/);
 });
 
 test("the isolated fault preserves restoration and cannot be applied twice or to an ambiguous site", () => {

@@ -91,7 +91,7 @@ async function link(project, signal) {
 	throw new Error("Gallery servers did not start: " + last);
 }
 
-export async function runProject(compose, test, events = process) {
+export async function runProject(compose, test, saveLogs, events = process) {
 	const stop = new AbortController();
 	const cancel = () => stop.abort(new Error("Gallery interrupted"));
 	events.on("SIGINT", cancel);
@@ -100,6 +100,9 @@ export async function runProject(compose, test, events = process) {
 		await compose("up", "-d", "--wait", "--wait-timeout", "300");
 		stop.signal.throwIfAborted();
 		await test(stop.signal);
+	} catch (error) {
+		saveLogs();
+		throw error;
 	} finally {
 		const down = () => compose("down", "--volumes", "--timeout", "15");
 		// One Ctrl-C also reaches a teardown that is already running.
@@ -289,14 +292,9 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });
 		await runProject(compose, async signal => {
-			try {
-				await link(project, signal);
-				await runSuite(env, dir, signal);
-			} catch (error) {
-				saveServerLogs(project, dir);
-				throw error;
-			}
-		});
+			await link(project, signal);
+			await runSuite(env, dir, signal);
+		}, () => saveServerLogs(project, dir));
 	} finally {
 		rmSync(seed, { recursive: true, force: true, maxRetries: 3 });
 	}
