@@ -147,6 +147,7 @@ const additionalCases = new Map([
 	["LuaEntity.to_be_deconstructed", ["work_orders"]],
 	["LuaEntity.get_stored_durability", ["started_pack"]],
 	["LuaSpacePlatform.damaged_tiles", ["damaged_tiles"]],
+	["LuaTile.hidden_tile", ["covered_floor"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
@@ -210,6 +211,11 @@ const refusedLosses = new Map([
 		contract: "Keep the damage of every floor tile.",
 		arrival: "A damaged floor tile arrived with the same damage",
 		refusal: "Repairing it on the copy refused the transfer",
+	}],
+	["LuaTile.hidden_tile", {
+		contract: "Keep the foundation that lies under other floor.",
+		arrival: "A concrete tile arrived with its foundation underneath",
+		refusal: "Taking that foundation away on the copy refused the transfer",
 	}],
 ]);
 // A transfer scenario that reads the property itself before and after.

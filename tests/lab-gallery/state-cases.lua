@@ -14,6 +14,8 @@ if create then
         tiles[#tiles+1]={name="space-platform-foundation",position={x,y}}
     end end
     p.surface.set_tiles(tiles)
+    -- The game lays starter floor around every new hub. This ship has a gap in it.
+    p.surface.set_tiles({{name="concrete",position={36,24}},{name="empty-space",position={-5,-5}}})
 end
 assert(p and p.valid, "specimen missing")
 local function at(proto,x,y,params)
@@ -379,7 +381,7 @@ local function orders(entity)
     return {target and target.name.." "..quality.name or "none",entity.to_be_deconstructed()}
 end
 local started=lab.get_stored_durability("logistic-science-pack")
-local damaged={}
+local damaged,paved={},p.surface.get_tile(36,24)
 for _,tile in pairs(p.damaged_tiles) do damaged[#damaged+1]=string.format("%d,%d %.3f",tile.position.x,tile.position.y,tile.damage) end
 return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,
     power={charge=accumulator.energy,capacity=accumulator.electric_buffer_size,sun=p.surface.solar_power_multiplier,shared=p.surface.has_global_electric_network},values={
@@ -410,7 +412,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     corpse_loot={#loot,loot.get_item_count("iron-plate")},book_label=book.label,page_count=pages.get_item_count(),
     proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
     started_pack={started.durability,id(started.quality)},work_orders={orders(burners[2]),orders(doomed),orders(loose),floor.to_be_deconstructed(p.force),orders(lane),orders(splitter)},
-    limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,
+    limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,covered_floor={paved.name,paved.hidden_tile,paved.double_hidden_tile,p.surface.get_tile(-5,-5).name},
     proxy_target_inventory=proxy.proxy_target_inventory==defines.inventory.chest,
     tick_grown=plant.tick_grown-game.tick,character_corpse_tick_of_death=game.tick-corpse.character_corpse_tick_of_death,
     loader_belt_stack_size_override=loaders,mining_drill_filter_mode=drills,

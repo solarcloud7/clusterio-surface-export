@@ -391,7 +391,7 @@ do
   return check,readings.entity_4
  end
 
- local platform,resident={name='Alpha',damaged_tiles={{position={x=4,y=-2},damage=19.999998092651367},{position={x=3,y=9},damage=7}}},{name='Beta'}
+ local platform,resident={name='Alpha',weight=60200,damaged_tiles={{position={x=4,y=-2},damage=19.999998092651367},{position={x=3,y=9},damage=7}}},{name='Beta'}
  local hub={type='space-platform-hub',surface={platform=platform},force={platforms={platform,resident}}}
  local record={}
  local check,reading=setup(hub,record)
@@ -409,6 +409,8 @@ do
  check('LuaSpacePlatform.damaged_tiles on space-platform-hub #4 differs: source=3,9:7 4,-2:19.9999981 live=4,-2:19.9999981',false)
  platform.damaged_tiles=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
  platform.damaged_tiles=floor
+ platform.weight=60000;check('LuaSpacePlatform.weight on space-platform-hub #4 differs: source=60200 live=60000',false)
+ platform.weight=60200
  platform.name=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
  reading.platform.name='';platform.name='Imported Platform #1';check('differs: source= live=Imported Platform #1',false)
  platform.name='';check()

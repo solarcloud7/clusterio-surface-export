@@ -912,8 +912,8 @@
 		{
 			"class": "LuaTile",
 			"attribute": "hidden_tile",
-			"disposition": "ignore",
-			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Only the test ship has tutorial-grid under its foundation. A new ordinary platform reads empty-space there, as the arrival does"
+			"disposition": "track",
+			"reason": "Agent call, 2026-12-23, not an owner ruling. The foundation under concrete has to arrive, or taking the concrete away leaves a hole. This replaces the ignore ruling the agent proposed on 2026-12-22, which had only looked at the tutorial-grid under the test ship's foundation. That grid may still read empty-space on arrival"
 		},
 		{
 			"class": "LuaSurface",

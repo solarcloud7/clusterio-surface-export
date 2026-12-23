@@ -146,7 +146,7 @@ end
 -- Cancel one order, or repair the floor, after they were restored.
 do
     local upgrade, removal, floor = storage.sx_gallery_upgrade, storage.sx_gallery_removal, storage.sx_gallery_floor
-    local pack = storage.sx_gallery_pack
+    local pack, paved = storage.sx_gallery_pack, storage.sx_gallery_paved
     local p = job.target_platform
     local function lose(fault, read, change)
         fault.count, fault.before = fault.count + 1, read()
@@ -172,6 +172,11 @@ do
     end
     if floor then
         lose(floor, function() return #p.damaged_tiles end, function() p.repair_tile({34,-9}) end)
+    end
+    if paved then
+        lose(paved, function() return p.surface.get_tile(36,24).hidden_tile end, function()
+            for _, name in ipairs{"empty-space","concrete"} do p.surface.set_tiles({{name=name,position={36,24}}}) end
+        end)
     end
 end
 -- Give the lab another name after its own was restored.

@@ -391,7 +391,7 @@ export const expectedState = {
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
 	started_pack: [0.375, "rare"], work_orders: [["fast-inserter rare", false], ["none", true], ["none", true], true, ["express-transport-belt normal", false], ["none", true]],
-	limits: [40, 12], damaged_tiles: ["34,-9 12.500"],
+	limits: [40, 12], damaged_tiles: ["34,-9 12.500"], covered_floor: ["concrete", "space-platform-foundation", "empty-space", "empty-space"],
 	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
 		["none", 11, "true true", "XOR", "fluid water normal", "none", "false true", "virtual signal-B normal"]],
 	burner_fuel: [["coal normal", 1234567.890625, 640], ["none", 0, 0], ["none", 0, 9000], ["none", 0, 30000]],
@@ -462,6 +462,9 @@ const losses = [
 	{ field: "floorRefusal", key: "sx_gallery_floor", name: "floorDamage", transfer: "lost-floor-damage",
 		before: 1, after: 0,
 		refusal: /^LuaSpacePlatform\.damaged_tiles on space-platform-hub #\d+ differs: source=34,-9:12\.5 live=$/ },
+	{ field: "pavedRefusal", key: "sx_gallery_paved", name: "coveredFoundation", transfer: "lost-covered-foundation",
+		before: "space-platform-foundation", after: "empty-space",
+		refusal: /^LuaSpacePlatform\.weight on space-platform-hub #\d+ differs: source=\d+ live=\d+$/ },
 ];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.

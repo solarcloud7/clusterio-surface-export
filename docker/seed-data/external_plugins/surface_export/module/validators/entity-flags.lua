@@ -484,12 +484,13 @@ local required = {
     read = read_filters, saved = saved_filters,
   },
   {
-    key = "platform", member = "LuaSpacePlatform", fields = {"name", "damaged_tiles"},
+    key = "platform", member = "LuaSpacePlatform", fields = {"name", "damaged_tiles", "weight"},
     applies = function(owner) return owner.type == "space-platform-hub" end,
     read = function(entity)
       local platform = entity.surface.platform
       assert(type(platform.name) == "string", "missing name")
-      return {name = platform.name, damaged_tiles = floor_text(platform.damaged_tiles)}
+      -- The game weighs only the floor, with every layer of it.
+      return {name = platform.name, damaged_tiles = floor_text(platform.damaged_tiles), weight = platform.weight}
     end,
     -- The arrival is numbered only while another platform here has its name.
     accepts = function(field, name, live, entity)

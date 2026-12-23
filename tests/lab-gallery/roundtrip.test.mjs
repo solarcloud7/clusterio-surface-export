@@ -204,6 +204,8 @@ function fault(file) {
 			"LuaEntity.get_stored_durability.packs on lab #32 differs: source=logistic-science-pack/rare:0.375 live="),
 		floorRefusal: lost("floor", 10, 1, 0,
 			"LuaSpacePlatform.damaged_tiles on space-platform-hub #30 differs: source=34,-9:12.5 live="),
+		pavedRefusal: lost("paved", 10, "space-platform-foundation", "empty-space",
+			"LuaSpacePlatform.weight on space-platform-hub #30 differs: source=300000 live=299800"),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {

@@ -13,7 +13,9 @@ local function fixture(fault, deletion, real_gateway)
         created = created + 1
         local hub = {valid = true, unit_number = created + 100, name = "space-platform-hub", type = "space-platform-hub", position = {x=0,y=0},
             get_inventory = function() return {clear = noop} end}
-        local surface = {valid = true, index = created + 20, find_entities_filtered = function() return {hub} end}
+        local surface = {valid = true, index = created + 20, find_entities_filtered = function() return {hub} end,
+            find_tiles_filtered = function() return {{name = "space-platform-foundation", position = {x = -5, y = -5}}} end,
+            set_tiles = function(tiles) platform.cleared = tiles end}
         platform = {valid = true, index = created, name = options.name, force = force,
             hub = hub, hidden = false, paused = false, apply_starter_pack = function()
                 if fault == "before_surface" then error("injected failure before surface creation") end
@@ -148,7 +150,9 @@ local successful_id=successful.load('core/import-pipeline').queue(payload('succe
 local _,successful_deletes=successful.stats()
 assert(successful_id and successful.env.storage.async_jobs[successful_id] and successful_deletes==0)
 assert(not successful.env.storage.async_jobs[successful_id].setup_cleanup)
-print('PASS successful setup queues normally and never attempts deletion')
+local cleared=successful.env.storage.async_jobs[successful_id].target_platform.cleared
+assert(#cleared==1 and cleared[1].name=='empty-space' and cleared[1].position.x==-5,'the starter floor would fill a gap in the ship')
+print('PASS successful setup clears the starter floor, queues normally and never attempts deletion')
 
 local ordered,records=fixture(nil,'false'),payload('ordered')
 for i,kind in ipairs({'item-request-proxy','entity-ghost','container','entity-ghost','inserter'}) do records.entities[i]={entity_id=i,type=kind} end

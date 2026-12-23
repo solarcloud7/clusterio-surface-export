@@ -409,6 +409,12 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 				end
 			end
 		end
+		-- The ship brings its own floor. The starter floor would fill gaps beside the hub.
+		local floor = {}
+		for _, tile in pairs(new_platform.surface.find_tiles_filtered({name = {"out-of-map", "empty-space"}, invert = true})) do
+			floor[#floor + 1] = {name = "empty-space", position = tile.position}
+		end
+		new_platform.surface.set_tiles(floor, true, false, true, false)
 
 		Timing.stop(job_id, "starter_cleanup")
 		Timing.start(job_id, "platform_parking", "execution", "platform_preparation")

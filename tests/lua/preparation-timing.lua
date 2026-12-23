@@ -13,7 +13,8 @@ local function scenario(side, fault)
         request_missing_construction_materials = false, get_requester_point = function() return {sections = {}} end,
         get_inventory = function() return {clear = function() called("clear") end} end}
     local entities = {hub, hub, hub}
-    local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end}
+    local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end,
+        find_tiles_filtered = function() return {} end, set_tiles = function() end}
     local platform = {valid = true, index = 3, name = "fixture", surface = surface, hub = hub}
     force.platforms[3] = platform
     force.create_space_platform = function(opts)

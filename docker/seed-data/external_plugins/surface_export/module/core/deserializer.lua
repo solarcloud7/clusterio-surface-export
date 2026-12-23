@@ -552,6 +552,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if data.grown_ticks_remaining ~= nil then
+    -- A plant can have been grown for longer than this world exists. The game refuses a date before its start.
     safe_call(string.format("plant grow-tick for %s", entity.name),
       function() entity.tick_grown = game.tick + data.grown_ticks_remaining end)
   end
@@ -1153,55 +1154,10 @@ function Deserializer.create_ground_item(surface, item_data)
 end
 
 function Deserializer.place_tiles(surface, tiles)
-  if not surface or not surface.valid or not tiles then
-    return 0, 0
-  end
-
-  local foundation_tiles = {}
-  local other_tiles = {}
-  
-  for _, tile_data in ipairs(tiles) do
-    if tile_data.name == "space-platform-foundation" then
-      table.insert(foundation_tiles, {
-        name = tile_data.name,
-        position = tile_data.position
-      })
-    else
-      table.insert(other_tiles, {
-        name = tile_data.name,
-        position = tile_data.position
-      })
-    end
-  end
-
-  local placed_count = 0
-  local failed_count = 0
-
-  if #foundation_tiles > 0 then
-    local ok, err = pcall(function()
-      surface.set_tiles(foundation_tiles, true, false, true, false)
-    end)
-    if ok then
-      placed_count = placed_count + #foundation_tiles
-    else
-      log(string.format("[FactorioSurfaceExport] Foundation tile placement failed: %s", tostring(err)))
-      failed_count = failed_count + #foundation_tiles
-    end
-  end
-
-  if #other_tiles > 0 then
-    local ok, err = pcall(function()
-      surface.set_tiles(other_tiles, true, false, true, false)
-    end)
-    if ok then
-      placed_count = placed_count + #other_tiles
-    else
-      log(string.format("[FactorioSurfaceExport] Other tile placement failed: %s", tostring(err)))
-      failed_count = failed_count + #other_tiles
-    end
-  end
-
-  return placed_count, failed_count
+  local ok, err = pcall(function() surface.set_tiles(tiles, true, false, true, false) end)
+  if ok then return #tiles, 0 end
+  log("[FactorioSurfaceExport] Tile placement failed: " .. tostring(err))
+  return 0, #tiles
 end
 
 local CONTROL_BEHAVIOR_OWN_RESTORE = {
