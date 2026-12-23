@@ -614,14 +614,18 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 	}
 
-	private async observeUploadedImport(request: messages.ImportUploadedExportOptions) {
+	private async observeRequest<T extends { success: boolean; error?: string }>(operationType: "import" | "export", request: object, work: () => Promise<T>): Promise<T> {
 		const clock = this.txLogger.beginObservation(`request:${randomUUID()}`);
-		const result = await this.trackAdmission(() => timingContext.run(clock, () => this.handleImportUploadedExportRequestMeasured(request)));
+		const result = await this.trackAdmission(() => timingContext.run(clock, work));
 		if (!result.success && !clock.operationId) {
-			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType: "import" }, result.error || "Import request rejected"); }
+			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType }, result.error || `${operationType === "import" ? "Import" : "Export"} request rejected`); }
 			catch (error) { this.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(error)}`); }
 		}
 		return result;
+	}
+
+	private observeUploadedImport(request: messages.ImportUploadedExportOptions) {
+		return this.observeRequest("import", request, () => this.handleImportUploadedExportRequestMeasured(request));
 	}
 
 	async handleImportUploadedExportRequestMeasured(request: messages.ImportUploadedExportOptions) {
@@ -749,13 +753,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async handleExportPlatformForDownloadRequest(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
-		const clock = this.txLogger.beginObservation(`request:${randomUUID()}`);
-		const result = await this.trackAdmission(() => timingContext.run(clock, () => this.handleExportPlatformForDownloadRequestMeasured(request)));
-		if (!result.success && !clock.operationId) {
-			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType: "export" }, result.error || "Export request rejected"); }
-			catch (error) { this.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(error)}`); }
-		}
-		return result;
+		return this.observeRequest("export", request, () => this.handleExportPlatformForDownloadRequestMeasured(request));
 	}
 
 	async handleExportPlatformForDownloadRequestMeasured(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
