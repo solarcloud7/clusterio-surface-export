@@ -49,6 +49,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
   instance keeps 10 completed exports in its save, which was the default. A save that stored another
   number goes back to 10 at the instance's next start. An export belonging to a transfer still in flight
   is never discarded, as before. A desired-state file that still sets it is refused by `reconcile.mjs`.
+- The test-only remote functions `run_tests`, `set_test_roster`, `set_test_roster_begin`, `set_test_roster_chunk`,
+  `set_test_roster_commit`, `get_test_roster_summary` and every `*_selftest` except `timing_selftest` and
+  `no_tick_sync_selftest` are removed, with their `_json` forms.
 
 ## 0.13.0-beta.3
 

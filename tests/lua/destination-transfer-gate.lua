@@ -116,6 +116,33 @@ assert(holds.go_live("preparing"))
 assert(platform.hidden == false, "completed import retained temporary preparation visibility")
 print("PASS early preparation visibility is restored only through a validated hold")
 
+do
+    local surface_hidden, fail_once
+    local get_hidden, set_hidden, find = force.get_surface_hidden, force.set_surface_hidden, surface.find_entities_filtered
+    force.get_surface_hidden = function() return surface_hidden end
+    force.set_surface_hidden = function(_, hidden) surface_hidden = hidden end
+    surface.find_entities_filtered = function()
+        if fail_once then fail_once = false error("injected stage failure") end
+        return {}
+    end
+    for index, flags in ipairs({{false, false}, {false, true}, {true, false}, {true, true}}) do
+        local id = "flags-" .. index
+        surface_hidden, platform.hidden, platform.paused = flags[1], flags[2], false
+        fail_once = true
+        assert(not holds.stage(id, platform, force) and not fail_once and not holds.get(id))
+        assert(surface_hidden == flags[1] and platform.hidden == flags[2] and not platform.paused, "a refused hold changed the platform")
+        assert(holds.stage(id, platform, force) and surface_hidden and platform.hidden and platform.paused)
+        assert(holds.go_live(id))
+        assert(surface_hidden == flags[1] and platform.hidden == flags[2] and not platform.paused, "the release changed the platform's own visibility")
+    end
+    local _, old = holds.stage("old-save", platform, force)
+    old.original_platform_hidden = nil
+    assert(holds.go_live("old-save") and platform.hidden, "a hold that saved no platform visibility changed it")
+    force.get_surface_hidden, force.set_surface_hidden, surface.find_entities_filtered = get_hidden, set_hidden, find
+    platform.hidden = false
+    print("PASS a release or a refused hold restores the visibility and pause the platform had")
+end
+
 platform.paused = true
 platform.get_schedule = function() return {current = 2} end
 local staged, route_hold = holds.stage("route", platform, force, true)

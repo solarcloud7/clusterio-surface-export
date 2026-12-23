@@ -178,6 +178,7 @@ do
     assert(locks.lock_platform(transfer, force, claim), "first job could not claim the transfer lock")
     assert(locks.lock_platform(transfer, force, claim), "retry lost its own transfer lock")
     assert(not locks.lock_platform(transfer, force, {kind = "transfer", job_id = "other"}), "competing job stole the lock")
+    assert(not locks.lock_platform(transfer, force, {kind = "transfer"}), "a second trigger reused a claimed lock")
     local orphan = protect(3, {kind = "export", job_id = "gone"})
     local active = protect(4, {kind = "export", job_id = "live", expires_tick = 2})
     local legacy = protect(5, {kind = "export", job_id = "legacy"})
@@ -198,6 +199,21 @@ do
     assert(not active.hidden and transfer.hidden and manual.hidden and legacy.hidden)
     assert(locks.get_source_transfer_lock_state("ship", 2, transfer.name, force.name).state == "committed")
     print("PASS expiry releases only orphaned exports and protects both phases of a transfer")
+
+    for index, flags in ipairs({{false, false}, {false, true}, {true, false}, {true, true}}) do
+        local surface_hidden = flags[1]
+        force.get_surface_hidden = function() return surface_hidden end
+        force.set_surface_hidden = function(_, hidden) surface_hidden = hidden end
+        local platform = add(10 + index, 100 + index)
+        platform.hidden = flags[2]
+        platform.surface.find_entities_filtered = function() return {} end
+        assert(locks.lock_platform(platform, force, {kind = "transfer", job_id = "flags"}))
+        assert(platform.hidden and surface_hidden, "a locked platform stayed visible")
+        assert(locks.unlock_platform(platform.index, nil, nil, nil, "flags"))
+        assert(platform.hidden == flags[2] and surface_hidden == flags[1], "the unlock changed the platform's own visibility")
+        assert(not locks.unlock_platform(platform.index, nil, nil, nil, "flags"), "a second unlock reported success")
+    end
+    print("PASS an unlock restores the visibility the platform had before the lock, once")
 
     local resume, activated = nil, {}
     local modules = {

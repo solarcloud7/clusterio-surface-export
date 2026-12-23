@@ -46,6 +46,8 @@ env.storage.locked_platforms[3] = transfer_lock("job")
 assert(state().state == "pre_commit", "a matching uncommitted lock still reports pre_commit")
 env.storage.locked_platforms[3].phase = "committed"
 assert(state().state == "committed", "a matching committed lock still reports committed")
+env.storage.locked_platforms[3].phase = nil
+assert(state().state == "pre_commit", "a lock from an older save is not committed")
 
 env.storage.locked_platforms[3] = nil
 force.platforms[3] = nil
@@ -55,6 +57,9 @@ assert(s.state == "identity_mismatch", "no platform and no lock is unchanged: id
 env.storage.committed_source_transfer_tombstones = {job = {transfer_id = "job", committed_tick = 900, source_deleted_tick = 950,
     platform_index = 3, force_name = "player", surface_index = 8}}
 assert(state().state == "source_gone_matching_transfer", "a deletion receipt still reports source_gone_matching_transfer")
+local receipts = env.storage.committed_source_transfer_tombstones
+receipts.old, receipts.unreadable = {committed_tick = 999 - lock.COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS}, {}
+assert(lock.prune_committed_source_tombstones(1000) == 2 and receipts.job, "only expired or unreadable deletion receipts may go")
 print("PASS lock-state: unlocked only for a live platform with no lock; other states unchanged")
 
 local owned_env, owned_lock = new_env()
@@ -70,7 +75,20 @@ print("PASS owned_by_transfer: a lock at the index, else a destination hold on t
 
 env, lock, force = new_env()
 force.platforms[3] = platform()
+force.platforms[3].hidden = true
 env.storage.locked_platforms[3] = transfer_lock("job")
 env.storage.surface_export_config = {test_force_unlock_refusal = true}
 assert(lock.unlock_platform(3, nil, nil, nil, "job"), "without debug_mode the hook must be inert")
+assert(force.platforms[3].hidden, "a lock that saved no platform visibility changed it")
 print("PASS the fail-safe unlock refusal hook is inert without debug_mode")
+
+env, lock, force = new_env()
+local held = platform()
+held.hidden, force.platforms[3] = true, held
+force.set_surface_hidden = function() error("the unlock showed a held destination") end
+env.storage.locked_platforms[3] = transfer_lock("job")
+env.storage.locked_platforms[3].original_platform_hidden = false
+env.storage.destination_holds = {hold = {surface_index = 8, platform_index = 3}}
+assert(lock.unlock_platform(3, nil, nil, nil, "job") and not env.storage.locked_platforms[3])
+assert(held.hidden and env.storage.destination_holds.hold, "the unlock released a held destination")
+print("PASS an unlock leaves a platform hidden while a destination hold owns it")

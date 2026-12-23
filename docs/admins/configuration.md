@@ -56,9 +56,9 @@ Leave `debug_destination_snapshot`, `belt_trace`, and `profile_batches` off unle
 investigating a problem. The plugin default for debug mode is `true`; installation
 does not automatically replace it with the settings used by acceptance tests.
 
-Test commands, self-tests, cloning, roster changes, and lifecycle fixtures require
+Test commands, self-tests, cloning, and lifecycle fixtures require
 `debug_mode` to be explicitly `true` at invocation, including their JSON aliases.
-Read-only roster summaries and leftover checks remain available when it is off.
+The leftover check remains available when it is off.
 
 ### Planets on each instance
 

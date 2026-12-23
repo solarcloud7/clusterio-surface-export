@@ -13,12 +13,12 @@ end
 local function roster_fixture(fixture_id)
   local roster = storage.surface_export_test_roster
   if not (roster and type(roster.fixtures) == "table") then
-    error("no test roster pushed on this instance (push-roster first)")
+    error("no test roster in this save (build it with tests/lab-gallery/prepare-save.mjs)")
   end
   for _, fx in ipairs(roster.fixtures) do
     if fx.id == fixture_id then return fx end
   end
-  error("fixture '" .. tostring(fixture_id) .. "' not in the pushed roster")
+  error("fixture '" .. tostring(fixture_id) .. "' not in the saved roster")
 end
 
 local function platform_by_name(name)

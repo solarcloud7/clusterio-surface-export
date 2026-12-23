@@ -102,3 +102,41 @@ do
         assert(not pcall(scanner.extract_item_properties, item), "failed " .. key .. " read became default state")
     end
 end
+
+do
+    local writer = assert(loadfile(root .. "core/deserializer.lua", "t", setmetatable({require = function(name)
+        return name:find("inventory-scanner", 1, true) and scanner or env.require(name)
+    end}, {__index = env})))()
+    local function empty_slot()
+        local slot = {valid_for_read = false}
+        slot.clear = function() slot.valid_for_read = false end
+        slot.set_stack = function(item)
+            slot.name, slot.count, slot.quality, slot.valid_for_read = item.name, item.count, {name = item.quality or "normal"}, true
+            slot.health = 1
+        end
+        return slot
+    end
+    local slot = empty_slot()
+    -- import_stack returns 0 for a full import, -1 when it dropped something and 1 when it wrote nothing.
+    for _, case in ipairs({{0, "blueprint", true}, {-1, "blueprint", false}, {1, "blueprint", false}, {0, "blueprint-book", false}}) do
+        slot.import_stack = function() slot.name = case[2] return case[1] end
+        local keeps = scanner.export_string_keeps_identity({inventory = {valid = true, slot}}, "blueprint", "normal", 1, "text")
+        assert(keeps == case[3] and not slot.valid_for_read, "import " .. case[1] .. " as " .. case[2] .. " was judged wrong")
+        scanner.new_item_state_cache = function() return {inventory = {valid = true, slot}} end
+        scanner.release_item_state_cache = function() end
+        for _, session in ipairs({writer.new_item_state_session(), false}) do
+            local live, writes = empty_slot(), 0
+            live.import_stack = function() writes = writes + 1 return 0 end
+            live.is_item_with_inventory, live.get_inventory = true, function() error("the string already holds the contents") end
+            local item = {name = "blueprint", count = 1, slot = 2, health = 0.5, export_string = "text", nested_inventory = {}}
+            local chest = {valid = true, name = "chest", type = "container", get_inventory = function()
+                return {empty_slot(), live, clear = function() end}
+            end}
+            writer.restore_inventories(chest, {specific_data = {inventories = {{type = "item_main", items = {item}}}}}, nil, session or nil)
+            assert(live.name == "blueprint" and live.health == (keeps and 1 or 0.5), "an item left its slot, or a declined one lost what could be kept")
+            assert(writes == (keeps and 1 or 0), "a string that would change the item was written")
+            assert(not session or session.applied == writes and session.declined == 1 - writes, "a declined string was not counted")
+        end
+    end
+    print("PASS an exported item is written only when a trial import keeps all of it")
+end

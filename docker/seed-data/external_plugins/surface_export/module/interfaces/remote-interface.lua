@@ -29,32 +29,15 @@ local lock_platform_for_transfer = require("modules/surface_export/interfaces/re
 local unlock_platform = require("modules/surface_export/interfaces/remote/unlock-platform")
 local reapply_gateway_locks = require("modules/surface_export/interfaces/remote/reapply-gateway-locks")
 local test_import_entity = Base.debug_wrap("test_import_entity", require("modules/surface_export/interfaces/remote/test-import-entity"))
-local test_runner = require("modules/surface_export/interfaces/remote/test-runner")
 local clone_platform = Base.debug_wrap("clone_platform", require("modules/surface_export/interfaces/remote/clone-platform"))
-local version_selftest = Base.debug_wrap("version_selftest", require("modules/surface_export/interfaces/remote/version-selftest"))
 local timing_selftest = Base.debug_wrap("timing_selftest", require("modules/surface_export/interfaces/remote/timing-selftest"))
 local selection_lab_drive = Base.debug_wrap("selection_lab_drive", require("modules/surface_export/interfaces/remote/selection-lab-drive"))
-local belt_side_restore_selftest = Base.debug_wrap("belt_side_restore_selftest", require("modules/surface_export/interfaces/remote/belt-side-restore-selftest"))
-local inventory_import_guard_selftest = Base.debug_wrap("inventory_import_guard_selftest", require("modules/surface_export/interfaces/remote/inventory-import-guard-selftest"))
-local gateway_selftest = Base.debug_wrap("gateway_selftest", require("modules/surface_export/interfaces/remote/gateway-selftest"))
-local schedule_selftest = Base.debug_wrap("schedule_selftest", require("modules/surface_export/interfaces/remote/schedule-selftest"))
-local transfer_lock_selftest = Base.debug_wrap("transfer_lock_selftest", require("modules/surface_export/interfaces/remote/transfer-lock-selftest"))
 local no_tick_sync_selftest = Base.debug_wrap("no_tick_sync_selftest", require("modules/surface_export/interfaces/remote/no-tick-sync-selftest"))
-local fluid_segment_law_selftest = Base.debug_wrap("fluid_segment_law_selftest", require("modules/surface_export/interfaces/remote/fluid-segment-law-selftest"))
-local pole_copper_prune_selftest = Base.debug_wrap("pole_copper_prune_selftest", require("modules/surface_export/interfaces/remote/pole-copper-prune-selftest"))
-local hold_aware_unlock_selftest = Base.debug_wrap("hold_aware_unlock_selftest", require("modules/surface_export/interfaces/remote/hold-aware-unlock-selftest"))
-local export_cache_selftest = Base.debug_wrap("export_cache_selftest", require("modules/surface_export/interfaces/remote/export-cache-selftest"))
-local blueprint_diff_selftest = Base.debug_wrap("blueprint_diff_selftest", require("modules/surface_export/interfaces/remote/blueprint-diff-selftest"))
-local import_target_selftest = Base.debug_wrap("import_target_selftest", require("modules/surface_export/interfaces/remote/import-target-selftest"))
-local signal_stability_selftest = Base.debug_wrap("signal_stability_selftest", require("modules/surface_export/interfaces/remote/signal-stability-selftest"))
-local latch_rearm_params_selftest = Base.debug_wrap("latch_rearm_params_selftest", require("modules/surface_export/interfaces/remote/latch-rearm-params-selftest"))
 local configure_gateways_remote = require("modules/surface_export/interfaces/remote/configure-gateways")
-local gateway_config_staging_selftest = Base.debug_wrap("gateway_config_staging_selftest", require("modules/surface_export/interfaces/remote/gateway-config-staging-selftest"))
 local delete_platform_for_transfer = require("modules/surface_export/interfaces/remote/delete-platform-for-transfer")
 local get_source_transfer_lock_state = require("modules/surface_export/interfaces/remote/get-source-transfer-lock-state")
 local destination_hold = require("modules/surface_export/interfaces/remote/destination-hold")
 local passenger_manifest_remote = require("modules/surface_export/interfaces/remote/passenger-manifest")
-local test_roster = require("modules/surface_export/interfaces/remote/test-roster")
 local lifecycle = require("modules/surface_export/interfaces/remote/lifecycle")
 local teleport_roster_update = require("modules/surface_export/interfaces/remote/teleport-roster")
 local route_alert_remote = require("modules/surface_export/interfaces/remote/route-alert")
@@ -62,10 +45,6 @@ local route_transfer_failed = require("modules/surface_export/interfaces/remote/
 local get_planet_directory = require("modules/surface_export/interfaces/remote/get-planet-directory")
 local announce_player_travel = require("modules/surface_export/interfaces/gui/teleport-gui").announce_arrival
 
-test_runner.run_tests = Base.debug_wrap("run_tests", test_runner.run_tests)
-for _, name in ipairs({"set_test_roster", "set_test_roster_begin", "set_test_roster_chunk", "set_test_roster_commit"}) do
-  test_roster[name] = Base.debug_wrap(name, test_roster[name])
-end
 for _, name in ipairs({"lifecycle_setup", "lifecycle_dest_setup", "lifecycle_verify", "lifecycle_teardown"}) do
   lifecycle[name] = Base.debug_wrap(name, lifecycle[name])
 end
@@ -109,13 +88,9 @@ function RemoteInterface.register()
     reapply_gateway_locks = reapply_gateway_locks,
     
     test_import_entity = test_import_entity,
-    run_tests = test_runner.run_tests,
-    run_tests_json = Base.json_wrap(test_runner.run_tests),
     clone_platform = clone_platform,
     clone_platform_json = Base.json_wrap(clone_platform),
-    version_selftest = version_selftest,
     timing_selftest = timing_selftest,
-    version_selftest_json = Base.json_wrap(version_selftest),
     get_module_version = get_module_version,
     get_module_build_id = get_module_build_id,
     teleport_roster_update = teleport_roster_update,
@@ -125,40 +100,12 @@ function RemoteInterface.register()
     announce_player_travel = announce_player_travel,
     selection_lab_drive = selection_lab_drive,
     selection_lab_drive_json = Base.json_wrap(selection_lab_drive),
-    belt_side_restore_selftest = belt_side_restore_selftest,
-    belt_side_restore_selftest_json = Base.json_wrap(belt_side_restore_selftest),
-    inventory_import_guard_selftest = inventory_import_guard_selftest,
-    inventory_import_guard_selftest_json = Base.json_wrap(inventory_import_guard_selftest),
-    gateway_selftest = gateway_selftest,
-    gateway_selftest_json = Base.json_wrap(gateway_selftest),
-    schedule_selftest = schedule_selftest,
-    schedule_selftest_json = Base.json_wrap(schedule_selftest),
-    transfer_lock_selftest = transfer_lock_selftest,
-    transfer_lock_selftest_json = Base.json_wrap(transfer_lock_selftest),
-    export_cache_selftest = export_cache_selftest,
-    export_cache_selftest_json = Base.json_wrap(export_cache_selftest),
-    blueprint_diff_selftest = blueprint_diff_selftest,
-    blueprint_diff_selftest_json = Base.json_wrap(blueprint_diff_selftest),
-    import_target_selftest = import_target_selftest,
-    import_target_selftest_json = Base.json_wrap(import_target_selftest),
-    signal_stability_selftest = signal_stability_selftest,
-    signal_stability_selftest_json = Base.json_wrap(signal_stability_selftest),
-    latch_rearm_params_selftest = latch_rearm_params_selftest,
-    latch_rearm_params_selftest_json = Base.json_wrap(latch_rearm_params_selftest),
     configure_gateways = configure_gateways_remote.configure_gateways,
     configure_gateways_begin = configure_gateways_remote.configure_gateways_begin,
     configure_gateways_chunk = configure_gateways_remote.configure_gateways_chunk,
     configure_gateways_commit = configure_gateways_remote.configure_gateways_commit,
-    gateway_config_staging_selftest = gateway_config_staging_selftest,
-    gateway_config_staging_selftest_json = Base.json_wrap(gateway_config_staging_selftest),
     no_tick_sync_selftest = no_tick_sync_selftest,
     no_tick_sync_selftest_json = Base.json_wrap(no_tick_sync_selftest),
-    fluid_segment_law_selftest = fluid_segment_law_selftest,
-    fluid_segment_law_selftest_json = Base.json_wrap(fluid_segment_law_selftest),
-    pole_copper_prune_selftest = pole_copper_prune_selftest,
-    pole_copper_prune_selftest_json = Base.json_wrap(pole_copper_prune_selftest),
-    hold_aware_unlock_selftest = hold_aware_unlock_selftest,
-    hold_aware_unlock_selftest_json = Base.json_wrap(hold_aware_unlock_selftest),
     delete_platform_for_transfer = delete_platform_for_transfer,
     get_source_transfer_lock_state = get_source_transfer_lock_state,
     get_source_transfer_lock_state_json = Base.json_wrap(get_source_transfer_lock_state),
@@ -166,14 +113,6 @@ function RemoteInterface.register()
     destination_hold_json = Base.json_wrap(destination_hold),
     passenger_manifest = passenger_manifest_remote.passenger_manifest,
     passenger_manifest_stage = passenger_manifest_remote.passenger_manifest_stage,
-
-    set_test_roster = test_roster.set_test_roster,
-    set_test_roster_json = Base.json_wrap(test_roster.set_test_roster),
-    set_test_roster_begin = test_roster.set_test_roster_begin,
-    set_test_roster_chunk = test_roster.set_test_roster_chunk,
-    set_test_roster_commit = test_roster.set_test_roster_commit,
-    get_test_roster_summary = test_roster.get_test_roster_summary,
-    get_test_roster_summary_json = Base.json_wrap(test_roster.get_test_roster_summary),
 
     lifecycle_setup = lifecycle.lifecycle_setup,
     lifecycle_dest_setup = lifecycle.lifecycle_dest_setup,

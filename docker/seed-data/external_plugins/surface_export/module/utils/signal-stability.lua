@@ -24,20 +24,4 @@ function SignalStability.registers_equal(a, b)
 	return true
 end
 
-function SignalStability.classify(samples, min_samples)
-	if type(samples) ~= "table" or #samples < (min_samples or 2) then
-		return "insufficient"
-	end
-	for i = 2, #samples do
-		if not SignalStability.registers_equal(samples[i - 1], samples[i]) then
-			return "moving"
-		end
-	end
-	return "stable"
-end
-
-function SignalStability.should_clear(samples, min_samples)
-	return SignalStability.classify(samples, min_samples) == "stable"
-end
-
 return SignalStability

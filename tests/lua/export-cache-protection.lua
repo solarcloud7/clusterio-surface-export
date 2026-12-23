@@ -33,3 +33,16 @@ current.storage.surface_export_config.max_export_cache_size = -1
 assert(pcall(cache.prune_to_configured_cap), "legacy invalid cap interrupted export completion")
 assert(current.storage.surface_export_config.max_export_cache_size == 10, "legacy invalid cap not repaired")
 print("PASS automatic/manual pruning preserves transfer-owned exports; limits validate before mutation")
+-- A slow export starts early and is recorded last. Exports from old saves have no sequence.
+local mixed = {slow = {cache_seq = 3, tick = 10}, quick = {cache_seq = 2, tick = 50}, legacy = {tick = 900}, untimed = {}}
+for keep, oldest in pairs({[3] = "untimed", [2] = "legacy", [1] = "quick"}) do
+    local exports = {}
+    for id, entry in pairs(mixed) do exports[id] = entry end
+    assert(prune(keep, exports) == 4 - keep and exports.slow and not exports[oldest], "keeping " .. keep .. " dropped a newer export")
+end
+for _, case in ipairs({{1, 3, 4}, {10, 3, 10}, {5, 9, 10}}) do
+    cache.set_cap(case[1])
+    cache.set_concurrency(case[2])
+    assert(cache.resolve_keep_count() == case[3], "exports still being made can push each other out")
+end
+print("PASS pruning drops the oldest record first and always leaves room for the exports in progress")

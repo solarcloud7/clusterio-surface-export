@@ -169,9 +169,6 @@ PROFILES["2.0"] = {
     -- Added in 2.0.35. The API returns void; the caller's physical census owns success.
     line.force_insert_at(position, stack, belt_stack_size)
   end,
-  belt_insert_at = function(line, position, stack, belt_stack_size)
-    return line.insert_at(position, stack, belt_stack_size) == true
-  end,
   belt_insert_at_back = function(line, stack, belt_stack_size)
     return line.insert_at_back(stack, belt_stack_size)
   end,
@@ -182,7 +179,6 @@ PROFILES["2.0"] = {
 
 PROFILES["2.1"] = {
   belt_force_insert_at = PROFILES["2.0"].belt_force_insert_at,
-  belt_insert_at = PROFILES["2.0"].belt_insert_at,
   belt_insert_at_back = PROFILES["2.0"].belt_insert_at_back,
   delete_platform = PROFILES["2.0"].delete_platform,
 }
@@ -198,7 +194,7 @@ end
 
 local function profile_for(bucket)
   if bucket and PROFILES[bucket] then
-    return PROFILES[bucket], bucket, false
+    return PROFILES[bucket]
   end
   if bucket then
     warn_once(bucket, string.format(
@@ -210,25 +206,11 @@ local function profile_for(bucket)
       "[VersionCompat] Could not detect the runtime Factorio version (script.active_mods.base " ..
       "missing) — falling back to newest known profile '" .. NEWEST_KNOWN .. "'.")
   end
-  return PROFILES[NEWEST_KNOWN], NEWEST_KNOWN, true
+  return PROFILES[NEWEST_KNOWN]
 end
 
 local function resolve_profile()
   return profile_for(VersionCompat.runtime_bucket())
-end
-
-function VersionCompat.resolve_for(bucket)
-  local _, used, fell_back = profile_for(bucket)
-  return used, fell_back
-end
-
-function VersionCompat.has_profile(bucket)
-  return PROFILES[bucket] ~= nil
-end
-
-
-function VersionCompat.belt_insert_at(line, position, stack, belt_stack_size)
-  return resolve_profile().belt_insert_at(line, position, stack, belt_stack_size)
 end
 
 function VersionCompat.belt_force_insert_at(line, position, stack, belt_stack_size)

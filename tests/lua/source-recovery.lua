@@ -112,6 +112,8 @@ do
             error(name)
         end}, {__index = _G})
     local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", e))()
+    local _, refusal = lock.lock_platform(p, f, {kind = "export"})
+    assert(refusal:find("Circuit memory", 1, true), "an export could capture temporary circuit rules")
     assert(lock.lock_platform(p, f, {kind = "startup"}), "startup cannot await suspended latch work")
     assert(finished == 0, "ordinary startup force-finished an unrelated cargo pod")
 end
@@ -330,6 +332,15 @@ do
     check("a missing lock job cannot authorize deletion", function()
         held.transfer_job_id = nil
         assert(not real_lock.transfer_delete_identity_ok(held, unlock_platform.surface, "new"))
+    end)
+    check("deletion needs a transfer lock, its own job and the locked surface", function()
+        local surface = unlock_platform.surface
+        assert(not real_lock.transfer_delete_identity_ok(nil, surface, "new"))
+        assert(not real_lock.transfer_delete_identity_ok(held, surface, "other"))
+        assert(not real_lock.transfer_delete_identity_ok(held, {valid = true, index = surface.index + 1}, "new"))
+        assert(not real_lock.transfer_delete_identity_ok(held, {valid = false, index = surface.index}, "new"))
+        held.kind = nil
+        assert(not real_lock.transfer_delete_identity_ok(held, surface, "new"))
     end)
     check("a missing lock job cannot certify ownership", function()
         held.transfer_job_id = nil

@@ -503,18 +503,18 @@ Base.admin_command("test-clear",
 )
 
 Base.admin_command("test-run",
-  "Reconcile the pushed manifest roster against the live map and run each fixture. Usage: /test-run [name-filter]",
+  "Reconcile the saved manifest roster against the live map and run each fixture. Usage: /test-run [name-filter]",
   function(cmd, ctx)
     local player, filter, ok = test_run_context(cmd, ctx)
     if not ok then return end
 
     local roster = storage.surface_export_test_roster
     if not (roster and type(roster.fixtures) == "table" and #roster.fixtures > 0) then
-      ctx.print(RUN_PREFIX .. " " .. CROSS .. " no roster pushed — run seed-prep or push-roster", CHAT_RED)
+      ctx.print(RUN_PREFIX .. " " .. CROSS .. " no roster in this save — build it with tests/lab-gallery/prepare-save.mjs", CHAT_RED)
       emit_summary({
         rosterHash = roster and roster.hash or nil,
         fixtureCount = 0, passed = 0, failed = 1, missing = 0, unknown = 0, skipped = 0,
-        results = { { id = "(roster)", verdict = "fail", detail = "no roster pushed" } },
+        results = { { id = "(roster)", verdict = "fail", detail = "no roster in this save" } },
       }, player)
       return
     end

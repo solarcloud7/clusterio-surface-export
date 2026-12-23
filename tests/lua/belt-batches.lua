@@ -54,6 +54,7 @@ end
 local plan = planner.plan(groups, map, 2)
 assert(scheduled(plan) == "6,5,4,3,2,1,7",
     "each captured group is scheduled exactly once, downstream groups first: " .. scheduled(plan))
+assert(plan.networks == 1 and #planner.plan(groups, map, 1).batches == 7, "connected belts cannot be restored over several ticks")
 groups[1].members = {{id = 1, li = 1}, {id = 2, li = 1}, {id = 3, li = 1}}
 plan = planner.plan(groups, map, 2)
 assert(scheduled(plan) == "6,5,4,1,3,2,7", "a group is placed by its furthest downstream belt: " .. scheduled(plan))

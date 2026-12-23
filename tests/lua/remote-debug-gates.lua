@@ -61,9 +61,9 @@ local function spy(name)
         return "executed"
     end
 end
-local table_modules = { ["core/source-recovery"] = true, ["interfaces/remote/test-runner"] = true,
+local table_modules = { ["core/source-recovery"] = true,
 	["interfaces/gui/teleport-gui"] = true,
-    ["interfaces/remote/configure-gateways"] = true, ["interfaces/remote/test-roster"] = true,
+    ["interfaces/remote/configure-gateways"] = true,
     ["interfaces/remote/lifecycle"] = true, ["interfaces/remote/upload-session"] = true,
     ["interfaces/remote/passenger-manifest"] = true, ["interfaces/remote/resolution"] = true }
 env.require = function(name)
@@ -80,12 +80,7 @@ api.register() -- registration must work before storage initialization
 assert(registered.get_module_version() == "fixture-version")
 assert(registered.get_module_build_id() == "fixture-build")
 local test_commands = {
-    "test_import_entity", "run_tests", "clone_platform", "version_selftest", "timing_selftest", "selection_lab_drive",
-    "belt_side_restore_selftest", "inventory_import_guard_selftest", "gateway_selftest", "schedule_selftest",
-    "transfer_lock_selftest", "no_tick_sync_selftest", "fluid_segment_law_selftest", "pole_copper_prune_selftest",
-    "hold_aware_unlock_selftest", "export_cache_selftest", "blueprint_diff_selftest", "import_target_selftest",
-    "signal_stability_selftest", "latch_rearm_params_selftest", "gateway_config_staging_selftest",
-    "set_test_roster", "set_test_roster_begin", "set_test_roster_chunk", "set_test_roster_commit",
+    "test_import_entity", "clone_platform", "timing_selftest", "selection_lab_drive", "no_tick_sync_selftest",
     "lifecycle_setup", "lifecycle_dest_setup", "lifecycle_verify", "lifecycle_teardown",
 }
 env.storage = {surface_export_config = {debug_mode = false}}
