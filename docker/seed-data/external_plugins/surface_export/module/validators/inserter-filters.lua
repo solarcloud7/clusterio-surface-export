@@ -1,3 +1,5 @@
+local GameUtils = require("modules/surface_export/utils/game-utils")
+
 -- The hand check binds this reading to the original inserter and position.
 -- A successful nil slot is false. Within an occupied slot false records a
 -- known absent member (e.g. any quality). Missing evidence stays nil.
@@ -29,7 +31,7 @@ local function read(entity)
     if not ok then error("get_filter(" .. i .. ") failed: " .. tostring(filter)) end
     slots[i] = slot(filter)
   end
-  return {count=count, enabled=enabled, mode=mode or false, slots=slots}
+  return {count=count, enabled=enabled, mode=mode or false, slots=slots, circuit=GameUtils.circuit_sets_filters(entity)}
 end
 
 -- The transfer carries only occupied slots. Check their actual indices,
@@ -79,6 +81,11 @@ return function(entity, record, source, capture)
   if original.mode ~= live.mode or original.mode ~= (data.filter_mode or false) then
     return label .. " inserter_filter_mode differs", false
   end
+  if original.circuit ~= live.circuit or original.circuit ~= GameUtils.record_circuit_sets_filters(record) then
+    return label .. " circuit control differs", false
+  end
+  -- The game rewrites the slots whenever the signal changes.
+  if live.circuit then return end
   local valid, payload = pcall(payload_slots, record, live.count)
   if not valid then return label .. " unknown payload: " .. tostring(payload), true end
   for i = 1, live.count do

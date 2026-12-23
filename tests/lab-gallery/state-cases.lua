@@ -79,8 +79,9 @@ local burners = {at("burner-inserter",8.5,14.5),at("burner-inserter",12.5,14.5),
 local beacon = at("beacon",1.5,4.5)
 for _,y in ipairs({2.5,6.5,10.5}) do at("solar-panel",-2.5,y) end
 for x=0.5,15.5,3 do at("solar-panel",x,22.5) end
--- With power this combinator switches its signal on and off, so the copy's loader filter never holds still.
+-- With power this combinator switches its signal on and off, so the copy's loader and inserter filters never hold still.
 local blinker,switched = at("decider-combinator",22,22.5,{direction=defines.direction.east}),at("express-loader",19.5,23)
+local picker = at("fast-inserter",24.5,22.5)
 local splitter,collector = at("splitter",19,14.5),at("asteroid-collector",29,12,{direction=defines.direction.east})
 -- The machines on a ship can share a named list with others in the same world.
 local station = at("constant-combinator",13.5,-8.5)
@@ -137,6 +138,9 @@ if create then
     assert(output.connect_to(blinker.get_wire_connector(wire.combinator_input_red,true)))
     switched.get_or_create_control_behavior().circuit_set_filters=true
     assert(output.connect_to(switched.get_wire_connector(wire.circuit_red,true)))
+    picker.get_or_create_control_behavior().circuit_set_filters=true
+    picker.use_filters=true
+    assert(output.connect_to(picker.get_wire_connector(wire.circuit_red,true)))
     splitter.splitter_filter={name="iron-plate",quality="rare",comparator=">"}
     collector.set_filter(1,"metallic-asteroid-chunk")
     collector.set_filter(3,"oxide-asteroid-chunk")
@@ -154,7 +158,7 @@ if create then
     lab.backer_name,radar.backer_name="Gallery lab","Gallery radar"
     lab.set_stored_durability("logistic-science-pack",{durability=0.375,quality="rare"})
 -- Stopped, none of these uses the shared network or its fuel after release.
-    for _,machine in pairs({collector,lab,radar,shift,mask,burners[1],burners[2],burners[3],burners[4]}) do machine.disabled_by_script=true end
+    for _,machine in pairs({picker,collector,lab,radar,shift,mask,burners[1],burners[2],burners[3],burners[4]}) do machine.disabled_by_script=true end
     shift.get_control_behavior().parameters={first_signal={type="virtual",name="signal-A"},first_signal_networks={red=true,green=false},
         second_constant=-7,operation="<<",output_signal={type="item",name="iron-plate",quality="rare"}}
     mask.get_control_behavior().parameters={first_constant=11,second_signal={type="fluid",name="water"},second_signal_networks={red=false,green=true},
@@ -394,6 +398,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     combinator_settings={settings(shift),settings(mask)},burner_fuel={fuel(burners[1]),fuel(burners[2]),fuel(burners[3]),fuel(burners[4])},
     loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode},loader_filters=slots(loader),
     loader_circuit={switched.get_control_behavior().circuit_set_filters,switched.get_wire_connector(defines.wire_connector_id.circuit_red,true).connection_count},
+    inserter_circuit={picker.get_control_behavior().circuit_set_filters,picker.get_wire_connector(defines.wire_connector_id.circuit_red,true).connection_count,picker.use_filters},
     splitter_filter=wanted(splitter.splitter_filter),collector_filters=slots(collector), name_tag={wall.name_tag,loader.name_tag},
     send_to_orbit_automatically=silo.send_to_orbit_automatically,use_transitional_requests=silo.use_transitional_requests,
     override_logistic_mode=infinity.override_logistic_mode==defines.logistic_mode.buffer,

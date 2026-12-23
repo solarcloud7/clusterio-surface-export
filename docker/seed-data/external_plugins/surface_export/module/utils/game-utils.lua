@@ -180,7 +180,7 @@ function GameUtils.script_enabled(entity)
 end
 
 local FILTER_CIRCUIT_SETTING = {
-  loader = "circuit_set_filters", ["loader-1x1"] = "circuit_set_filters",
+  inserter = "circuit_set_filters", loader = "circuit_set_filters", ["loader-1x1"] = "circuit_set_filters",
   splitter = "set_filter", ["lane-splitter"] = "set_filter", ["asteroid-collector"] = "set_filter",
 }
 

@@ -89,7 +89,7 @@ do
  check('source',true)
 end
 do
- local inserter={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
+ local inserter={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
   use_filters=false,filter_slot_count=0,
   position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
@@ -123,7 +123,7 @@ do
  local flags=loadmod('validators/entity-flags')
  local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
   prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
- local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
+ local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
   use_filters=false,filter_slot_count=0,
   pickup_from_left_lane=true,pickup_from_right_lane=false}
  local data={pickup_from_left_lane=true,pickup_from_right_lane=false,use_filters=false,held_item=scanner.extract_inserter_held_item(arm)}
@@ -167,7 +167,7 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local slots={{name="iron-plate"},nil,{name="iron-plate",quality="rare",comparator="≥"}}
- local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
+ local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
   pickup_from_left_lane=true,pickup_from_right_lane=true,filter_slot_count=3,use_filters=true,
   inserter_filter_mode="blacklist",get_filter=function(i) return slots[i] end}
  local record={entity_id=9,type="inserter",name="inserter",specific_data={pickup_from_left_lane=true,
@@ -209,6 +209,18 @@ do
  check("failed empty slot",true)
  reason,unknown=flags.capture_source(arm,record,{})
  assert(unknown and reason:find("failed empty slot"))
+ -- Once a circuit sets the filters, only the control and the presence of a wire are compared.
+ local wires=1
+ arm.get_filter=function(i) return slots[i] end
+ arm.get_control_behavior=function() return {circuit_set_filters=true} end
+ arm.get_wire_connectors=function() return {{connection_count=wires}} end
+ record.control_behavior,record.circuit_connections={circuit_set_filters=true},{{target_entity_id=4}}
+ readings={}
+ assert(not flags.capture_source(arm,record,readings))
+ slots[1]={name="copper-plate"};check()
+ arm.use_filters=false;check("use_filters",false);arm.use_filters=true
+ wires=0;check("circuit control differs",false);wires=1
+ record.control_behavior=nil;check("circuit control differs",false)
  print("PASS independent inserter filters, occupied and empty slots, mismatches and unknown reads")
 end
 do

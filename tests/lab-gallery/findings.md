@@ -653,11 +653,11 @@ the filters of an inserter, a loader, a splitter and a collector, and each reads
 circuit's value. A clock kept switching a loader's filter every eight ticks while the
 loader and every combinator were stopped by script, and connecting the wires cleared the
 filter for two ticks. Two readings of a good ship can therefore differ. While a circuit
-sets the filters of a loader, splitter or collector, the check compares only that the
-control is on and at least one wire is connected, not which wires or the value.
+sets the filters of an inserter, loader, splitter or collector, the check compares only that
+the control is on and at least one wire is connected, not which wires or the value.
 
-The earlier inserter check still compares the value, so a changing circuit can refuse a
-good ship.
+Inserters joined this rule on 2026-12-23 (agent call, not an owner ruling). Their check used to
+compare the value, so a ship whose circuit reads the hub could have been refused every time.
 
 ## Circuit memory
 

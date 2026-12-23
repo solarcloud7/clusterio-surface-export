@@ -386,7 +386,7 @@ export const expectedState = {
 	inserter_filter_mode: [true, "blacklist"], inserter_filters: ["iron-plate any any", "empty", "steel-plate rare >", "copper-plate normal ="],
 	held_stack: ["firearm-magazine", "rare", 1, 7],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
-	loader_circuit: [true, 1], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
+	loader_circuit: [true, 1], inserter_circuit: [true, 1, true], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
 	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",

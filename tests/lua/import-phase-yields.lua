@@ -52,7 +52,8 @@ local function scenario(options)
         if options.evacuation == "missing" then return nil end
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
-    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
+    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, circuit_sets_filters = GameUtils.circuit_sets_filters,
+        record_circuit_sets_filters = GameUtils.record_circuit_sets_filters, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
@@ -163,7 +164,7 @@ local function scenario(options)
     local job = {job_id = "test", type = "import", started_tick = 100, current_index = 0,
         platform_name = "test", total_entities = 2, metrics = {}, tiles_to_place = {},
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
-        entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
+        entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true, get_upgrade_target = noop, get_control_behavior = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
             position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
         entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter"},
             {entity_id = 2, name = "beacon", type = "beacon"}},
@@ -220,7 +221,7 @@ local function scenario(options)
     inserter.specific_data = inserter.specific_data or {}
     if options.flagFailure ~= "unmeasured" then
         job.platform_data.verification.entity_flags = {entity_1 = {pickup_from_left_lane = false, pickup_from_right_lane = true,
-            filters = {count=0, enabled=false, mode=false, slots={}},
+            filters = {count=0, enabled=false, mode=false, circuit = false, slots = {}},
             hand = {name="inserter", position={x=1.5,y=0.5}, occupied=false}}}
     end
     inserter.specific_data.pickup_from_right_lane = true
