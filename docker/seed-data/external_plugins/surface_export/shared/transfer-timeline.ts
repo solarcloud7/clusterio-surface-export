@@ -39,7 +39,7 @@ export type TransferTimeline = {
 	attribution: TimelineAttribution;
 };
 
-export type GanttGeometry = { startPct: number; widthPct: number; markerPct: number };
+export type GanttGeometry = { startPct: number; widthPct: number };
 
 export function toGanttGeometry(row: { startMs: number; endMs: number }, totalMs: number): GanttGeometry {
 	const scale = totalMs > 0 ? totalMs : 1;
@@ -49,7 +49,6 @@ export function toGanttGeometry(row: { startMs: number; endMs: number }, totalMs
 		widthPct: row.endMs > row.startMs
 			? Math.max(0.8, Math.min(100 - startPct, ((row.endMs - row.startMs) / scale) * 100))
 			: 0,
-		markerPct: Math.max(0, Math.min(100, (row.endMs / scale) * 100)),
 	};
 }
 

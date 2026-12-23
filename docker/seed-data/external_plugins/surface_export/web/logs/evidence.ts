@@ -35,11 +35,10 @@ export function duration(row: TransferSummary, now: number): number | null {
 
 export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const retained = detail?.detailRetained !== false;
-	const summary = detail && retained ? buildDetailedLogSummary(detail as unknown as JsonObject, row.transferId) : null;
+	const summary = detail && retained ? buildDetailedLogSummary(detail as unknown as JsonObject) : null;
 	const validation = record(summary?.validation);
 	const rawSummary = record(detail?.summary);
 	const created = detail?.events.find(event => event.eventType === "transfer_created");
-	// Do not use the summary builder's empty-map fallback: missing measurements are not zeros.
 	const source = record(rawSummary.sourceVerification ?? created?.sourceVerification);
 	const status = row.status || String(summary?.status || "unknown");
 	const operation = row.operationType || summary?.operationType || "transfer";
