@@ -111,9 +111,10 @@ export const plugin = {
 		},
 		[`${PLUGIN_NAME}.debug_mode`]: {
 			title: "Debug mode",
-			description: "Enable debug mode - exports JSON comparison files for transfer validation",
+			description: "Saves comparison files for each transfer, and gives administrators development tools that can copy items. "
+				+ "Leave off otherwise.",
 			type: "boolean",
-			initialValue: true,
+			initialValue: false,
 			optional: true,
 		},
 		[`${PLUGIN_NAME}.debug_destination_snapshot`]: {

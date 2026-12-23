@@ -48,8 +48,9 @@ local function icon_fluid(key, amount)
 	return string.format("[img=fluid.%s]x%.1f", name, amount)
 end
 
-local function debug_enabled()
-	return storage.surface_export_config and storage.surface_export_config.debug_mode == true
+local function debug_enabled(event)
+	local player = event_player(event)
+	return (not player or player.admin) and storage.surface_export_config and storage.surface_export_config.debug_mode == true
 end
 
 local function physical_census(entities)
@@ -817,7 +818,7 @@ end
 
 function SelectionLab.undo(event)
 	local player = event_player(event)
-	if not debug_enabled() then return lab_result("undo", { outcome = "debug_mode_off" }) end
+	if not debug_enabled(event) then return lab_result("undo", { outcome = "debug_mode_off" }) end
 	local st = pstate(event.player_index)
 	local stack = st.undo
 	local entry = table.remove(stack)
@@ -867,7 +868,7 @@ end
 
 function SelectionLab.redo(event)
 	local player = event_player(event)
-	if not debug_enabled() then return lab_result("redo", { outcome = "debug_mode_off" }) end
+	if not debug_enabled(event) then return lab_result("redo", { outcome = "debug_mode_off" }) end
 	local st = pstate(event.player_index)
 	local stack = st.redo
 	local entry = table.remove(stack)
@@ -962,9 +963,9 @@ function SelectionLab.handle(event, mode)
 	log(string.format("[SelectionLab] event mode=%s item=%s entities=%d", tostring(mode),
 		tostring(event.item), event.entities and #event.entities or -1))
 	if event.item ~= "selection-lab-tool" then return end
-	if not debug_enabled() then
+	if not debug_enabled(event) then
 		local player = event_player(event)
-		if player then say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] debug_mode is off — tool disabled", { r = 1, g = 0.4, b = 0.4 }) end
+		if player then say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] only for administrators, and only while debug_mode is on", { r = 1, g = 0.4, b = 0.4 }) end
 		return
 	end
 	if mode == "copy" then return SelectionLab.copy(event)

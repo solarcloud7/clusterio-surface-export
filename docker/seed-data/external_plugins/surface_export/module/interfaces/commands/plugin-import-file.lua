@@ -2,11 +2,12 @@ local Base = require("modules/surface_export/interfaces/commands/base")
 
 local clusterio_api = require("modules/clusterio/api")
 
-Base.command("plugin-import-file",
+Base.admin_command("plugin-import-file",
   "Request plugin to import a platform from file (usage: /plugin-import-file filename [new_name])",
   function(cmd, ctx)
     local params = Base.parse_params(ctx.param)
-    local filename = params[1] or "platform_exports/Strana Mechty_25494879.json"
+    local filename = params[1]
+    if not filename then return ctx.print("Usage: /plugin-import-file filename [new_name]") end
     local new_name = params[2]
 
     ctx.print("Requesting plugin to import from file: " .. filename)

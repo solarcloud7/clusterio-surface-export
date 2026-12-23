@@ -15,6 +15,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - Every hand-set logistic request keeps its planet and its smallest delivery size. The requests for zero that
   the hub makes for its own construction are kept too. Without them, planets sent cargo the original never asked for.
 - Labs, radars and roboports keep their names. They used to arrive with a random one.
+- Foundation under concrete or other floor arrives too. Taking the concrete away after a transfer used to leave a hole.
+  The floor beside the hub arrives as it was, and gaps in it are no longer filled.
+- A beacon keeps who built it. A plant that was fully grown long ago no longer starts growing again on a younger server.
 - Filters keep their quality rule ("any quality", "rare or better") on inserters, loaders, splitters and infinity
   chests, and asteroid collectors keep their filters.
 - Machines that are not built yet keep their recipe, filters, signals, priorities, text and description. Nine of ten
@@ -66,6 +69,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ### Dashboard and settings
 
+- Debug mode is off by default, and its tool that copies and pastes machines is only for administrators. With debug mode
+  on, every player could use it to copy items. A server that already has debug mode on keeps it, so switch it off there.
+- Only administrators can import a ship from a file with `/plugin-import-file`.
 - Chat Relay can announce a finished platform export. The notice is off until an administrator switches it on.
 - The passenger settings are titled "Transfer player armor" and "Transfer player inventory", and every
   instance setting has a title; the diagnostic ones start with "Diagnostics:".

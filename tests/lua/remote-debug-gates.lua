@@ -7,7 +7,7 @@ do
         top[spec.name] = button
         return button
     end
-    local player = {gui = {top = top}, set_shortcut_available = function(_, value) available = value end}
+    local player = {admin = true, gui = {top = top}, set_shortcut_available = function(_, value) available = value end}
     local ui_env = setmetatable({storage = {surface_export_config = {debug_mode = false}},
         prototypes = {shortcut = {["selection-lab-tool"] = {}}, item = {["selection-lab-tool"] = {}}},
         game = {get_player = function() return player end}}, {__index = _G})
@@ -49,6 +49,11 @@ do
     assert(not top.surfexp_selection_lab, "missing configuration must keep the button hidden")
     configure{debug_mode = true}
     assert(top.surfexp_selection_lab, "acknowledged configuration must restore the button")
+    player.admin = false
+    controls.refresh(player)
+    assert(not top.surfexp_selection_lab, "a player who is not an administrator got a tool that copies items")
+    player.admin = true
+    controls.refresh(player)
     configure{debug_mode = false}
     assert(not top.surfexp_selection_lab, "runtime debug disable must remove the control")
 end

@@ -47,14 +47,11 @@ npm view @solarcloud7/plugin-surface-export@beta version peerDependencies
 npm install --save-exact @solarcloud7/plugin-surface-export@beta
 ```
 
-### Accepted candidate archive
+### Candidate archive
 
-For an unpublished candidate, use the same archive that passed acceptance.
-Obtain `package.tgz` and its accompanying `acceptance.json` from the maintainer's
-accepted CI artifact. Require a successful run for that commit, including package
-acceptance and the integration checks. Confirm the recorded package version and
-compare the archive's SHA-256 with `package.sha256` in the report. Keep the archive
-available for every participating installation; do not rebuild or repack it.
+For an unpublished candidate, get the archive that the maintainer packed from a commit
+whose CI run passed. Use that same archive for every participating installation; do not
+rebuild or repack it.
 
 In the normal npm-based Clusterio installation directory, replace the path below
 with the archive's absolute path:
@@ -102,9 +99,9 @@ icon assets. Confirm that the plugin loads, Surface Export opens in the controll
 web interface, and each participating instance exposes its gateway.
 
 Review [configuration](configuration.md) and [permissions](commands.md) before
-enabling transfers. The checked-in default for `debug_mode` is `true`; set it to
-`false` on operational instances unless diagnostics are needed, then restart those
-instances. Normal transfer history and validation do not require debug mode.
+enabling transfers. An instance created before 0.13.0-beta.4 still has `debug_mode` on.
+Set it to `false` and restart that instance, unless diagnostics are needed. Normal
+transfer history and validation do not require debug mode.
 
 Set Factorio's `auto_pause` server setting to `false` on every instance. Surface Export
 refuses transfers to and from a server that pauses when nobody is on it.
