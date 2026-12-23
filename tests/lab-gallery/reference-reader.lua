@@ -121,6 +121,9 @@ return function(platform, api, emit)
             if have and type(slots) == "number" then
                 for i=1,slots do indexed("get_filter", i) end
             end
+            if v.type == "lab" then
+                for _, name in pairs(v.prototype.lab_inputs) do indexed("get_stored_durability", name) end
+            end
             query("get_control_behavior")
             local connected, connectors = pcall(call, v, "get_wire_connectors", false)
             local base = path..".get_wire_connectors"
@@ -137,7 +140,7 @@ return function(platform, api, emit)
             two("get_upgrade_target", "target", "quality")
             for _, method in ipairs({"get_logistic_point", "get_logistic_sections", "get_infinity_pipe_filter",
                 "get_driver", "get_passenger", "get_cargo_bays", "get_beacons", "get_beacon_effect_receivers",
-                "get_heat_setting", "get_market_items"}) do query(method) end
+                "get_heat_setting", "get_market_items", "to_be_deconstructed", "get_tooltip_fields"}) do query(method) end
         elseif class == "LuaInventory" then
             local n = read(path..".length", depth, size, v)
             if query("supports_bar") then query("get_bar") end

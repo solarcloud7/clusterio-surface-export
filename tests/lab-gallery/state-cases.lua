@@ -82,6 +82,11 @@ local blinker,switched = at("decider-combinator",22,22.5,{direction=defines.dire
 local splitter,collector = at("splitter",19,14.5),at("asteroid-collector",29,12,{direction=defines.direction.east})
 -- The machines on a ship can share a named list with others in the same world.
 local station = at("constant-combinator",13.5,-8.5)
+-- The hub is full and has none of the parts, so orders to upgrade or remove something stay open. Two are on belts,
+-- which are emptied while the ship is read.
+local doomed,loose = at("stone-wall",17.5,-8.5),at("item-on-ground",20.5,-8.5,{stack={name="iron-plate",count=5}})
+local floor = p.surface.get_tile(31,-9)
+local lane = at("fast-transport-belt",10.5,-8.5)
 -- Unbuilt machines with settings. The platform has none of the items, so none gets built.
 local function ghost(proto,x,y,params)
     params=params or {}
@@ -145,6 +150,7 @@ if create then
 -- A new inserter spends 2000 J extending its arm once it runs. Keep that out of the charge reading.
     arm.disabled_by_script=true
     lab.backer_name,radar.backer_name="Gallery lab","Gallery radar"
+    lab.set_stored_durability("logistic-science-pack",{durability=0.375,quality="rare"})
 -- Stopped, none of these uses the shared network or its fuel after release.
     for _,machine in pairs({collector,lab,radar,shift,mask,burners[1],burners[2],burners[3],burners[4]}) do machine.disabled_by_script=true end
     shift.get_control_behavior().parameters={first_signal={type="virtual",name="signal-A"},first_signal_networks={red=true,green=false},
@@ -194,6 +200,13 @@ if create then
     plans.panel.display_panel_icon={type="item",name="iron-plate"}
     plans.panel.display_panel_always_show=true
     plans.lab.backer_name="Unbuilt lab"
+    p.hub.insert{name="coal",count=1000000}
+    assert(burners[2].order_upgrade{target={name="fast-inserter",quality="rare"},force=p.force})
+    assert(doomed.order_deconstruction(p.force) and loose.order_deconstruction(p.force) and floor.order_deconstruction(p.force))
+    assert(lane.order_upgrade{target={name="express-transport-belt",quality="normal"},force=p.force} and splitter.order_deconstruction(p.force))
+    p.hub.get_inventory(defines.inventory.hub_main).set_bar(40)
+    collector.get_inventory(defines.inventory.asteroid_collector_output).set_bar(12)
+    p.damage_tile{position={34,-9},damage=12.5}
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
@@ -361,6 +374,13 @@ for _,proto in pairs(prototypes.entity) do
     if (proto.type=="loader" or proto.type=="loader-1x1") and proto.loader_adjustable_belt_stack_size then loaders=loaders+1 end
     if proto.type=="mining-drill" and proto.filter_count>0 then drills=drills+1 end
 end
+local function orders(entity)
+    local target,quality=entity.get_upgrade_target()
+    return {target and target.name.." "..quality.name or "none",entity.to_be_deconstructed()}
+end
+local started=lab.get_stored_durability("logistic-science-pack")
+local damaged={}
+for _,tile in pairs(p.damaged_tiles) do damaged[#damaged+1]=string.format("%d,%d %.3f",tile.position.x,tile.position.y,tile.damage) end
 return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,
     power={charge=accumulator.energy,capacity=accumulator.electric_buffer_size,sun=p.surface.solar_power_multiplier,shared=p.surface.has_global_electric_network},values={
     hub_requests=hubRows,hub_automatic_requests=hubAutomatic,signals=signals(station),
@@ -389,6 +409,8 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     linked_belt_type=belt.linked_belt_type,direction=belt.direction==defines.direction.east,link_id=linked.link_id,last_user=id(chest.last_user),
     corpse_loot={#loot,loot.get_item_count("iron-plate")},book_label=book.label,page_count=pages.get_item_count(),
     proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
+    started_pack={started.durability,id(started.quality)},work_orders={orders(burners[2]),orders(doomed),orders(loose),floor.to_be_deconstructed(p.force),orders(lane),orders(splitter)},
+    limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,
     proxy_target_inventory=proxy.proxy_target_inventory==defines.inventory.chest,
     tick_grown=plant.tick_grown-game.tick,character_corpse_tick_of_death=game.tick-corpse.character_corpse_tick_of_death,
     loader_belt_stack_size_override=loaders,mining_drill_filter_mode=drills,

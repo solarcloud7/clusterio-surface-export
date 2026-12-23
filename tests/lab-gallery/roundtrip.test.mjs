@@ -11,7 +11,7 @@ import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mj
 import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
-import { arrivedState, expectedState, storedCharge } from "./state-cases.mjs";
+import { arrivedState, expectedState, finishedWork, openWork, storedCharge } from "./state-cases.mjs";
 import { galleryRoster } from "./roster.mjs";
 import { transferScenarios } from "./item-loss.mjs";
 import requirements from "./requirements.json" with { type: "json" };
@@ -87,16 +87,17 @@ function stateSample(engine) {
 }
 
 function beaconSample(gone, live) {
-	const row = (index, tick, working = 4) => ({ index, tick, working, heat: 46000, sulfur: 169 });
+	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8", "iron-gear-wheel 1 true"];
+	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
 			ownership: { ...proof, transfer: "beacons-refused", from: { success: true, platform: 9, original: true, locked: false }, to: gone } },
-		moved: { after: row(live.platform, 9000), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
+		moved: { hub: { late: 0, locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
 }
 
 function scenarioSamples(gone, live) {
-	return transferScenarios(loadGalleryManifest(new URL("../../", import.meta.url))).run.map(({ id, lifecycle }, i) => {
+	return transferScenarios(loadGalleryManifest(new URL("../../", import.meta.url))).map(({ id, lifecycle }, i) => {
 		// The real run reads this one around its own outbound transfer.
 		const trip = id === "script-state-parity";
 		const expect = lifecycle.expect ?? "success", index = trip ? 3 : 20 + i;
@@ -195,6 +196,14 @@ function fault(file) {
 			"Ghost setting recipe on entity-ghost #37 differs: source=electronic-circuit live=iron-gear-wheel"),
 		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
 			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
+		upgradeRefusal: lost("upgrade", 10, true, false,
+			"LuaEntity.upgrade_target on burner-inserter #34 differs: source=fast-inserter/rare live=false"),
+		removalRefusal: lost("removal", 10, true, false,
+			"LuaEntity.to_be_deconstructed on stone-wall #39 differs: source=true live=false"),
+		packRefusal: lost("pack", 10, 0.375, 0,
+			"LuaEntity.get_stored_durability.packs on lab #32 differs: source=logistic-science-pack/rare:0.375 live="),
+		floorRefusal: lost("floor", 10, 1, 0,
+			"LuaSpacePlatform.damaged_tiles on space-platform-hub #30 differs: source=34,-9:12.5 live="),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
@@ -258,6 +267,15 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.state.beacons.refused.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on the original after a refusal/, "failed");
 	await run(d => { d.state.beacons.moved.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
+	await run(d => { d.state.beacons.moved.after.memory[2] = ""; }, /circuit_memory changed from .* on arrival/, "failed");
+	await run(d => { d.state.beacons.refused.after.memory[3] = "signal-S normal 1"; }, /circuit_memory changed from .* on the original after a refusal/, "failed");
+	// The hub kept building while the ship was read, and sent cargo down that also left with the ship.
+	await run(d => { d.state.beacons.moved.after.work[0] = "no machine"; }, /hub_work changed from .* on arrival/, "failed");
+	await run(d => { d.state.beacons.refused.after.work[4] = "tungsten 0"; }, /hub_work changed from .* on the original after a refusal/, "failed");
+	await run(d => { d.state.beacons.moved.hub.planet = 100; }, /hub_delivery changed from 0 to 100/, "failed");
+	await run(d => { d.state.beacons.moved.hub.locked = 400; }, /state cases/, "unknown");
+	await run(d => { delete d.state.beacons.moved.hub; }, /state cases/, "unknown");
+	await run(d => { delete d.state.beacons.moved.after.memory; }, /Missing circuit memory/, "unknown");
 	await run(d => { delete d.state.beacons; }, /beacon cases/, "unknown");
 	await run(d => { d.state.beacons.before.working = 3; }, /state cases/, "unknown");
 	await run(d => { delete d.state.beacons.refused.after.heat; d.state.beacons.refused.after.index = 0; }, /beacon transfer/, "unknown");
@@ -360,7 +378,8 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
 		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
 		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
-		...["requestRefusal", "signalRefusal", "platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "recipeRefusal", "fuelRefusal"].flatMap(field => [
+		...["requestRefusal", "signalRefusal", "platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "recipeRefusal", "fuelRefusal",
+			"upgradeRefusal", "removalRefusal", "packRefusal", "floorRefusal"].flatMap(field => [
 			d => { delete d.state[field]; }, d => { d.state[field].fault.count = 0; }, d => { d.state[field].fault.left = 1; },
 			d => { d.state[field].fault.after = d.state[field].fault.before; }, d => { d.state[field].mismatch = "other refusal"; },
 			d => { d.state[field].ownership.from.locked = true; },

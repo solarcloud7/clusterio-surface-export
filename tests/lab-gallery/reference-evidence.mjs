@@ -10,13 +10,13 @@ import { directUnsetSignals } from "./signal-controls.mjs";
 
 export const snapshotKeys = ["sourceEarly", "twinEarly", "twin", "original", "reference", "arrival"];
 
-export function inspectSample(dir, key, sample, snapshots) {
+export function inspectSample(dir, key, sample, snapshots, present = fixture.entities.present) {
 	const bytes = readFileSync(join(dir, key + ".jsonl"));
 	const rows = readSample(dir, key, sample, bytes);
 	const result = reconcile(rows, fixture.engineVersion, sample);
 	const { tick, surface, index } = sample;
 	snapshots[key] = { tick, surface, index, sha256: digest(bytes), ...result };
-	if (key !== "arrival") assert.deepEqual(result.entities, fixture.entities.present, key + " fixture census changed");
+	if (key !== "arrival") assert.deepEqual(result.entities, present, key + " fixture census changed");
 	assertIntegrity(key, result);
 	return rows;
 }
@@ -100,7 +100,10 @@ export function readReferenceEvidence(dir, pin, source, expectedHash) {
 		}
 		assert.equal(snapshot.sha256, digest(readFileSync(join(root, key + ".jsonl"))), key + " readings changed");
 	}
-	const sha256 = digest(tags.sha256 + digest(bytes) + digest(metadata));
+	const settings = readFileSync(join(root, "unexplained.json"));
+	const { arrival, resident, kept } = JSON.parse(settings);
+	assert.ok(arrival.length === 0 && resident.length === 0 && kept.length > 0, "Settings changed or none were tried");
+	const sha256 = digest(tags.sha256 + digest(bytes) + digest(metadata) + digest(settings));
 	if (expectedHash !== undefined) assert.equal(sha256, expectedHash, "Reference evidence changed after verification");
-	return { ...tags, sha256, coverage: coverageSummary(report) };
+	return { ...tags, sha256, kept, coverage: coverageSummary(report) };
 }

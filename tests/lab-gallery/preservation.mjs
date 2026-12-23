@@ -1,5 +1,4 @@
 import manifest from "./manifest.json" with { type: "json" };
-import { transferScenarios } from "./item-loss.mjs";
 
 // Origins are stable Git coordinates. Historical expectations never count as a current execution.
 const historical = {
@@ -87,7 +86,7 @@ const additional = [
 	["LuaEntity.get_wire_connectors", "aa7df42d:tests/integration/config-attrs/case.mjs", "Keep deliberate copper connections and absences across real poles and ghosts", "connection-scanner"],
 	["LuaEntity.direction", "aa7df42d:tests/integration/config-attrs/case.mjs:510", "Keep linked belt direction after restoring the output role", "entity-scanner"],
 	["Dump slots", "module/core/import-completion.lua", "Exclude only documented leftovers that no machine slot could accept", "strict validation"],
-	["Force bonuses", "manifest.json / force-bonus-held", "Synchronize capacity before restoring an inserter hand", "import pipeline"],
+	["Force bonuses", "manifest.json / force-bonus-held", "Fill an inserter hand without changing the destination's research", "active-state restoration"],
 	["Passengers", "docs/admins/passenger-transfer.md", "Transfer passengers and their equipment via the passenger workflow", "passenger transfer"],
 ];
 
@@ -111,13 +110,11 @@ export function preservationInventory(properties, results = new Map()) {
 		rows.push({ property, origin, rule, implementation, group: "existing behavior",
 			decision: byName.get(property)?.disposition ?? "see origin" });
 	}
-	const waiting = new Set(transferScenarios(manifest).deferred.map(f => f.id));
 	for (const f of manifest.fixtures) {
 		rows.push({ property: f.id, origin: "manifest.json / " + f.id, group: "Gallery",
-			rule: f.invariant ?? f.testCard?.expected ?? f.purpose,
+			rule: f.invariant ?? f.purpose,
 			decision: f.runnerExcluded ? "excluded from board" : "fixture",
 			implementation: f.lifecycle?.act !== "transfer" ? "local check" :
-				waiting.has(f.id) ? "deferred with destination forces" :
 				(f.lifecycle.expect ?? "success") === "success" ? "two-game transfer" : "two-game refusal" });
 	}
 	return rows.map(row => ({ ...row, verification: results.get(row.group + "/" + row.property) ?? "unknown" }));

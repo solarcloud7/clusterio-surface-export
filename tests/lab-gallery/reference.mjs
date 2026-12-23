@@ -6,7 +6,7 @@ import { residentNames } from "./name-tags.mjs";
 import { verifyHubDelivery } from "./hub-delivery.mjs";
 import { speakerCircuit } from "./speaker-circuit.mjs";
 import { compareHistory } from "./reference-history.mjs";
-import { challenge, checkFixture, earlierReading } from "./reference-controls.mjs";
+import { challenge, checkFixture, earlierReading, unexplained, wrongTimes } from "./reference-controls.mjs";
 import {
 	challengeSignals, checkSignalOriginals, checkSignalTransfer, compareSignals, observeSignals, seedSignals,
 	checkPlayback, readPlayback,
@@ -315,6 +315,13 @@ export async function runReference(cluster, ids, dir) {
 	}
 	try {
 		const setupSignals = seedSignals(cluster, a.subject.index, b.subject.index);
+		const varied = cluster.lua(1, `return remote.call("surface_export","gallery_settings",${a.subject.index})`);
+		assert.ok(varied.count > 0, varied.error);
+		assert.deepEqual(Object.keys(varied.undone), [], "These settings no longer held their value when the ship was ready");
+		// The resident keeps the saved values, so the two ships cannot be confused.
+		const incoming = { ...fixture, readings: { ...fixture.readings, left: true, right: false } };
+		const present = { ...fixture.entities.present };
+		for (const [name, n] of Object.entries(varied.placed)) present[name] = (present[name] ?? 0) + n;
 		record(dir, "signal-setup", setupSignals);
 		Object.assign(samples, {
 			...capture(cluster, dir, 1, { sourceEarly: a.subject.index }),
@@ -329,10 +336,10 @@ export async function runReference(cluster, ids, dir) {
 		const playback = {};
 		for (const [key, sample] of Object.entries(samples)) {
 			assert.equal(sample.surface, a.subject.surface);
-			readings[key] = inspectSample(dir, key, sample, snapshots);
+			readings[key] = inspectSample(dir, key, sample, snapshots, key.startsWith("twin") ? undefined : present);
 			signals[key] = observeSignals(sample, readings[key]);
 			playback[key] = readPlayback(readings[key]);
-			checkFixture(readings[key], key.startsWith("twin") ? resident : fixture, earlierReading(key, samples, readings));
+			checkFixture(readings[key], key.startsWith("twin") ? resident : incoming, earlierReading(key, samples, readings));
 		}
 		report.sourceDrift = compare(dir, readings, "sourceEarly", "original");
 		report.twinDrift = compare(dir, readings, "twinEarly", "twin");
@@ -379,6 +386,15 @@ export async function runReference(cluster, ids, dir) {
 		report.resident = compare(dir, readings, "twin", "reference", earlier);
 		report.transfer = compare(dir, readings, "original", "arrival", earlier);
 		report.sameTick = compare(dir, readings, "reference", "arrival", earlier);
+		const rulings = new Map(loadTriage().map(e => [e.class + "." + e.attribute, e]));
+		const lost = [...unexplained(report.transfer.changes, rulings), ...wrongTimes(readings.original, readings.arrival,
+			{ original: samples.original.tick, arrival: samples.arrival.tick, passed: samples.reference.tick - samples.twin.tick })];
+		const disturbed = unexplained(report.resident.changes, rulings, true);
+		const open = new Set(lost.map(row => row.member));
+		record(dir, "unexplained", { arrival: lost, resident: disturbed, kept: Object.keys(varied.members)
+			.filter(m => !open.has(m) && (rulings.get(m)?.disposition ?? "track") === "track").sort() });
+		for (const row of lost) console.log("Differs on arrival:", row.path, JSON.stringify(row.before), JSON.stringify(row.after));
+		for (const row of disturbed) console.log("The resident ship changed:", row.path, JSON.stringify(row.before), JSON.stringify(row.after));
 		const comparisons = compareSignals(signals);
 		record(dir, "signal-transfer", { setup: setupSignals, baseline: signals, comparisons, playback });
 		for (const row of comparisons) console.log(row.after, row.field, row.first, row.last, row.status);
@@ -393,7 +409,7 @@ export async function runReference(cluster, ids, dir) {
 				data => record(dir, "signals", data));
 		}
 		try {
-			checkFixture(readings.arrival, fixture, earlierReading("arrival", samples, readings));
+			checkFixture(readings.arrival, incoming, earlierReading("arrival", samples, readings));
 			checkFixture(readings.reference, resident, earlierReading("reference", samples, readings));
 		} catch (error) {
 			try { signalControls(); }
@@ -420,8 +436,7 @@ export async function runReference(cluster, ids, dir) {
 		record(dir, "controls", controls);
 		signalControls();
 		save("Measurements complete. Differences and unknowns require review.", true);
-		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history,
-			new Map(loadTriage().map(e => [e.class + "." + e.attribute, e]))) + coverageReview(coverage) +
+		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history, rulings) + coverageReview(coverage) +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
 			"their inputs and trigger response after delivery, and the destination save and reload.\n" +
 			"\n[Signal transfer](signal-transfer.json) compares the arrival with the source and the resident with its original. " +
@@ -431,6 +446,8 @@ export async function runReference(cluster, ids, dir) {
 			"Unset fields read nil and were absent from enumeration. All three configured virtual signals were observed " +
 			"with the speaker switches both off and on in separate post-release controls.\n");
 		console.log("Review the measured differences in", join(dir, "review.md"));
+		assert.equal(lost.length, 0, lost.length + " settings differ on arrival. See unexplained.json");
+		assert.equal(disturbed.length, 0, disturbed.length + " settings of the resident ship changed. See unexplained.json");
 	} catch (error) {
 		record(dir, "coverage-incomplete", { source, snapshots, error: error.message });
 		save("Incomplete. " + error.message);

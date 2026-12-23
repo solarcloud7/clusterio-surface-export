@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,7 @@ import signalWitnesses from "./signal-witnesses.json" with { type: "json" };
 import { differences } from "./reference-diff.mjs";
 import { checkSignals, compareSignals, observeSignals } from "./signal-controls.mjs";
 import { digest, reconcile } from "./reference-coverage.mjs";
-import { checkItems, earlierReading } from "./reference-controls.mjs";
+import { checkItems, earlierReading, unexplained, wrongTimes } from "./reference-controls.mjs";
 import { coverageRecord, readReferenceEvidence, snapshotKeys } from "./reference-evidence.mjs";
 
 // Narrow excerpts from verify-zOLWBD original.jsonl. Assert only the paths
@@ -21,6 +21,112 @@ const progress = plant + ".crafting_progress";
 const decider = 'entity["decider-combinator/decider-combinator@62.5,27"].get_control_behavior.parameters';
 const speaker = 'entity["programmable-speaker/programmable-speaker@202.5,82.5"]';
 const stack = 'entity["container/steel-chest@3.5,-8.5"].get_inventory[1].slot[9]';
+
+// Orders, damaged floor and started science packs were all lost while every comparison passed. Each is read or
+// set through a function nobody had asked about. A function of these classes must be called by the reader or on
+// a test ship, or have a reason here.
+const explained = {
+	"The reader gets the same from an attribute, a list or a slot": `
+		LuaSurface: get_connected_tiles get_double_hidden_tile get_entities_with_force get_hidden_tile get_tile
+		LuaEntity: get_burnt_result_inventory get_connected_rolling_stock get_fluid_box_linked_connection get_fluid_contents
+			get_fluid_count get_fuel_inventory get_health_ratio get_infinity_container_filter get_inventory_bar get_inventory_filter
+			get_inventory_size_override get_line_item_position get_module_inventory get_output_inventory get_priority_target
+			get_signal get_signals get_tooltip_field get_wire_connector is_inventory_filtered to_be_upgraded
+		LuaControl: get_item_count get_main_inventory get_requester_point has_items_inside
+		LuaTile: get_tile_ghosts has_tile_ghost to_be_deconstructed
+		LuaSchedule: get_inside_interrupt get_interrupt get_record get_record_count get_wait_condition get_wait_condition_count
+			get_wait_conditions
+		LuaInventory: get_contents get_item_count get_item_count_filtered get_item_quality_counts is_empty is_filtered is_full
+		LuaItemCommon: get_blueprint_entity_count get_blueprint_entity_tag get_tag get_tag_names is_blueprint_setup
+		LuaEquipmentGrid: get_contents get_generator_energy
+		LuaTransportLine: get_contents get_item_count get_item_position get_line_item_position
+		LuaCircuitNetwork: get_signal
+		LuaElectricNetwork: get_accumulators_energy
+		LuaElectricSubNetwork: get_accumulators_energy
+		LuaLogisticNetwork: get_contents get_item_count get_supply_counts get_supply_points
+		LuaLogisticPoint: get_section
+		LuaLogisticSections: get_section
+		LuaCombinatorControlBehavior: get_signal_last_tick
+		LuaDeciderCombinatorControlBehavior: get_condition get_else_output get_output
+		LuaConstantCombinatorControlBehavior: get_section
+		LuaDisplayPanelControlBehavior: get_record
+		LuaWireConnector: is_connected_to`,
+	"The test ships set the same through an attribute, a list or a slot": `
+		LuaEntity: add_fluid add_fluid_segment_fluid connect_linked_belts copy_settings deplete flip insert_fluid rotate set_fluid
+			set_fluid_segment_fluid set_infinity_container_filter set_inventory_bar set_inventory_filter toggle_equipment_movement_bonus
+		LuaSchedule: activate_interrupt add_record add_wait_condition change_interrupt change_wait_condition rename_interrupt
+			set_inside_interrupt set_interrupts set_records set_stopped set_wait_condition_mode
+		LuaItemStack: add_ammo add_durability drain_ammo drain_durability spoil
+		LuaEquipmentGrid: move
+		LuaTransportLine: insert_at_back
+		LuaElectricNetwork: set_accumulators_energy
+		LuaElectricSubNetwork: set_accumulators_energy
+		LuaDeciderCombinatorControlBehavior: add_condition add_else_output add_output set_condition set_else_output set_output
+		LuaDisplayPanelControlBehavior: add_record move_record set_record`,
+	"The plugin copies these items whole, as the game's own export string": `
+		LuaItemCommon: get_entity_filter get_tile_filter set_blueprint_entity_tag set_blueprint_entity_tags set_blueprint_tiles
+			set_mapper set_tag set_tile_filter`,
+	"The game works it out from the kind of machine, or it lasts a moment": `
+		LuaEntity: can_be_destroyed get_damage_to_be_taken get_electric_input_flow_limit get_electric_output_flow_limit
+			get_fluid_box_prototype get_fluid_segment_extent_bounding_box get_fluid_source_fluid get_fluid_source_tile
+			get_item_insert_specification get_radius get_signals_changed has_flag inventory_supports_bar inventory_supports_filters
+			is_closed is_closing is_connected_to_electric_network is_crafting is_opened is_opening is_registered_for_construction
+			is_registered_for_deconstruction is_registered_for_repair is_registered_for_upgrade request_to_close request_to_open
+			supports_backer_name start_fading_out
+		LuaControl: get_craftable_count get_inventory_name
+		LuaInventory: get_insertable_count
+		LuaLogisticCell: is_in_construction_range is_in_logistic_range is_neighbour_with
+		LuaSpacePlatform: eject_item`,
+	"Rails, vehicles, players and creatures do not travel on a ship": `
+		LuaSurface: get_segmented_units get_territories get_territory_for_chunk set_multi_command set_territory_for_chunks
+		LuaEntity: add_autopilot_destination connect_rolling_stock get_beam_source get_beam_target get_child_signals
+			get_connected_rail get_connected_rails get_inbound_signals get_movement get_outbound_signals get_parent_signals
+			get_rail_end get_rail_segment_end get_rail_segment_length get_rail_segment_overlaps get_rail_segment_rails
+			get_rail_segment_signal get_rail_segment_stop get_spider_legs get_stopped_train get_train_stop_trains
+			is_rail_in_same_rail_block_as is_rail_in_same_rail_segment_as register_tree set_beam_source set_beam_target set_driver
+			set_movement set_passenger stop_spider
+		LuaControl: disable_flashlight enable_flashlight is_cursor_blueprint is_cursor_empty is_flashlight_enabled is_player
+			set_driving set_gui_arrow`,
+	"Only a mod or the map editor sets it, or it belongs to the world and not to the ship": `
+		LuaSurface: add_script_area add_script_position get_chunks get_closest get_default_cover_tile get_map_exchange_string
+			get_pollution get_property get_resource_counts get_script_area get_script_areas get_script_position get_script_positions
+			get_starting_area_radius get_total_pollution is_chunk_generated pollute request_path request_to_generate_chunks
+			set_chunk_generated_status set_default_cover_tile set_double_hidden_tile set_hidden_tile set_pollution set_property
+		LuaEntity: add_fluid_box_linked_connection add_market_item set_heat_setting set_infinity_pipe_filter
+			set_inventory_size_override set_tooltip_field
+		LuaInventory: resize`,
+};
+
+test("every game function that reads or sets part of a ship is used here or has a reason", () => {
+	const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
+	const reader = source("reference-reader.lua");
+	const ships = ["reference-settings.lua", "state-cases.lua", "state-cases.mjs"].map(source).join("\n");
+	const api = JSON.parse(source("runtime-api.json"));
+	const reasons = new Set();
+	for (const names of Object.values(explained)) {
+		for (const [, owner, list] of names.matchAll(/(Lua\w+):([^:]*?)(?=\s+Lua\w+:|$)/g)) {
+			for (const name of list.trim().split(/\s+/)) {
+				assert.ok(!reasons.has(owner + "." + name), owner + "." + name + " has two reasons");
+				reasons.add(owner + "." + name);
+			}
+		}
+	}
+	const used = (text, name) => new RegExp(`[.:"]${name}\\b`).test(text);
+	const open = [];
+	const classes = new Set([...reasons].map(name => name.split(".")[0]));
+	for (const name of ["LuaControlBehavior", "LuaGenericOnOffControlBehavior", "LuaLogisticSection", "LuaBurner", "LuaEquipment"]) classes.add(name);
+	for (const cls of api.classes.filter(c => classes.has(c.name))) {
+		for (const { name, return_values: returned } of cls.methods) {
+			const reads = returned.length && /^(get|is|has|to_be|supports|inventory_supports|can_be)_/.test(name) && !/^get_(or_create|random)_/.test(name);
+			const sets = /^(set|order|add|damage|toggle|enable|disable|connect|insert|put|eject|resize|move|change|rename|activate|copy_settings|register|start|stop|request|drain|flip|rotate|deplete|spoil|pollute)(_|$)/.test(name);
+			if (!reads && !sets) continue;
+			const known = cls.name + "." + name;
+			if (!reasons.delete(known) && !used(reads ? reader : ships, name)) open.push(known);
+		}
+	}
+	assert.deepEqual(open, [], "Nothing here would notice if a transfer lost these");
+	assert.deepEqual([...reasons], [], "These reasons name no such function");
+});
 
 test("the pairwise comparison misses a symmetric omission, the API detects it in each world", () => {
 	const original = readings(), arrival = readings();
@@ -267,6 +373,50 @@ test("bacteria may arrive as ore only when the elapsed time proves they ran out"
 	assert.throws(() => checkItems(sample(6122, 697), items), /slot\[16\]/, "A first reading has nothing to prove elapsed time");
 });
 
+test("every difference on arrival is reported unless a ruling or its own limit explains it", () => {
+	const row = (member, path, before, after, more) => ({ member, path, before: before && ["value", before], after: after && ["value", after],
+		status: !before ? "added" : !after ? "missing" : "changed", ...more });
+	const lost = (rows, rulings = {}) => unexplained(rows, new Map(Object.entries(rulings).map(([k, disposition]) => [k, { disposition }])))
+		.map(r => r.path);
+	const lamp = row("LuaEntity.color", 'entity["lamp/a"].color', "red", "blue");
+	assert.deepEqual(lost([lamp]), [lamp.path], "A setting nobody ruled on has to match");
+	assert.deepEqual(lost([lamp], { "LuaEntity.color": "track" }), [lamp.path]);
+	assert.deepEqual(lost([lamp], { "LuaEntity.color": "derived" }), []);
+	const gone = row("LuaEntity.color", 'entity["lamp/b"].color', "red");
+	assert.deepEqual(lost([gone]), [gone.path]);
+	const fuel = (path, after) => row("LuaBurner.remaining_burning_fuel", path, 50000, after);
+	const arm = 'entity["inserter/burner-inserter@1,1"].burner.remaining_burning_fuel', boiler = 'entity["boiler/boiler@1,1"].burner.remaining_burning_fuel';
+	assert.deepEqual(lost([fuel(arm, 36000)]), []);
+	assert.deepEqual(lost([fuel(arm, 35999)]), [arm]);
+	assert.deepEqual(lost([fuel(boiler, 49999)]), [boiler], "The arm's cost excused another machine");
+	const name = after => row("LuaSpacePlatform.name", "platform.name", "Ship", after);
+	assert.deepEqual(lost([name("Ship #1")]), []);
+	assert.deepEqual(lost([name("Ship #2")]), ["platform.name"]);
+	const plant = 'entity["plant/a"].tick_grown';
+	assert.deepEqual(lost([row("LuaEntity.tick_grown", plant, 1000, 1500)]), [], "wrongTimes judges a tick, not the comparison");
+	assert.deepEqual(lost([row("LuaEntity.tick_grown", plant, 1000)]), [plant]);
+
+	const hidden = row("LuaSpacePlatform.hidden", "platform.hidden", "false", "true"), wind = row("LuaSurface.wind_orientation", "platform.surface.wind", 1, 2);
+	const rulings = new Map([["LuaSpacePlatform.hidden", { disposition: "derived" }], ["LuaSurface.wind_orientation", { disposition: "derived", residentDrift: true }]]);
+	const both = [hidden, wind, row("LuaEntity.tick_grown", plant, 1000, 1500)];
+	assert.deepEqual(unexplained(both, rulings), []);
+	assert.deepEqual(unexplained(both, rulings, true).map(r => r.path), ["platform.hidden", plant], "A change to the resident ship was excused");
+});
+
+test("a time left may only shrink by what passed on the game's own clock", () => {
+	const world = (tick, name) => new Map([["food.name", ["value", name]], ["food.spoil_tick", ["value", tick]],
+		["stone.spoil_tick", ["value", 0]], ["plant.tick_grown", ["value", tick]]]);
+	const wrong = (tick, name = "raw-fish", was = "raw-fish") =>
+		wrongTimes(world(6000, was), world(tick, name), { original: 1000, arrival: 9000, passed: 900 }).map(r => r.path);
+	assert.deepEqual(wrong(13500), []);
+	const both = ["food.spoil_tick", "plant.tick_grown"];
+	assert.deepEqual(wrong(14001), both, "Time was gained");
+	assert.deepEqual(wrong(13098), both, "More was lost than passed");
+	assert.deepEqual(wrong(6000), both, "The other game's tick was copied");
+	assert.deepEqual(wrong(0, "copper-ore", "copper-bacteria"), ["plant.tick_grown"], "Bacteria that ran out have no time left");
+	assert.deepEqual(wrong(0), both);
+});
+
 // A small built record. Each change is made alone and undone, so only that change can cause its refusal.
 test("same-save evidence is refused when it is missing, edited or from another run", t => {
 	const dir = mkdtempSync(join(tmpdir(), "gallery-evidence-"));
@@ -288,11 +438,13 @@ test("same-save evidence is refused when it is missing, edited or from another r
 	const first = { ...saved, distinctResidentTags: true };
 	for (const name of ["drift", "tags", "ownership", "collision/startup", "collision/comparison", "collision/import"]) files[name + ".json"] = {};
 	Object.assign(files, { "fixture.json": first, "collision/fixture.json": saved, "comparison.json": { complete: true },
+		"unexplained.json": { arrival: [], resident: [], kept: ["LuaEntity.color"] },
 		"samples.json": samples, "coverage.json": report });
 	const put = (file, data) => writeFileSync(join(root, file), typeof data === "string" ? data : JSON.stringify(data));
 	for (const [file, data] of Object.entries(files)) put(file, data);
 	const read = (hash, pin = fixture.engineVersion, revision = source) => readReferenceEvidence(dir, pin, revision, hash);
-	const { sha256, verification } = read();
+	const { sha256, verification, kept } = read();
+	assert.deepEqual(kept, ["LuaEntity.color"]);
 	assert.equal(verification, "unknown", "An intact record without tag readings is not a pass");
 	assert.throws(() => read(sha256, "wrong"), /Missing or incomplete same-save measurements/);
 	assert.throws(() => read(sha256, undefined, { ...source, sourceSha256: "other" }), /another revision/);
@@ -308,6 +460,8 @@ test("same-save evidence is refused when it is missing, edited or from another r
 		["arrival.jsonl", undefined, /arrival\.jsonl/],
 		["fixture.json", { ...first, sha256: "other" }, /Missing or incomplete same-save measurements/],
 		["tags.json", { edited: true }, /Reference evidence changed/],
+		["unexplained.json", { arrival: [], resident: [], kept: ["LuaEntity.color", "LuaEntity.health"] }, /Reference evidence changed/],
+		["unexplained.json", { arrival: [], resident: [{}], kept: ["LuaEntity.color"] }, /Settings changed or none were tried/],
 	]) {
 		if (change === undefined) rmSync(join(root, file));
 		else put(file, change);

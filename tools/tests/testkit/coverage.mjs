@@ -18,8 +18,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const TRIAGE_PATH = path.join(here, "coverage-triage.json");
 
 export const DEFAULT_CLASSES = ["LuaEntity", "LuaItemStack", "LuaInventory", "LuaTrain", "LuaSpacePlatform"];
+// Parents of other classes, and machines a player cannot build on a platform (measured 2026-12-23). A script can
+// place at least the silo. Its circuit settings are not listed and nobody has decided about them.
+const NOT_ABOARD = /^Lua(|Combinator|RailSignalBase|TrainStop|RocketSilo|CargoLandingPad|Roboport|AgriculturalTower)ControlBehavior$/;
+// Everything else a ship holds. It has to arrive unchanged unless the ledger says otherwise.
+export const KEPT_CLASSES = [...Object.keys(loadIndex().classes).filter(n => n.endsWith("ControlBehavior") && !NOT_ABOARD.test(n)),
+	"LuaBurner", "LuaEquipment", "LuaEquipmentGrid", "LuaLogisticPoint", "LuaLogisticSection", "LuaSchedule"];
 // A decision on any other class stays visible without listing that class's undecided members.
-export const contractClasses = entries => [...new Set([...DEFAULT_CLASSES, ...entries.map(e => e.class)])];
+export const contractClasses = entries => [...new Set([...DEFAULT_CLASSES, ...KEPT_CLASSES, ...entries.map(e => e.class)])];
 
 
 const PROTOTYPE_PAIR = { LuaEntity: "LuaEntityPrototype", LuaItemStack: "LuaItemPrototype" };
@@ -84,6 +90,7 @@ export function applyDecisions(entries, changes, classes) {
 			throw new Error("Duplicate or unknown property " + key);
 		}
 		changed.add(key);
+		if (disposition === "open" && !prior) throw new Error(key + " has to be kept unless you choose ignore, defer or derived and give a reason");
 		if (disposition === "open") next.delete(key);
 		else next.set(key, { ...prior, class: cls, attribute, disposition, reason: reason?.trim() });
 	}
@@ -121,7 +128,7 @@ export function unmarkTriage({ class: className, attribute }) {
 		throw new Error(`${className}.${attribute} has no triage entry to remove`);
 	}
 	writeTriageFile(remaining);
-	return { message: `${className}.${attribute} → OPEN (decision removed)` };
+	return { message: `${className}.${attribute} → ${KEPT_CLASSES.includes(className) ? "TRACK (kept by default)" : "OPEN"} (decision removed)` };
 }
 
 // Several readings can be required for a single historical contract.
@@ -134,6 +141,12 @@ const additionalCases = new Map([
 	["LuaSpacePlatform.name", ["platform_name"]],
 	["LuaArithmeticCombinatorControlBehavior.parameters", ["combinator_settings"]],
 	["LuaBurner.remaining_burning_fuel", ["burner_fuel"]],
+	["LuaBurner.heat", ["burner_fuel"]],
+	["LuaAssemblingMachineControlBehavior.circuit_set_recipe", ["circuit_memory"]],
+	["LuaEntity.get_upgrade_target", ["work_orders"]],
+	["LuaEntity.to_be_deconstructed", ["work_orders"]],
+	["LuaEntity.get_stored_durability", ["started_pack"]],
+	["LuaSpacePlatform.damaged_tiles", ["damaged_tiles"]],
 	["LuaInventory.get_bar", ["bar"]],
 	["LuaEntity.direction", ["direction"]],
 	["LuaItemStack.export_stack", ["book", "book_label", "page_count"]],
@@ -178,6 +191,26 @@ const refusedLosses = new Map([
 		arrival: "A stopped burner inserter with coal, an empty one, a warm generator and a hot biochamber with modules arrived unchanged",
 		refusal: "One joule less of burning coal on the copy refused the transfer",
 	}],
+	["LuaEntity.get_upgrade_target", {
+		contract: "Keep every open order to upgrade a machine, with its quality.",
+		arrival: "A burner inserter arrived with its order to become a rare fast inserter",
+		refusal: "Cancelling the order on the copy refused the transfer",
+	}],
+	["LuaEntity.to_be_deconstructed", {
+		contract: "Keep every open order to remove a machine, a loose item or the floor.",
+		arrival: "A wall, a loose item and a floor tile arrived marked for removal",
+		refusal: "Cancelling the wall's order on the copy refused the transfer",
+	}],
+	["LuaEntity.get_stored_durability", {
+		contract: "Keep what is left of each science pack a lab has started.",
+		arrival: "A lab arrived with the same part of a rare science pack left",
+		refusal: "Emptying it on the copy refused the transfer",
+	}],
+	["LuaSpacePlatform.damaged_tiles", {
+		contract: "Keep the damage of every floor tile.",
+		arrival: "A damaged floor tile arrived with the same damage",
+		refusal: "Repairing it on the copy refused the transfer",
+	}],
 ]);
 // A transfer scenario that reads the property itself before and after.
 const scenarioCases = new Map([["LuaItemStack.spoil_percent", "omnibus-spoilage-midspoil"]]);
@@ -191,7 +224,7 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 	const results = new Map();
 	if (readings.control?.verification === "passed") {
 		results.set("Gallery/gate-item-loss", "passed");
-		for (const f of transferScenarios(manifest).run) results.set("Gallery/" + f.id, "passed");
+		for (const f of transferScenarios(manifest)) results.set("Gallery/" + f.id, "passed");
 		if (readings.fault?.verification === "passed") {
 			results.set("existing behavior/LuaEntity.item_requests / refusal", "passed");
 			results.set("existing behavior/LuaEntity.ghost_name / settings refusal", "passed");
@@ -222,8 +255,9 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 	const byClass = [];
 	for (const className of classes) {
 		const decisions = triage.filter(e => e.class === className);
+		const byDefault = KEPT_CLASSES.includes(className);
 		const missing = !index.classes[className] && (decisions.length || DEFAULT_CLASSES.includes(className));
-		const decidedOnly = !requested && !DEFAULT_CLASSES.includes(className);
+		const decidedOnly = !requested && !byDefault && !DEFAULT_CLASSES.includes(className);
 		const found = missing || decidedOnly
 			? { attributes: [], pin: index.application_version } : writableAttributes(className);
 		pin = found.pin;
@@ -265,8 +299,8 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 					...(protoNames && protoNames.has(a.name)
 						? [`same name on ${protoPair} — likely a prototype-derived default`] : []),
 				],
-				disposition: decision ? decision.disposition : null,
-				reason: decision ? decision.reason : null,
+				disposition: decision?.disposition ?? (byDefault ? "track" : null),
+				reason: decision?.reason ?? (byDefault ? "Everything has to arrive unchanged unless the ledger says otherwise." : null),
 			};
 			const cases = proofs.get(className + "." + a.name);
 			if (cases) {
@@ -281,7 +315,7 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 			const scenario = scenarioCases.get(className + "." + a.name);
 			if (scenario && !cases) {
 				row.fixture = scenario;
-				row.contract = manifest.fixtures.find(f => f.id === scenario).testCard.law;
+				row.contract = manifest.fixtures.find(f => f.id === scenario).invariant;
 				if (results.get("Gallery/" + scenario) === "passed" && row.api !== "review") {
 					row.verification = "passed";
 					row.implementation = "exercised";
@@ -303,6 +337,22 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 					row.verification = "passed";
 					row.implementation = "exercised";
 				}
+			}
+			const checked = results.get("existing behavior/" + className + "." + a.name);
+			if (row.verification === "unknown" && !refusedLosses.has(className + "." + a.name)
+				&& (checked === "failed" || checked === "passed" && !cases && row.api !== "review")) {
+				row.verification = checked;
+				if (checked === "passed") row.implementation = "exercised";
+				row.fixture = "gallery-preservation";
+				row.contract = "Keep the setting unchanged.";
+				row.evidence = readings.control.reason;
+			}
+			if (row.verification === "unknown" && !cases && row.api !== "review" && readings.tags?.kept?.includes(className + "." + a.name)) {
+				row.verification = "passed";
+				row.implementation = "exercised";
+				row.fixture = "Gallery same-save pair";
+				row.contract = "Keep the setting unchanged.";
+				row.evidence = "Held a value the game never sets by itself and arrived unchanged. No test damages it to prove a refusal";
 			}
 			const proven = refusedLosses.get(className + "." + a.name);
 			if (proven) {

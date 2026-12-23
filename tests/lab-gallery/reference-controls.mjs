@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { differences } from "./reference-diff.mjs";
+import { differences, differingMembers } from "./reference-diff.mjs";
 
 function reader(rows) {
 	return (path, kind = "value") => {
@@ -59,6 +59,50 @@ export function checkItems(rows, items, earlier) {
 			read(slot + ".label", "nil");
 		}
 	}
+}
+
+const within = (row, least, most) => row.after[1] - row.before[1] >= least && row.after[1] - row.before[1] <= most;
+// What may differ although it has to be kept, each with its limit. The ledger holds the reasons.
+const accepted = {
+	"LuaSpacePlatform.name": row => row.after[1] === row.before[1] + " #1",
+	"LuaArithmeticCombinatorControlBehavior.parameters": row =>
+		row.status === "added" && row.path.endsWith(".first_constant") && row.after[1] === 0,
+	"LuaBurner.remaining_burning_fuel": row => row.path.startsWith('entity["inserter/burner-inserter@') && within(row, -14000, 0),
+	// wrongTimes limits how long food aged. Transfer checks compare charge before the ship runs again.
+	"LuaItemStack.spoil_percent": row => row.seenBeforeTransfer && within(row, 0, 1),
+	"LuaItemStack.name": row => spoiled[row.before[1]] === row.after[1],
+	"LuaEntity.energy": row => row.seenBeforeTransfer && row.path.startsWith('entity["accumulator/') && row.after[1] >= row.before[1],
+	"LuaEntity.status": row => row.path.startsWith('entity["accumulator/'),
+	"LuaEntity.orientation": row => row.path.startsWith('entity["fish/'),
+	entity: row => row.status === "added" && /^entity\["[^"]*demolisher[^"]*trail[^"]*"\]$/.test(row.path),
+};
+const clock = /\.(tick_grown|character_corpse_tick_of_death|spoil_tick)$/;
+
+// These are ticks of two games with different clocks. The time left may only shrink, by no more than what passed.
+export function wrongTimes(before, after, ticks) {
+	return [...before].flatMap(([path, was]) => {
+		if (!clock.test(path) || was[0] !== "value" || !was[1]) return [];
+		const name = path.replace(clock, ".name"), now = after.get(path);
+		if (spoiled[before.get(name)?.[1]] && before.get(name)[1] !== after.get(name)?.[1]) return [];
+		const aged = (was[1] - ticks.original) - (now?.[1] - ticks.arrival);
+		return aged >= 0 && aged <= ticks.passed + 1 ? [] : [{ member: "time left", path, before: was, after: now, aged }];
+	});
+}
+
+// Everything has to match. Returns each difference that neither a ruling nor a limit above explains.
+// On the resident ship both readings use one clock, and only rulings about natural drift apply.
+export function unexplained(changes, rulings, resident = false) {
+	if (resident) rulings = new Map([...rulings].filter(([, ruling]) => ruling.residentDrift));
+	const open = differingMembers(changes, rulings).filter(group => !group.ruling || group.ruling === "track");
+	const ore = changes.filter(r => r.member === "LuaItemStack.name" && r.before && spoiled[r.before[1]] === r.after?.[1]);
+	return open.flatMap(({ member, rows }) => rows.filter(row => {
+		// A table that grew or shrank has its own row for the entry that did it.
+		if (row.before?.[0] === "table" && row.after?.[0] === "table") return false;
+		if (!resident && row.before && row.after && clock.test(row.path)) return false;
+		if (row.status !== "added" && (!row.before || !row.after)) return true;
+		if (member === "LuaInventory.weight") return !ore.some(r => r.path.startsWith(row.path.slice(0, -".weight".length)));
+		return !accepted[member]?.(row);
+	}).map(row => ({ member, path: row.path, before: row.before, after: row.after })));
 }
 
 // The fixture is a set of non-default witnesses, never the input to differences().

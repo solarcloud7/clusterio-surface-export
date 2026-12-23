@@ -15,7 +15,7 @@ test("historical cases and current decisions remain distinct from measured fixtu
 	assert.equal(new Set(prior.map(r => r.property)).size, 32);
 	assert.ok(prior.every(r => r.decision && r.decision !== "review decision"));
 	assert.equal(prior.filter(r => r.group === "applicability").length, 2);
-	assert.equal(rows.filter(r => r.group === "reclassified").length, 6);
+	assert.equal(rows.filter(r => r.group === "reclassified").length, 10);
 	assert.ok(rows.every(r => r.rule && r.origin && r.implementation && r.verification === "unknown"));
 	const measured = preservationInventory(allRows(report), new Map([["Gallery/gate-item-loss", "passed"]]));
 	assert.deepEqual(measured.filter(r => r.verification === "passed").map(r => r.property), ["gate-item-loss"]);

@@ -143,6 +143,37 @@ do
         raise(signals, found[1].get_control_behavior().get_section(1), "iron-plate")
     end
 end
+-- Cancel one order, or repair the floor, after they were restored.
+do
+    local upgrade, removal, floor = storage.sx_gallery_upgrade, storage.sx_gallery_removal, storage.sx_gallery_floor
+    local pack = storage.sx_gallery_pack
+    local p = job.target_platform
+    local function lose(fault, read, change)
+        fault.count, fault.before = fault.count + 1, read()
+        change()
+        fault.after = read()
+    end
+    local function only(name, x, y)
+        local found = p.surface.find_entities_filtered{name=name,position={x,y},radius=0.1}
+        assert(#found == 1)
+        return found[1]
+    end
+    if upgrade then
+        local arm = only("burner-inserter",20.5,14.5)
+        lose(upgrade, arm.to_be_upgraded, function() arm.cancel_upgrade(p.force) end)
+    end
+    if removal then
+        local wall = only("stone-wall",25.5,-8.5)
+        lose(removal, wall.to_be_deconstructed, function() wall.cancel_deconstruction(p.force) end)
+    end
+    if pack then
+        local lab, name = only("lab",33.5,14.5), "logistic-science-pack"
+        lose(pack, function() return lab.get_stored_durability(name).durability end, function() lab.set_stored_durability(name, {durability=0,quality="rare"}) end)
+    end
+    if floor then
+        lose(floor, function() return #p.damaged_tiles end, function() p.repair_tile({34,-9}) end)
+    end
+end
 -- Give the lab another name after its own was restored.
 do
     local fault = storage.sx_gallery_name
