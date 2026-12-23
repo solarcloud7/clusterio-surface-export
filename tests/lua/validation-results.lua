@@ -12,6 +12,7 @@ end
 load_module("utils/game-utils")
 load_module("utils/table-utils")
 load_module("utils/util")
+load_module("validators/verification")
 load_module("validators/loss-analysis")
 local temps = {[1] = 165}
 local surface = {valid = true, find_entities_filtered = function() return {} end}

@@ -1582,7 +1582,7 @@ function rollbackHarness({ lockState = () => ({ state: "pre_commit" }), gate = (
 	h.orch.tryUnlockSource = async (_id, transfer) => {
 		h.calls.unlockRouteTaken++;
 		transfer.sourceRollback = "failed";
-		return "Unlock refused: TEST: forced unlock refusal (test_force_unlock_refusal); protection retained";
+		return "Unlock refused: forced by this test; protection retained";
 	};
 	return h;
 }

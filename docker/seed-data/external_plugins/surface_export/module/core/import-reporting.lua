@@ -7,19 +7,10 @@ local Timing = require("modules/surface_export/utils/operation-timing")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local GameUtils = require("modules/surface_export/utils/game-utils")
-local Util = require("modules/surface_export/utils/util")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
+local Verification = require("modules/surface_export/validators/verification")
 
 local ImportReporting = {}
-
-local function aggregate_fluid_counts_by_name(counts)
-	local totals = {}
-	for key, amount in pairs(counts or {}) do
-		local name, _ = Util.parse_fluid_temp_key(key)
-		totals[name] = (totals[name] or 0) + amount
-	end
-	return totals
-end
 
 local function scan_surface_with_registry(surface)
 	local registry = FluidRegistry.new()
@@ -92,13 +83,13 @@ function ImportReporting.bank_failure_black_box(job, result)
 		engine_version = script.active_mods and script.active_mods.base or nil,
 		mods = mods,
 		force_state = force_state,
-		expected = { items = result.expectedItemCounts, fluids = aggregate_fluid_counts_by_name(result.expectedFluidCounts) },
-		actual = { items = result.actualItemCounts, fluids = aggregate_fluid_counts_by_name(result.actualFluidCounts) },
+		expected = { items = result.expectedItemCounts, fluids = Verification.fluids_by_name(result.expectedFluidCounts) },
+		actual = { items = result.actualItemCounts, fluids = Verification.fluids_by_name(result.actualFluidCounts) },
 		diff = {
 			items = build_count_diff(result.expectedItemCounts, result.actualItemCounts),
 			fluids = build_count_diff(
-				aggregate_fluid_counts_by_name(result.expectedFluidCounts),
-				aggregate_fluid_counts_by_name(result.actualFluidCounts)
+				Verification.fluids_by_name(result.expectedFluidCounts),
+				Verification.fluids_by_name(result.actualFluidCounts)
 			),
 		},
 		physical_entities = physical_entities,

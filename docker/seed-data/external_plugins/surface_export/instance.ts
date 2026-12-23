@@ -924,7 +924,7 @@ export class InstancePlugin {
 							+ `${cleanupError ?? "delete_platform failed"}`
 						: null,
 					destinationPreserved
-						? "destination platform was PRESERVED by preserve_failed_destination"
+						? "destination platform was PRESERVED"
 						: null,
 				].filter(Boolean).join("; ");
 				if (!importSucceeded) {
