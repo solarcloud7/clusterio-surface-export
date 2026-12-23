@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { preservationInventory } from "../lab-gallery/preservation.mjs";
-import { allRows, applyDecisions, coverageOffline, loadTriage, remaining, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { allRows, applyDecisions, coverageOffline, loadTriage } from "../../tools/tests/testkit/coverage.mjs";
+import { remaining, renderChecklist } from "../../tools/tests/testkit/coverage-text.mjs";
 
 test("historical cases and current decisions remain distinct from measured fixture results", () => {
 	const report = coverageOffline({ evidence: [] });

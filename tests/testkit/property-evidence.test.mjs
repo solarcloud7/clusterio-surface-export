@@ -9,7 +9,8 @@ import requirements from "../lab-gallery/requirements.json" with { type: "json" 
 function assessLane(...args) {
 	return assessProperties(...args)[0];
 }
-import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { allRows, coverageOffline } from "../../tools/tests/testkit/coverage.mjs";
+import { renderChecklist } from "../../tools/tests/testkit/coverage-text.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
 const pin = loadIndex().application_version;

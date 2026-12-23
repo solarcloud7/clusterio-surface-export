@@ -141,7 +141,7 @@ export function scopeReview(root, ref) {
 		const paths = [...new Set([git(root, "diff", "--name-only", "--no-renames", "-z", base),
 			git(root, "ls-files", "--others", "--exclude-standard", "-z")].flatMap(s => s.split("\0")))].sort();
 		const api = paths.filter(p => /factorio-api(-floor)?-index\.json$/.test(p));
-		const inspect = paths.filter(p => /^tests\/(lab-gallery\/|integration\/gallery-suite\/)|^tools\/tests\/testkit\/(coverage|property-evidence)\.mjs$/.test(p));
+		const inspect = paths.filter(p => /^tests\/(lab-gallery\/|integration\/gallery-suite\/)|^tools\/tests\/testkit\/(coverage(-text)?|property-evidence)\.mjs$/.test(p));
 		const safeguards = paths.filter(p => [".github/workflows/scope.yml", "tools/tests/scope-review.mjs",
 			"tools/tests/testkit/decisions.mjs"].includes(p));
 		return { base, head: git(root, "rev-parse", "HEAD"), changed, api, inspect, safeguards,
