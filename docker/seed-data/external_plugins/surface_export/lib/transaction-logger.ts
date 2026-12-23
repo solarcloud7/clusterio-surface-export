@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import { snapshotAvailability } from "../shared/snapshot.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
-import { buildAuditRow } from "./audit-ledger.js";
+import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
 import { TimingClock } from "./timing.js";
@@ -418,6 +418,34 @@ export class TransactionLogger {
 		};
 	}
 
+	private storedSummary(transferId: string, info: AuditRow | PersistedTransactionLog["transferInfo"], lastEventAt: number | null) {
+		return {
+			transferId,
+			operationType: info.operationType ?? "transfer",
+			exportId: info.exportId || null,
+			artifactSizeBytes: info.artifactSizeBytes ?? null,
+			downloadable: false,
+			platformName: info.platformName || "Unknown",
+			sourceInstanceId: info.sourceInstanceId ?? -1,
+			sourceInstanceName: info.sourceInstanceName ?? null,
+			targetInstanceId: info.targetInstanceId ?? -1,
+			targetInstanceName: info.targetInstanceName ?? null,
+			status: info.status || "unknown",
+			timingPendingRecovery: info.timingPendingRecovery,
+			sourceRestored: info.sourceRestored,
+			sourceRollback: info.sourceRollback,
+			lateDestinationCleanup: info.lateDestinationCleanup,
+			...(info.observedDurationMs !== undefined ? { observedDurationMs: info.observedDurationMs } : {}),
+			startedAt: info.startedAt || null,
+			completedAt: info.completedAt || null,
+			failedAt: info.failedAt || null,
+			error: info.error || null,
+			lastEventAt,
+			registrySource: "persisted" as const,
+			revisions: this.plugin.auditRevisions.get(transferId) ?? 0,
+		};
+	}
+
 	getTransferSummaries(limit = 50) {
 		const byId = new Map();
 
@@ -433,33 +461,7 @@ export class TransactionLogger {
 		}
 
 		for (const row of this.plugin.auditIndex.values()) {
-			if (!byId.has(row.transferId)) {
-				byId.set(row.transferId, {
-					transferId: row.transferId,
-					operationType: row.operationType ?? "transfer",
-					exportId: row.exportId || null,
-					artifactSizeBytes: row.artifactSizeBytes ?? null,
-					downloadable: false,
-					platformName: row.platformName || "Unknown",
-					sourceInstanceId: row.sourceInstanceId ?? -1,
-					sourceInstanceName: row.sourceInstanceName ?? null,
-					targetInstanceId: row.targetInstanceId ?? -1,
-					targetInstanceName: row.targetInstanceName ?? null,
-					status: row.status || "unknown",
-					timingPendingRecovery: row.timingPendingRecovery,
-					sourceRestored: row.sourceRestored,
-					sourceRollback: row.sourceRollback,
-					lateDestinationCleanup: row.lateDestinationCleanup,
-					...(row.observedDurationMs !== undefined ? { observedDurationMs: row.observedDurationMs } : {}),
-					startedAt: row.startedAt || null,
-					completedAt: row.completedAt || null,
-					failedAt: row.failedAt || null,
-					error: row.error || null,
-					lastEventAt: row.lastEventAt ?? null,
-					registrySource: "persisted" as const,
-					revisions: this.plugin.auditRevisions.get(row.transferId) ?? 0,
-				});
-			}
+			if (!byId.has(row.transferId)) byId.set(row.transferId, this.storedSummary(row.transferId, row, row.lastEventAt ?? null));
 		}
 
 		for (const persistedLog of this.plugin.persistedTransactionLogs) {
@@ -491,31 +493,7 @@ export class TransactionLogger {
 			}
 			const events = Array.isArray(persistedLog.events) ? persistedLog.events : [];
 			const lastEvent = events.length ? events[events.length - 1] : null;
-			byId.set(persistedLog.transferId, {
-				transferId: persistedLog.transferId,
-				operationType: transferInfo.operationType ?? "transfer",
-				exportId: transferInfo.exportId || null,
-				artifactSizeBytes: transferInfo.artifactSizeBytes ?? null,
-				downloadable: false,
-				platformName: transferInfo.platformName || "Unknown",
-				sourceInstanceId: transferInfo.sourceInstanceId ?? -1,
-				sourceInstanceName: transferInfo.sourceInstanceName ?? null,
-				targetInstanceId: transferInfo.targetInstanceId ?? -1,
-				targetInstanceName: transferInfo.targetInstanceName ?? null,
-				status: transferInfo.status || "unknown",
-				timingPendingRecovery: transferInfo.timingPendingRecovery,
-				sourceRestored: transferInfo.sourceRestored,
-				sourceRollback: transferInfo.sourceRollback,
-				lateDestinationCleanup: transferInfo.lateDestinationCleanup,
-				...(transferInfo.observedDurationMs !== undefined ? { observedDurationMs: transferInfo.observedDurationMs } : {}),
-				startedAt: transferInfo.startedAt || null,
-				completedAt: transferInfo.completedAt || null,
-				failedAt: transferInfo.failedAt || null,
-				error: transferInfo.error || null,
-				lastEventAt: lastEvent?.timestampMs || null,
-				registrySource: "persisted" as const,
-				revisions: this.plugin.auditRevisions.get(persistedLog.transferId) ?? 0,
-			});
+			byId.set(persistedLog.transferId, this.storedSummary(persistedLog.transferId, transferInfo, lastEvent?.timestampMs || null));
 		}
 
 		return Array.from(byId.values())
