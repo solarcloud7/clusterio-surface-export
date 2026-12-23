@@ -9,6 +9,7 @@ const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
 const { createOperationRecord } = require(path.join(distNode, "lib", "operation-record.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+const { recordOperationOutcome } = require(path.join(distNode, "lib", "metrics.js"));
 const messages = require(path.join(distNode, "messages.js"));
 
 test("an instance with script commands turned off is refused; the removed export cache limit is not read", () => {
@@ -343,6 +344,19 @@ test("the controller marks the operation failed and keeps the stage the metric l
 	assert.match(operation.error, /belts/);
 	assert.equal(operation.failedStage, "belts");
 	assert.ok(logged.some(entry => entry.eventType === "import_failed"));
+});
+
+test("the metric counts a failed import under its stage, and an unknown stage as other", async t => {
+	const counted = [];
+	t.mock.method(require("@clusterio/lib").Counter.prototype, "labels", labels => { counted.push(labels.failure_stage); return { inc() {} }; });
+	for (const failedStage of ["setup", "cargo_integrity", "from-a-newer-module", null]) {
+		const { plugin, operation } = makeControllerHarness();
+		await plugin.handleImportOperationCompleteEvent(new messages.ImportOperationCompleteEvent({
+			operationId: operation.transferId, platformName: "uploaded platform", instanceId: 2, success: false, failedStage,
+		}));
+		recordOperationOutcome(operation);
+	}
+	assert.deepEqual(counted, ["setup", "cargo_integrity", "other", "none"]);
 });
 
 test("a failed discard promotes the row past plain failed, so retries and metrics see it", async () => {
