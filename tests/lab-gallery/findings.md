@@ -263,7 +263,7 @@ normal transfer spontaneously swaps hands.
 All three [destination counts](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L205)
 matched by item and quality, 12/12 including ten foundation items. Each
 inserter's separate verification record covered only its two lane flags.
-The [held capacity fixture](manifest.json#L1103) overstates what those
+The [held capacity fixture](manifest.json) overstated what those
 aggregate checks establish about individual hands. Moving arms, natural
 pickup, stacks larger than one, other metadata and force differences
 remain untested by these trials.
@@ -762,29 +762,20 @@ measured on 2.1.25 in one single-player client, one to three times each. They ar
 
 ## Destination forces
 
-Owner decision, 2026-12-20: **"a transfer should never change the destination
-world's forces."** The owner added "forces can be a phase 2 if we ever fix this
-repo to deployment."
+Owner decisions. 2026-12-20: **"a transfer should never change the destination
+world's forces."** 2026-12-22: **"servers should have same research. They could be
+different but I don't want to support that."**
 
-Agent's reading, unconfirmed: the fix waits for that phase too. The import and
-both fixtures below are unchanged and still conflict with the decision.
+Until 2026-12-22 the import raised the destination's `bulk_inserter_capacity_bonus`
+and `inserter_stack_size_bonus` to the ship's values and never lowered them. That
+code is gone.
 
-At `97da526d` the refused name tag collision recorded the destination's `neutral`
-force raised from 0 to 11 `bulk_inserter_capacity_bonus` and from 0 to 3
-`inserter_stack_size_bonus`. The three later imports into that world recorded no
-raise, so the values outlived the refusal. A fresh pair recorded the same raise on
-its successful transfer. See `forceDataMismatches` in `reference/collision/import.json`
-and `reference/import.json`. This is the importer's own record. Only `neutral` was
-observed and the effect on resident machines is unmeasured. The
-[same-save reader](reference-reader.lua) does not follow forces.
+Measured offline in Factorio 2.1.25 with both bonuses at 0, using five magazines:
 
-Since `f7d497dd` the
-[import](../../docker/seed-data/external_plugins/surface_export/module/core/import-pipeline.lua)
-copies the exporting force's two bonuses onto the destination before validation
-when the source value is higher. The current form, from `8e0591a5`, applies this to
-every force that owns a payload entity. Nothing lowers them.
-[`force-bonus-held`](manifest.json) still requires the raise and
-`inserter-held-capacity` still describes it as the law.
+| How the hand was filled | Inserter | Bulk inserter |
+|---|---:|---:|
+| With the destination's own bonuses | 1 | 1 |
+| With raised bonuses, put back in the same tick | 4 | 5 |
 
 A hand keeps what it already holds when the bonus drops. It survived a save and a
 reload and then delivered every magazine. Six inserters already working in that world

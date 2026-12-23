@@ -318,11 +318,4 @@ export interface ValidationResult {
 			lost?: number;
 		}>;
 	};
-	forceDataMismatches?: Array<{
-		force?: string;
-		property?: string;
-		source?: number;
-		destination?: number;
-		synced_to?: number;
-	}>;
 }

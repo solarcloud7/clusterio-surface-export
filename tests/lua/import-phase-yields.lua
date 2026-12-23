@@ -51,7 +51,7 @@ local function scenario(options)
         if options.evacuation == "missing" then return nil end
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
-    cache["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
+    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
@@ -114,6 +114,7 @@ local function scenario(options)
     cache["import_phases/entity_state_restoration"] = {restore_all = function() mark("state") end}
     cache["import_phases/active_state_restoration"] = {
         service_pending_progress = noop,
+        with_full_room = function(_, fill) return fill() end,
         restore_held_items_only = function() mark("held_items") end,
         restore = function(_, map)
             mark("activate")

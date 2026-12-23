@@ -1058,30 +1058,13 @@
 			"revision": 3,
 			"labId": "inserter-lab",
 			"name": "Held-item capacity on a less-researched destination",
-			"purpose": "Preserve a frozen legendary bulk-inserter whose hand is seated with 8 railgun-ammo under a baked >=11 player-force bulk-inserter capacity bonus - the adversarial state for dest-force research replication on import.",
-			"category": "physical-lab",
-			"owningRunner": null,
+			"purpose": "A full hand arrives whole on a server with less inserter research.",
 			"saveRole": "source",
 			"platformName": "lab-omnibus-state-v1",
-			"engineVersion": "2.1.25",
-			"mods": {
-				"base": "2.1.25",
-				"elevated-rails": "2.1.25",
-				"FluidMustFlow": "1.5.1",
-				"PlanetsLib": "2.5.4",
-				"quality": "2.1.25",
-				"recycler": "2.1.25",
-				"SpidertronEnhancements": "1.11.0",
-				"space-age": "2.1.25",
-				"SpidertronPatrols": "2.7.1",
-				"surfexp_gateways": "0.8.3",
-				"maraxsis": "1.42.1"
-			},
-			"note": "Script-built by tests/lab-gallery/seed-prep-ops.lua (build_inserter_held) onto the stamped inserter-held-capacity cell at (92,8): raise the player force bulk_inserter_capacity_bonus to >=11 (raise-only, logged), create a legendary bulk-inserter at (98.5,13.5), seat 8 LEGENDARY railgun-ammo via plain held_stack.set_stack (no active toggle; inserter-lab B6), then freeze (active=false, destructible=false). Re-baked 2026-07-18: the original bake seated a NORMAL-quality stack and self-certified via the entity-quality meter (B7 run 1b caught it via the independent stack-quality read); the stack is now legendary and both meters read the STACK. forceBulkBonus is a placeholder floor; the live bake pins the exact baked value. The ADVERSARIAL destination state is baked too (2026-07-18): the golden dest descends from the long-lived local host-2 lineage whose player force had bulk 11 / stack 3 (B7 run 1 caught it — the fixture could not discriminate the pre-hydration dest-force bonus-sync fix), so both inserter bonuses were zeroed at bake time and the dest artifact re-pinned; the runner still ASSERTS 0 at load, never forces.",
-			"invariant": "The bulk inserter over legendary railgun ammo holds 0 to 8 items because a live hand can read empty mid-swing. More than 8 fails. Destructible stays false and force.bulk_inserter_capacity_bonus is exactly 11. The board reads the count. The transfer checks each hand against its source for occupancy, item identity, quality, count and captured metadata. Platform totals alone cannot detect exchanged stacks.",
-			"independentOracleRequired": true,
+			"note": "The suite sets both inserter bonuses on the destination to 0 before the transfer.",
+			"invariant": "A legendary bulk inserter holds 7 legendary railgun rounds and waits, because an eighth lies where it would drop them. The source force has a bulk capacity bonus of 11 and the destination has 0. All 7 arrive in the hand and the destination keeps its 0. The suite reads this hand on both sides and the destination's bonuses before and after.",
 			"fingerprint": {
-				"heldCount": 8,
+				"heldCount": 7,
 				"heldName": "railgun-ammo",
 				"quality": "legendary",
 				"active": false,
@@ -1113,27 +1096,9 @@
 						"path": "destructible",
 						"op": "eq",
 						"expected": false
-					},
-					{
-						"check": "physical_read",
-						"locator": {
-							"anchor": "bulk-inserter"
-						},
-						"read": "property",
-						"path": "force.bulk_inserter_capacity_bonus",
-						"op": "eq",
-						"expected": 11
 					}
 				]
-			},
-			"testCard": {
-				"law": "Held items seat IN FULL on a less-researched destination: export captures the source-force inserter bonuses, import replicates them raise-only, and the strict gate counts the complete state (Pitfalls #28 count-a-complete-state / #29 dest-force research).",
-				"build": "lab-omnibus-state-v1 inserter-held-capacity cell (34,-128): a legendary bulk-inserter at (98.5,13.5) holds 8 railgun-ammo via plain held_stack.set_stack (no active toggle); the player force bulk_inserter_capacity_bonus is baked >= 11; the inserter is frozen (active=false, destructible=false).",
-				"action": "Production /transfer-platform of the omnibus platform to a destination whose bulk_inserter_capacity_bonus is 0 (asserted, never forced).",
-				"expected": "A forceDataMismatches warning fires; the destination bonus is raised, never lowered; the hand seats 8/8 by physical count; the strict gate reports SUCCESS.",
-				"forbidden": "An under-seated hand; a gate pass over a short hand; any destination bonus lowered; the baked bonus not surviving save/load."
-			},
-			"owningRunnerWaiver": "Absorbed onto this pad; the original runner (tests/inserter-lab/run-b7-held-capacity-batch.mjs) was archived at git tag labs-archive-2026-07-19. The law is now baked state run by /test-run (the pad system), not a standalone runner."
+			}
 		},
 		{
 			"id": "no-tick-sync-frozen-pair",
@@ -2136,9 +2101,9 @@
 				"x": 64,
 				"y": 50
 			},
-			"name": "Force-bonus sync seats held items",
-			"purpose": "Pre-Hydration Force Sync must raise an under-researched dest force so held items seat in full (absorbs force-bonus-sync; dest force research governs held capacity).",
-			"invariant": "With the dest bulk_inserter_capacity_bonus forced to 0 (restored after), the transferred bulk inserter still seats its full held stack of 8.",
+			"name": "A full hand arrives with less research",
+			"purpose": "An inserter keeps everything it holds on a server with less inserter research, and that server's research does not change.",
+			"invariant": "With the destination's bulk inserter capacity bonus at 0, the transferred bulk inserter keeps the 7 items in its hand. An eighth lies where it would drop them, so it waits.",
 			"anchors": [
 				{
 					"name": "scratch",
@@ -2181,25 +2146,8 @@
 						"path": "validation_success",
 						"op": "eq",
 						"expected": true
-					},
-					{
-						"check": "physical_read",
-						"locator": {
-							"anchor": "scratch"
-						},
-						"read": "property",
-						"path": "force.bulk_inserter_capacity_bonus",
-						"op": "eq",
-						"expected": 11
 					}
 				]
-			},
-			"testCard": {
-				"law": "Pre-Hydration Force Sync must raise an under-researched dest force so held items seat in full (absorbs force-bonus-sync; dest force research governs held capacity).",
-				"build": "Authored 2026-07-20 on the open slot at (64,50); frozen anchor(s) only, content created programmatically each run.",
-				"action": "gallery-suite: lifecycle setup (source) + dest-end sabotage, then the REAL /transfer-platform; /test-run locally pins the LEFT fingerprint and skips the act.",
-				"expected": "fingerprint matches the manifest pin; scratch: held eq 8; report validation_success eq true",
-				"forbidden": "Any outcome where the protective route did not run (a refused transfer leaving no source, or a passed gate hiding a shortfall)."
 			}
 		},
 		{

@@ -29,7 +29,7 @@ do
     local writer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()
     local restore_env = setmetatable({require = function(name)
         if name:find("core/deserializer", 1, true) then return writer end
-        return {}
+        return {INSERTER_BONUSES = {"bulk_inserter_capacity_bonus", "inserter_stack_size_bonus"}}
     end}, {__index = env})
     local hands = assert(loadfile(root .. "import_phases/active_state_restoration.lua", "t", restore_env))()
     local function round_trip(name, prop, amount, kind)
@@ -44,14 +44,38 @@ do
             return true
         end
         local records = {{entity_id=1, specific_data={held_item=saved}}}
-        local map = {{valid=true, type="inserter", held_stack=slot}}
+        local control = {circuit_set_stack_size=true}
+        local map = {{valid=true, type="inserter", held_stack=slot, inserter_stack_size_override=1, get_control_behavior=function() return control end}}
+        local place = slot.set_stack
+        slot.set_stack = function(item)
+            assert(map[1].inserter_stack_size_override == 0 and not control.circuit_set_stack_size, "a lowered limit would clip the hand")
+            return place(item)
+        end
         local restored, failed = hands.restore_held_items_only(records, map)
+        assert(map[1].inserter_stack_size_override == 1 and control.circuit_set_stack_size, "the hand's own limit was lost")
         assert(restored == 1 and failed == 0 and slot[prop] == amount and slot.health == 0.75)
         assert(hands.restore_held_items_only(records, map) == 0)
     end
     round_trip("hand-ammo", "ammo", 7, "ammo")
     round_trip("hand-ammo", "ammo", 3, "ammo")
     round_trip("hand-repair", "durability", 150, "repair-tool")
+    do
+        local values, refuse = {bulk_inserter_capacity_bonus = 0, inserter_stack_size_bonus = 5}, nil
+        local force = setmetatable({}, {__index = values, __newindex = function(_, bonus, value)
+            assert(value ~= 254 or bonus ~= refuse, "refused")
+            values[bonus] = value
+        end})
+        restore_env.game = {forces = {player = force}}
+        local during
+        assert(hands.with_full_room({}, function() during = {values.bulk_inserter_capacity_bonus, values.inserter_stack_size_bonus} return "filled" end) == "filled")
+        assert(during[1] == 254 and during[2] == 254, "hands and machines were filled with less room than they could need")
+        local function own() return values.bulk_inserter_capacity_bonus == 0 and values.inserter_stack_size_bonus == 5 end
+        assert(own() and not pcall(hands.with_full_room, {}, function() error("no room") end) and own(), "a failed fill was hidden or changed the research")
+        for bonus in pairs({bulk_inserter_capacity_bonus = true, inserter_stack_size_bonus = true}) do
+            refuse = bonus
+            assert(not pcall(hands.with_full_room, {}, function() end) and own(), "a refused raise changed the destination's research")
+        end
+    end
     print("PASS held stacks retain per-item ammunition, health and durability through placement")
 end
 

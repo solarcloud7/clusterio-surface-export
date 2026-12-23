@@ -101,7 +101,8 @@ local modules = {
 		end
 		if during_restore then during_restore(records, entity_map) end
 	end},
-	["import_phases/active_state_restoration"] = {restore_held_items_only = noop, queue_mining_progress = noop},
+	["import_phases/active_state_restoration"] = {restore_held_items_only = noop, queue_mining_progress = noop,
+		with_full_room = function(_, fill) return fill() end},
 	["import_phases/fluid_restoration"] = {restore = noop},
 }
 env.require = function(name)

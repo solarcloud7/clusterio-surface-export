@@ -23,7 +23,7 @@ for _, name in ipairs({"utils/surface-lock", "core/import-session", "core/import
 modules["import_phases/circuit_memory"] = {process_tick = noop, remembers = noop, recipe_item = function(entity) return entity end}
 modules["utils/operation-timing"] = {start = noop, stop = noop, finish = noop,
     scope = function(_, stage, fn, ...) mark(stage); return fn(...) end}
-modules["utils/game-utils"] = {FORCE_SYNC_PROPS = {}, pcall_warn = function(_, fn) return pcall(fn) end}
+modules["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) return pcall(fn) end}
 modules["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, job_id)
     assert(index == 3 and job_id == "test", "export cleanup omitted its job identity")
     mark("unlock"); return true

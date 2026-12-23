@@ -410,14 +410,20 @@ function ImportCompletion.run_phase2(job, batch_size)
 	-- Persist only the next phase; inventory scratch objects are released before yielding.
 	if not job.phase2_stage then
 		Timing.stop(job.job_id, "deferred_beacon_wait")
-		if not restore_inventories(job, (batch_size or 50) * 10) then return end
+		local filled = ActiveStateRestoration.with_full_room(job, function()
+			return restore_inventories(job, (batch_size or 50) * 10)
+		end)
+		if not filled then return end
 		job.phase2_stage = "held_items"
 		return
 	end
 	if job.phase2_stage == "held_items" then
 		PhaseRecorder.start(job, "held_items")
-		ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)
+		ActiveStateRestoration.with_full_room(job, function()
+			ActiveStateRestoration.restore_held_items_only(entities_to_create, entity_map)
+		end)
 		PhaseRecorder.stop(job, "held_items")
+		-- No yield here. Food in a hand keeps ageing, and the check below compares it with the original.
 		job.phase2_stage = "finish"
 		return
 	end
@@ -648,9 +654,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.inventoryOverflowLosses = job.inventory_overflow_losses
 		end
 
-		if job.force_bonuses_mismatch and #job.force_bonuses_mismatch > 0 then
-			result.forceDataMismatches = job.force_bonuses_mismatch
-		end
 		if fluids_result and table_size(fluids_result.dropped_fluids or {}) > 0 then
 			result.droppedFluids = fluids_result.dropped_fluids
 		end

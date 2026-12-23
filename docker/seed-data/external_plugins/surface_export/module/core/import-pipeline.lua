@@ -625,38 +625,6 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 
 	job.metrics = job.metrics or {}
 
-	if not job.force_bonuses_synced then
-		job.force_bonuses_synced = true
-		local fd = job.platform_data and job.platform_data.force_data
-		if fd then
-			job.force_bonuses_mismatch = {}
-			local force_names = {}
-			if job.force_name then force_names[job.force_name] = true end
-			for _, ed in ipairs(job.entities_to_create or {}) do
-				force_names[ed.force or "player"] = true
-			end
-			for fname in pairs(force_names) do
-				local dest = game.forces[fname]
-				if dest and dest.valid then
-					for _, prop in ipairs(GameUtils.FORCE_SYNC_PROPS) do
-						local src = fd[prop] or 0
-						local cur = dest[prop]
-						if src > cur then
-							dest[prop] = src
-							table.insert(job.force_bonuses_mismatch,
-								{ force = dest.name, property = prop, source = src, destination = cur, synced_to = src })
-							log(string.format("[Import] Force '%s' %s raised %d->%d to match source platform",
-								dest.name, prop, cur, src))
-						end
-					end
-				end
-			end
-		else
-			log("[Import] payload has no force_data (pre-fix export) — dest force bonuses NOT synced; "
-				.. "held items may be capped if the dest is under-researched")
-		end
-	end
-
 	if not job.tiles_placed then
 		if not job.metrics.tiles_started_tick then
 			PhaseRecorder.start(job, "tiles")

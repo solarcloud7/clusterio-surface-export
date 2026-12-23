@@ -19,7 +19,7 @@ local deps = {
     ["utils/platform-schedule"] = {},
     ["utils/operation-timing"] = {},
     ["import_phases/belt_restoration"] = {attribute_lines = function() return {"left", "right"} end},
-    ["utils/game-utils"] = {FORCE_SYNC_PROPS = {}},
+    ["utils/game-utils"] = {INSERTER_BONUSES = {}},
     ["utils/util"] = {parse_fluid_temp_key = function(key) return key end},
     ["utils/phase-profiler"] = {get = function() return {} end, discard = function() end},
     ["utils/phase-recorder"] = {phase_ticks = function() return 0 end, build_spans = function() return {} end},

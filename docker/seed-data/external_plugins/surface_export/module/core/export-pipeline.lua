@@ -512,15 +512,6 @@ local function prepare_completion(job, staged_belts)
 			lock_data.frozen_count or 0))
 	end
 
-	local src_force = game.forces[job.force_name]
-	if src_force and src_force.valid then
-		local force_data = {}
-		for _, prop in ipairs(GameUtils.FORCE_SYNC_PROPS) do
-			force_data[prop] = src_force[prop]
-		end
-		job.export_data.force_data = force_data
-	end
-
 	log(string.format("[Export] Before compression: has_verification=%s", tostring(job.export_data.verification ~= nil)))
 	if job.export_data.verification then
 		log(string.format("[Export] Verification has item_counts=%s, fluid_counts=%s",

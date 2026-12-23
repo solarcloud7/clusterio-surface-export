@@ -409,19 +409,17 @@ local function execute_create_and_restore(surface, recs, player, side_groups, fl
 		end
 	end
 	step("entity-state batch", function() EntityStateRestoration.restore_all(records, entity_map) end)
-	for _, rec in ipairs(records) do
-		local entity = entity_map[rec.entity_id]
-		if entity and entity.valid and rec.type == "beacon" then
-			step(rec_label(rec) .. " inventories", function() Deserializer.restore_inventories(entity, rec) end)
+	ActiveStateRestoration.with_full_room({force_name = surface.platform and surface.platform.force.name}, function()
+		for _, beacons in ipairs({true, false}) do
+			for _, rec in ipairs(records) do
+				local entity = entity_map[rec.entity_id]
+				if entity and entity.valid and (rec.type == "beacon") == beacons then
+					step(rec_label(rec) .. " inventories", function() Deserializer.restore_inventories(entity, rec) end)
+				end
+			end
 		end
-	end
-	for _, rec in ipairs(records) do
-		local entity = entity_map[rec.entity_id]
-		if entity and entity.valid and rec.type ~= "beacon" then
-			step(rec_label(rec) .. " inventories", function() Deserializer.restore_inventories(entity, rec) end)
-		end
-	end
-	step("held items", function() ActiveStateRestoration.restore_held_items_only(records, entity_map) end)
+		step("held items", function() ActiveStateRestoration.restore_held_items_only(records, entity_map) end)
+	end)
 	if paste_touches_live_fluid_network(entity_map) then
 		say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] fluids skipped: pasted fluid system connects to live network — fluid restore only runs on isolated pastes",
 			{ r = 1, g = 0.7, b = 0.3 })
