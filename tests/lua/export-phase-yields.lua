@@ -19,7 +19,10 @@ for _, name in ipairs({"utils/surface-lock", "core/import-session", "core/import
     "core/import-completion", "import_phases/active_state_restoration",
     "core/gateway-config-staging", "utils/transaction-history", "core/job-results",
     "utils/version-compat", "export_scanners/entity-handlers", "export_scanners/tile_scanner",
-    "validators/ship-settings", "import_phases/belt_restoration"}) do modules[name] = stub end
+    "import_phases/belt_restoration"}) do modules[name] = stub end
+modules["validators/ship-settings"] = {pack = function(read) return read end, read = function()
+    assert(not events.belt_begin and not events.settings, "the hub can build a machine between the listing and this reading")
+    mark("settings"); return {} end}
 modules["import_phases/circuit_memory"] = {process_tick = noop, remembers = noop, recipe_item = function(entity) return entity end}
 modules["utils/operation-timing"] = {start = noop, stop = noop, finish = noop,
     scope = function(_, stage, fn, ...) mark(stage); return fn(...) end}
@@ -107,9 +110,9 @@ end
 assert(events.surface_export_complete, "the finished export was not published")
 if standalone then
     assert(machine.circuit_set_recipe, "a standalone export changed a machine on the ship")
-    assert(events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
+    assert(not events.settings and events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
 else
-    assert(events.belt_begin and events.belt_step and not events.belt_read,
+    assert(events.settings and payload.verification.settings and events.belt_begin and events.belt_step and not events.belt_read,
         "a transfer must begin the staggered belt capture and step it")
 end
 if standalone and purpose ~= "resolution" then

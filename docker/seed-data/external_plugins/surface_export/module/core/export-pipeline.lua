@@ -437,6 +437,17 @@ local function capture_circuit_outputs(job, keep)
 	end
 end
 
+-- Of the original, to compare the copy with.
+local function read_settings(job)
+	if job.settings or not job.destination_instance_id then return end
+	local read, settings = pcall(function() return ShipSettings.pack(ShipSettings.read(job.surface, job.export_data.entities)) end)
+	if read then
+		job.settings = settings
+	else
+		job.census.flag_error = job.census.flag_error or "The ship's settings could not be read: " .. tostring(settings)
+	end
+end
+
 local function prepare_completion(job, staged_belts)
 	if not staged_belts then capture_circuit_outputs(job) end
 
@@ -469,11 +480,8 @@ local function prepare_completion(job, staged_belts)
 	if job.destination_instance_id then
 		-- A peer must distinguish a measured empty set from a missing hub reading.
 		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		local read, settings = pcall(function()
-			return ShipSettings.pack(ShipSettings.read(job.surface, job.export_data.entities))
-		end)
-		job.export_data.verification.settings = read and settings or nil
-		if not read then job.census.flag_error = job.census.flag_error or "The ship's settings could not be read: " .. tostring(settings) end
+		read_settings(job) -- an export that an older version started has not read them yet
+		job.export_data.verification.settings = job.settings
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)
@@ -715,8 +723,9 @@ end
 function ExportPipeline.complete(job, batch_size)
 	if job.completion_stage == nil then
 		if read_again(job, batch_size) then return end
-		-- Before the belts, which take several ticks. The hub may pick these up meanwhile.
+		-- Before the belts, which take several ticks. The hub may pick these up or build something meanwhile.
 		job.ground_items = Timing.scope(job.job_id, "ground_items", EntityScanner.scan_items_on_ground, job.surface)
+		read_settings(job)
 		if job.destination_instance_id and job.census.flag_error then
 			-- Refuse before staggered capture clears any live transport lines.
 			refuse_unread(job)
@@ -747,7 +756,7 @@ function ExportPipeline.complete(job, batch_size)
 	elseif job.completion_stage == "serialize" then
 		job.completion_json = Timing.scope(job.job_id, "serialization", PayloadEncoder.process, job, batch_size)
 		if job.completion_json then job.completion_stage = "publish" end
-	elseif job.completion_stage == "publish" then
+	elseif job.completion_stage == "publish" or job.completion_stage == "compress_sections" then -- the latter only from beta.4
 		publish_completion(job)
 	else
 		error("Unknown export completion stage: " .. tostring(job.completion_stage))
