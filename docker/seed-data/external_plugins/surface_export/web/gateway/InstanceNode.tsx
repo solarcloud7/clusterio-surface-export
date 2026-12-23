@@ -7,7 +7,6 @@ import { ONE_GATE_NAME } from "../../shared/dto.js";
 import { planetFooterNote, sourceHandleId, targetHandleId } from "./gateway-graph.js";
 import type { PlatformLike } from "./gateway-graph.js";
 import PlatformRows from "./PlatformRows.js";
-import { useGatewayDebug } from "./debug-mode.js";
 import { IconPackScope, PlanetIcon } from "../icons.js";
 import gatewayHubArt from "./assets/gateway-hub-128.png";
 import AutoPauseIcon from "./AutoPauseIcon.js";
@@ -86,17 +85,6 @@ function useAutoHide(active: boolean, delayMs: number) {
 	};
 }
 
-function GeometryOverlay() {
-	return (
-		<div className="surface-export-geometry-overlay">
-			<div className="surface-export-geometry-box">
-				<span className="surface-export-geometry-tag">measured 150×150</span>
-			</div>
-			<div className="surface-export-geometry-anchor" />
-		</div>
-	);
-}
-
 export type InstanceNodeData = {
 	instanceId: number;
 	instanceName: string;
@@ -113,7 +101,6 @@ export type InstanceNodeData = {
 
 export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 	const node = data as unknown as InstanceNodeData;
-	const { showGeometry } = useGatewayDebug();
 	const multiSelected = useStore(store => {
 		let seen = 0;
 		for (const node of store.nodeLookup.values()) {
@@ -195,8 +182,6 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 				) : null}
 
 				{node.autoPause ? <span className="surface-export-autopause-badge"><AutoPauseIcon /></span> : null}
-
-				{showGeometry ? <GeometryOverlay /> : null}
 			</div>
 		</IconPackScope>
 	);

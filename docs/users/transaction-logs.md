@@ -56,6 +56,3 @@ Payload downloads and detailed logs have separate retention settings. A summary
 can remain after its payload or detailed rows are removed. An unavailable payload
 disables snapshot restoration with an explanation. Restoring creates a new import
 record; it does not overwrite the original failure or replay source deletion.
-
-The debug map motion preview uses synthetic examples. It helps inspect the
-interface, not prove a real transfer succeeded.
