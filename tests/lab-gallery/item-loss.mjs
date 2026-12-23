@@ -9,6 +9,12 @@ export const transferScenarios = manifest => manifest.fixtures.filter(f => f.lif
 const physical = (lifecycle, end) => lifecycle.verify.filter(c => c.check === "physical_read" && (c.end ?? "dest") === end);
 const field = (record, path) => path.split(".").reduce((r, key) => r?.[key], record);
 
+// Refuse the next arrival on one server, however good the copy is. See suite-faults.lua.
+export function refuseNext(cluster, host, on = true) {
+	const r = cluster.lua(host, `storage.sx_gallery_faults={test_force_validation_failure=${on}} return {success=true}`);
+	assert.equal(r.success, true, r.error);
+}
+
 // Both readings exist and the transfer changed something the scenario must keep.
 export class ScenarioMismatch extends Error {}
 
@@ -252,7 +258,7 @@ export async function exerciseScenario(cluster, fixture, destinationId) {
 		const hooks = (lifecycle.setup ?? []).filter(op => op.op === "arm_hook");
 		if (lifecycle.setup?.some(op => op.end === "dest")) call(2, "dest_setup");
 		const armed = op => cluster.lua(op.end === "dest" ? 2 : 1,
-			`return {armed=(storage.surface_export_config or {})["${op.name}"]~=nil}`).armed;
+			`return {armed=(storage.sx_gallery_faults or {})["${op.name}"]~=nil}`).armed;
 		for (const op of hooks) assert.equal(armed(op), true, op.name + " was not armed");
 		if (expect === "census-abort") {
 			// This refusal is the expected outcome. Do not file it as a failed transfer.

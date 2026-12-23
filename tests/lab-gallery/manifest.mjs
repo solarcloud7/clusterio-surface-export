@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { seededInstances } from "../../tools/shared/seeded-instances.mjs";
-import { FAIL_SAFE_HOOKS, NON_DESTRUCTIVE_HOOKS } from "../../docker/seed-data/external_plugins/surface_export/scripts/fail-safe-hooks.mjs";
 
+// The faults in suite-faults.lua.
+const FAULTS = new Set(["test_force_item_loss", "test_force_fluid_loss", "test_force_validation_failure",
+	"test_force_entity_failure", "test_force_census_omission"]);
 
 export function loadGalleryManifest(repoRoot) {
 	return JSON.parse(readFileSync(new URL("tests/lab-gallery/manifest.json", repoRoot), "utf8"));
@@ -101,9 +103,7 @@ function validateLifecycle(fixture) {
 			hasDestSabotage = true;
 		}
 		if (op.op === "arm_hook") {
-			if (!FAIL_SAFE_HOOKS.has(op.name) && !NON_DESTRUCTIVE_HOOKS.has(op.name)) {
-				throw new Error(`lifecycle for ${id}: arm_hook "${op.name}" is not in the fail-safe allowlist`);
-			}
+			if (!FAULTS.has(op.name)) throw new Error(`lifecycle for ${id}: unknown fault "${op.name}"`);
 		} else if (op.op === "mutate_force") {
 			if (op.restore !== true) throw new Error(`lifecycle for ${id}: mutate_force requires restore:true`);
 		} else if (op.op === "spawn_item" || op.op === "spawn_fluid") {

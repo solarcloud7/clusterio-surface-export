@@ -77,10 +77,9 @@ env, lock, force = new_env()
 force.platforms[3] = platform()
 force.platforms[3].hidden = true
 env.storage.locked_platforms[3] = transfer_lock("job")
-env.storage.surface_export_config = {test_force_unlock_refusal = true}
-assert(lock.unlock_platform(3, nil, nil, nil, "job"), "without debug_mode the hook must be inert")
+assert(lock.unlock_platform(3, nil, nil, nil, "job"))
 assert(force.platforms[3].hidden, "a lock that saved no platform visibility changed it")
-print("PASS the fail-safe unlock refusal hook is inert without debug_mode")
+print("PASS an unlock changes no platform visibility the lock did not save")
 
 env, lock, force = new_env()
 local held = platform()

@@ -54,7 +54,7 @@ test("committed paired artifacts match their manifest hashes", () => {
 	}
 });
 
-test("lifecycle validation teeth: hook allowlist, grounding rule, mutable-anchor rule", () => {
+test("lifecycle validation teeth: known faults, grounding rule, mutable-anchor rule", () => {
 	const manifest = loadGalleryManifest(repoRoot);
 	const clone = () => JSON.parse(JSON.stringify(manifest));
 	const withLifecycle = (lifecycle, anchors) => {
@@ -66,7 +66,7 @@ test("lifecycle validation teeth: hook allowlist, grounding rule, mutable-anchor
 	};
 	assert.throws(() => validateGalleryManifest(withLifecycle({
 		version: 1, setup: [{ op: "arm_hook", name: "test_disable_gate", value: true }],
-	}), { requireArtifacts: false }), /fail-safe allowlist/);
+	}), { requireArtifacts: false }), /unknown fault/);
 	assert.doesNotThrow(() => validateGalleryManifest(withLifecycle({
 		version: 1, setup: [{ op: "arm_hook", name: "test_force_item_loss", value: 5 }],
 	}), { requireArtifacts: false }));

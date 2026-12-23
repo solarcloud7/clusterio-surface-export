@@ -217,7 +217,6 @@ function ImportReporting.publish(job, validation_result, duration_ticks)
 				or "the destination refused the import"
 			event_payload.cleanup_failed = validation_result.cleanup_failed == true
 			event_payload.cleanup_error = validation_result.cleanup_error
-			event_payload.destination_preserved = validation_result.destinationPreserved == true
 		end
 
 		if job.transfer_id then

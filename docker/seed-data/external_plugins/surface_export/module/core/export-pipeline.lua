@@ -31,25 +31,6 @@ local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
 local SourceBeltCargo = require("modules/surface_export/core/source-belt-cargo")
 local ExportPipeline = {}
 
-local function maybe_inject_census_omission(entity_data)
-	local cfg = storage.surface_export_config
-	if not (cfg and cfg.debug_mode and cfg.test_force_census_omission) then return end
-	local invs = entity_data and entity_data.specific_data and entity_data.specific_data.inventories
-	if not invs then return end
-	for _, inv in ipairs(invs) do
-		if inv.items and #inv.items > 0 then
-			local removed = table.remove(inv.items, 1)
-			cfg.test_force_census_omission = nil
-			log(string.format(
-				"[Cargo integrity][test hook] test_force_census_omission dropped serialized stack '%s' x%d from entity_id=%s",
-				tostring(removed and removed.name),
-				tonumber(removed and removed.count) or 0,
-				tostring(entity_data.entity_id)))
-			return
-		end
-	end
-end
-
 local function sort_entities_for_placement(entities)
 	local function get_priority(entity_or_data)
 		local name = entity_or_data.name or ""
@@ -357,8 +338,6 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					-- An earlier transfer of this ship may have turned the setting off while it holds the lock.
 					local saved = lock and lock.circuits and lock.circuits[entity.unit_number or 0]
 					if saved and saved.recipe then entity_data.control_behavior.circuit_set_recipe = true end
-					maybe_inject_census_omission(entity_data)
-
 					table.insert(job.export_data.entities, entity_data)
 
 					local category = Util.get_entity_category(entity)

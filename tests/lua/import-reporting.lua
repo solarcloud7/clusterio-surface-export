@@ -3,7 +3,7 @@ local function check(condition, message) assert(condition, message) end
 local bundle, published, history
 local publish_error
 local validation = {success = false, failedStage = "belts", mismatchDetails = "rejected", cleanup_failed = true,
-    cleanup_error = "evacuation refused", destinationPreserved = true,
+    cleanup_error = "evacuation refused",
     expectedItemCounts = {iron = 2}, actualItemCounts = {iron = 1}, expectedFluidCounts = {water = 5}, actualFluidCounts = {water = 4}}
 local job = {job_id = "job", platform_name = "test", transfer_id = "123:export", operation_id = "operation", source_instance_id = 123,
     force_name = "player", started_tick = 1, target_surface = {valid = true}, target_platform = {valid = true, name = "test"},
@@ -42,7 +42,7 @@ check(bundle.replay_payload == job.platform_data and bundle.diff.items.iron.delt
 check(validation.failureBlackBox.file == "failure.json", "failure reference lost")
 reporting.publish(job, validation, 9)
 check(published.success == false and published.validation == validation and published.cleanup_failed, "failure verdict changed")
-check(published.failed_stage == "belts" and published.cleanup_error == "evacuation refused" and published.destination_preserved, "recovery evidence lost")
+check(published.failed_stage == "belts" and published.cleanup_error == "evacuation refused", "recovery evidence lost")
 check(published.transfer_id == job.transfer_id and published.operation_id == job.operation_id, "identity lost")
 publish_error = true
 check(not pcall(reporting.publish, job, validation, 9), "publication failure swallowed instead of reaching quarantine")

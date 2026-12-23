@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
-import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
+import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, refuseNext, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
 import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
 import { dirname } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
@@ -235,10 +235,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
 
 	const backIndex = platformIndex(2, platformName);
-	const armed = L.lua(1, `remote.call('surface_export','configure',{test_force_validation_failure=true});` +
-		`return {success=true}`);
+	refuseNext(L, 1);
 	let rollback;
-	if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
 	try {
 		const refusal = await L.transfer(2, backIndex, ids[1], "refusal-transfer");
 		step("refusal.verdict", refusal.validation_success === false
@@ -251,8 +249,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		step("refusal.destDiscarded", true,
 			"the refused destination copy is discarded after black-box banking");
 	} finally {
-		L.lua(1, `if storage.surface_export_config then ` +
-			`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
+		refuseNext(L, 1, false);
 	}
 
 	world.check("refusal", rollback);

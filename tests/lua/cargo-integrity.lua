@@ -783,7 +783,7 @@ local boundary
 local function stop(passed)boundary=passed;error('REVIEW_BOUNDARY')end
 loadmod('core/import-reporting').capture_destination=function()stop(true)end
 cache['utils/operation-timing'].start=function(_,stage)if stage=='failure_diagnostics'then stop(false)end end
-local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_hook)
+local function run(label,items,fluids,fel,iol,rejected,expected_success)
  inventory[1].count=5
  entity.fluids_count=0
  if fluids then
@@ -794,7 +794,6 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success,forced_h
  local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,inventory_overflow_losses=iol}
  job.platform_data.platform={construction_requests={enabled=false,size=0,zeros={}}}
  job.target_platform={valid=true,hub={request_missing_construction_materials=false,get_requester_point=function()return {sections={}}end}}
- job.test_forced_entity_failure=forced_hook
  captured,boundary=nil,nil
  local good,err
  -- Drain bounded phase visits to the actual validation boundary. Inventory batching
@@ -816,7 +815,6 @@ run('dump slot surplus is left out of the expected totals',{['iron-plate']=10},n
 run('dump slot surplus does not cover another shortage',{['iron-plate']=12},nil,nil,{items={['iron-plate']=5},total=5,dump_items={['iron-plate']=5},entities={}},nil,false)
 run('unadjusted fluid shortage rejects',nil,{['water@15.0C']=10},nil,nil,nil,false)
 run('rejected fluid write rejected',nil,{['water@15.0C']=10},nil,nil,{water=5},false)
-run('forced hook follows ordinary failure policy',{['iron-plate']=10},nil,{entity_count=1,items={['iron-plate']=5},total_items=5},nil,nil,false,true)
 run('failed empty entity rejects',nil,nil,{entity_count=1,items={},total_items=0},nil,nil,false)
 print('All cargo-integrity regressions passed; no live state was changed.')
 

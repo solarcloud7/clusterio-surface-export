@@ -687,20 +687,6 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
         return true, nil
     end
 
-    local test_cfg = storage.surface_export_config
-    if test_cfg and test_cfg.debug_mode and test_cfg.test_force_unlock_refusal
-        and lock_data.kind == "transfer" and not recovery_bootstrap and authority == nil and expected_job_id ~= nil then
-        local remaining = tonumber(test_cfg.test_force_unlock_refusal)
-        if remaining and remaining > 1 then
-            test_cfg.test_force_unlock_refusal = remaining - 1
-        else
-            test_cfg.test_force_unlock_refusal = nil
-        end
-        log(string.format("[TEST HOOK] Refusing source unlock of platform '%s' (index %s) before any restore (test_force_unlock_refusal)",
-            tostring(platform_name), tostring(platform_index)))
-        return false, "Unlock refused: TEST: forced unlock refusal (test_force_unlock_refusal); protection retained"
-    end
-
     if lock_data.cleared_belts then
         if SourceBeltCargo.capture_active(lock_data.cleared_belts) then
             return false, string.format("Unlock refused: transfer %s is still capturing belt cargo on this platform; let it finish or interrupt it first",

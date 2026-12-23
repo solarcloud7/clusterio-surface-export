@@ -51,34 +51,11 @@ local function configure(config)
   if config.debug_destination_snapshot ~= nil then
     storage.surface_export_config.debug_destination_snapshot = config.debug_destination_snapshot == true
   end
-  if config.test_force_validation_failure ~= nil then
-    storage.surface_export_config.test_force_validation_failure = config.test_force_validation_failure
-  end
-  if config.test_force_entity_failure ~= nil then
-    storage.surface_export_config.test_force_entity_failure = config.test_force_entity_failure
-  end
-  if config.test_force_item_loss ~= nil then
-    storage.surface_export_config.test_force_item_loss = config.test_force_item_loss
-  end
-  if config.test_force_fluid_loss ~= nil then
-    storage.surface_export_config.test_force_fluid_loss = tonumber(config.test_force_fluid_loss)
-  end
-  if config.test_force_census_omission ~= nil then
-    storage.surface_export_config.test_force_census_omission = config.test_force_census_omission
-  end
-  if config.test_force_unlock_refusal ~= nil then
-    storage.surface_export_config.test_force_unlock_refusal = config.test_force_unlock_refusal
-  end
   if config.passenger_carry_armor ~= nil then
     storage.surface_export_config.passenger_carry_armor = config.passenger_carry_armor == true
   end
   if config.passenger_carry_inventory ~= nil then
     storage.surface_export_config.passenger_carry_inventory = config.passenger_carry_inventory == true
-  end
-  if config.preserve_failed_destination ~= nil then
-    local debug_enabled = config.debug_mode == true or storage.surface_export_config.debug_mode == true
-    storage.surface_export_config.preserve_failed_destination = debug_enabled
-      and config.preserve_failed_destination == true or false
   end
   if config.active_gateways_json then
     local decoded = Util.json_to_table_compat(config.active_gateways_json)

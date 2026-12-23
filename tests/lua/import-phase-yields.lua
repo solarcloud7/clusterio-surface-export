@@ -11,8 +11,7 @@ local function scenario(options)
     local events, spans, open, cache = {}, {}, {}, {}
     local env = setmetatable({game = {tick = 100, print = noop, forces = {}}, log = noop,
         script = {active_mods = {}},
-        storage = {async_jobs = {}, async_job_results = {}, surface_export_config = {
-            debug_mode = options.debug, preserve_failed_destination = options.preserve}},
+        storage = {async_jobs = {}, async_job_results = {}, surface_export_config = {}},
         prototypes = {entity = {beacon = {type = "beacon"}}}, table_size = size}, {__index = _G})
     local function mark(name)
         events[#events + 1] = {name = name, tick = env.game.tick}
@@ -179,7 +178,7 @@ local function scenario(options)
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
             verification = {item_counts = {}, fluid_counts = {}}}}
-    if options.evacuation or (options.activationFailure and options.preserve) then
+    if options.evacuation then
         cache["core/destination-hold"] = nil
         cache["utils/platform-identity"] = function() return "destination-uid" end
         cache["utils/surface-lock"] = {complete_cargo_pods = function()
@@ -378,7 +377,7 @@ local function scenario(options)
             print("PASS failed quarantine retains job references and stops completion replay")
             return
         end
-        assert(not job.completion_interrupted or options.evacuation or (options.activationFailure and options.preserve),
+        assert(not job.completion_interrupted or options.evacuation,
             job.completion_interrupted and job.completion_interrupted.error)
         if not env.storage.async_jobs.test then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
@@ -478,14 +477,6 @@ local function scenario(options)
             options.evacuation = nil
             assert(holds.discard("transfer", job.job_id), "confirmed evacuation could not retry cleanup")
             assert(not holds.get("transfer") and not job.target_platform.valid)
-        elseif options.debug and options.preserve then
-            assert(#eventTicks("discard") == 0 and job.target_platform.valid)
-            assert(result.validation.destinationPreserved and not env.storage.surface_export_config.preserve_failed_destination)
-            if options.activationFailure then
-                local holds = cache["core/destination-hold"]
-                assert(job.target_platform.paused and job.entity_map[1].disabled_by_script)
-                assert(holds.get("transfer").preparation_failed and not holds.go_live("transfer", job.job_id))
-            end
         else
             assert(#eventTicks("discard") == 1 and not job.target_platform.valid)
             before("black_box", "discard")
@@ -551,8 +542,6 @@ scenario({label = "standalone with retained import identity", standalone = true,
 scenario({label = "validated standalone snapshot", snapshot = true})
 scenario({label = "validation rejection", reject = true})
 scenario({label = "diagnostic failure still discards", reject = true, blackBoxFailure = true})
-scenario({label = "debug preservation", reject = true, debug = true, preserve = true})
-scenario({label = "preservation requires debug", reject = true, preserve = true})
 for _, mode in ipairs({"refused", "throw", "missing"}) do
     scenario({label = "validation rejection with " .. mode .. " evacuation", reject = true, evacuation = mode})
 end
@@ -562,7 +551,6 @@ scenario({label = "belt failure", beltFailure = true})
 scenario({label = "belt orientation failure", orientationFailure = true})
 scenario({label = "hold failure", holdFailure = true})
 scenario({label = "furnace input full aborts destination preparation", activationFailure = true})
-scenario({label = "preserved failed furnace preparation stays inert", activationFailure = true, debug = true, preserve = true})
 scenario({label = "hold identity collision", holdFailure = true, foreignHold = true})
 scenario({label = "existing deferred job", legacyWait = true})
 for _, phase in ipairs({"inventory", "publish"}) do

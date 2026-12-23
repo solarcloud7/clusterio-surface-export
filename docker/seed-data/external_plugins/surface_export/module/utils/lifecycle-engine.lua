@@ -3,15 +3,6 @@ local CargoCounter = require("modules/surface_export/validators/cargo-counter")
 
 local LifecycleEngine = {}
 
-local ALLOWED_HOOKS = {
-	test_force_item_loss = true,
-	test_force_fluid_loss = true,
-	test_force_validation_failure = true,
-	test_force_entity_failure = true,
-	test_force_census_omission = true,
-	test_force_unlock_refusal = true,
-}
-
 local VAULT_X, VAULT_Y, VAULT_ENTITY = 12.5, -16.5, "steel-chest"
 
 local function anchor_pos(fixture, name)
@@ -112,12 +103,10 @@ local function op_spawn_fluid(surface, fixture, ctx, op)
 	return true
 end
 
+-- Only the Gallery's own servers have code that reads these.
 local function op_arm_hook(ctx, op)
-	if not ALLOWED_HOOKS[op.name] then
-		return false, "arm_hook: '" .. tostring(op.name) .. "' is not in the fail-safe allowlist"
-	end
-	storage.surface_export_config = storage.surface_export_config or {}
-	storage.surface_export_config[op.name] = op.value
+	storage.sx_gallery_faults = storage.sx_gallery_faults or {}
+	storage.sx_gallery_faults[op.name] = op.value
 	ctx.armed_hooks[op.name] = true
 	log("[lifecycle] armed hook " .. op.name .. "=" .. tostring(op.value))
 	return true
@@ -437,7 +426,7 @@ end
 function LifecycleEngine.cleanup(ctx)
 	if not ctx then return end
 	for name in pairs(ctx.armed_hooks or {}) do
-		if storage.surface_export_config then storage.surface_export_config[name] = nil end
+		if storage.sx_gallery_faults then storage.sx_gallery_faults[name] = nil end
 		log("[lifecycle] cleanup disarmed hook " .. name)
 	end
 	for _, r in ipairs(ctx.restores or {}) do

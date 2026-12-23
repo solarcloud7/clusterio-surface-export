@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { readFileSync } from "node:fs";
 import { settled, waitForOwnership } from "./transfer-ownership.mjs";
+import { refuseNext } from "./item-loss.mjs";
 import { history } from "./preservation.mjs";
 
 const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^\s*--.*$/gm, "").replace(/\s+/g, " ");
@@ -177,7 +178,8 @@ async function exerciseBeacons(cluster, destinationId, save) {
 	const configure = (host, settings) => assert.equal(cluster.lua(host, `remote.call("surface_export","configure",{${settings}}) return {ok=true}`).ok, true);
 	try {
 		configure(1, "batch_size=1");
-		configure(2, "batch_size=1,test_force_validation_failure=true");
+		configure(2, "batch_size=1");
+		refuseNext(cluster, 2);
 		await transfer("beacons-refused", true);
 		const busy = cluster.lua(1, busyHub);
 		assert.equal(busy.ok, true, busy.error);
@@ -186,7 +188,8 @@ async function exerciseBeacons(cluster, destinationId, save) {
 		save(proof);
 	} finally {
 		configure(1, "batch_size=50");
-		configure(2, "batch_size=50,test_force_validation_failure=false");
+		configure(2, "batch_size=50");
+		refuseNext(cluster, 2, false);
 	}
 }
 

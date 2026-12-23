@@ -17,7 +17,6 @@ local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
-local Util = require("modules/surface_export/utils/util")
 local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local JobResults = require("modules/surface_export/core/job-results")
@@ -530,82 +529,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			fluid_counts = copy_counts(job.platform_data.verification.fluid_counts),
 			tiles = job.tiles_to_place,
 		}
-		local injected_item_loss
-		do
-			local _cfg2 = storage.surface_export_config
-			if _cfg2 and _cfg2.debug_mode and _cfg2.test_force_item_loss and _cfg2.test_force_item_loss > 0 then
-				local n_want = _cfg2.test_force_item_loss
-				_cfg2.test_force_item_loss = nil
-				local ents = job.target_surface.find_entities_filtered({})
-				local totals = {}
-				for _, ent in ipairs(ents) do
-					if ent.valid then
-						local ok, maxi = pcall(function() return ent.get_max_inventory_index() end) -- intentional probe; failure expected per-entity, no log
-						if ok and maxi then
-							for ii = 1, maxi do
-								local inv = ent.get_inventory(ii)
-								if inv and inv.valid and not inv.is_empty() then
-									for si = 1, #inv do
-										local stack = inv[si]
-										if stack.valid_for_read then
-											local q = (stack.quality and stack.quality.name) or "normal"
-											local key = stack.name .. "|" .. q
-											local e = totals[key]
-											if not e then e = { name = stack.name, quality = q, count = 0 }; totals[key] = e end
-											e.count = e.count + stack.count
-										end
-									end
-								end
-							end
-						end
-					end
-				end
-				local best
-				for _, e in pairs(totals) do
-					if not best or e.count > best.count then best = e end
-				end
-				local removed = 0
-				if best then
-					for _, ent in ipairs(ents) do
-						if removed >= n_want then break end
-						if ent.valid then
-							local r = ent.remove_item({ name = best.name, count = n_want - removed, quality = best.quality })
-							removed = removed + (r or 0)
-						end
-					end
-				end
-				injected_item_loss = { name = best and best.name, removed = removed }
-				log(string.format("[TEST HOOK] Forced item loss: removed %d %s (quality=%s) from destination (requested %d)",
-					removed, best and best.name or "?", best and best.quality or "?", n_want))
-			end
-		end
-
-		do
-			local _fluid_cfg = storage.surface_export_config
-			if _fluid_cfg and _fluid_cfg.debug_mode and _fluid_cfg.test_force_fluid_loss
-				and _fluid_cfg.test_force_fluid_loss > 0 then
-				local n_want = _fluid_cfg.test_force_fluid_loss
-				_fluid_cfg.test_force_fluid_loss = nil
-				local best_key, best_amount = nil, -1
-				for key, amount in pairs(cargo_expectations.fluid_counts or {}) do
-					if type(amount) == "number" and amount > best_amount then
-						best_key, best_amount = key, amount
-					end
-				end
-				if best_key then
-					local fluid_name = Util.parse_fluid_temp_key(best_key)
-					local missing_key = Util.make_fluid_temp_key(fluid_name, -99999)
-					local expected_loss = math.max(n_want, 1500)
-					cargo_expectations.fluid_counts[missing_key] =
-						(cargo_expectations.fluid_counts[missing_key] or 0) + expected_loss
-					log(string.format("[TEST HOOK] Forced fluid loss: inflated missing expected %s by %.1f (largest real key %s=%.1f)",
-						missing_key, expected_loss, best_key, best_amount))
-				else
-					log(string.format("[TEST HOOK] Forced fluid loss requested %.1f but no expected fluid key existed", n_want))
-				end
-			end
-		end
-
 		-- Dump slot leftovers that no slot of their machine took are surplus (owner decision): the restore
 		-- logged and recorded each one, and they are not expected to arrive.
 		local dump_items = job.inventory_overflow_losses and job.inventory_overflow_losses.dump_items
@@ -627,28 +550,12 @@ function ImportCompletion.run_phase2(job, batch_size)
 			{ segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
 		)
 
-		if injected_item_loss then result.injectedItemLoss = injected_item_loss end
-		local _cfg = storage.surface_export_config
-		if _cfg and _cfg.debug_mode and _cfg.test_force_validation_failure then
-			_cfg.test_force_validation_failure = nil
-			success = false
-			result = result or {}
-			result.itemCountMatch = false
-			result.fluidCountMatch = false
-			result.failedStage = "items"
-			result.success = false
-			result.mismatchDetails = "TEST: forced validation failure (rollback safety test)"
-			result.message = "TEST: validation failure forced (test_force_validation_failure)"
-			result.testForcedFailure = true
-			log("[TEST HOOK] Forcing validation failure to exercise rollback")
-		end
 		if job.failed_entity_losses and job.failed_entity_losses.entity_count > 0 then
 			success = false
 			result.success = false
 			result.failedStage = result.failedStage or "entities"
 			result.mismatchDetails = (result.mismatchDetails and (result.mismatchDetails .. "; ") or "")
 				.. string.format("%d entities failed to restore", job.failed_entity_losses.entity_count)
-			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
 		if job.platform_data._standaloneImport ~= true and job.metrics then
@@ -828,17 +735,10 @@ function ImportCompletion.run_phase2(job, batch_size)
 					.. "the preserved source is the authoritative evidence)", tostring(black_box_result)))
 			end
 
-			local config = storage.surface_export_config or {}
 			local surface_index = job.target_surface and job.target_surface.valid and job.target_surface.index
-			local preserve_failed = config.debug_mode == true and config.preserve_failed_destination == true
 			if not job.target_platform or not job.target_platform.valid then
-				log("[Validation] Failed destination already invalid — nothing to discard"
-					.. (preserve_failed and "; preserve_failed_destination stays ARMED (nothing to preserve)" or ""))
+				log("[Validation] Failed destination already invalid — nothing to discard")
 				sweep_created_logistic_groups(job, surface_index)
-			elseif preserve_failed then
-				config.preserve_failed_destination = nil
-				result.destinationPreserved = true
-				log("[Validation] Failed destination preserved paused by one-shot debug configuration; flag consumed")
 			else
 				Timing.start(job.job_id, "passenger_evacuation")
 				local evacuated, evacuation_err = pcall(Gateway.evacuate_passengers, job.target_platform)
@@ -926,10 +826,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	ImportReporting.record_performance(job, validation_result)
 
 	-- Preparation can fail after some entities have already been reactivated.
-	-- A retained debug copy must never run or authorize source deletion.
-	if validation_result and (validation_result.cleanup_failed
-		or (validation_result.destinationPreserved and validation_result.failedStage == "destination_hold"))
-		and not quarantine(job, validation_result.cleanup_error or validation_result.mismatchDetails) then return end
+	if validation_result and validation_result.cleanup_failed and not quarantine(job, validation_result.cleanup_error) then return end
 	JobResults.prune(25)
 
 	storage.async_jobs[job.job_id] = nil

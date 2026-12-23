@@ -148,6 +148,13 @@ export function breakRestoration(lua) {
   end`);
 }
 
+// The faults of the normal run. Each waits until a scenario arms it.
+function stageFaults(module) {
+	cpSync(join(REPO_ROOT, "tests/lab-gallery/suite-faults.lua"), join(module, "gallery-faults.lua"));
+	const remote = join(module, "interfaces/remote-interface.lua");
+	writeFileSync(remote, 'require("modules/surface_export/gallery-faults")\n' + readFileSync(remote, "utf8"));
+}
+
 function stageTwins(seed, reference) {
 	const module = join(seed, "external_plugins/surface_export/module");
 	if (!reference.distinctResidentTags) {
@@ -247,7 +254,7 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 			stageTwins(seed, reference);
 			env.SX_GALLERY_SCENARIO = "reference";
 			writeFileSync(join(dir, "fixture.json"), JSON.stringify(reference, null, 2) + "\n");
-		}
+		} else if (!negative) stageFaults(join(seed, "external_plugins/surface_export/module"));
 		if (negative) {
 			const validator = join(seed, "external_plugins/surface_export/module/validators/entity-flags.lua");
 			const code = readFileSync(validator, "utf8");

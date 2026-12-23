@@ -2,24 +2,6 @@ local Deserializer = require("modules/surface_export/core/deserializer")
 local Util = require("modules/surface_export/utils/util")
 local EntityCreation = {}
 
-local function carries_inventory_items(entity_data)
-  local sd = entity_data.specific_data
-  if not sd or not sd.inventories then return false end
-  for _, inv in ipairs(sd.inventories) do
-    if inv.items and #inv.items > 0 then return true end
-  end
-  return false
-end
-
-local function carries_fluids(entity_data)
-  local sd = entity_data.specific_data
-  if not sd or not sd.fluidboxes then return false end
-  for _, box in ipairs(sd.fluidboxes) do
-    if (box.local_amount or 0) > 0 then return true end
-  end
-  return false
-end
-
 local ORIENTED_BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true }
 local MAX_ORIENTATION_SAMPLES = 5
 
@@ -116,38 +98,7 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
               entity_data.name, entity_data.count or 0, entity_data.position.x, entity_data.position.y))
           end
         else
-          local entity
-          local _cfg = storage.surface_export_config
-          local failure_mode = _cfg and _cfg.test_force_entity_failure
-          local fluid_target = type(failure_mode) == "string"
-            and string.match(failure_mode, "^inventory_and_fluid:(.+)$") or nil
-          local fluid_x, fluid_y = nil, nil
-          if type(failure_mode) == "string" then
-            fluid_x, fluid_y = string.match(failure_mode, "^inventory_and_fluid_at:([^:]+):([^:]+)$")
-          end
-          local position_matches = fluid_x and fluid_y and entity_data.position
-            and math.abs((entity_data.position.x or entity_data.position[1]) - tonumber(fluid_x)) < 0.001
-            and math.abs((entity_data.position.y or entity_data.position[2]) - tonumber(fluid_y)) < 0.001
-          if type(failure_mode) == "string" and not fluid_target and not fluid_x
-              and not job.warned_unrecognized_failure_mode then
-            job.warned_unrecognized_failure_mode = true
-            log(string.format("[TEST HOOK] WARNING: test_force_entity_failure=%q matches no known pattern (inventory_and_fluid:<name> | inventory_and_fluid_at:<x>:<y> | true) — hook stays armed but will never fire", failure_mode))
-          end
-          local matches_failure_mode = (fluid_target ~= nil
-            and entity_data.name == fluid_target
-            or position_matches)
-            and carries_inventory_items(entity_data) and carries_fluids(entity_data)
-            or failure_mode == true and carries_inventory_items(entity_data)
-          if _cfg and _cfg.debug_mode and matches_failure_mode
-              and entity_data.name ~= "space-platform-hub" then
-            _cfg.test_force_entity_failure = nil
-            job.test_forced_entity_failure = true
-            entity = nil
-            log(string.format("[TEST HOOK] Forcing placement failure for %s entity '%s' to exercise failed-entity-loss attribution",
-              tostring(failure_mode), entity_data.name))
-          else
-            entity = Deserializer.create_entity(job.target_surface, entity_data)
-          end
+          local entity = Deserializer.create_entity(job.target_surface, entity_data)
           if entity and entity.valid then
             batch_created = batch_created + 1
             EntityCreation.check_belt_orientation(job, entity, entity_data)
