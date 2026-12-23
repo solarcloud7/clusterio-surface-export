@@ -128,28 +128,18 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.storageLoadError = null;
 		this.consecutiveStorageWriteFailures = 0;
 
-		this.storagePath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			STORAGE_FILENAME,
-		);
-		this.transactionLogPath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			"surface_export_transaction_logs.json",
-		);
-		this.auditLedgerPath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			"surface_export_transaction_audit.jsonl",
-		);
+		const database = String(this.c.config.get("controller.database_directory"));
+		const file = (name: string) => path.resolve(database, name);
+		this.storagePath = file(STORAGE_FILENAME);
+		this.transactionLogPath = file("surface_export_transaction_logs.json");
+		this.auditLedgerPath = file("surface_export_transaction_audit.jsonl");
 		this.auditIndex = new Map();
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
 		this.pendingTransfers = new Map();
-		this.pendingTransfersPath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			"surface_export_pending_transfers.json",
-		);
+		this.pendingTransfersPath = file("surface_export_pending_transfers.json");
 		this.playerTravel = new PlayerTravel(this.c, this.logger);
-		await this.playerTravel.load(path.join(path.dirname(this.pendingTransfersPath), "surface_export_player_locations.json"));
+		await this.playerTravel.load(file("surface_export_player_locations.json"));
 
 		this.platformTree = new PlatformTree(this, messages);
 		this.txLogger = new TransactionLogger(this);
@@ -160,7 +150,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		await this.txLogger.loadTransactionLogs();
 		await this.loadAuditIndex();
 		const gatewayLinks = new GatewayLinks(this.logger);
-		await gatewayLinks.load(path.resolve(String(this.c.config.get("controller.database_directory")), GATEWAY_LINKS_FILENAME));
+		await gatewayLinks.load(file(GATEWAY_LINKS_FILENAME));
 		const gateways = new GatewayConfig(this.c, this.logger, {
 			isInstanceOnline: id => this.isInstanceOnline(id),
 			resolveInstanceName: id => this.platformTree.resolveInstanceName(id),
@@ -172,12 +162,12 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.RouteAlertEvent, async (event: messages.RouteAlertEvent, src: { id: number }) => routeAlerts.accept(src.id, event.alert));
 		await this.loadPendingTransfers();
 		this.lineageRegistry = new LineageRegistry();
-		await this.lineageRegistry.load(path.resolve(String(this.c.config.get("controller.database_directory")), LINEAGE_REGISTRY_FILENAME));
+		await this.lineageRegistry.load(file(LINEAGE_REGISTRY_FILENAME));
 		if (this.lineageRegistry.fileMissing && this.hasLineageHistory()) {
 			this.lineageRegistry.markUnreadable("the file is missing although completed transfers or stored exports show it was written");
 		}
 		if (this.lineageRegistry.loadError) this.logger.error(this.lineageRegistry.loadError);
-		await this.orchestrator.requestQueue.init(path.join(path.dirname(this.transactionLogPath), "surface_export_transfer_queue.json"),
+		await this.orchestrator.requestQueue.init(file("surface_export_transfer_queue.json"),
 			[...this.platformStorage.keys(), ...this.auditIndex.keys(), ...this.pendingTransfers.keys(),
 				...this.persistedTransactionLogs.map(log => log.transferId)]);
 		this.orchestrator.restoreImportObservations();
