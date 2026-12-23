@@ -32,6 +32,9 @@ local lock_api = {
 }
 env.require = function(name)
     if name:find("destination-hold", 1, true) then return {reconcile_legacy = function() end} end
+    if name:find("game-utils", 1, true) then
+        return {pcall_warn = function(_, fn) fn() end, stop_hub_deliveries = function() return {true, true} end, close_hub = function() return {limit = 40} end}
+    end
     if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
     return lock_api
@@ -164,6 +167,11 @@ rollback.generation = 3; rollback.adoptGeneration = 4
 assert(recovery.reconcile(3, accepted.platformUid, "pending-job", false, verdict(rollback)).quarantined)
 assert(platform.hidden, "save-game mode released unresolved ownership")
 print("PASS save-game adoption, persistent fresh identity, new export IDs, and unresolved ownership protection")
+
+locks[3].hub_closed, locks[3].hub_deliveries = nil, nil
+recovery.startup()
+assert(locks[3].hub_closed.limit == 40 and #locks[3].hub_deliveries == 2)
+print("PASS a hub that an older version left at work on a protected ship is stopped at startup")
 
 local unlock_force = {platforms = {}, set_surface_hidden = function() end}
 local unlock_platform = {valid = true, index = 3, surface = {valid = true, index = 8},

@@ -4,7 +4,69 @@ local GameUtils = {}
 
 GameUtils.QUALITY_NORMAL = "normal"
 
-GameUtils.FORCE_SYNC_PROPS = { "bulk_inserter_capacity_bonus", "inserter_stack_size_bonus" }
+GameUtils.INSERTER_BONUSES = { "bulk_inserter_capacity_bonus", "inserter_stack_size_bonus" }
+
+-- Open orders to upgrade or remove something. Nil when there are none.
+function GameUtils.read_orders(entity)
+  local target, quality = entity.get_upgrade_target()
+  local removal = entity.to_be_deconstructed()
+  if not target and not removal then return nil end
+  return { removal = removal, upgrade = target and { name = target.name, quality = quality.name } or nil }
+end
+
+function GameUtils.write_orders(entity, orders, force)
+  if orders.upgrade then entity.order_upgrade({ target = orders.upgrade, force = force }) end
+  if orders.removal and not entity.to_be_deconstructed() then entity.order_deconstruction(force) end
+end
+
+-- A hub sends its cargo to a planet that asks for it even while its ship is hidden and stopped.
+-- Returns what restart_hub_deliveries needs.
+function GameUtils.stop_hub_deliveries(hub)
+  local enabled = {}
+  for i, point in ipairs(hub.get_logistic_point() or {}) do
+    enabled[i] = point.enabled
+    point.enabled = false
+  end
+  return enabled
+end
+
+function GameUtils.restart_hub_deliveries(hub, enabled)
+  for i, point in ipairs(hub.get_logistic_point() or {}) do
+    if enabled[i] ~= nil then point.enabled = enabled[i] end
+  end
+end
+
+-- The first slot behind the red bar, or nil without one. The game then reports one slot more than there are.
+function GameUtils.read_limit(inventory)
+  local bar = inventory.supports_bar() and inventory.get_bar()
+  return bar and bar <= #inventory and bar or nil
+end
+
+-- With no room in its storage, a hub upgrades, removes and picks up nothing and fills no machine.
+-- It still places what is planned. Returns what open_hub needs.
+function GameUtils.close_hub(hub)
+  local inventory = hub.get_inventory(defines.inventory.hub_main)
+  local limit = GameUtils.read_limit(inventory)
+  inventory.set_bar(1)
+  return {limit = limit}
+end
+
+function GameUtils.open_hub(hub, closed)
+  hub.get_inventory(defines.inventory.hub_main).set_bar(closed.limit)
+end
+
+-- A lab keeps the science pack it has started apart from its slots. What is left of it travels as text,
+-- because the game's own JSON rounds some of these fractions.
+function GameUtils.read_started_packs(lab)
+  local packs = {}
+  for _, name in pairs(lab.prototype.lab_inputs) do
+    local left = lab.get_stored_durability(name)
+    if left.durability > 0 then
+      packs[#packs + 1] = { name = name, durability = string.format("%.17g", left.durability), quality = left.quality and (left.quality.name or left.quality) }
+    end
+  end
+  return packs
+end
 
 function GameUtils.round_position(position, precision)
   precision = precision or 1

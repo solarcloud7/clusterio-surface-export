@@ -2,6 +2,7 @@ local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
 local Gateway = require("modules/surface_export/core/gateway")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 
 local Recovery = {}
 
@@ -34,6 +35,12 @@ local function protect(platform)
 	if not lock then
 		local ok, err = SurfaceLock.lock_platform(platform, platform.force, {kind = "startup"})
 		if not ok then error("Startup platform protection failed: " .. tostring(err)) end
+	elseif lock.surface_index == platform.surface.index and platform.hub and not lock.hub_closed then
+		-- A lock from an older version left the hub at work, and its cargo may already be on the copy too.
+		GameUtils.pcall_warn("[SourceRecovery] stopping the hub of a saved lock", function()
+			lock.hub_deliveries = lock.hub_deliveries or GameUtils.stop_hub_deliveries(platform.hub)
+			lock.hub_closed = GameUtils.close_hub(platform.hub)
+		end)
 	end
 end
 

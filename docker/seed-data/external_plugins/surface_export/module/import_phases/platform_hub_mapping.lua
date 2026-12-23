@@ -1,4 +1,5 @@
 local Deserializer = require("modules/surface_export/core/deserializer")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 
 local PlatformHubMapping = {}
 
@@ -41,7 +42,10 @@ function PlatformHubMapping.process(job)
     return true
 end
 
-function PlatformHubMapping.restore_hub_inventories(job, item_state)
+-- Requests and settings come first. The cargo waits for the tick of the final check, because the hub builds
+-- with what it holds and sends it to planets that ask for it. Until then an empty hub would order everything
+-- on its list from the planet below, so its deliveries stay off.
+function PlatformHubMapping.restore_hub(job, cargo_state)
     local entity_data = job.hub_entity_data
     if not entity_data then
       return
@@ -56,10 +60,15 @@ function PlatformHubMapping.restore_hub_inventories(job, item_state)
     local inv = hub.get_inventory(defines.inventory.hub_main)
     local slots_before = inv and #inv or 0
     
-    Deserializer.restore_entity_state(hub, entity_data)
-    Deserializer.restore_inventories(hub, entity_data, nil, item_state)
-    
-    log(string.format("[Import] Restored space-platform-hub state and inventories (hub_main slots=%d)", slots_before))
+    if cargo_state then
+      Deserializer.restore_inventories(hub, entity_data, nil, cargo_state)
+      GameUtils.restart_hub_deliveries(hub, job.hub_deliveries or {})
+      job.hub_entity_data = nil
+    else
+      Deserializer.restore_entity_state(hub, entity_data)
+      job.hub_deliveries = GameUtils.stop_hub_deliveries(hub)
+    end
+    log(string.format("[Import] Restored space-platform-hub %s (hub_main slots=%d)", cargo_state and "inventories" or "state", slots_before))
 end
 
 return PlatformHubMapping

@@ -809,15 +809,7 @@
 				"tileGhosts": 1,
 				"proxies": 1,
 				"ghostInner": "assembling-machine-2"
-			},
-			"testCard": {
-				"law": "Construction intent transfers: entity ghosts (with ghost_name), tile ghosts, and item-request-proxies are physical fixture content.",
-				"build": "Migrated 2026-07-18 from the legacy y=0 zone onto the test-foundation pad at (36,8) via surface.clone_area (seed-prep migrate_omnibus_zone; exact-state move, originals destroyed).",
-				"action": "/test-run: reset the compare area, selection-lab copy of the pad build area, paste at +14,0, physical audit of both halves.",
-				"expected": "Audit reports equal entities including one entity-ghost, one tile-ghost, and one item-request-proxy on the pasted half.",
-				"forbidden": "A ghost or proxy silently dropped; a proxy detached from its target machine."
-			},
-			"owningRunnerWaiver": "Absorbed onto this pad; the original runner (tests/integration/entity-roundtrip/run-tests.ps1) was deleted; deletions are accounted by problem class in the class ledger in tests/integration/gallery-suite/run-tests.mjs. The law is now baked state run by /test-run (the pad system), not a standalone runner."
+			}
 		},
 		{
 			"id": "omnibus-ground-items",

@@ -21,18 +21,6 @@ local function with_blueprint(use)
   return result
 end
 
--- A ghost can stand on a machine that is waiting to be removed. The game skips a paste while that
--- machine is not marked, and deletes the ghost if the mark is cancelled.
-local function under(ghost, use)
-  local found = ghost.surface.find_entities_filtered({ area = ghost.bounding_box, force = ghost.force })
-  for _, other in pairs(found) do
-    if other.type ~= "entity-ghost" and other.type ~= "tile-ghost" and other.type ~= "item-request-proxy" then
-      local at = GameUtils.round_position(other.position, 2)
-      use(other, string.format("%s %.2f %.2f", other.name, at.x, at.y))
-    end
-  end
-end
-
 local function read_blueprint(ghost, reach)
   local at = ghost.position
   return with_blueprint(function(stack)
@@ -57,12 +45,6 @@ function GhostSettings.read(ghost)
   if ghost.ghost_type == "inserter" then
     for _, lane in ipairs(LANES) do settings[lane] = ghost[lane] end
   end
-  under(ghost, function(other, key)
-    if other.to_be_deconstructed() then
-      settings.removals = settings.removals or {}
-      settings.removals[key] = true
-    end
-  end)
   return settings
 end
 
@@ -90,11 +72,6 @@ end
 
 -- Marks machines for removal, which a held platform acts on. Call this in the tick of the final check.
 function GhostSettings.write(ghost, settings)
-  if settings.removals then
-    under(ghost, function(other, key)
-      if settings.removals[key] and not other.to_be_deconstructed() then other.order_deconstruction(ghost.force) end
-    end)
-  end
   for field in pairs(settings.blueprint) do
     if not RESTORED_AT_CREATION[field] then
       paste(ghost, settings.blueprint)

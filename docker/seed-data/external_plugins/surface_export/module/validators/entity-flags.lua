@@ -380,24 +380,118 @@ local function saved_filters(record)
   return {filters = filters_text(filters)}
 end
 
+-- One entry per slot an order names, such as "speed-module/normal 4:0 x1".
+local function plan_text(plan)
+  local rows = {}
+  for _, order in pairs(plan or {}) do
+    local item = tostring(order.id.name) .. "/" .. tostring(order.id.quality or "normal")
+    for _, slot in pairs(order.items.in_inventory or {}) do
+      rows[#rows + 1] = string.format("%s %d:%d x%d", item, slot.inventory, slot.stack, slot.count or 1)
+    end
+    if (order.items.grid_count or 0) > 0 then rows[#rows + 1] = item .. " grid x" .. order.items.grid_count end
+  end
+  table.sort(rows)
+  return table.concat(rows, ", ")
+end
+
+local function orders_text(orders)
+  local upgrade = orders and orders.upgrade
+  return {upgrade_target = upgrade and upgrade.name .. "/" .. upgrade.quality or false,
+    to_be_deconstructed = orders ~= nil and orders.removal == true}
+end
+
+local function packs_text(packs)
+  local rows = {}
+  for _, pack in ipairs(packs) do rows[#rows + 1] = string.format("%s/%s:%.17g", pack.name, pack.quality or "normal", tonumber(pack.durability)) end
+  table.sort(rows)
+  return {packs = table.concat(rows, " ")}
+end
+
+local function limits_text(entity)
+  local rows = {}
+  for i = 1, entity.get_max_inventory_index() do
+    local inventory = entity.get_inventory(i)
+    local bar = inventory and GameUtils.read_limit(inventory)
+    if bar then rows[#rows + 1] = entity.get_inventory_name(i) .. ":" .. bar end
+  end
+  table.sort(rows)
+  return {limits = table.concat(rows, " ")}
+end
+
+local function saved_limits(record)
+  local rows = {}
+  for _, inventory in ipairs((record.specific_data or {}).inventories or {}) do
+    if inventory.bar then rows[#rows + 1] = inventory.type .. ":" .. inventory.bar end
+  end
+  table.sort(rows)
+  return {limits = table.concat(rows, " ")}
+end
+
+local function floor_text(tiles)
+  local rows = {}
+  for _, tile in pairs(tiles) do
+    rows[#rows + 1] = string.format("%d,%d:%.9g", tile.position.x, tile.position.y, tile.damage)
+  end
+  table.sort(rows)
+  return table.concat(rows, " ")
+end
+
 -- Every field must equal the original's, apart from the differences the owner accepted.
 local required = {
+  {
+    key = "order", member = "LuaEntity", fields = {"proxy_target", "insert_plan", "removal_plan"},
+    applies = function(owner) return owner.type == "item-request-proxy" end,
+    read = function(entity)
+      local target = entity.proxy_target
+      local at = target and GameUtils.round_position(target.position, 2)
+      return {proxy_target = target and string.format("%s %.2f %.2f", target.name, at.x, at.y) or false,
+        insert_plan = plan_text(entity.insert_plan), removal_plan = plan_text(entity.removal_plan)}
+    end,
+    saved = function(record)
+      local data = record.specific_data
+      local at = data.target_position
+      return {proxy_target = data.target_name and string.format("%s %.2f %.2f", data.target_name, at.x, at.y) or false,
+        insert_plan = plan_text(data.insert_plan), removal_plan = plan_text(data.removal_plan)}
+    end,
+  },
+  {
+    key = "work_orders", member = "LuaEntity", fields = {"upgrade_target", "to_be_deconstructed"},
+    recorded = function(record) return record.orders ~= nil end,
+    applies = function(entity) return GameUtils.read_orders(entity) ~= nil end,
+    read = function(entity) return orders_text(GameUtils.read_orders(entity)) end,
+    saved = function(record) return orders_text(record.orders) end,
+  },
+  {
+    key = "inventory_limits", member = "LuaInventory", fields = {"limits"},
+    recorded = function(record) return saved_limits(record).limits ~= "" end,
+    applies = function(entity)
+      local ok, found = pcall(limits_text, entity)
+      return not ok or found.limits ~= "" -- what cannot be read is reported by read below
+    end,
+    read = limits_text, saved = saved_limits,
+  },
+  {
+    key = "started_packs", member = "LuaEntity.get_stored_durability", fields = {"packs"},
+    applies = function(owner) return owner.type == "lab" end,
+    read = function(entity) return packs_text(GameUtils.read_started_packs(entity)) end,
+    saved = function(record) return packs_text(record.specific_data.started_packs) end,
+  },
   {
     key = "slot_filters", member = "LuaEntity", fields = {"filters"},
     applies = function(owner) return filtered_types[owner.type] == true end,
     read = read_filters, saved = saved_filters,
   },
   {
-    key = "platform", member = "LuaSpacePlatform", fields = {"name"},
+    key = "platform", member = "LuaSpacePlatform", fields = {"name", "damaged_tiles"},
     applies = function(owner) return owner.type == "space-platform-hub" end,
     read = function(entity)
-      local name = entity.surface.platform.name
-      assert(type(name) == "string", "missing name")
-      return {name = name}
+      local platform = entity.surface.platform
+      assert(type(platform.name) == "string", "missing name")
+      return {name = platform.name, damaged_tiles = floor_text(platform.damaged_tiles)}
     end,
     -- The arrival is numbered only while another platform here has its name.
-    accepts = function(_, name, live, entity)
-      if live:sub(1, #name) ~= name or not live:sub(#name + 1):find("^ #%d+$") then return false end
+    accepts = function(field, name, live, entity)
+      if field ~= "name" or live:sub(1, #name) ~= name or not live:sub(#name + 1):find("^ #%d+$") then return false end
       for _, platform in pairs(entity.force.platforms) do
         if platform.name == name then return true end
       end

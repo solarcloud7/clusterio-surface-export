@@ -183,11 +183,8 @@ do
 	recorded = env.storage.locked_platforms[3].burner_heat[2]
 	assert(recorded.before == 46000 and recorded.locked == 1778 and machine.burner.heat == 1778,
 		"stopping the speed beacon first leaves only the efficiency beacon acting")
-	SurfaceLock.activate_all(w.platform.surface)
-	assert(not beacon.disabled_by_script and machine.burner.heat == 46000, "a resumed platform must get its heat back")
-	machine.burner.heat = 5000
 	assert(SurfaceLock.unlock_platform(3))
-	assert(machine.burner.heat == 5000, "an unlock must not undo what burned after the resume")
+	assert(not beacon.disabled_by_script and machine.burner.heat == 46000)
 	w, machine, beacon = heated()
 	assert(DestinationHold.stage("heat", w.platform, w.force, true))
 	DestinationHold.get("heat").burner_heat = {{entity = machine, heat = 46000}}

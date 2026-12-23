@@ -17,6 +17,23 @@ sees; internal refactors are omitted. Pull request numbers refer to
   because the older one would drop settings without saying so. Export files from older versions can still be
   imported here. Older versions refuse files exported by this one.
 
+- An import no longer raises the destination's inserter stack bonuses for good. Inserters and machines still arrive
+  with everything they held, also when the destination has less inserter research.
+- Items arrive complete wherever they lie, including on the floor: damage, wear, rounds, freshness, names and
+  contents. A packed spidertron or tank keeps its equipment, name and targeting settings, and a blueprint keeps
+  the lock on its label. An item that cannot be restored completely refuses the transfer.
+- Circuits keep what they remember. Counters, latches and memory cells used to arrive empty. A ship short of
+  power keeps them too, and a refused transfer gives the original's circuits back as they were.
+- An idle machine keeps the recipe its circuit chose, and its ingredients, while the circuit is being restored.
+- Equipment that is planned or marked for removal in armor or a vehicle arrives that way. Planned equipment used to
+  refuse the transfer. A bonus or protection that a mod gave a machine now arrives too.
+- Orders to upgrade or remove machines, floor or loose items stay open after a transfer. Damaged floor stays
+  damaged, and a lab keeps what is left of the science packs it has started.
+- Machines that the hub builds or upgrades while a transfer is being prepared are no longer lost, and cargo it
+  would have sent to a planet meanwhile stays aboard instead of arriving twice.
+- The hub and asteroid collectors keep the limit (red bar) on their slots.
+- `/resume-platform` refuses a locked platform. `/unlock-platform` puts back everything a lock stopped.
+- A requester chest keeps its "request from buffer chests" and "trash unrequested" switches, and a machine keeps its open module swaps.
 - The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`
   controller setting is removed. A desired-state file that still sets it is refused by `reconcile.mjs`.
 - `surface_export.max_inflight_transfers_per_instance` defaults to 2 on a new cluster. A cluster that

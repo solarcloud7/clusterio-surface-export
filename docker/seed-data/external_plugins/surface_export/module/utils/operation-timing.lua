@@ -9,7 +9,7 @@ local expected_stages = {
 
 -- Nested preparation records share the parent's local clock; never sum them with it.
 for owner, names in pairs({
-	["source-lua"] = {"schedule_capture", "entity_collection", "entity_sorting", "tile_scan", "export_job_setup"},
+	["source-lua"] = {"schedule_capture", "entity_collection", "entity_sorting", "tile_scan"},
 	["destination-lua"] = {"platform_naming", "target_resolution", "platform_creation", "starter_pack", "starter_cleanup", "platform_parking", "schedule_restoration", "import_cargo_totals", "chunk_generation"},
 }) do
 	for _, name in ipairs(names) do table.insert(expected_stages[owner], name) end

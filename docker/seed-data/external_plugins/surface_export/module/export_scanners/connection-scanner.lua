@@ -242,8 +242,9 @@ function ConnectionScanner.extract_logistic_sections(entity)
     if not scan_ok then
       log(string.format("[connection-scanner] logistic section scan failed on %s: %s — point OMITTED from payload (a partial capture would truncate the destination's sections on restore)",
         entity.name, tostring(scan_err)))
-    elseif #captured > 0 then
-      table.insert(out, { point_index = point.logistic_member_index, sections = captured })
+    elseif #captured > 0 or point.trash_not_requested then
+      table.insert(out, { point_index = point.logistic_member_index, sections = captured,
+        trash_not_requested = point.trash_not_requested or nil })
     end
   end
 

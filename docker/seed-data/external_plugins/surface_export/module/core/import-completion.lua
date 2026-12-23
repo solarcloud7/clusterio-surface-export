@@ -223,13 +223,7 @@ function ImportCompletion.run_phase1(job)
 	local entities_to_create = job.entities_to_create or {}
 
 	if not job.phase1_started then
-		PhaseRecorder.start(job, "hub")
-		local hub_item_state = Deserializer.new_item_state_session()
-		local hub_ok, hub_err = pcall(PlatformHubMapping.restore_hub_inventories, job, hub_item_state)
-		Deserializer.release_item_state_session(hub_item_state)
-		record_item_state(job, hub_item_state)
-		if not hub_ok then error(hub_err, 0) end
-		PhaseRecorder.stop(job, "hub")
+		PlatformHubMapping.restore_hub(job)
 		job.phase1_started = true
 		return
 	end
@@ -321,7 +315,8 @@ local function restore_inventories(job, budget)
 			local entity_data = entities_to_create[cursor.index]
 			if not entity_data then break end
 			work = work + 1
-			if entity_data.entity_id and ((entity_data.type == "beacon") == cursor.beacons) then
+			-- A proxy container shows what its target holds, and the target has its own record.
+			if entity_data.entity_id and entity_data ~= job.hub_entity_data and entity_data.type ~= "proxy-container" and ((entity_data.type == "beacon") == cursor.beacons) then
 				local entity = entity_map[entity_data.entity_id]
 				if entity and entity.valid then
 					-- Beacon speed decides how many ingredients fit. Run the beacons only while this
@@ -384,6 +379,55 @@ local function restore_stored_energy(records, entity_map)
 	return stored
 end
 
+local function restore_hub_cargo(job)
+	PhaseRecorder.start(job, "hub")
+	local item_state = Deserializer.new_item_state_session()
+	local ok, err = pcall(PlatformHubMapping.restore_hub, job, item_state)
+	Deserializer.release_item_state_session(item_state)
+	record_item_state(job, item_state)
+	PhaseRecorder.stop(job, "hub")
+	if not ok then error(err, 0) end
+end
+
+-- Orders to upgrade or remove something, and damage to the floor. The hub acts on an order as soon as it has
+-- the parts or the room, so these wait for its cargo.
+local function restore_orders(job, records, entity_map)
+	local platform = job.target_platform
+	local function restore(what, write, ...)
+		local ok, err = pcall(write, ...)
+		if not ok then log("[Import] " .. what .. " was not restored: " .. tostring(err)) end
+	end
+	for _, record in ipairs(records) do
+		local entity = record.orders and entity_map[record.entity_id]
+		if entity and entity.valid then
+			restore("An order on " .. entity.name, GameUtils.write_orders, entity, record.orders, platform.force)
+		end
+		for _, tile in ipairs(record.type == "space-platform-hub" and record.specific_data.damaged_tiles or {}) do
+			restore("Floor damage", platform.damage_tile, {position = tile.position, damage = tile.damage})
+		end
+	end
+	for _, item in ipairs(job.marked_items or {}) do
+		if not (item.valid and item.order_deconstruction(platform.force)) then
+			job.lost_order = "An item on the floor lost its removal order"
+		end
+	end
+end
+
+-- Orders to put items into a machine or take them out, such as a module swap. Each names a slot, and
+-- the game drops the parts that do not match what the slot holds.
+local function restore_item_orders(job, records, entity_map)
+	for _, record in ipairs(records) do
+		if EntityCreation.CREATED_LAST[record.type] then
+			local ok, order = pcall(Deserializer.create_entity, job.target_surface, record)
+			local made = ok and order and order.valid
+			if made then entity_map[record.entity_id] = order
+			else log("[Import] " .. record.type .. " was not restored: " .. tostring(ok and "nothing to attach it to" or order)) end
+			local count = made and "entities_created" or "entities_failed"
+			job.metrics[count] = (job.metrics[count] or 0) + 1
+		end
+	end
+end
+
 -- Modules and beacons change how much heat a machine can hold. The modules are in, and the beacons
 -- that ran on the original run again until the hold stops them in this same tick.
 local function restore_burner_heat(records, entity_map, beacons)
@@ -425,7 +469,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 		PhaseRecorder.stop(job, "held_items")
 		-- No yield here. Food in a hand keeps ageing, and the check below compares it with the original.
 		job.phase2_stage = "finish"
-		return
 	end
 
 	local duration_ticks = game.tick - job.started_tick
@@ -441,7 +484,11 @@ function ImportCompletion.run_phase2(job, batch_size)
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
 	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
 	local burner_heat = restore_burner_heat(entities_to_create, entity_map, job.running_beacons or {})
+	restore_hub_cargo(job)
+	restore_orders(job, entities_to_create, entity_map)
 	restore_ghost_settings(job, entities_to_create, entity_map)
+	restore_item_orders(job, entities_to_create, entity_map)
+	GameUtils.pcall_warn("[Import] renewing the hub's own requests", function() ConstructionRequests.relist(job) end)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")
@@ -613,6 +660,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			local detail, unknown = EntityFlags.check_destination(entities_to_create, entity_map,
 				job.platform_data.verification.entity_flags, job.logistic_groups)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
+			detail = detail or job.lost_order
 			if detail then
 				success = false
 				result.success = false

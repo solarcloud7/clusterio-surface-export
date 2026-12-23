@@ -3,6 +3,7 @@
 local root='docker/seed-data/external_plugins/surface_export/module/'
 local cache, logs = {}, {}
 local function noop() end
+local function none() return 0 end
 local function count(t)local n=0 for _ in pairs(t or {})do n=n+1 end return n end
 local function sum(t)local n=0 for _,v in pairs(t or {})do n=n+v end return n end
 local env=setmetatable({storage={surface_export_config={},async_job_results={}},game={tick=100,print=noop},log=function(v)logs[#logs+1]=v end,table_size=count},{__index=_G})
@@ -31,7 +32,7 @@ do
   return {playback_volume=0.375,playback_mode='local',allow_polyphony=false,
    volume_controlled_by_signal=controlled,volume_signal_id=name and {type='virtual',name=name}}
  end
- local speaker={valid=true,get_logistic_point=noop,type='programmable-speaker',name='programmable-speaker'}
+ local speaker={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='programmable-speaker',name='programmable-speaker'}
  local data={}
  local record={entity_id=43,type=speaker.type,name=speaker.name,specific_data=data}
  local readings={}
@@ -88,7 +89,7 @@ do
  check('source',true)
 end
 do
- local inserter={valid=true,get_logistic_point=noop,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
+ local inserter={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
   use_filters=false,filter_slot_count=0,
   position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
@@ -122,7 +123,7 @@ do
  local flags=loadmod('validators/entity-flags')
  local stack={valid=true,valid_for_read=true,name="firearm-magazine",count=1,quality={name="rare"},
   prototype={type="ammo"},is_ammo=true,is_tool=false,ammo=7,health=1,spoil_percent=0}
- local arm={valid=true,get_logistic_point=noop,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
+ local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="inserter",name="inserter",position={x=1.5,y=2.5},held_stack=stack,
   use_filters=false,filter_slot_count=0,
   pickup_from_left_lane=true,pickup_from_right_lane=false}
  local data={pickup_from_left_lane=true,pickup_from_right_lane=false,use_filters=false,held_item=scanner.extract_inserter_held_item(arm)}
@@ -166,7 +167,7 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local slots={{name="iron-plate"},nil,{name="iron-plate",quality="rare",comparator="≥"}}
- local arm={valid=true,get_logistic_point=noop,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
+ local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
   pickup_from_left_lane=true,pickup_from_right_lane=true,filter_slot_count=3,use_filters=true,
   inserter_filter_mode="blacklist",get_filter=function(i) return slots[i] end}
  local record={entity_id=9,type="inserter",name="inserter",specific_data={pickup_from_left_lane=true,
@@ -212,8 +213,7 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
- local wall={valid=true,get_logistic_point=noop,name='stone-wall',type='wall',name_tag='original'}
+ local wall={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,name='stone-wall',type='wall',name_tag='original'}
  local record={entity_id=9,type=wall.type,name=wall.name}
  local readings={}
  local detail,unknown=flags.capture_source(wall,record,readings)
@@ -246,9 +246,10 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  local filter={value={type='item',name='iron-plate',quality='normal',comparator='='},min=100,request_from='all'}
+ local trash=true
  local section={is_manual=true,group='',multiplier=1,active=true,filters_count=1,get_slot=function()return filter end}
- local chest={valid=true,type='logistic-container',name='requester-chest',
-  get_logistic_point=function()return {{logistic_member_index=0,sections={section}}} end}
+ local chest={valid=true,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='logistic-container',name='requester-chest',
+  get_logistic_point=function()return {{logistic_member_index=0,sections={section},trash_not_requested=trash}} end}
  -- The scanner leaves out a point it could not read, so the record alone proves nothing.
  local record={entity_id=5,type=chest.type,name=chest.name}
  local readings={}
@@ -259,6 +260,10 @@ do
  local detail,unknown=check()
  assert(detail:find('slot 1 request_from differs: source=all live=false',1,true) and not unknown,detail)
  filter.request_from='all'
+ trash=false
+ detail=check()
+ assert(detail:find('trash unrequested differs: source=true live=false',1,true),detail)
+ trash=true
  record.logistic_sections={}
  readings.entity_5.requests=nil
  detail,unknown=check()
@@ -271,8 +276,8 @@ end
 do
  local flags=loadmod('validators/entity-flags')
  for _,kind in ipairs({'lab','radar','roboport','locomotive','train-stop'}) do
-  local machine={valid=true,get_logistic_point=noop,type=kind,name=kind,backer_name='Hellberg',energy=5}
-  local record={entity_id=8,type=kind,name=kind,specific_data={energy=5}}
+  local machine={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,prototype={lab_inputs={}},type=kind,name=kind,backer_name='Hellberg',energy=5}
+  local record={entity_id=8,type=kind,name=kind,specific_data={energy=5,started_packs={}}}
   local detail,unknown=flags.capture_source(machine,record,{})
   assert(detail=='LuaEntity.backer_name on '..kind..' #8 differs from source' and unknown,'a name left out of the export passed')
   record.backer_name=machine.backer_name
@@ -296,7 +301,7 @@ do
   machine.valid=false
   readings.entity_8.backer_name='Hellberg'
   check('no matching live entity',true)
-  machine=setmetatable({valid=true,type=kind,name=kind,get_logistic_point=noop},{__index=function(_,key)if key=='backer_name' then error('read failed') end end})
+  machine=setmetatable({valid=true,type=kind,name=kind,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none},{__index=function(_,key)if key=='backer_name' then error('read failed') end end})
   detail,unknown=flags.capture_source(machine,record,{})
   assert(detail:find('read failed',1,true) and unknown,'failed source read passed')
  end
@@ -320,7 +325,7 @@ do
   {type='lane-splitter',text=''}}
  for _,case in ipairs(cases)do
   local kind=case.type
-  local entity={valid=true,get_logistic_point=noop,get_control_behavior=noop,type=kind,name=kind,splitter_filter=case.filter}
+  local entity={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type=kind,name=kind,splitter_filter=case.filter}
   if case.slots then
    entity.filter_slot_count=#case.slots
    entity.get_filter=function(i)return case.slots[i] or nil end
@@ -352,7 +357,7 @@ do
  -- Once a circuit sets the filters, only the control and the presence of a wire are compared.
  for kind,setting in pairs({loader='circuit_set_filters',splitter='set_filter',['asteroid-collector']='set_filter'})do
   local wires,name=1,'iron-plate'
-  local entity={valid=true,get_logistic_point=noop,type=kind,name=kind,filter_slot_count=1,get_control_behavior=function()return {[setting]=true}end,
+  local entity={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type=kind,name=kind,filter_slot_count=1,get_control_behavior=function()return {[setting]=true}end,
    get_wire_connectors=function()return {{connection_count=wires}}end,get_filter=function()return {name=name}end}
   setmetatable(entity,{__index=function(_,key)if key=='splitter_filter'then return {name=name}end end})
   local record={entity_id=11,type=kind,name=kind,control_behavior={[setting]=true},circuit_connections={{target_entity_id=4}},
@@ -363,7 +368,7 @@ do
   wires=0;assert(flags.check_destination({record},{[11]=entity},readings):find('source=set by the circuit network live=1:steel-plate/any/any',1,true),kind)
   assert(flags.capture_source(entity,record,{}):find('differs from source in payload',1,true),kind)
  end
- local loader={valid=true,get_logistic_point=noop,get_control_behavior=noop,type='loader',name='loader',filter_slot_count=1,get_filter=function()return {name='iron-plate',quality='rare',comparator='='}end}
+ local loader={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type='loader',name='loader',filter_slot_count=1,get_filter=function()return {name='iron-plate',quality='rare',comparator='='}end}
  local detail,unknown=flags.capture_source(loader,{entity_id=11,type='loader',name='loader'},{})
  assert(detail:find('differs from source in payload',1,true) and not unknown,'a filter missing from the payload was approved')
  print('PASS loader, splitter and asteroid collector filters match the original or refuse the transfer')
@@ -372,7 +377,7 @@ do
  local flags=loadmod('validators/entity-flags')
  local function copy(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=copy(v) end return c end
  local function setup(entity,record)
-  entity.valid,entity.get_logistic_point,entity.name=true,noop,entity.type
+  entity.valid,entity.get_logistic_point,entity.get_upgrade_target,entity.to_be_deconstructed,entity.get_max_inventory_index,entity.name=true,noop,noop,noop,none,entity.type
   record.entity_id,record.type,record.name=4,entity.type,entity.type
   local readings={}
   local detail=flags.capture_source(entity,record,readings)
@@ -386,7 +391,7 @@ do
   return check,readings.entity_4
  end
 
- local platform,resident={name='Alpha'},{name='Beta'}
+ local platform,resident={name='Alpha',damaged_tiles={{position={x=4,y=-2},damage=19.999998092651367},{position={x=3,y=9},damage=7}}},{name='Beta'}
  local hub={type='space-platform-hub',surface={platform=platform},force={platforms={platform,resident}}}
  local record={}
  local check,reading=setup(hub,record)
@@ -398,6 +403,12 @@ do
  for _,name in ipairs({'Alpha two','Alpha #','Alpha #1x','Alpha#1'}) do
   platform.name=name;check('differs: source=Alpha live='..name,false)
  end
+ local floor=platform.damaged_tiles
+ platform.name='Alpha';platform.damaged_tiles={floor[2],floor[1]};check()
+ platform.damaged_tiles={floor[1]}
+ check('LuaSpacePlatform.damaged_tiles on space-platform-hub #4 differs: source=3,9:7 4,-2:19.9999981 live=4,-2:19.9999981',false)
+ platform.damaged_tiles=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
+ platform.damaged_tiles=floor
  platform.name=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
  reading.platform.name='';platform.name='Imported Platform #1';check('differs: source= live=Imported Platform #1',false)
  platform.name='';check()
@@ -459,7 +470,7 @@ do
  -- The lock stopped the beacons, which cut the heat. The heat from before it counts.
  local hot={heat=1778,remaining_burning_fuel=0}
  local lock_heat={before=46000,locked=1778}
- local chamber={valid=true,get_logistic_point=noop,type='assembling-machine',name='biochamber',unit_number=9,burner=hot}
+ local chamber={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='assembling-machine',name='biochamber',unit_number=9,burner=hot}
  local saved={entity_id=9,type=chamber.type,name=chamber.name,specific_data={burner={remaining_burning_fuel=0,heat=46000}}}
  local taken={}
  assert(not flags.capture_source(chamber,saved,taken,lock_heat) and taken.entity_9.burner.heat==46000)
@@ -473,8 +484,93 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
- local compat=dofile(root..'utils/version-compat.lua')
- local store={valid=true,get_logistic_point=noop,type='accumulator',name='accumulator',energy=3998050.0000001662}
+ local handlers=loadmod('export_scanners/entity-handlers')
+ local function plan(name,stack,count) return {id={name=name,quality='rare'},items={in_inventory={{inventory=4,stack=stack,count=count}}}} end
+ local function order()
+  return {valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='item-request-proxy',name='item-request-proxy',
+   proxy_target={valid=true,name='assembling-machine-3',position={x=1.5,y=2.5}},
+   insert_plan={plan('speed-module-2',0,1),plan('speed-module-2',1,1)},removal_plan={plan('speed-module',0,1)}}
+ end
+ local original=order()
+ local record={entity_id=3,type=original.type,name=original.name,specific_data=handlers['item-request-proxy'](original)}
+ local readings={}
+ assert(not flags.capture_source(original,record,readings))
+ local function check(live,text)
+  local detail,unknown=flags.check_destination({record},{[3]=live},readings)
+  assert(text and detail and detail:find(text,1,true) or not text and not detail,detail or 'a changed order was approved')
+  return unknown
+ end
+ local copy=order()
+ copy.insert_plan[1],copy.insert_plan[2]=copy.insert_plan[2],copy.insert_plan[1]
+ check(copy)
+ copy.removal_plan={};check(copy,'LuaEntity.removal_plan')
+ copy=order();copy.insert_plan[2]=nil;check(copy,'LuaEntity.insert_plan')
+ copy=order();copy.insert_plan[1].items.in_inventory[1].count=2;check(copy,'LuaEntity.insert_plan')
+ copy=order();copy.proxy_target.position.x=4.5;check(copy,'LuaEntity.proxy_target')
+ assert(check(nil,'no matching live entity')==true)
+ record.specific_data.removal_plan=nil
+ assert(flags.capture_source(original,record,{}):find('differs from source in payload',1,true),'a half the payload lacks was approved')
+ print('PASS an item order keeps its machine and what goes in and out, or refuses the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local utils=loadmod('utils/game-utils')
+ local function belt()
+  local e={valid=true,get_logistic_point=noop,type='transport-belt',name='transport-belt',calls={}}
+  e.get_max_inventory_index=none
+  e.get_upgrade_target=function()if e.target then return {name=e.target.name},{name=e.target.quality} end end
+  e.to_be_deconstructed=function()return e.removal==true end
+  e.order_upgrade=function(order)e.calls[#e.calls+1]=order.force;e.target=order.target end
+  e.order_deconstruction=function(force)e.calls[#e.calls+1]=force;e.removal=true end
+  return e
+ end
+ assert(utils.read_orders(belt())==nil)
+ for _,case in ipairs({{target={name='fast-transport-belt',quality='rare'},lost='LuaEntity.upgrade_target'},{removal=true,lost='LuaEntity.to_be_deconstructed'}}) do
+  local original,copy=belt(),belt()
+  original.target,original.removal=case.target,case.removal
+  local record={entity_id=2,type=original.type,name=original.name,orders=utils.read_orders(original)}
+  local readings={}
+  assert(not flags.capture_source(original,record,readings))
+  assert(flags.check_destination({record},{[2]=copy},readings):find(case.lost,1,true),'a lost order was approved')
+  utils.write_orders(copy,record.orders,'ours');utils.write_orders(copy,{removal=record.orders.removal},'ours')
+  assert(#copy.calls==1 and copy.calls[1]=='ours' and not flags.check_destination({record},{[2]=copy},readings))
+  record.orders=nil
+  assert(flags.capture_source(original,record,{}):find('differs from source in payload',1,true),'an order the payload lacks was approved')
+  readings={};assert(not flags.capture_source(belt(),record,readings))
+  assert(not flags.check_destination({record},{[2]=belt()},readings))
+  assert(flags.check_destination({record},{[2]=original},readings),'an order the original never had was approved')
+ end
+ print('PASS an order to upgrade or remove a machine arrives, or refuses the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local utils=loadmod('utils/game-utils')
+ local left={red={durability=0.375,quality={name='rare'}},green={durability=0}}
+ local lab={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='lab',name='lab',
+  prototype={lab_inputs={'red','green'}},get_stored_durability=function(name)return left[name] end}
+ local record={entity_id=2,type='lab',name='lab',specific_data={started_packs=utils.read_started_packs(lab)}}
+ assert(#record.specific_data.started_packs==1 and record.specific_data.started_packs[1].quality=='rare')
+ local readings={}
+ assert(not flags.capture_source(lab,record,readings) and not flags.check_destination({record},{[2]=lab},readings))
+ left.red.durability=59/60
+ record.specific_data.started_packs=utils.read_started_packs(lab)
+ assert(type(record.specific_data.started_packs[1].durability)=='string','a fraction the game would round travelled as a number')
+ readings={};assert(not flags.capture_source(lab,record,readings) and not flags.check_destination({record},{[2]=lab},readings))
+ left.red.durability=0.375
+ record.specific_data.started_packs=utils.read_started_packs(lab)
+ readings={};assert(not flags.capture_source(lab,record,readings))
+ for _,lost in ipairs({{durability=0},{durability=0.375,quality={name='normal'}},{durability=0.37,quality={name='rare'}}}) do
+  left.red=lost
+  assert(flags.check_destination({record},{[2]=lab},readings):find('LuaEntity.get_stored_durability.packs on lab #2 differs: source=red/rare:0.375',1,true))
+ end
+ record.specific_data.started_packs=nil
+ local _,unknown=flags.capture_source(lab,record,{})
+ assert(unknown,'a lab whose started packs could not be saved was approved')
+ print('PASS a science pack a lab has started keeps what is left of it, or refuses the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
+ local store={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='accumulator',name='accumulator',energy=3998050.0000001662}
  local record={entity_id=6,type=store.type,name=store.name,specific_data={energy=store.energy}}
  local readings={}
  assert(not flags.capture_source(store,record,readings) and readings.entity_6.energy==store.energy)
@@ -503,7 +599,7 @@ do
  store.valid=false
  check('no matching live entity',true)
  -- An empty store is a reading, not a missing one.
- local empty={valid=true,get_logistic_point=noop,type='roboport',name='roboport',energy=0}
+ local empty={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='roboport',name='roboport',energy=0}
  readings={}
  assert(not flags.capture_source(empty,{entity_id=7,type='roboport',name='roboport',specific_data={energy=0}},readings))
  assert(readings.entity_7.energy==0)
@@ -551,6 +647,15 @@ do
  section.filters_count=0
  job.platform_data.platform.construction_requests = assert(requests.capture(hub))
  assert(not requests.check(job),'measured empty set rejected')
+ -- Its own requests are listed anew, unless that would drop a zero the original had.
+ local writes={}
+ job.target_platform.hub=setmetatable({},{__newindex=function(_,key,value)writes[#writes+1]=key..'='..tostring(value)end})
+ requests.relist(job)
+ assert(table.concat(writes,' ')=='request_missing_construction_materials=false request_missing_construction_materials=true',table.concat(writes,' '))
+ job.platform_data.platform.construction_requests=source
+ requests.relist(job)
+ assert(#writes==2,'an original zero request was dropped')
+ job.target_platform.hub=hub
  job.platform_data.platform.construction_requests=nil
  detail,unknown=requests.check(job)
  assert(detail and unknown,'missing source reading accepted as empty')
@@ -559,10 +664,10 @@ do
 end
 local function deep(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=deep(v) end return c end
 -- One ghost whose blueprint is the given record. A paste writes the pasted record back.
-local function blueprints(ghost,record,others)
+local function blueprints(ghost,record)
  local state={record=record,inventories=0}
  ghost.bounding_box,ghost.force={},'player'
- ghost.surface=ghost.surface or {ignore_surface_conditions=false,find_entities_filtered=function()return others or {} end}
+ ghost.surface=ghost.surface or {ignore_surface_conditions=false,find_entities_filtered=function()return {} end}
  env.defines={build_mode={forced=2}}
  env.game.create_inventory=function()
   state.inventories=state.inventories+1
@@ -580,7 +685,6 @@ local function blueprints(ghost,record,others)
    build_blueprint=function(options)
     assert(ghost.surface.ignore_surface_conditions and options.build_mode==2 and options.raise_built==false)
     if state.fail then error('paste failed')end
-    if state.under and not state.under.to_be_deconstructed() then return {} end
     pasted.entity_number,pasted.position=nil,nil
     state.record=pasted
     return {ghost,state.floor}
@@ -592,20 +696,14 @@ do
  local flags=loadmod('validators/entity-flags')
  local settings=loadmod('utils/ghost-settings')
  local definesBefore=env.defines
- local function machine(name,x,marked)
-  local m={name=name,type='container',position={x=x,y=3},marks=0}
-  m.to_be_deconstructed=function()return marked end
-  m.order_deconstruction=function()marked=true;m.marks=m.marks+1 end
-  return m
- end
  local function original()return {name='assembling-machine-3',recipe='electronic-circuit',recipe_quality='rare',
   control_behavior={circuit_enabled=true,circuit_condition={constant=1/3,comparator='>'}}}end
- local ghost={valid=true,get_logistic_point=noop,type='entity-ghost',ghost_name='assembling-machine-3',ghost_type='inserter',position={x=9.5,y=7.5},
+ local ghost={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='entity-ghost',name='entity-ghost',ghost_name='assembling-machine-3',ghost_type='inserter',position={x=9.5,y=7.5},
   item_requests={},insert_plan={},pickup_from_left_lane=false,pickup_from_right_lane=true}
- local state=blueprints(ghost,original(),{machine('steel-chest',9.5,true),machine('steel-chest',10.5,false),{type='tile-ghost'}})
+ local state=blueprints(ghost,original())
  local saved=settings.read(ghost)
  assert(saved.blueprint.entity_number==nil and saved.blueprint.position==nil and saved.blueprint.wires==nil and state.inventories==0)
- assert(saved.removals['steel-chest 9.50 3.00'] and count(saved.removals)==1 and saved.pickup_from_left_lane==false)
+ assert(saved.pickup_from_left_lane==false)
  local record={entity_id=8,type='entity-ghost',specific_data={ghost_name=ghost.ghost_name,insert_plan={},ghost_settings=deep(saved)}}
  local readings={}
  local detail,unknown=flags.capture_source(ghost,record,readings)
@@ -641,10 +739,10 @@ do
  readings.entity_8.ghost_settings=nil
  check('missing source reading',true)
  readings={};assert(not flags.capture_source(ghost,record,readings))
- local find=ghost.surface.find_entities_filtered
- ghost.surface.find_entities_filtered=function()error('read failed')end
+ local create=env.game.create_inventory
+ env.game.create_inventory=function()error('read failed')end
  check('read failed',true)
- ghost.surface.find_entities_filtered=find
+ env.game.create_inventory=create
 
  -- A list the destination already had may differ. One the ship brought may not.
  local function lists(fuel,ore)
@@ -674,20 +772,17 @@ do
  state.record=original();record.specific_data.ghost_settings=deep(saved)
  readings={};assert(not flags.capture_source(ghost,record,readings));check()
 
- -- The copy starts bare, on the same two chests, neither of them marked.
- local marked,beside=machine('steel-chest',9.5,false),machine('steel-chest',10.5,false)
- local copy={valid=true,get_logistic_point=noop,type='entity-ghost',ghost_name=ghost.ghost_name,ghost_type='inserter',position=ghost.position,item_requests={},insert_plan={},
+ -- The copy starts bare.
+ local copy={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='entity-ghost',name='entity-ghost',ghost_name=ghost.ghost_name,ghost_type='inserter',position=ghost.position,item_requests={},insert_plan={},
   pickup_from_left_lane=true,pickup_from_right_lane=true,controls=0,filters={}}
  copy.get_or_create_control_behavior=function()copy.controls=copy.controls+1 end
  copy.set_filter=function(i,name)copy.filters[i]=name end
- state=blueprints(copy,{name=ghost.ghost_name},{marked,beside})
+ state=blueprints(copy,{name=ghost.ghost_name})
  state.floor={valid=true,destroy=function()state.swept=true end}
  local function live() return flags.check_destination({record},{[8]=copy},readings) end
- state.under=marked -- the game skips the paste until this machine is marked
  assert(live(),'a bare copy was approved')
  settings.write(copy,record.specific_data.ghost_settings)
  assert(not live(),live())
- assert(marked.marks==1 and beside.marks==0,'the wrong machine was marked for removal')
  assert(state.swept and state.inventories==0 and copy.controls==1 and copy.surface.ignore_surface_conditions==false)
  state.fail=true
  assert(not pcall(settings.write,copy,record.specific_data.ghost_settings))
@@ -698,13 +793,13 @@ do
  state.record=nil;state.fail=true
  settings.write(copy,{blueprint={name='steel-chest',quality='rare',direction=4}})
  env.defines=definesBefore
- print('PASS each ghost keeps every setting of its blueprint, its lanes and the removals under it, or refuses the transfer')
+ print('PASS each ghost keeps every setting of its blueprint, and its lanes, or refuses the transfer')
 end
 do
  local flags=loadmod('validators/entity-flags')
  local a={name="speed-module",quality="normal",count=1}
  local b={name="efficiency-module",quality="uncommon",count=1}
- local ghost={valid=true,get_logistic_point=noop,type="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
+ local ghost={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="entity-ghost",name="entity-ghost",ghost_name="assembling-machine-3",position={x=9.5,y=7.5},
   item_requests={a,b},insert_plan={{},{}}}
  local record={entity_id=8,type=ghost.type,specific_data={ghost_name=ghost.ghost_name,insert_plan=ghost.insert_plan}}
  local readings={}
@@ -746,11 +841,11 @@ do
  print('PASS each ghost retains its own requests, including quality and count, or refuses a missing or changed reading')
 end
 local validation=loadmod('validators/transfer-validation')
-local entity={valid=true,get_logistic_point=noop,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
+local entity={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,name='steel-chest',type='container',unit_number=1,position={x=0,y=0},fluids_count=0}
 env.defines={inventory={chest=1}}
 local inventory={{valid_for_read=true,prototype={type='item'},name='iron-plate',count=10,quality={name='normal'}}}
 inventory.get_contents=function()return {{name='iron-plate',count=inventory[1].count,quality='normal'}}end
-inventory.valid=true;inventory.is_empty=function()return false end
+inventory.valid=true;inventory.supports_bar=noop;inventory.is_empty=function()return false end
 entity.get_max_inventory_index=function()return 1 end
 entity.get_inventory=function()return inventory end
 entity.get_inventory_name=function()return 'chest' end
@@ -799,7 +894,7 @@ do
  local flags=loadmod("validators/entity-flags")
  local function magazine(n) return {valid_for_read=true,name="firearm-magazine",quality={name="rare"},count=1,ammo=n} end
  local inv={magazine(7),magazine(3),valid=true}
- local chest={valid=true,get_logistic_point=noop,type="container",name="steel-chest",get_inventory=function()return inv end}
+ local chest={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="container",name="steel-chest",get_inventory=function()return inv end}
  local items={}
  for i,stack in ipairs(inv) do items[i]={slot=i,name=stack.name,count=1,quality="rare",ammo=stack.ammo} end
  local rec={entity_id=12,type=chest.type,name=chest.name,specific_data={inventories={{items=items}}}}
@@ -816,6 +911,33 @@ do
  inv[1].ammo=nil
  local detail,unknown=check()
  assert(detail and unknown,"unknown rounds cannot pass")
+end
+do
+ local flags=loadmod("validators/entity-flags")
+ local loose={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="item-entity",name="item-on-ground"}
+ assert(not flags.capture_source(loose,{entity_id=13,type="item-on-ground",name="steel-chest"},{}),"a steel chest lying on the floor was read as a placed one")
+ -- The game's own bar: one more than the slots when there is none.
+ local bar=3
+ local slots={valid=true,supports_bar=function()return true end,get_bar=function()return bar end,is_empty=function()return true end}
+ slots[1],slots[2]={valid_for_read=false},{valid_for_read=false}
+ local box={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,type="container",name="iron-chest",
+  get_max_inventory_index=function()return 1 end,get_inventory=function()return slots end,get_inventory_name=function()return "chest" end}
+ assert(#scanner.extract_all_inventories(box)==0,"an empty inventory without a limit was saved")
+ local open_record={entity_id=14,type=box.type,name=box.name,specific_data={inventories={}}}
+ local open_readings={}
+ local detail=flags.capture_source(box,open_record,open_readings) or flags.check_destination({open_record},{[14]=box},open_readings)
+ assert(not detail,detail)
+ bar=2
+ assert(flags.check_destination({open_record},{[14]=box},open_readings),"a limit the original never had was approved")
+ local saved=scanner.extract_all_inventories(box)
+ assert(#saved==1 and saved[1].bar==2 and saved[1].type=="chest" and #saved[1].items==0,"the limit of an empty inventory was dropped")
+ local record,readings={entity_id=14,type=box.type,name=box.name,specific_data={inventories=saved}},{}
+ assert(not flags.capture_source(box,record,readings) and not flags.check_destination({record},{[14]=box},readings))
+ bar=3
+ assert(flags.check_destination({record},{[14]=box},readings),"a lost limit was approved")
+ bar,record.specific_data.inventories=2,{}
+ assert(flags.capture_source(box,record,{}),"a limit the payload lacks was approved")
+ print("PASS an inventory keeps its limit, or refuses the transfer, and a chest on the floor is only an item")
 end
 local original=scanner.extract_all_inventories
 scanner.extract_all_inventories=function()return {}end

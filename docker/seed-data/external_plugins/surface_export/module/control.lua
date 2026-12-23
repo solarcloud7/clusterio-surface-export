@@ -231,6 +231,12 @@ SurfaceExportModule.events = {
 		end)
 	end,
 
+	[e.on_space_platform_built_entity] = function(event) SurfaceLock.hub_built(event.platform, event.entity) end,
+	[e.on_space_platform_built_tile] = function(event) SurfaceLock.hub_built(event.platform) end,
+	[e.on_cargo_pod_finished_ascending] = function(event)
+		GameUtils.pcall_warn("[SurfaceLock] turning back a cargo pod", function() SurfaceLock.turn_back(event.cargo_pod) end)
+	end,
+
 	[e.on_surface_deleted] = function(event)
 		if not (clusterio_api and clusterio_api.send_json) then return end
 		GameUtils.pcall_warn("[Surface Export] send_json surface_platform_state_changed (surface deleted)", function()

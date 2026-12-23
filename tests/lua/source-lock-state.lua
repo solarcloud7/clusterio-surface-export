@@ -7,11 +7,11 @@ local function new_env()
         storage = {source_recovery_ready = true, locked_platforms = {}, surface_export_config = {},
             source_recovery_identities = {[3] = {surface_index = 8, hub_unit_number = 16, uid = "current:16"}}},
         game = {tick = 1000, forces = {player = force}, print = noop},
-        log = noop,
+        log = noop, defines = {cargo_destination = {station = "station", surface = "surface"}},
     }, {__index = _G})
     env.require = function(name)
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
-        return {ACTIVATABLE_ENTITY_TYPES = {}}
+        return {ACTIVATABLE_ENTITY_TYPES = {["assembling-machine"] = true}, BELT_ENTITY_TYPES = {["transport-belt"] = true}}
     end
     local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     env.require = function() error("Require cannot be used outside control.lua parsing") end
@@ -92,3 +92,25 @@ env.storage.destination_holds = {hold = {surface_index = 8, platform_index = 3}}
 assert(lock.unlock_platform(3, nil, nil, nil, "job") and not env.storage.locked_platforms[3])
 assert(held.hidden and env.storage.destination_holds.hold, "the unlock released a held destination")
 print("PASS an unlock leaves a platform hidden while a destination hold owns it")
+
+env, lock, force = new_env()
+local ship, planet = platform(), {name = "nauvis"}
+ship.surface.platform, ship.name, force.platforms[3] = ship, "fixture", ship
+local function pod_from(origin) return {valid = true, surface = origin, cargo_pod_destination = {station = {valid = true, surface = ship.surface}}} end
+local free = pod_from(planet)
+lock.turn_back(free)
+assert(free.cargo_pod_destination.station, "a pod for a ship that is not locked was turned back")
+lock.hub_built(ship, {valid = true, type = "assembling-machine", unit_number = 5})
+local held_lock = transfer_lock("job")
+env.storage.locked_platforms[3] = held_lock
+local from_planet, from_ship = pod_from(planet), pod_from({name = "other", platform = {hub = "other hub"}})
+lock.turn_back(from_planet) lock.turn_back(from_ship)
+assert(from_planet.cargo_pod_destination.surface == planet and not from_planet.cargo_pod_destination.station)
+assert(from_ship.cargo_pod_destination.station == "other hub", "cargo from another ship did not go back to it")
+local machine = {valid = true, type = "assembling-machine", unit_number = 5}
+lock.hub_built(ship, machine)
+assert(machine.disabled_by_script and held_lock.frozen_states[5] == true, "a machine the hub built runs while its ship is read")
+assert(held_lock.hub_built_tick == 1000 and not held_lock.hub_belt_tick)
+lock.hub_built(ship, {valid = true, type = "transport-belt", unit_number = 6})
+assert(held_lock.hub_belt_tick == 1000 and held_lock.frozen_states[6] == nil)
+print("PASS a locked ship turns arriving cargo back and stops what its hub builds")

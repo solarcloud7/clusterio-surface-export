@@ -12,7 +12,7 @@ local function scenario(side, fault)
     local hub = {valid = true, name = "space-platform-hub", position = {x = 0, y = 0},
         request_missing_construction_materials = false, get_requester_point = function() return {sections = {}} end,
         get_inventory = function() return {clear = function() called("clear") end} end}
-    local entities = {hub}
+    local entities = {hub, hub, hub}
     local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end}
     local platform = {valid = true, index = 3, name = "fixture", surface = surface, hub = hub}
     force.platforms[3] = platform
@@ -89,6 +89,22 @@ local function scenario(side, fault)
             local exported = env.storage.async_jobs[id].export_data.platform
             assert(exported.gateway_target == "surfexp_gateway_hub" and exported.route_stop == "vulcanus",
                 "the transfer payload carries the Gateway it arrives at and the stop it is routed to")
+            local job = env.storage.async_jobs[id]
+            local function read(why, speed)
+                job.entities_complete, job.current_index, job.export_data.entities = true, job.total_entities, {"stale"}
+                pcall(pipeline.complete, job, 1)
+                assert(job.read_speed == speed, why)
+                return job.current_index == 0 and not job.entities_complete and #job.export_data.entities == 0
+            end
+            assert(not read("an untouched ship was read twice", nil))
+            env.game.tick, lock_data = 101, {hub_built_tick = 100}
+            assert(read("the hub built something that was not listed", 2) and job.export_data.tick == 101)
+            env.game.tick, lock_data = 102, {hub_built_tick = 101}
+            read("the hub built something that was not listed", 4)
+            assert(job.entities_complete and job.current_index == 3 and job.listed_tick == 102 and #job.export_data.entities == 0,
+                "a hub that never rests kept the ship locked: once it fits, the whole ship is read in the tick of its list")
+            env.game.tick = 103
+            assert(not read("a ship its hub left alone was read again", 4))
         end
         if side == "import" then
             assert(env.storage.async_jobs[id].target_platform.hidden == true, "queued destination exposed")
@@ -106,7 +122,9 @@ print("PASS export identity refusals, route stop in the payload, hidden destinat
 -- A source measurement failure must reach neither export storage nor a successful completion event.
 do
     local job = {job_id = "mismatch", platform_index = 3, platform_name = "ship", force_name = "player",
-        destination_instance_id = 2, surface = {valid = true}, export_data = {entities = {}}, census = {}}
+        destination_instance_id = 2, surface = {valid = true}, export_data = {entities = {}}, census = {},
+        listed_tick = 100, hub_contents = ""}
+    local ship = {hub = {get_inventory = function() return {get_contents = function() return {} end} end}}
     local storage = {async_jobs = {mismatch = job}, async_job_results = {}, surface_export_config = {debug_mode = false}}
     local unlocks, completions, diagnostic = {}, {}, nil
     local function empty() return {} end
@@ -133,8 +151,8 @@ do
             if event == "surface_export_complete" then completions[#completions + 1] = payload end
         end},
     }
-    local env = setmetatable({storage = storage, game = {tick = 100, forces = {}, print = noop}, log = noop,
-        table_size = function(t) assert(next(t) == nil); return 0 end,
+    local env = setmetatable({storage = storage, game = {tick = 100, forces = {player = {platforms = {[3] = ship}}}, print = noop}, log = noop,
+        defines = {inventory = {}}, table_size = function(t) assert(next(t) == nil); return 0 end,
         require = function(path) return modules[path:gsub("^modules/surface_export/", "")] or {} end}, {__index = _G})
     local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
     pipeline.complete(job)

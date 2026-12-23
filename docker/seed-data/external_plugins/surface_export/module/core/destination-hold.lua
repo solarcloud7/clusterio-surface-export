@@ -143,6 +143,11 @@ local function find_hub(surface)
 	return nil
 end
 
+local function restart_hub_deliveries(surface, hold)
+	local hub = hold.hub_deliveries and find_hub(surface)
+	if hub then GameUtils.restart_hub_deliveries(hub, hold.hub_deliveries) end
+end
+
 local function find_hold_for_platform(holds, surface_index, platform_index, except_transfer_id)
 	for other_transfer_id, hold in pairs(holds) do
 		if other_transfer_id ~= except_transfer_id
@@ -219,8 +224,9 @@ function DestinationHold.stage(transfer_id, platform, force, fail_closed, prepar
 		platform.paused = true
 		force.set_surface_hidden(surface, true)
 		platform.hidden = true
-		deactivated = capture_and_deactivate(surface, active_states)
 		local hub = find_hub(surface)
+		if hub then hold.hub_deliveries = GameUtils.stop_hub_deliveries(hub) end
+		deactivated = capture_and_deactivate(surface, active_states)
 		local descending, ascending, items_recovered = SurfaceLock.complete_cargo_pods(surface, hub)
 		pod_completion = { descending = descending, ascending = ascending, items_recovered = items_recovered }
 	end)
@@ -232,6 +238,7 @@ function DestinationHold.stage(transfer_id, platform, force, fail_closed, prepar
 		if fail_closed then return false, "Failed to stage destination hold: " .. tostring(staged_err) end
 		local restore_ok, restore_err = pcall(function()
 			restore_active_states(surface, active_states)
+			restart_hub_deliveries(surface, hold)
 			force.set_surface_hidden(surface, original_hidden == true)
 			platform.hidden = original_platform_hidden
 			platform.paused = original_paused == true
@@ -325,6 +332,7 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 		if not written then log("[DestinationHold] Stored energy write failed: " .. tostring(write_error)) end
 	end
 	local restored, kept_inactive = restore_active_states(surface, hold.active_states)
+	GameUtils.pcall_warn("[DestinationHold] restarting hub deliveries", function() restart_hub_deliveries(surface, hold) end)
 	-- The hold stopped the beacons, which cut the heat again. They run now and nothing has burned.
 	if not GameUtils.write_burner_heat(hold.burner_heat or {}) then
 		log("[DestinationHold] Some burner heat could not be put back on release")

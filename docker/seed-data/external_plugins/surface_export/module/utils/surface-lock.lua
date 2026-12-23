@@ -138,15 +138,13 @@ function SurfaceLock.activate_all(surface)
         end
     end
     
-    -- The machines burn from here on, so a later unlock must not write this heat again.
-    local lock = surface.platform and (storage.locked_platforms or {})[surface.platform.index]
-    if lock and lock.surface_index == surface.index and lock.burner_heat then
-        restore_heat(entities, lock.burner_heat)
-        lock.burner_heat = nil
-    end
-
     log(string.format("[SurfaceLock] Activated %d entities", activated_count))
     return activated_count
+end
+
+local function transfer_lock_on(platform)
+    local lock = platform and (storage.locked_platforms or {})[platform.index]
+    return lock and lock.kind == "transfer" and lock.surface_index == platform.surface.index and lock or nil
 end
 
 -- Reserve empty hub slots for the whole batch before moving anything. Moving a
@@ -158,6 +156,11 @@ local function complete_cargo_pods(surface, hub)
     for _, pod in ipairs(surface.find_entities_filtered({type = "cargo-pod"})) do
         local state = pod.cargo_pod_state
         if state == "ascending" or state == "surface_transition" then
+            -- A pod for a ship that is being sent turns back, and would land here after this ship was read.
+            local station = pod.cargo_pod_destination.station
+            local target_surface = station and station.valid and station.surface
+            assert(not target_surface or target_surface.index ~= surface.index and not transfer_lock_on(target_surface.platform),
+                "A cargo pod is about to come back to this platform. Try again in a moment.")
             outgoing[#outgoing + 1] = pod
         elseif state == "descending" or state == "parking" or state == "awaiting_launch" then
             local inventory = pod.get_inventory(defines.inventory.cargo_unit)
@@ -209,6 +212,51 @@ local function complete_cargo_pods(surface, hub)
     return #incoming, #outgoing, items
 end
 SurfaceLock.complete_cargo_pods = complete_cargo_pods
+
+-- Cargo that lands on the original once its hub was read would be deleted with it. This pod is just
+-- leaving for orbit, so it can still turn back.
+function SurfaceLock.turn_back(pod)
+    local station = pod.valid and pod.cargo_pod_destination.station
+    if not (station and station.valid and transfer_lock_on(station.surface.platform)) then return end
+    local origin = pod.surface
+    pod.cargo_pod_destination = origin.platform and {type = defines.cargo_destination.station, station = origin.platform.hub}
+        or {type = defines.cargo_destination.surface, surface = origin}
+    log(string.format("[SurfaceLock] A cargo pod for the locked platform '%s' turned back to %s", station.surface.platform.name, origin.name))
+end
+
+-- Pods on their way here that left their surface moments ago, so the event above already passed.
+local function leaving_pods(platform)
+    local here = platform.space_location and platform.space_location.name
+    local pods = {}
+    if not here then return pods end
+    local origins = {game.planets[here] and game.planets[here].surface}
+    for _, other in pairs(platform.force.platforms) do
+        if other.index ~= platform.index and other.surface and other.space_location and other.space_location.name == here then
+            origins[#origins + 1] = other.surface
+        end
+    end
+    for _, surface in ipairs(origins) do
+        for _, pod in ipairs(surface.find_entities_filtered({type = "cargo-pod"})) do
+            local station = pod.cargo_pod_state == "surface_transition" and pod.cargo_pod_destination.station
+            if station and station.valid and station.surface.index == platform.surface.index then pods[#pods + 1] = pod end
+        end
+    end
+    return pods
+end
+
+-- The hub of a locked ship still places what was planned. An export reads the ship again when this happens
+-- while it reads.
+function SurfaceLock.hub_built(platform, built)
+    local lock = (storage.locked_platforms or {})[platform.index]
+    if not (lock and lock.frozen_states and lock.surface_index == platform.surface.index) then return end
+    lock.hub_built_tick = game.tick
+    if not (built and built.valid) then return end
+    if GameUtils.BELT_ENTITY_TYPES[built.type] then lock.hub_belt_tick = game.tick end
+    if ACTIVATABLE_ENTITY_TYPES[built.type] then
+        built.disabled_by_script = true
+        lock.frozen_states[built.unit_number] = true
+    end
+end
 
 function SurfaceLock.ensure_index_keyed()
     local locks = storage.locked_platforms
@@ -423,6 +471,11 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         return false, "Circuit memory restoration is still pending on this platform"
     end
 
+    -- The hold stopped the machines, so an unlock after its release would stop them again for good.
+    if SurfaceLock.destination_hold_owns_surface(surface, platform) then
+        return false, "This platform just arrived and is held until its transfer is finished"
+    end
+
     if not storage.locked_platforms then
         storage.locked_platforms = {}
     end
@@ -460,11 +513,28 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
     end
 
     local hub = platform.hub
+    local incoming = lock_opts and lock_opts.kind == "transfer" and leaving_pods(platform) or {}
+    for _, pod in ipairs(incoming) do
+        if transfer_lock_on(pod.surface.platform) then
+            return false, "A cargo pod from another platform that is being sent is on its way here. Try again in a moment."
+        end
+    end
     local descending, ascending, items = 0, 0, 0
     if not startup then
         local ok
         ok, descending, ascending, items = pcall(complete_cargo_pods, surface, hub)
         if not ok then return false, "Cargo pod preparation refused: " .. tostring(descending) end
+    end
+    local hub_deliveries, hub_closed
+    if hub then
+        local ok
+        ok, hub_deliveries = pcall(GameUtils.stop_hub_deliveries, hub)
+        if not ok then
+            if not startup then return false, "Hub deliveries could not be stopped: " .. tostring(hub_deliveries) end
+            log("[SurfaceLock] Hub deliveries could not be stopped: " .. tostring(hub_deliveries))
+            hub_deliveries = nil
+        end
+        hub_closed = GameUtils.close_hub(hub)
     end
     force.set_surface_hidden(surface, true)
     platform.hidden = true
@@ -493,7 +563,12 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         frozen_states = frozen_states,
         frozen_count = frozen_count,
         burner_heat = burner_heat,
+        hub_deliveries = hub_deliveries,
+        hub_closed = hub_closed,
     }
+    for _, pod in ipairs(incoming) do
+        GameUtils.pcall_warn("[SurfaceLock] turning back a cargo pod", function() SurfaceLock.turn_back(pod) end)
+    end
 
     log(string.format("[SurfaceLock] Locked platform '%s' (index %d), froze %d entities", 
         platform.name, platform.index, frozen_count))
@@ -636,6 +711,14 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
         end
     end
     local restored = unfreeze_entities(surface, lock_data.frozen_states, lock_data.burner_heat)
+    if lock_data.hub_deliveries and platform.hub then
+        GameUtils.pcall_warn("[SurfaceLock] restarting hub deliveries", function()
+            GameUtils.restart_hub_deliveries(platform.hub, lock_data.hub_deliveries)
+        end)
+    end
+    if lock_data.hub_closed and platform.hub then
+        GameUtils.pcall_warn("[SurfaceLock] opening the hub's storage", function() GameUtils.open_hub(platform.hub, lock_data.hub_closed) end)
+    end
     force.set_surface_hidden(surface, lock_data.original_hidden)
     if lock_data.original_platform_hidden ~= nil then
         platform.hidden = lock_data.original_platform_hidden

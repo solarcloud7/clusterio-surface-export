@@ -23,8 +23,8 @@ Base.admin_command("resume-platform",
     end
 
     local lock_data = SurfaceLock.get_lock_data(target_platform.index)
-    if SurfaceLock.source_lock_is_committed(lock_data) then
-      ctx.print(string.format("Platform '%s' has a committed transfer lock and cannot be resumed; only transfer delete may clear it", target_platform.name))
+    if lock_data then
+      ctx.print(string.format("Platform '%s' is locked and cannot be resumed. /unlock-platform puts back everything the lock stopped, unless its transfer is already committed", target_platform.name))
       return
     end
     local hold_active, hold_transfer_id = SurfaceLock.destination_hold_owns_surface(target_platform.surface, target_platform)

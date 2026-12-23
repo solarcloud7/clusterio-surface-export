@@ -512,14 +512,12 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			tiles_placed = false,
 			entities_to_create = (function()
 				-- A machine placed on a ghost deletes the ghost.
-				local ordered, ghosts, proxies = {}, {}, {}
+				local ordered, ghosts = {}, {}
 				for _, record in ipairs(platform_data.entities or {}) do
-					if record.type == "item-request-proxy" then proxies[#proxies + 1] = record
-					elseif record.type == "entity-ghost" then ghosts[#ghosts + 1] = record
-					else ordered[#ordered + 1] = record end
+					local list = record.type == "entity-ghost" and ghosts or ordered
+					list[#list + 1] = record
 				end
 				for _, record in ipairs(ghosts) do ordered[#ordered + 1] = record end
-				for _, record in ipairs(proxies) do ordered[#ordered + 1] = record end
 				return ordered
 			end)(),
 			total_entities = #(platform_data.entities or {}),

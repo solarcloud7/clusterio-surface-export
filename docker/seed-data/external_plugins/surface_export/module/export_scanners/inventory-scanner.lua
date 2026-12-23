@@ -1,5 +1,6 @@
 local Util = require("modules/surface_export/utils/util")
 local FluidRegistry = require("modules/surface_export/export_scanners/fluid-registry")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 
 local InventoryScanner = {}
 
@@ -277,7 +278,8 @@ function InventoryScanner.extract_all_inventories(entity)
   for inv_index = 1, max_inv_index do
     local inventory = entity.get_inventory(inv_index)
 
-    if inventory and inventory.valid and not inventory.is_empty() then
+    local limit = inventory and inventory.valid and GameUtils.read_limit(inventory)
+    if inventory and inventory.valid and (limit or not inventory.is_empty()) then
       if not visited_inventories[inventory] then
         visited_inventories[inventory] = true
 

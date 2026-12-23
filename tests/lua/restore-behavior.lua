@@ -59,6 +59,23 @@ test("inventory bar restores its exact value and ignores absent inventories", fu
   assert(written == 7)
 end)
 
+test("an inventory is filled before its limit is set, and a refused limit is logged", function()
+  local chest, order = entity("container", 1), {}
+  local slot = setmetatable({}, { __index = function(_, key)
+    if key == "valid_for_read" then return #order > 0 end
+    if key == "set_stack" then return function(spec) order[#order + 1] = spec.name end end
+    return key == "count" and 5 or nil
+  end })
+  local bag = setmetatable({ slot }, { __index = { clear = function() end, set_bar = function(value) order[#order + 1] = value end } })
+  chest.get_inventory = function() return bag end
+  local saved = { specific_data = { inventories = { { type = "chest", bar = 1, items = { { name = "iron-plate", count = 5, slot = 1 } } } } } }
+  Deserializer.restore_inventories(chest, saved)
+  assert(#order == 2 and order[1] == "iron-plate" and order[2] == 1, "a script insert obeys the limit, so it has to come last")
+  getmetatable(bag).__index.set_bar = function() error("limit refused") end
+  Deserializer.restore_inventories(chest, saved)
+  assert(logged("limit refused"))
+end)
+
 test("a burner arrives with its own fuel, and without the wood a new one starts with", function()
   local machine = entity("boiler", 1)
   local function restore(burner)

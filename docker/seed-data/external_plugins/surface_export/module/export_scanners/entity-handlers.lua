@@ -297,16 +297,10 @@ EntityHandlers["container"] = function(entity)
   local data = {
     inventories = InventoryScanner.extract_all_inventories(entity)
   }
-  
-  local bar_success, bar = pcall(function() 
-    local inv = entity.get_inventory(defines.inventory.chest)
-    return inv and inv.valid and inv.get_bar() or nil
-  end)
-  if not bar_success then log(string.format("[entity-handlers] read container bar failed on %s: %s", entity.name, tostring(bar))) end
-  if bar_success and bar and bar < 65535 then
-    data.bar = bar
-  end
 
+  if entity.type == "logistic-container" then
+    data.request_from_buffers = GameUtils.safe_get(entity, "request_from_buffers")
+  end
   if entity.type == "logistic-container" and entity.prototype.logistic_mode == "storage" then
     local storage_filter = GameUtils.safe_get(entity, "storage_filter")
     if storage_filter then
@@ -637,7 +631,8 @@ end
 
 EntityHandlers["lab"] = function(entity)
   return {
-    inventories = InventoryScanner.extract_all_inventories(entity)
+    inventories = InventoryScanner.extract_all_inventories(entity),
+    started_packs = GameUtils.read_started_packs(entity)
   }
 end
 
@@ -788,6 +783,7 @@ EntityHandlers["item-request-proxy"] = function(entity)
   if entity.insert_plan and #entity.insert_plan > 0 then
     data.insert_plan = entity.insert_plan
   end
+  if #entity.removal_plan > 0 then data.removal_plan = entity.removal_plan end
   
   if entity.proxy_target and entity.proxy_target.valid then
     data.target_position = Util.round_position(entity.proxy_target.position, 2)
@@ -804,6 +800,7 @@ EntityHandlers["space-platform-hub"] = function(entity)
   data.providing_to_other_platforms = GameUtils.safe_get(entity, "providing_to_other_platforms")
   data.request_missing_construction_materials = GameUtils.safe_get(entity, "request_missing_construction_materials")
   data.request_from_buffers = GameUtils.safe_get(entity, "request_from_buffers")
+  data.damaged_tiles = entity.surface.platform.damaged_tiles
   return data
 end
 

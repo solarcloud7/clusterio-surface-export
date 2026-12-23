@@ -16,7 +16,9 @@ env.require = function(path)
     return modules[name]
 end
 modules["core/deserializer"] = {restore_item_properties = noop}
-modules["utils/game-utils"] = {QUALITY_NORMAL = "normal", BELT_ENTITY_TYPES = {["transport-belt"] = true,
+modules["utils/game-utils"] = {QUALITY_NORMAL = "normal",
+    read_orders = function(entity) return entity.orders end,
+    BELT_ENTITY_TYPES = {["transport-belt"] = true,
     ["underground-belt"] = true, ["linked-belt"] = true, ["test-modded-belt"] = true}}
 modules["utils/util"] = {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) assert(pcall(fn)) end,
     make_quality_key = function(n, q) return n .. "/" .. q end}
@@ -34,6 +36,7 @@ modules["export_scanners/source-cargo-integrity"] = {record = function(acc, enti
     for _, field in ipairs({"entity_filters", "control_behavior", "circuit_connections"}) do
         assert(entity_data[field][1] == entity.unit_number, "the source check compares filters with this record's " .. field)
     end
+    assert(entity_data.orders == entity.orders, "the source check compares orders with this record's")
     assert(entity_data.specific_data.filter.name == entity.unit_number, "the source check compares a splitter's filter with this record")
     local physical = 0
     for li = 1, entity.get_max_transport_line_index() do
@@ -117,7 +120,7 @@ local function job_for(belts, index)
     local job = {job_id = "job-" .. job_counter, platform_index = index, platform_uid = "uid:" .. index, census = {},
         export_data = {entities = {}}, belt_entities = {}}
     for i, b in ipairs(belts) do
-        job.export_data.entities[i] = {entity_id = "e" .. b.unit_number, name = b.name,
+        job.export_data.entities[i] = {entity_id = "e" .. b.unit_number, name = b.name, orders = b.orders,
             entity_filters = {b.unit_number}, control_behavior = {b.unit_number}, circuit_connections = {b.unit_number}, specific_data = {filter = {name = b.unit_number}}}
         job.belt_entities[i] = b
     end
@@ -438,7 +441,7 @@ do
     end
     lock()
     assert(surface_lock.unlock_platform(7, nil, nil, nil, "job-1"), "the transfer unlock must succeed after the cargo is back")
-    assert(calls[1] == "restore:Ship" and calls[2] == "unfreeze" and lock_env.storage.locked_platforms[7] == nil,
+    assert(table.concat(calls, ",") == "restore:Ship,unfreeze" and lock_env.storage.locked_platforms[7] == nil,
         "captured cargo goes back before the machines are unfrozen: " .. table.concat(calls, ","))
     calls = {}
     lock()

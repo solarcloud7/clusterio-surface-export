@@ -1,6 +1,7 @@
 -- Real scheduler, pipeline, completion and phase recorder; fake engine operations.
 -- Checks the import verdict, activation, hold and publication, not Factorio's physical item/fluid behavior.
 local root = "docker/seed-data/external_plugins/surface_export/module/"
+local function none() return 0 end
 local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
 local GameUtils = assert(loadfile(root .. "utils/game-utils.lua", "t",
@@ -53,7 +54,7 @@ local function scenario(options)
     end}
     cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
-        script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
+        script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
 		go_live = function() mark("release"); return true end,
@@ -68,9 +69,14 @@ local function scenario(options)
         return true, options.stagedHold
     end}
     cache["core/deserializer"] = {
-        create_entity = function()
+        create_entity = function(_, record)
+            if record.type == "item-request-proxy" then
+                mark("order")
+                return options.order ~= "lost" and {valid = true, type = record.type, name = record.name, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
+                    insert_plan = {}, removal_plan = {}} or nil
+            end
             mark("beacon")
-            return options.largeInventory and env.storage.async_jobs.test.entity_map[2] or {valid = true, type = "beacon"}
+            return options.largeInventory and env.storage.async_jobs.test.entity_map[2] or {valid = true, type = "beacon", name = "beacon", get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
         end,
         new_item_state_session = function() return {applied = 0, failed = 0, declined = options.declined and 1 or 0} end,
         release_item_state_session = noop,
@@ -90,9 +96,9 @@ local function scenario(options)
     end}
     cache["import_phases/platform_hub_mapping"] = {
         process = function(job) mark("hub_mapping"); job.hub_mapped = true end,
-        restore_hub_inventories = function() mark("hub") end,
+        restore_hub = function(_, cargo) mark(cargo and "hub_cargo" or "hub") end,
     }
-    cache["import_phases/entity_creation"] = {process_batch = function(job)
+    cache["import_phases/entity_creation"] = {CREATED_LAST = {["item-request-proxy"] = true}, process_batch = function(job)
         mark("entity_batch"); job.current_index = job.current_index + 1
         return job.current_index == 2
     end, apply_belt_orientation_verdict = function(_, success, result)
@@ -155,7 +161,7 @@ local function scenario(options)
     local job = {job_id = "test", type = "import", started_tick = 100, current_index = 0,
         platform_name = "test", total_entities = 2, metrics = {}, tiles_to_place = {},
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
-        entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true,
+        entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
             position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
         entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter"},
             {entity_id = 2, name = "beacon", type = "beacon"}},
@@ -233,9 +239,15 @@ local function scenario(options)
         local record = {entity_id = 3, name = "accumulator", type = "accumulator", specific_data = {energy = 500}}
         table.insert(job.entities_to_create, record)
         -- Placed with 500, then charged by sunlight while later phases ran.
-        job.entity_map[3] = {valid = true, name = "accumulator", type = "accumulator", energy = 9750, get_logistic_point = noop}
+        job.entity_map[3] = {valid = true, name = "accumulator", type = "accumulator", energy = 9750, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
+    end
+    if options.order then
+        table.insert(job.entities_to_create, {entity_id = 6, name = "item-request-proxy", type = "item-request-proxy", specific_data = {}})
+        job.entity_map[1].get_logistic_point = noop
+        job.marked_items = {{valid = true, order_deconstruction = function() mark("order") return options.order ~= "loose" end}}
+        job.platform_data.verification.entity_flags.entity_6 = {order = {proxy_target = false, insert_plan = "", removal_plan = ""}}
     end
     if options.ghosts then
         table.insert(job.entities_to_create, {entity_id = 4, name = "entity-ghost", type = "entity-ghost",
@@ -252,7 +264,7 @@ local function scenario(options)
             end,
             delete_logistic_group = function(name) mark("sweep " .. name) end}
         local function ghost(force)
-            return {valid = true, type = "entity-ghost", force = force, get_logistic_point = noop,
+            return {valid = true, type = "entity-ghost", name = "entity-ghost", force = force, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
                 ghost_name = "lab", position = {x = 3, y = 4}, item_requests = {}, insert_plan = {}, settings = "none"}
         end
         job.entity_map[4] = ghost(env.game.forces.player)
@@ -287,7 +299,7 @@ local function scenario(options)
             for _, event in ipairs(events) do if event.name == "inventory" then filled = filled + 1 end end
             return filled == 2 and (options.beacons == "running") ~= stopped and 40000 or 1778
         end
-        job.entity_map[2] = setmetatable({valid = true, type = "beacon"}, {
+        job.entity_map[2] = setmetatable({valid = true, type = "beacon", name = "beacon", get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}, {
             __index = function(_, key) if key == "disabled_by_script" then return stopped end end,
             __newindex = function(_, key, value)
                 assert(key == "disabled_by_script")
@@ -384,13 +396,26 @@ local function scenario(options)
         assert(a and b and a < b, first .. " must precede " .. second)
     end
     assert(#eventTicks("publish") == 1, "completion must publish exactly once")
-    if not options.standalone then before("fluids", "validate") end
+    if not options.standalone then
+        before("fluids", "validate")
+        assert(#eventTicks("hub_cargo") == 1 and eventTicks("hub_cargo")[1] == eventTicks("validate")[1],
+            "a held hub could build with its cargo or send it away before the check")
+    end
     if options.storedEnergy == "kept" then
         local stored = assert(options.stagedHold.stored_energy[1], "the hold cannot restore the charge on release")
         assert(result.validation.success and stored.entity == job.entity_map[3] and stored.energy == 500)
     elseif options.storedEnergy then
         assert(result.validation.success == false and #eventTicks("hold") == 0)
         assert(result.validation.mismatchDetails:find("LuaEntity.energy on accumulator #3", 1, true))
+    end
+    if options.order then
+        before("inventory", "order"); before("held_items", "order"); before("order", "validate")
+        assert(#eventTicks("order") == 2 and eventTicks("order")[1] == eventTicks("validate")[1], "a held platform could act on an order before the check")
+        assert(result.validation.success == (options.order == "kept"), tostring(result.validation.mismatchDetails))
+        if options.order ~= "kept" then
+            local reason = options.order == "lost" and "no matching live entity" or "lost its removal order"
+            assert(result.validation.mismatchDetails:find(reason, 1, true) and #eventTicks("hold") == 0)
+        end
     end
     if options.ghosts then
         before("fluids", "ghosts"); before("ghosts", "validate")
@@ -414,7 +439,7 @@ local function scenario(options)
         local stored = assert(options.stagedHold.burner_heat[1], "the hold cannot restore the heat on release")
         assert(stored.entity == job.entity_map[1] and stored.heat == 30000)
     end
-    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.ghosts and options.ghosts ~= "kept") then
+    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -494,6 +519,9 @@ scenario({label = "a refused import leaves a list whose users cannot be read", g
 scenario({label = "ghosts of a second force use the lists that force has", ghosts = "kept", secondForce = true})
 scenario({label = "a refused import removes what each force's ghosts brought", ghosts = "lost", secondForce = true})
 scenario({label = "an import saved before the update pastes its ghosts", ghosts = "kept", legacyWait = true})
+scenario({label = "an item order is made after the inventories, in the tick of the final check", order = "kept"})
+scenario({label = "a loose item that loses its removal order refuses the transfer", order = "loose"})
+scenario({label = "a lost item order refuses the import", order = "lost"})
 scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})

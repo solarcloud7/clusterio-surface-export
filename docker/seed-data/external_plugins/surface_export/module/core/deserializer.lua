@@ -215,6 +215,7 @@ local SIMPLE_RESTORE_RULES = {
     types = { ["loader"] = true, ["loader-1x1"] = true } },
   { field = "mining_drill_filter_mode", safecall = true, types = { ["mining-drill"] = true } },
   { field = "storage_filter", safecall = true, types = { ["logistic-container"] = true } },
+  { field = "request_from_buffers", present = true, safecall = true, types = { ["logistic-container"] = true } },
   { field = "valve_threshold_override", safecall = true, types = { ["valve"] = true } },
   { field = "send_to_orbit_automatically", present = true, safecall = true, types = { ["rocket-silo"] = true } },
   { field = "use_transitional_requests", present = true, safecall = true, types = { ["rocket-silo"] = true } },
@@ -351,9 +352,8 @@ function Deserializer.create_entity(surface, entity_data)
       return nil
     end
     params.target = target
-    if sd.insert_plan then
-      params.modules = sd.insert_plan
-    end
+    params.modules = sd.insert_plan
+    params.removal_plan = sd.removal_plan
   end
 
   if entity_data.type == "character-corpse" and entity_data.specific_data
@@ -537,14 +537,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
     return
   end
 
-  if entity.type == "item-request-proxy" then
-    if data.insert_plan then
-      safe_call(string.format("insert_plan for item-request-proxy targeting %s", tostring(data.target_name)),
-        function() entity.insert_plan = data.insert_plan end)
-    end
-
-    return
-  end
+  if entity.type == "item-request-proxy" then return end
 
   local IS_CRAFTER = { ["assembling-machine"] = true, ["rocket-silo"] = true }
   if data.recipe and IS_CRAFTER[entity.type] then
@@ -613,12 +606,19 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
   
 
+  -- Exports from before each inventory carried its own limit.
   if data.bar then
     safe_call(string.format("inventory bar for %s", entity.name), function()
       local inv = entity.get_inventory(defines.inventory.chest)
       if inv and inv.valid then
         inv.set_bar(data.bar)
       end
+    end)
+  end
+
+  for _, pack in ipairs(data.started_packs or {}) do
+    safe_call(string.format("started %s in %s", pack.name, entity.name), function()
+      entity.set_stored_durability(pack.name, { durability = tonumber(pack.durability), quality = pack.quality })
     end)
   end
 
@@ -1020,6 +1020,10 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
           end
         end
       end
+      -- Slots behind the limit may be filled, so it comes last.
+      if inv_data.bar then
+        safe_call(string.format("inventory limit of %s", entity.name), function() inventory.set_bar(inv_data.bar) end)
+      end
     end
     ::continue::
   end
@@ -1368,6 +1372,7 @@ function Deserializer.restore_logistic_sections(entity, entity_data, groups)
         log(string.format("[Deserializer Error] logistic point %s missing on %s: %s",
           tostring(point_data.point_index), entity.name, tostring(pt_ok and "nil point" or point)))
       else
+        if point_data.trash_not_requested then point.trash_not_requested = true end
         local rm_ok, rm_err = pcall(function()
           for i = point.sections_count, 1, -1 do
             local section = point.sections[i]

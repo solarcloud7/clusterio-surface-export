@@ -42,8 +42,9 @@ local function read(entity)
           active = section.active, size = #slots, slots = slots}
       end
     end
-    if #sections > 0 then
-      points[#points + 1] = {member = point.logistic_member_index, size = #sections, sections = sections}
+    local trash = entity.type ~= "constant-combinator" and point.trash_not_requested
+    if #sections > 0 or trash then
+      points[#points + 1] = {member = point.logistic_member_index, size = #sections, sections = sections, trash = trash}
     end
   end
   return points
@@ -61,6 +62,7 @@ local function compare(label, original, live, joined)
       return label .. " incomplete source reading", true
     end
     if point.member ~= arrived.member then return differs(label, "point", point.member, arrived.member) end
+    if point.trash ~= arrived.trash then return differs(label, "trash unrequested", point.trash, arrived.trash) end
     if point.size ~= arrived.size then return differs(label, "section count", point.size, arrived.size) end
     for s, section in ipairs(point.sections) do
       local actual, where = arrived.sections[s], label .. " section " .. s

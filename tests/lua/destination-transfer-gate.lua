@@ -36,6 +36,9 @@ env.require = function(name)
         ACTIVATABLE_ENTITY_TYPES = {inserter = true}, delete_platform = function() deleteCalls = deleteCalls + 1; return deleteAccepted end,
         script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
         write_burner_heat = function() return true end,
+        pcall_warn = function(_, fn) assert(pcall(fn)) end,
+        stop_hub_deliveries = function(hub) hub.sending = false return {true} end,
+        restart_hub_deliveries = function(hub, enabled) hub.sending = enabled[1] end,
     } end
     if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
@@ -202,7 +205,8 @@ assert(not holds.go_live("identity"), "stale release receipt acknowledged a repl
 uid = "destination:3"
 print("PASS destination UID and job bind verification, activation, discard, and release receipts")
 
-platform.hub = {valid = true, unit_number = 44}
+platform.hub = {valid = true, unit_number = 44, sending = true}
+surface.find_entities_filtered = function(filter) return {filter.name and platform.hub} end
 local carried = {lineage = "lineage:source-boot:9", generation = 2}
 assert(not holds.stage("bad-lineage", platform, force, true, nil, "import-l", {lineage = "9", generation = 2}),
     "a per-copy uid became a destination lineage")
@@ -210,6 +214,7 @@ assert(not holds.stage("zero-generation", platform, force, true, nil, "import-l"
     "a transfer arrival kept generation zero")
 local staged_lineage, lineage_hold = holds.stage("lineage", platform, force, true, nil, "import-l", carried)
 assert(staged_lineage and lineage_hold.lineage == carried.lineage and lineage_hold.generation == 2)
+assert(platform.hub.sending == false, "a held copy could send its cargo to a planet")
 assert(not holds.stage("lineage", platform, force, true, nil, "import-l", {lineage = "lineage:other:9", generation = 2}),
     "a re-stage changed the held lineage")
 local verified, verified_hold = holds.verify("lineage", "import-l")
@@ -223,6 +228,7 @@ assert(holds.get("lineage") and platform.hidden, "refused release lost the hold"
 force.platforms[7] = nil
 live_copy.valid = false
 assert(holds.go_live("lineage", "import-l"), "a record left by a platform that already departed blocked its return")
+assert(platform.hub.sending == true, "a released ship no longer sends cargo")
 assert(env.storage.surface_export_lineages[3].lineage == carried.lineage and env.storage.surface_export_lineages[3].generation == 2)
 local lineage_receipt = env.storage.surface_export_transfer_receipts.destination_live.records.lineage
 assert(lineage_receipt.lineage == carried.lineage and lineage_receipt.generation == 2)
@@ -232,7 +238,7 @@ local standalone_ok = holds.stage("standalone", platform, force, true, nil, "imp
 assert(standalone_ok and holds.go_live("standalone", "import-s"))
 assert(env.storage.surface_export_lineages[3].lineage == carried.lineage, "a standalone arrival rewrote a lineage")
 env.storage.surface_export_lineages = nil
-platform.hub = nil
+platform.hub, surface.find_entities_filtered = nil, function() return {} end
 print("PASS destination holds carry the transfer lineage and record it only at release")
 
 local function legacy(id)

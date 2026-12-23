@@ -73,6 +73,10 @@ function EntityCreation.apply_belt_orientation_verdict(job, success, result)
   return false
 end
 
+-- These wait until every inventory is filled. The game drops an order to swap out a module that is not in
+-- the machine yet, and a hub with room takes up marked floor at once.
+EntityCreation.CREATED_LAST = { ["item-request-proxy"] = true, ["deconstructible-tile-proxy"] = true }
+
 function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
     local batch_size = get_batch_size()
     local start_index = job.current_index + 1
@@ -87,10 +91,16 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
       if entity_data then
         if entity_data._beacon_placed then
           batch_created = batch_created + 1
+        elseif EntityCreation.CREATED_LAST[entity_data.type] then
+          -- ImportCompletion creates these.
         elseif entity_data.type == "item-on-ground" then
           local created = Deserializer.create_ground_item(job.target_surface, entity_data)
           if created and created.valid then
             batch_created = batch_created + 1
+            if entity_data.removal then
+              job.marked_items = job.marked_items or {}
+              table.insert(job.marked_items, created)
+            end
           else
             batch_failed = batch_failed + 1
             local losses = job.failed_entity_losses
@@ -145,8 +155,7 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
               job.entity_map[entity_data.entity_id] = entity
             end
             
-            if entity.type ~= "radar"
-                and entity.type ~= "item-request-proxy" then
+            if entity.type ~= "radar" then
               local ok, err = pcall(function()
                 if entity.active then
                   entity.disabled_by_script = true

@@ -8,6 +8,7 @@ local EntityScanner = {}
 
 function EntityScanner.is_exportable_entity(entity)
   return entity ~= nil and entity.valid and entity.type ~= "item-entity" and entity.type ~= "character"
+    and entity.type ~= "cargo-pod" -- the ones left are on their way to someone else
     and entity.type ~= "spider-leg" and entity.type ~= "segment"
     and entity.type ~= "asteroid" and entity.type ~= "explosion"
 end
@@ -125,6 +126,8 @@ function EntityScanner.serialize_entity(entity)
     entity_data.last_user = last_user.name
   end
 
+  entity_data.orders = GameUtils.read_orders(entity)
+
   local category = Util.get_entity_category(entity)
 
   local specific_data = EntityHandlers.handle_entity(entity, category)
@@ -188,14 +191,11 @@ function EntityScanner.scan_items_on_ground(surface)
 
   for _, item_entity in ipairs(items) do
     if item_entity.valid and item_entity.stack and item_entity.stack.valid_for_read then
-      local stack = item_entity.stack
-      table.insert(item_list, {
-        type = "item-on-ground",
-        name = stack.name,
-        count = stack.count,
-        position = Util.round_position(item_entity.position, 2),
-        quality = stack.quality and stack.quality.name or GameUtils.QUALITY_NORMAL
-      })
+      local record = InventoryScanner.extract_item_properties(item_entity.stack)
+      record.type = "item-on-ground"
+      record.removal = item_entity.to_be_deconstructed() or nil
+      record.position = Util.round_position(item_entity.position, 2)
+      table.insert(item_list, record)
     end
   end
 

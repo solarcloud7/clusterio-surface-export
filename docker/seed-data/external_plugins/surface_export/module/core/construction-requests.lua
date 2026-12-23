@@ -93,6 +93,17 @@ function Requests.restore(job)
   return result ~= nil
 end
 
+-- A part that comes from something marked for removal is not requested. The copy's plans were there before its
+-- marks, so its hub asked for that part and would keep an empty request, which holds the item back from the
+-- planet. Off and on again, the hub writes its list anew. That would also drop the zeros restored above.
+function Requests.relist(job)
+  local source = job.platform_data.platform and job.platform_data.platform.construction_requests
+  if not valid(source) or source.size > 0 or not source.enabled then return end
+  local hub = job.target_platform.hub
+  hub.request_missing_construction_materials = false
+  hub.request_missing_construction_materials = true
+end
+
 function Requests.check(job)
   local source = job.platform_data.platform and job.platform_data.platform.construction_requests
   if not valid(source) then return "Missing or incomplete source construction requests", true end

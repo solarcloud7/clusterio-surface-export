@@ -208,7 +208,12 @@ end
 function harness.add_hub(index, force_name)
 	local platform = game.forces[force_name or "player"].platforms[index]
 	world.next_unit = world.next_unit + 1
-	platform.hub = {valid = true, unit_number = world.next_unit, name = "space-platform-hub"}
+	local limit = 40
+	local cargo = setmetatable({supports_bar = function() return true end, get_bar = function() return limit end,
+		set_bar = function(bar) limit = bar end}, {__len = function() return 119 end})
+	local deliveries = {{enabled = true}}
+	platform.hub = {valid = true, unit_number = world.next_unit, name = "space-platform-hub",
+		get_inventory = function() return cargo end, get_logistic_point = function() return deliveries end}
 	return world.next_unit
 end
 

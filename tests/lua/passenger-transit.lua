@@ -212,6 +212,7 @@ local util_stub = {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) fn() 
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return util_stub end
 	if name:find("fluid-registry", 1, true) then return {} end
+	if name:find("game-utils", 1, true) then return {read_limit = noop} end
 	error(name)
 end
 local scanner = assert(loadfile(root .. "export_scanners/inventory-scanner.lua", "t", env))()

@@ -155,8 +155,8 @@ for i,kind in ipairs({'item-request-proxy','entity-ghost','container','entity-gh
 local ordered_id=assert(ordered.load('core/import-pipeline').queue(records,'fixture','player','RCON'))
 local ids={}
 for i,record in ipairs(ordered.env.storage.async_jobs[ordered_id].entities_to_create) do ids[i]=record.entity_id end
-assert(table.concat(ids,' ')=='3 5 2 4 1','a machine placed after a ghost deletes the ghost, and a proxy needs its target: '..table.concat(ids,' '))
-print('PASS ghosts are created after machines and before item request proxies')
+assert(table.concat(ids,' ')=='1 3 5 2 4','a machine placed after a ghost deletes the ghost: '..table.concat(ids,' '))
+print('PASS ghosts are created after machines')
 
 local unbuilt=fixture('before_surface','success')
 unbuilt.load('core/import-pipeline').queue(payload('unbuilt'),'fixture','player','RCON')

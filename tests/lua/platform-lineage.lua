@@ -31,6 +31,7 @@ local function recovery_world()
     }
     env.require = function(name)
         if name:find("destination-hold", 1, true) then return {reconcile_legacy = noop} end
+        if name:find("game-utils", 1, true) then return {pcall_warn = noop} end
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
         return lock_api
@@ -160,7 +161,9 @@ do
         if name:find("platform-schedule", 1, true) then
             return {capture = function() return {} end, apply = function() return true end}
         end
-        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop,
+            close_hub = function(hub) hub.closed = true; return {limit = 40} end,
+            open_hub = function(hub, closed) assert(closed.limit == 40); hub.closed = false end, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local function protect(index, options)
@@ -173,6 +176,7 @@ do
     end
     local manual = protect(1)
     assert(not locks.lock_platform(manual, force, {kind = "transfer", job_id = "other"}))
+    assert(manual.hub.closed, "the hub of a locked platform can still take a machine away")
     local transfer = protect(2, {kind = "transfer", expires_tick = 2})
     local claim = {kind = "transfer", job_id = "ship"}
     assert(locks.lock_platform(transfer, force, claim), "first job could not claim the transfer lock")
@@ -215,6 +219,40 @@ do
     end
     print("PASS an unlock restores the visibility the platform had before the lock, once")
 
+    env.defines = {cargo_destination = {station = "station"}, inventory = {}}
+    env.game.planets = {}
+    local first, second = add(20, 200), add(21, 210)
+    local pods = {}
+    for _, ship in ipairs({first, second}) do
+        ship.surface.platform, ship.space_location = ship, {name = "nauvis"}
+        ship.surface.find_entities_filtered = function(filter) return filter.type == "cargo-pod" and pods[ship] or {} end
+    end
+    local function pod(from, to, state)
+        pods = {[from] = {{valid = true, surface = from.surface, cargo_pod_state = state, force_finish_ascending = noop,
+            cargo_pod_destination = {station = {valid = true, surface = to.surface}}}}}
+        return pods[from][1]
+    end
+    local send = {kind = "transfer", job_id = "pods"}
+    local leaving = pod(first, second, "surface_transition")
+    assert(locks.lock_platform(second, force, send) and second.hub.closed)
+    assert(leaving.cargo_pod_destination.station == first.hub, "cargo on its way to a ship that is being sent did not turn back")
+    pod(first, second, "ascending")
+    local sent, why = locks.lock_platform(first, force, send)
+    assert(not sent and why:find("about to come back", 1, true), "a ship was read before its cargo came back")
+    pod(first, first, "surface_transition")
+    assert(not locks.lock_platform(first, force, send), "a pod already turning back was forgotten")
+    pods = {}
+    assert(locks.unlock_platform(21, nil, nil, nil, "pods") and second.hub.closed == false, "the hub's storage stayed closed")
+    assert(locks.lock_platform(first, force, send))
+    pod(first, second, "surface_transition")
+    sent, why = locks.lock_platform(second, force, {kind = "transfer", job_id = "other"})
+    assert(not sent and why:find("on its way here", 1, true), "cargo was turned back to a ship that is being sent")
+    pods = {}
+    env.storage.destination_holds = {ship = {platform_index = 21, surface_index = second.surface.index}}
+    assert(not locks.lock_platform(second, force) and not locks.get_lock_data(21), "a held copy was locked")
+    env.storage.destination_holds = nil
+    print("PASS a ship is sent only when none of its cargo can still come back")
+
     local resume, activated = nil, {}
     local modules = {
         ["modules/surface_export/utils/surface-lock"] = locks,
@@ -249,7 +287,7 @@ do
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local q = {kind = "quarantine", platform_name = "q", force_name = "player", platform_index = 3, surface_index = 8,
@@ -367,7 +405,7 @@ do
             or short == "utils/transfer-receipts" then
             loaded = assert(loadfile(root .. short .. ".lua", "t", env))()
         elseif short == "utils/game-utils" then
-            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end, delete_platform = function(p)
+            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, delete_platform = function(p)
                 deleted[#deleted + 1] = p.index; force.platforms[p.index] = nil; p.valid = false; return true end}
         elseif short == "utils/platform-schedule" then
             loaded = {apply = function() return true end, capture = function() return {} end}

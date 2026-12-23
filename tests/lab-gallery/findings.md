@@ -645,11 +645,39 @@ sets the filters of a loader, splitter or collector, the check compares only tha
 control is on and at least one wire is connected, not which wires or the value.
 
 The earlier inserter check still compares the value, so a changing circuit can refuse a
-good ship. That refusal also protects one real loss. The export saves the output of a
-decider and restores a decider wired directly to itself. Any other circuit memory, such as
-an arithmetic combinator wired to itself or a latch of two deciders, starts empty on the
-copy. This is read from the code and has not been reproduced. A filter held by such memory
-would be lost, and only the inserter check would notice.
+good ship.
+
+## Circuit memory
+
+A circuit can remember a value only in the output a combinator had one tick earlier. On
+2026-12-22 a real Gallery transfer passed and emptied three of them: a latch of two
+deciders, and an arithmetic combinator that adds to itself, holding 37 of a signal and 296
+rare wood. Until then the import restored only a decider wired directly to itself.
+
+Now the export reads the output of every combinator in one tick, before it empties any belt.
+After release the import clears the settings of every combinator for one tick, while temporary
+constant combinators supply the saved outputs. Then the settings return.
+Offline, a counter, a two-decider latch, a memory cell, a clock across two combinators, a
+selector loop and a loop over every signal all continued one tick behind the original.
+Contents that did not belong to the original were gone.
+
+Offline 2.1.25 trials on 2026-12-22 set these rules:
+
+- **Belts.** A script cannot stop a combinator. Two ticks after a belt is emptied, a circuit
+  that reads it sees nothing, so a latch can switch while its ship is being saved. A refused
+  transfer therefore gives the original the saved outputs back, once its belts are full.
+- **Power.** A platform is one power network. Short of power, combinators skip ticks: with half
+  of what they needed, 60 counters counted 49 times in 99 ticks. With none they stop and keep
+  their last output. A script can fill their buffers, and that lasts for the three ticks needed
+  here, so circuits return at once on a ship without power too.
+- **Recipes.** An idle machine whose circuit stops naming a recipe drops it within two ticks and
+  moves its ingredients to the trash slots, even while a script stops it. In mid-craft it keeps
+  both. Turning off its "set recipe" setting keeps both as well. The original's machines
+  therefore stop listening before its belts are emptied, and the copy's machines start once
+  their circuits are back.
+- **Selectors.** One without settings passes its largest input on. Counting into no signal
+  keeps it silent.
+- **Stopped machines** still report to their circuits, so nothing else has to settle.
 
 ## Ghost settings
 
@@ -683,8 +711,60 @@ its import created. If the controller refuses later, while the copy is held, the
 discarded and the new lists stay on the destination. This is read from the code. The owner was
 told that this and the marks below would be skipped unless someone asks.
 
-**Removal and upgrade marks (open).** The import does not restore marks on machines that
-have no ghost on top. This is read from the code and has not been reproduced.
+## State that only a function reads or sets
+
+Three things are set through functions, and all were lost without a finding until 2026-12-22:
+
+- **Orders to upgrade or remove** a machine, a loose item or the floor. The hub carries one out within
+  a tick or two once it has the part or the room, on a paused ship and on a stopped machine too, so
+  only orders it cannot carry out stay open. An upgrade and an item order can share a machine. A
+  removal order cancels both. An engine clone keeps a removal order and drops an upgrade order and floor
+  damage. A transfer moves the ship, so it keeps all three. The copy gets them in the tick of the final check, after its hub is full.
+- **Damaged floor.** One write restores the exact damage. The hub asks for 50 repair packs while any
+  floor is damaged, so losing the damage also changed what was delivered.
+- **Science packs a lab has started.** The lab keeps what is left of each apart from its slots. An
+  engine clone keeps it. An upgrade within the lock also replaces a machine whose recipe a circuit
+  chooses, and the new one keeps the setting only if it is looked up by its place.
+
+A unit test now fails on a function of these classes that nothing names. It goes by the first word of the
+function (get, set, order and so on) and only looks for the name, so it finds forgotten functions. It does
+not prove that the ones named are read correctly.
+
+**Settings the list left out until 2026-12-23.** The must-keep list covered five classes, so circuit
+settings, burners, equipment, requests and schedules were missing from it without a word. It now counts every
+writable setting of those too, and each must arrive unchanged unless the ledger says otherwise. The varied
+ship sets the circuit settings from the game's own list, so a setting that a later version adds is tried
+without an edit.
+
+Not on the list, and nobody has decided about them: settings of the surface itself such as its solar power or
+daylight, which only a script, a mod or the editor changes, and the circuit settings of a rocket silo, which
+only a script can place on a platform. An item with its own inventory, which only mods add, arrives with its
+contents but not their slots or filters.
+
+## The hub works on a locked ship
+
+Stopping a platform's machines does not stop its hub. Measured on 2.1.25, offline and in real transfers
+on 2026-12-23:
+
+- **Upgrades, removals and deliveries to machines.** The hub carries out an order in the tick a part arrives.
+  A machine it upgraded after the ship was listed was deleted with the original and never reached the copy
+  (`verify-GPn55F`). With its storage closed by the red bar, a hub upgrades and removes nothing, picks up
+  nothing and fills no module or ammo request, whatever it holds. The lock now closes the bar and puts it back
+  where it was.
+- **Building.** A closed hub still places planned entities and tiles. A ship is read again if that happened
+  after it was listed, twice as fast each time. Once it fits into one tick, it is listed and read in the same
+  one, so the read always ends.
+- **Two attempts that failed.** Cancelling the orders on belts for the read deletes a ghost planned on the
+  same spot, and a refused ship would not get it back. Counting removals as work never ended
+  (`verify-8lMhTk`): a hub without room reports a marked floor tile as mined in every tick.
+- **Cargo.** A landing pad's request left the locked hub within 14 ticks. In `verify-GPn55F` the planet got
+  100 tungsten plates and the same 100 arrived with the ship. The hub's deliveries are now off from the lock
+  until the release, on the copy until its cargo is aboard, and a pod still on its way up is turned back. A ship
+  whose cargo could still come back is refused for the few seconds that takes.
+- **Repairs.** The hub also keeps repairing machines. The owner accepts a repaired hub.
+
+**Limits.** The red bar was saved only for chests. The hub and the asteroid collector have one too. A
+script's insert obeys it, so it is set after the inventory is filled.
 
 ## Differences the ledger cannot hold
 
