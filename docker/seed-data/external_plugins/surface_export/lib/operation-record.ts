@@ -39,7 +39,7 @@ export function createOperationRecord(
 		targetInstanceId,
 		targetInstanceName,
 		status: options.status || "in_progress",
-		startedAt: options.startedAt || Date.now(),
+		startedAt: options.startedAt === undefined ? Date.now() : options.startedAt,
 		completedAt: options.completedAt || null,
 		failedAt: options.failedAt || null,
 		error: options.error || null,

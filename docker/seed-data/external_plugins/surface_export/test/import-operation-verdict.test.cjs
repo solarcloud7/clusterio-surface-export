@@ -360,6 +360,15 @@ test("the metric counts a failed import under its stage, and an unknown stage as
 	assert.deepEqual(counted, ["setup", "cargo_integrity", "other", "none"]);
 });
 
+test("an operation with an unknown start time adds no duration to the metrics", t => {
+	const durations = [];
+	t.mock.method(require("@clusterio/lib").Histogram.prototype, "labels", () => ({ observe: value => durations.push(value) }));
+	for (const startedAt of [4_000, null]) {
+		recordOperationOutcome({ operationType: "import", status: "completed", startedAt, completedAt: 5_000 });
+	}
+	assert.deepEqual(durations, [1]);
+});
+
 test("a failed discard promotes the row past plain failed, so retries and metrics see it", async () => {
 	const { plugin, operation } = makeControllerHarness();
 

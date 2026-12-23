@@ -62,7 +62,7 @@ export interface ActiveTransfer {
 	sourceInstanceName: string | null;
 	targetInstanceId: number;
 	targetInstanceName: string | null;
-	startedAt: number;
+	startedAt: number | null;
 	status: TransferStatus;
 	completedAt?: number | null;
 	failedAt?: number | null;
@@ -123,7 +123,7 @@ export interface PendingTransferIntent {
 	sourcePlatformName: string;
 	forceName: string;
 	targetInstanceId: number;
-	startedAt: number;
+	startedAt: number | null;
 	exportId: string | null;
 	lineage?: string | null;
 	lineageGeneration?: number | null;
@@ -225,7 +225,8 @@ export type OperationOptions = {
 	targetInstanceId?: number;
 	targetInstanceName?: string | null;
 	status?: TransferStatus;
-	startedAt?: number;
+	/** Left out: the operation starts now. Null: the start is unknown. */
+	startedAt?: number | null;
 	completedAt?: number | null;
 	failedAt?: number | null;
 	error?: string | null;

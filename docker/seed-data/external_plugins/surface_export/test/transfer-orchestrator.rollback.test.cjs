@@ -501,7 +501,7 @@ test("recovered export needs its stored artifact or explicit source failure, not
 	assert.equal(h.calls.importSends,0);assert.equal(h.calls.unlockRouteTaken,0);
 });
 
-test("standalone import and source export observation restart without replay or fabricated duration", () => {
+test("standalone import and source export observation restart without replay, a made-up start or duration", () => {
 	const h = makeHarness(() => {throw Error("must not replay");});
 	h.plugin.persistedTransactionLogs = ["import","export"].map(kind => ({transferId:`${kind}:1`,transferInfo:{
 		operationType:kind,status:kind==="import"?"awaiting_completion":"in_progress",sourceInstanceId:1,targetInstanceId:2,
@@ -510,6 +510,7 @@ test("standalone import and source export observation restart without replay or 
 	h.orch.restoreImportObservations();
 	for (const operation of h.activeTransfers.values()) {
 		assert.equal(operation.observedDurationMs??null,null);assert.equal(operation.completedAt??null,null);
+		assert.equal(operation.startedAt,null);
 		assert.equal(operation.jobObservation.state,"unavailable");
 	}
 	assert.equal(h.activeTransfers.get("import:1").destinationJobId,"import_1");

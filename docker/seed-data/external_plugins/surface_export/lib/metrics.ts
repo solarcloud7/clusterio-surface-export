@@ -49,7 +49,7 @@ export function recordOperationOutcome(operation: ActiveTransfer | null | undefi
 	operationsTotal.labels({ operation: operationLabel, result, failure_stage: failureStage }).inc();
 
 	const endMs = operation.completedAt || operation.failedAt || Date.now();
-	const durationSec = (operation.observedDurationMs ?? (operation.timing?.v === 1 ? NaN : endMs - operation.startedAt)) / 1000;
+	const durationSec = (operation.observedDurationMs ?? (operation.timing?.v === 1 ? NaN : endMs - (operation.startedAt ?? NaN))) / 1000;
 	if (Number.isFinite(durationSec) && durationSec >= 0) {
 		operationDurationSeconds.labels({ operation: operationLabel, result, failure_stage: failureStage }).observe(durationSec);
 	}

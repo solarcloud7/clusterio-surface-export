@@ -132,7 +132,7 @@ export class TransferRecovery {
 				platformName: info.platformName ?? undefined, forceName: info.forceName ?? undefined,
 				platformUid: info.platformUid ?? undefined, platformIndex: info.platformIndex ?? undefined,
 				sourceExportId: info.sourceExportId ?? undefined, sourceInstanceId: info.sourceInstanceId ?? -1,
-				targetInstanceId: info.targetInstanceId ?? -1, exportId: info.exportId, startedAt: info.startedAt ?? undefined });
+				targetInstanceId: info.targetInstanceId ?? -1, exportId: info.exportId, startedAt: info.startedAt ?? null });
 			restoreCheckpoint(operation, record);
 			if (record.events) this.state.transactionLogs.set(id, [...record.events]);
 			this.track(operation);
