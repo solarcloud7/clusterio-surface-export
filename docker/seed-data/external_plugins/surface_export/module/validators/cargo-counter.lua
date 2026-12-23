@@ -100,36 +100,6 @@ function CargoCounter.count_entity_items(entity, subject)
     return totals
 end
 
-function CargoCounter.count_items(surface)
-    if not surface or not surface.valid then
-        error("Cargo integrity: item surface unavailable")
-    end
-
-    local item_totals = {}
-    local total = 0
-
-    local entities = surface.find_entities_filtered({})
-
-    for _, entity in ipairs(entities) do
-        assert(entity.valid, "Cargo integrity: enumerated entity unavailable")
-        if entity.valid then
-            local entity_totals = CargoCounter.count_entity_items(entity)
-            for key, count in pairs(entity_totals) do
-                item_totals[key] = (item_totals[key] or 0) + count
-                total = total + count
-            end
-        end
-    end
-
-    local ground_totals, ground_total = CargoCounter.count_ground_items(surface)
-    for key, count in pairs(ground_totals) do
-        item_totals[key] = (item_totals[key] or 0) + count
-    end
-    total = total + ground_total
-
-    return item_totals, total
-end
-
 function CargoCounter.count_entity_fluids(entity, state)
     local totals = {}
     if not entity or not entity.valid then
@@ -208,17 +178,6 @@ function CargoCounter.count_fluids(surface, segment_temps)
     end
 
     return fluid_totals, total
-end
-
-function CargoCounter.count_all(surface, segment_temps)
-    local item_counts, item_total = CargoCounter.count_items(surface)
-    local fluid_counts, fluid_total = CargoCounter.count_fluids(surface, segment_temps)
-    return {
-        item_counts = item_counts,
-        item_total = item_total,
-        fluid_counts = fluid_counts,
-        fluid_total = fluid_total,
-    }
 end
 
 return CargoCounter

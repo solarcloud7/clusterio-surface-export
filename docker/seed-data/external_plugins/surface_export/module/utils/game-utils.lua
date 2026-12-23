@@ -133,9 +133,6 @@ function GameUtils.parse_quality_key(key)
   end
 end
 
-function GameUtils.debug_log(message)
-end
-
 
 GameUtils.ACTIVATABLE_ENTITY_TYPES = {
   ["assembling-machine"] = true,

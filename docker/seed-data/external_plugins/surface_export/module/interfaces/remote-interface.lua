@@ -21,13 +21,10 @@ local export_platform = require("modules/surface_export/interfaces/remote/export
 local get_export = require("modules/surface_export/interfaces/remote/get-export")
 local list_exports = require("modules/surface_export/interfaces/remote/list-exports")
 local list_platforms = require("modules/surface_export/interfaces/remote/list-platforms")
-local clear_old_exports = require("modules/surface_export/interfaces/remote/clear-old-exports")
 local export_platform_to_file = require("modules/surface_export/interfaces/remote/export-platform-to-file")
 local import_platform_chunk = require("modules/surface_export/interfaces/remote/import-platform-chunk")
 local configure = require("modules/surface_export/interfaces/remote/configure")
-local lock_platform_for_transfer = require("modules/surface_export/interfaces/remote/lock-platform-for-transfer")
 local unlock_platform = require("modules/surface_export/interfaces/remote/unlock-platform")
-local reapply_gateway_locks = require("modules/surface_export/interfaces/remote/reapply-gateway-locks")
 local test_import_entity = Base.debug_wrap("test_import_entity", require("modules/surface_export/interfaces/remote/test-import-entity"))
 local clone_platform = Base.debug_wrap("clone_platform", require("modules/surface_export/interfaces/remote/clone-platform"))
 local timing_selftest = Base.debug_wrap("timing_selftest", require("modules/surface_export/interfaces/remote/timing-selftest"))
@@ -68,7 +65,6 @@ function RemoteInterface.register()
     list_platforms = list_platforms,
     list_platforms_json = Base.json_wrap(list_platforms),
     get_planet_directory_json = Base.json_wrap(get_planet_directory),
-    clear_old_exports = clear_old_exports,
     
     import_platform_chunk = import_platform_chunk,
     
@@ -83,13 +79,10 @@ function RemoteInterface.register()
       return helpers.table_to_json(result)
     end,
     
-    lock_platform_for_transfer = lock_platform_for_transfer,
     unlock_platform = unlock_platform,
-    reapply_gateway_locks = reapply_gateway_locks,
     
     test_import_entity = test_import_entity,
     clone_platform = clone_platform,
-    clone_platform_json = Base.json_wrap(clone_platform),
     timing_selftest = timing_selftest,
     get_module_version = get_module_version,
     get_module_build_id = get_module_build_id,
@@ -99,7 +92,6 @@ function RemoteInterface.register()
     get_planet_directory = get_planet_directory,
     announce_player_travel = announce_player_travel,
     selection_lab_drive = selection_lab_drive,
-    selection_lab_drive_json = Base.json_wrap(selection_lab_drive),
     configure_gateways = configure_gateways_remote.configure_gateways,
     configure_gateways_begin = configure_gateways_remote.configure_gateways_begin,
     configure_gateways_chunk = configure_gateways_remote.configure_gateways_chunk,
