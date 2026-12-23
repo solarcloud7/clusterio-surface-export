@@ -61,23 +61,27 @@ export function checkItems(rows, items, earlier) {
 	}
 }
 
-const within = (row, least, most) => row.after[1] - row.before[1] >= least && row.after[1] - row.before[1] <= most;
+const within = (row, least, most) => row.after[1] - row.before?.[1] >= least && row.after[1] - row.before?.[1] <= most;
 // What may differ although it has to be kept, each with its limit. The ledger holds the reasons.
 const accepted = {
-	"LuaSpacePlatform.name": row => row.after[1] === row.before[1] + " #1",
+	"LuaSpacePlatform.name": row => row.after[1] === row.before?.[1] + " #1",
 	"LuaArithmeticCombinatorControlBehavior.parameters": row =>
 		row.status === "added" && row.path.endsWith(".first_constant") && row.after[1] === 0,
 	"LuaBurner.remaining_burning_fuel": row => row.path.startsWith('entity["inserter/burner-inserter@') && within(row, -14000, 0),
 	// wrongTimes limits how long food aged. Transfer checks compare charge before the ship runs again.
 	"LuaItemStack.spoil_percent": row => row.seenBeforeTransfer && within(row, 0, 1),
-	"LuaItemStack.name": row => spoiled[row.before[1]] === row.after[1],
-	"LuaEntity.energy": row => row.seenBeforeTransfer && row.path.startsWith('entity["accumulator/') && row.after[1] >= row.before[1],
+	"LuaItemStack.name": row => spoiled[row.before?.[1]] === row.after[1],
+	"LuaEntity.energy": row => row.seenBeforeTransfer && row.path.startsWith('entity["accumulator/') && row.after[1] >= row.before?.[1],
 	"LuaEntity.status": row => row.path.startsWith('entity["accumulator/'),
 	"LuaEntity.orientation": row => row.path.startsWith('entity["fish/'),
 	// Only a test ship has this under its foundation.
 	"LuaTile.hidden_tile": row => row.before?.[1] === "tutorial-grid" && row.after[1] === "empty-space",
 	entity: row => row.status === "added" && /^entity\["[^"]*demolisher[^"]*trail[^"]*"\]$/.test(row.path),
 };
+// The game lists a demolisher's segments only where the map is generated, so a slower computer lists fewer.
+// The owner set creatures aside for phase 2 (2026-12-22). A value read on both sides still has to match.
+const unlisted = row => /^entity\["segment(ed-unit)?\/[^"]*demolisher[^"]*"\](\.segmented_unit|$)/.test(row.path) &&
+	!(row.before?.[0] === "value" && row.after?.[0] === "value");
 const clock = /\.(tick_grown|character_corpse_tick_of_death|spoil_tick)$/;
 
 // These are ticks of two games with different clocks. The time left may only shrink, by no more than what passed.
@@ -100,6 +104,7 @@ export function unexplained(changes, rulings, resident = false) {
 	return open.flatMap(({ member, rows }) => rows.filter(row => {
 		// A table that grew or shrank has its own row for the entry that did it.
 		if (row.before?.[0] === "table" && row.after?.[0] === "table") return false;
+		if (unlisted(row)) return false;
 		if (!resident && row.before && row.after && clock.test(row.path)) return false;
 		if (row.status !== "added" && (!row.before || !row.after)) return true;
 		if (member === "LuaInventory.weight") return !ore.some(r => r.path.startsWith(row.path.slice(0, -".weight".length)));
