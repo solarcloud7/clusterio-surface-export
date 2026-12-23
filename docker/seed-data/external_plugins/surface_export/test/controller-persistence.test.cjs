@@ -8,6 +8,7 @@ const path = require("node:path");
 const { loadStoredExports, persistStoredExports } = require("../dist/node/lib/export-storage");
 const { loadControllerAudit, recordControllerAuditRow } = require("../dist/node/lib/controller-audit");
 const { buildAuditRow } = require("../dist/node/lib/audit-ledger");
+const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
 
 async function fixture(t) {
 	const directory = await fs.mkdtemp(path.join(os.tmpdir(), "controller-persistence-"));
@@ -21,7 +22,7 @@ async function fixture(t) {
 function auditState(directory, logger, details = []) {
 	return {
 		auditLedgerPath: path.join(directory, "audit.jsonl"), logger,
-		auditIndex: new Map(), auditRevisions: new Map(), persistedTransactionLogs: details,
+		auditIndex: new Map(), auditRevisions: new Map(), auditLoadError: null, persistedTransactionLogs: details,
 	};
 }
 
@@ -76,9 +77,28 @@ test("audit loading keeps valid rows around a damaged line without rewriting it"
 	const bytes = `${JSON.stringify(row("one", "terminal", "completed"))}\n{broken\n${JSON.stringify(row("two", "terminal", "failed"))}\n`;
 	await fs.writeFile(state.auditLedgerPath, bytes);
 	await loadControllerAudit(state);
+	assert.equal(state.auditLoadError, null);
 	assert.deepEqual([...state.auditIndex.keys()], ["one", "two"]);
 	assert.ok(messages.some(entry => entry.level === "warn" && entry.message.includes("unreadable line 2")));
 	assert.equal(await fs.readFile(state.auditLedgerPath, "utf8"), bytes);
+});
+
+test("an unreadable audit ledger is reported, but a missing file or a failed migration write is not a read failure", async t => {
+	const { directory, logger, messages } = await fixture(t);
+	const unreadable = auditState(directory, logger);
+	await fs.mkdir(unreadable.auditLedgerPath);
+	await loadControllerAudit(unreadable);
+	assert.match(unreadable.auditLoadError, /EISDIR/);
+	assert.ok(messages.some(entry => entry.level === "error" && entry.message.includes("is unreadable")));
+
+	setOutputFileWriterForTest(async () => { throw new Error("disk full"); });
+	t.after(() => setOutputFileWriterForTest(null));
+	const unwritable = auditState(path.join(directory, "missing"), logger,
+		[{ transferId: "one", savedAt: 10, events: [], transferInfo: { status: "completed" } }]);
+	await loadControllerAudit(unwritable);
+	assert.equal(unwritable.auditLoadError, null);
+	assert.equal(unwritable.auditIndex.size, 0);
+	assert.ok(messages.some(entry => entry.level === "error" && entry.message.includes("could not be written")));
 });
 
 test("a late start cannot downgrade a terminal audit in memory or after restart", async t => {

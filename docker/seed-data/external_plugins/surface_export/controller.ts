@@ -23,7 +23,7 @@ import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
 import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
-import { loadControllerAudit, migrateControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
+import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
@@ -104,6 +104,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	pendingTransfersPath!: string;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	pendingTransfersLoadError: string | null = null;
+	auditLoadError: string | null = null;
 	startingInstances = new Set<number>();
 	private planetReportWarned?: Set<number>;
 	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
@@ -235,7 +236,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			throw new Error("Invalid recovery instance or epoch");
 		}
 		if (this.pendingTransfersLoadError || this.transactionLogLoadError || this.orchestrator.requestQueue.admissionError
-			|| this.lineageRegistry.loadError) {
+			|| this.lineageRegistry.loadError || this.auditLoadError) {
 			throw new Error("Controller recovery state is unavailable");
 		}
 		if (request.action === "begin") {
@@ -1050,10 +1051,6 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	async loadAuditIndex() {
 		return loadControllerAudit(this);
-	}
-
-	async migrateAuditLedger(): Promise<AuditRow[]> {
-		return migrateControllerAudit(this);
 	}
 
 	async recordAuditRow(row: AuditRow) {

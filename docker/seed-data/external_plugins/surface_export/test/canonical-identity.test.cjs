@@ -29,7 +29,7 @@ test("save restoration requires available recovery authority and reserves startu
 	mode = "save_game";
 	assert.equal((await begin("a")).mode, "plugin_history", "configuration changed an active startup session");
 	await assert.rejects(plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "a", action: "begin"}, {id: 2}), /identity mismatch/);
-	for (const field of ["pendingTransfersLoadError", "transactionLogLoadError"]) {
+	for (const field of ["pendingTransfersLoadError", "transactionLogLoadError", "auditLoadError"]) {
 		plugin[field] = "unreadable";
 		await assert.rejects(begin("b"), /unavailable/); plugin[field] = null;
 	}
