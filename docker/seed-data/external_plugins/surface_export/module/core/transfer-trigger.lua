@@ -47,20 +47,6 @@ function TransferTrigger.start(force, platform_index, dest_instance_id, gateway_
 		return nil, "Export failed: " .. tostring(export_err or "unknown")
 	end
 
-	local announced, announce_err = pcall(function()
-		clusterio_api.send_json("surface_transfer_request", {
-			platform_index = platform_index,
-			platform_name = platform_name,
-			force_name = force_name,
-			destination_instance_id = dest_instance_id,
-			job_id = job_id,
-		})
-	end)
-	if not announced then
-		log(string.format("[TransferTrigger] announce (send_json) failed for '%s' (idx %d) — transfer still proceeds via export-complete: %s",
-			platform_name, platform_index, tostring(announce_err)))
-	end
-
 	log(string.format("[TransferTrigger] started: platform='%s' (idx %d) -> instance %s, job_id=%s",
 		platform_name, platform_index, tostring(dest_instance_id), tostring(job_id)))
 	return job_id, nil

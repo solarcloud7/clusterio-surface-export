@@ -62,7 +62,7 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const placement = retained ? record(summary?.import) : {};
 	const measuredCount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 	const entityTypes = retained ? countMap(validation.entityTypeBreakdown) : null;
-	const structuralStage = ["belts", "entities", "state"].includes(String(validation.failedStage))
+	const structuralStage = ["belts", "entities"].includes(String(validation.failedStage))
 		|| validation.testForcedEntityFailure === true;
 	const entityFailure = structuralStage || Number(placement.entities_failed) > 0
 		|| Number(record(validation.failedEntityLosses).entity_count) > 0;
