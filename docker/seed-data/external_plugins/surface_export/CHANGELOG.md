@@ -10,7 +10,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   the new comparisons without saying so. Export files from earlier versions can still be imported.
 - A transfer is now refused when a wire, a link or a machine setting that a blueprint keeps differs on the copy, or
   when damage on a machine was lost. That includes recipes, circuit conditions and every kind of combinator. Values
-  that a circuit is changing at that moment, and circuit memory, are still restored without a comparison.
+  that a circuit is changing at that moment, such as a power switch it holds, and circuit memory are still restored
+  without a comparison.
 - A dock or other container that shows another machine's contents keeps the inventory a player chose, also while
   nothing is docked.
 - When a transfer stops after its export, the player who started it gets a message in the game.

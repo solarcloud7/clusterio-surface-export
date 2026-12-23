@@ -88,13 +88,13 @@ function stateSample(engine) {
 }
 
 function beaconSample(gone, live) {
-	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8", "iron-gear-wheel 1 true"];
+	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
 	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
 			ownership: { ...proof, transfer: "beacons-refused", from: { success: true, platform: 9, original: true, locked: false }, to: gone } },
-		moved: { hub: { late: 0, locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
+		moved: { hub: { late: 0, during: "stone-wall", locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
 }
 
 function scenarioSamples(gone, live) {

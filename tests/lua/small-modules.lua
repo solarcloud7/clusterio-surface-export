@@ -189,7 +189,8 @@ end
 
 do
 	local settings = env.require("validators/ship-settings")
-	local plan, broken
+	local plan, broken, marked
+	local world = {find_entities_filtered = function() return {marked} end}
 	env.table_size = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 	env.game.create_inventory = function()
 		return {{set_stack = function() end,
@@ -212,14 +213,14 @@ do
 		{entity_id = 12, name = "inserter", type = "inserter", position = {x = 2, y = 0}, force = "player"},
 		{entity_id = 13, name = "stone-wall", type = "wall", position = {x = 4, y = 0}, force = "player"}}
 	ship(10)
-	local original = settings.pack(settings.read(1, records))
+	local original = settings.pack(settings.read(world, records))
 	assert(#original.combinations == 2 and not original.machines.entity_13, "a wall without settings was listed")
 	original = env.helpers.json_to_table(env.require("core/json").encode(original))
 	local function check(text, change, groups)
 		local entities, owners = ship(50)
 		if change then change(entities, owners) end
 		local map = {[11] = owners[1], [12] = owners[2], [13] = owners[3]}
-		local found, unknown = settings.differences(original, settings.read(1, records, map), records, groups)
+		local found, unknown = settings.differences(original, settings.read(world, records, map), records, groups)
 		assert(not unknown and #found == (text and 1 or 0), (text or "no difference") .. ": " .. table.concat(found, " | "))
 		assert(not text or found[1]:find(text, 1, true), found[1])
 	end
@@ -244,15 +245,54 @@ do
 	check("Setting filters on inserter #12 differs", filtered)
 	records[2].circuit_connections = {{}}
 	ship(10)
-	original = settings.pack(settings.read(1, records))
+	original = settings.pack(settings.read(world, records))
 	check(nil, filtered)
+	-- A circuit changes nothing on a machine that is not built yet.
+	records[1].type, records[2].type = "entity-ghost", "entity-ghost"
+	ship(10)
+	original = settings.pack(settings.read(world, records))
+	check("Setting filters on inserter #12 differs", filtered)
+	check("Setting circuit set_recipe on assembling-machine-3 #11 differs", function(e) e[1].control_behavior.set_recipe = nil end)
+	records[1].type, records[2].type = "assembling-machine", "inserter"
+	records[2].control_behavior, records[2].circuit_connections = nil, nil
+
+	-- The game leaves an inserter marked for removal out of the blueprint, and its wire too.
+	local function mark(first, change)
+		local entities, owners = ship(first)
+		local parameters = {first_signal = "copper", second_constant = 3}
+		marked = {valid = true, unit_number = first + 2, name = "inserter", type = "inserter", filter_slot_count = 1,
+			get_filter = function() return {name = "iron-plate", quality = "rare", comparator = "="} end,
+			get_control_behavior = function() return {object_name = "LuaArithmeticCombinatorControlBehavior", parameters = parameters} end,
+			get_wire_connectors = function() return {{wire_type = 1, connections = {{target = {owner = owners[1], wire_connector_id = 1}}}}} end}
+		table.remove(owners, 2)
+		table.remove(entities, 2)
+		if change then change(marked, parameters) end
+		return {[11] = owners[1], [12] = marked, [13] = owners[2]}
+	end
+	mark(10)
+	original = settings.pack(settings.read(world, records))
+	local function check_marked(text, change)
+		local map = mark(50, change)
+		local found = settings.differences(original, settings.read(world, records, map), records)
+		assert(#found == (text and 1 or 0) and (not text or found[1]:find(text, 1, true)), (text or "no difference") .. ": " .. table.concat(found, " | "))
+	end
+	records[2].type = "entity-ghost"
+	refuses("no settings for a planned machine", settings.read, world, records)
+	records[2].type = "inserter"
+	check_marked(nil, function(_, parameters) parameters.first_constant = 0 end)
+	check_marked("Setting filters on inserter #12 differs", function(e) e.get_filter = function() end end)
+	check_marked("Setting spoil_priority on inserter #12 differs", function(e) e.inserter_spoil_priority = "fresh-first" end)
+	refuses("no answer", check_marked, nil, function(e) e.get_filter = function() error("no answer") end end)
+	check_marked("Setting circuit parameters on inserter #12 differs", function(_, parameters) parameters.second_constant = 4 end)
+	check_marked("Setting wires on assembling-machine-3 #11 differs", function(e) e.get_wire_connectors = function() return {} end end)
 
 	local lost, unknown = settings.differences(nil, {}, records)
 	assert(#lost == 1 and unknown, "a ship without a reading was approved")
+	marked = nil
 	ship(10)
 	plan.owners[3].unit_number = 99
-	refuses("stone-wall was not saved", settings.read, 1, records)
+	refuses("stone-wall was not saved", settings.read, world, records)
 	broken = true
-	refuses("returned no blueprint", settings.read, 1, records)
+	refuses("returned no blueprint", settings.read, world, records)
 	print("PASS every setting and wire in the game's own blueprint must reach the copy")
 end
