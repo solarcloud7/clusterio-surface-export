@@ -769,7 +769,7 @@ print('PASS a repeat read of the same entity adds its cargo')
 -- Drive actual run_phase2 through expected-count adjustments and actual validator.
 -- Stop at the first step after a passed or failed verdict, to exclude activation and other mocked boundaries.
 local stub=setmetatable({},{__index=function()return noop end})
-for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','utils/platform-schedule','export_scanners/entity-scanner','core/gateway','utils/phase-profiler','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
+for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','utils/platform-schedule','export_scanners/entity-scanner','core/gateway','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
 cache['import_phases/active_state_restoration']=setmetatable({with_full_room=function(_,fill)return fill()end},{__index=stub})
 cache['core/deserializer']={new_item_state_session=function()return {applied=0,declined=0,failed=0}end,release_item_state_session=noop}
 local fluid_result={count=0}

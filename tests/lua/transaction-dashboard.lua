@@ -48,3 +48,36 @@ print("PASS Clear History on a dashboard left open across a restart clears and k
 
 assert(click(restarted, "transaction_dashboard_limit_10") and frame().tags.limit == 10, "a limit button reopens the dashboard with that limit")
 print("PASS limit buttons work from the frame alone, so nothing depends on state lost at a restart")
+
+local clock, loaded = 0, {["utils/util"] = {encode_json_compat = function() return "{}" end}}
+local function create_profiler(stopped)
+    local since, total, self = not stopped and clock or nil, 0, {}
+    self.read = function() return total + (since and clock - since or 0) end
+    self.restart = function() since = since or clock end
+    self.stop = function() total, since = self.read(), nil end
+    self.add = function(other) total = total + other.read() end
+    return self
+end
+local env = setmetatable({helpers = {create_profiler = create_profiler}, game = {tick = 1}, storage = {}, log = function() end}, {__index = _G})
+env.require = function(path)
+    local name = path:gsub("^modules/surface_export/", "")
+    loaded[name] = loaded[name] or assert(loadfile(root .. name .. ".lua", "t", env))()
+    return loaded[name]
+end
+local timing = env.require("modules/surface_export/utils/operation-timing")
+local records = env.require("modules/surface_export/utils/transaction-history")
+local job = {job_id = "job", platform_name = "fixture", total_entities = 1, metrics = {}}
+timing.begin("job", "destination-lua")
+for _, stage in ipairs({"decode", "platform_preparation", "belts", "belts"}) do
+    timing.start("job", stage); clock = clock + 5; timing.stop("job", stage)
+end
+records.record_import(job)
+records.record_export(job)
+timing.finish("job", "completed")
+records.record_import(job)
+local reloaded, export, import = table.unpack(records.list())
+import, export = import.phase_snapshots, export.phase_snapshots
+assert(import.queue_setup[2].read() == 10 and import.belts[2].read() == 10 and import.fluids[2].read() == 0, "an import row lost its time")
+assert(export.total[2].read() == 20, "the export total is not the time of the whole job")
+assert(reloaded.phase_snapshots == nil, "a job without clocks must say that it has no phase times")
+print("PASS the phase table shows the time of each phase, and none after a reload")

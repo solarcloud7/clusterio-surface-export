@@ -7,7 +7,6 @@ local ConstructionRequests = require("modules/surface_export/core/construction-r
 local TileRestoration = require("modules/surface_export/import_phases/tile_restoration")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local VersionCompat = require("modules/surface_export/utils/version-compat")
@@ -34,7 +33,6 @@ local function finish_setup_failure(job, reason)
 		job_id = job.job_id, platform_name = job.platform_name, error = reason,
 		operation_id = job.operation_id, transfer_id = job.transfer_id, validation = validation, completion = completion}
 	JobResults.prune(25)
-	PhaseProfiler.discard(job.job_id)
 	Timing.finish(job.job_id, "failed")
 	log("[Import] Setup failed before import for " .. job.job_id)
 	if clusterio_api and clusterio_api.send_json then
@@ -117,8 +115,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	Timing.begin(job_id, "destination-lua", receive_timing and receive_timing.operation_id)
 	Timing.start(job_id, "queue_setup", "inclusive")
 	Timing.start(job_id, "decode")
-	PhaseProfiler.init(job_id, PhaseRecorder.profiler_names())
-	PhaseProfiler.start(job_id, "queue_setup")
 	end
 
 	local parsed_data
@@ -133,7 +129,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	end
 	if type(parsed_data) ~= "table" then
 		Timing.finish(job_id, "failed")
-		PhaseProfiler.discard(job_id)
 		return nil, "Import payload must be a JSON object"
 	end
 
@@ -158,7 +153,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		end)
 		if not envelope_ok then
 			Timing.finish(job_id, "failed")
-			PhaseProfiler.discard(job_id)
 			return nil, tostring(decoder)
 		end
 		storage.async_jobs[job_id] = {
@@ -233,7 +227,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	local carried_lineage, carried_generation, lineage_err = PlatformLineage.transfer_carry(parsed_data)
 	if lineage_err then
 		Timing.finish(job_id, "failed")
-		PhaseProfiler.discard(job_id)
 		return nil, lineage_err
 	end
 	for _, existing in pairs(storage.async_jobs or {}) do
@@ -241,7 +234,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			and ((transfer_id and existing.transfer_id == transfer_id)
 				or (operation_id and existing.operation_id == operation_id)) then
 			Timing.finish(job_id, "failed")
-			PhaseProfiler.discard(job_id)
 			return nil, "Previous import setup cleanup is pending: " .. existing.job_id
 		end
 	end
@@ -496,7 +488,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		end
 
 		Timing.stop(job_id, "import_cargo_totals")
-		PhaseProfiler.stop(job_id, "queue_setup")
 		Timing.stop(job_id, "platform_preparation")
 		Timing.stop(job_id, "queue_setup")
 		Timing.start(job_id, "scheduler_wait", "wait")

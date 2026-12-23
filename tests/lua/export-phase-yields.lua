@@ -17,7 +17,7 @@ end
 local stub = setmetatable({}, {__index = function() return noop end})
 for _, name in ipairs({"utils/surface-lock", "core/import-session", "core/import-pipeline",
     "core/import-completion", "import_phases/active_state_restoration",
-    "core/gateway-config-staging", "utils/phase-profiler", "utils/transaction-history", "core/job-results",
+    "core/gateway-config-staging", "utils/transaction-history", "core/job-results",
     "utils/version-compat", "export_scanners/entity-handlers", "export_scanners/tile_scanner",
     "validators/ship-settings", "import_phases/belt_restoration"}) do modules[name] = stub end
 modules["import_phases/circuit_memory"] = {process_tick = noop, remembers = noop, recipe_item = function(entity) return entity end}

@@ -37,7 +37,7 @@ local function scenario(options)
     for _, name in ipairs({"utils/surface-lock", "core/import-session", "utils/export-cache",
         "core/export-pipeline", "import_phases/circuit_memory", "core/gateway-config-staging",
         "utils/util", "utils/platform-schedule", "utils/version-compat", "core/import-target",
-        "utils/phase-profiler", "utils/transaction-history",
+        "utils/transaction-history",
         "export_scanners/inventory-scanner", "export_scanners/fluid-registry",
         "export_scanners/entity-scanner"}) do cache[name] = stub end
     cache["utils/debug-export"] = {destination_snapshot_enabled = function() return false end,

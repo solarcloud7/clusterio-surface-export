@@ -3,13 +3,11 @@ local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local EntityScanner = require("modules/surface_export/export_scanners/entity-scanner")
 local clusterio_api = require("modules/clusterio/api")
-local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local Timing = require("modules/surface_export/utils/operation-timing")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Util = require("modules/surface_export/utils/util")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 
 local ImportReporting = {}
@@ -239,32 +237,6 @@ function ImportReporting.publish(job, validation_result, duration_ticks)
 		clusterio_api.send_json("surface_export_import_complete", event_payload)
 	end
 
-end
-
-function ImportReporting.record_performance(job, validation_result)
-	local perf = PhaseProfiler.get(job.job_id)
-	if perf then
-		local function phase_ms_display(name)
-			local ticks = PhaseRecorder.phase_ticks(job, name)
-			if not ticks then return "n/a" end
-			return string.format("%d ticks elapsed", ticks)
-		end
-		log({"", "[Perf] Import '", job.platform_name, "' (", job.total_entities, " entities)"})
-		log({"", "  Setup:         ", perf.queue_setup})
-		log({"", "  Tiles:         ", phase_ms_display("tiles")})
-		log({"", "  Beacons:       ", perf.beacons})
-		log({"", "  Entities:      ", phase_ms_display("entities")})
-		log({"", "  Hub restore:   ", perf.hub_restore})
-		log({"", "  Belts:         ", perf.belts})
-		log({"", "  State:         ", perf.state})
-		log({"", "  Inventories:   ", perf.inventories})
-		log({"", "  Validation:    ", perf.validation})
-		log({"", "  Activation:    ", perf.activation})
-		log({"", "  Fluids:        ", perf.fluids})
-		TransactionHistory.record_import(job, validation_result, perf)
-
-		PhaseProfiler.discard(job.job_id)
-	end
 end
 
 return ImportReporting

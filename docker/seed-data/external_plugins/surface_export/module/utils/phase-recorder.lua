@@ -1,16 +1,14 @@
 local Timing = require("modules/surface_export/utils/operation-timing")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 
 local PhaseRecorder = {}
 
 PhaseRecorder.IMPORT_PHASES = {
-	{ name = "queue_setup" },
-	{ name = "delivery",      from = "delivery_started_tick",      to = "delivery_completed_tick",      external = true, profiled = false },
-	{ name = "queue",         from_job = "started_tick",           to = "tiles_started_tick",           external = true, profiled = false },
-	{ name = "tiles",         from = "tiles_started_tick",         to = "tiles_completed_tick",         profiled = false },
+	{ name = "delivery",      from = "delivery_started_tick",      to = "delivery_completed_tick",      external = true },
+	{ name = "queue",         from_job = "started_tick",           to = "tiles_started_tick",           external = true },
+	{ name = "tiles",         from = "tiles_started_tick",         to = "tiles_completed_tick" },
 	{ name = "beacons" },
-	{ name = "entities",      from = "entities_started_tick",      to = "entities_completed_tick",      profiled = false },
-	{ name = "hub",           from = "hub_started_tick",           to = "hub_completed_tick",           profiler = "hub_restore" },
+	{ name = "entities",      from = "entities_started_tick",      to = "entities_completed_tick" },
+	{ name = "hub",           from = "hub_started_tick",           to = "hub_completed_tick" },
 	{ name = "belts",         from = "belts_started_tick",         to = "belts_completed_tick" },
 	{ name = "state",         from = "state_started_tick",         to = "state_completed_tick" },
 	{ name = "inventories",   from = "inventories_started_tick",   to = "inventories_completed_tick" },
@@ -22,16 +20,6 @@ PhaseRecorder.IMPORT_PHASES = {
 
 local by_name = {}
 for _, spec in ipairs(PhaseRecorder.IMPORT_PHASES) do by_name[spec.name] = spec end
-
-function PhaseRecorder.profiler_names()
-	local names = {}
-	for _, spec in ipairs(PhaseRecorder.IMPORT_PHASES) do
-		if spec.profiled ~= false then
-			names[#names + 1] = spec.profiler or spec.name
-		end
-	end
-	return names
-end
 
 local function spec_for(name, caller)
 	local spec = by_name[name]
@@ -48,7 +36,6 @@ function PhaseRecorder.start(job, name)
 	if not spec then return end
 	job.metrics = job.metrics or {}
 	if spec.from and job.metrics[spec.from] == nil then job.metrics[spec.from] = game.tick end
-	if spec.profiled ~= false then PhaseProfiler.start(job.job_id, spec.profiler or spec.name) end
 end
 
 function PhaseRecorder.stop(job, name)
@@ -57,7 +44,6 @@ function PhaseRecorder.stop(job, name)
 	if not spec then return end
 	job.metrics = job.metrics or {}
 	if spec.to then job.metrics[spec.to] = game.tick end
-	if spec.profiled ~= false then PhaseProfiler.stop(job.job_id, spec.profiler or spec.name) end
 end
 
 function PhaseRecorder.phase_ticks(job, name)

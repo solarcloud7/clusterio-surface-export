@@ -1,6 +1,6 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function check(condition, message) assert(condition, message) end
-local bundle, published, history
+local bundle, published
 local publish_error
 local validation = {success = false, failedStage = "belts", mismatchDetails = "rejected", cleanup_failed = true,
     cleanup_error = "evacuation refused",
@@ -21,9 +21,7 @@ local deps = {
     ["import_phases/belt_restoration"] = {attribute_lines = function() return {"left", "right"} end},
     ["utils/game-utils"] = {INSERTER_BONUSES = {}},
     ["utils/util"] = {parse_fluid_temp_key = function(key) return key end},
-    ["utils/phase-profiler"] = {get = function() return {} end, discard = function() end},
     ["utils/phase-recorder"] = {phase_ticks = function() return 0 end, build_spans = function() return {} end},
-    ["utils/transaction-history"] = {record_import = function(j, v) history = {j, v} end},
 }
 local env = setmetatable({storage = {async_job_results = {job = {}}}, game = {tick = 10, forces = {player = {}}},
     script = {active_mods = {base = "2.1.17"}}, log = function() end}, {__index = _G})
@@ -47,6 +45,4 @@ check(published.transfer_id == job.transfer_id and published.operation_id == job
 publish_error = true
 check(not pcall(reporting.publish, job, validation, 9), "publication failure swallowed instead of reaching quarantine")
 check(env.storage.async_job_results.job.completion.validation == validation, "publication failure lost retained verdict")
-reporting.record_performance(job, validation)
-check(history[1] == job and history[2] == validation, "history changed")
-print("PASS import reporting: failure evidence, failed verdicts, retention-before-publication and history")
+print("PASS import reporting: failure evidence, failed verdicts and retention-before-publication")

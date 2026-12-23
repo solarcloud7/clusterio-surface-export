@@ -15,7 +15,7 @@ local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
+local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local JobResults = require("modules/surface_export/core/job-results")
 local PlatformIdentity = require("modules/surface_export/utils/platform-identity")
@@ -431,7 +431,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 
 		Timing.stop(job.job_id, "verification_preparation")
 		Timing.start(job.job_id, "exact_verification")
-		PhaseProfiler.start(job.job_id, "validation")
 		local success, result = TransferValidation.validate_import(
 			job.target_surface,
 			cargo_expectations,
@@ -493,7 +492,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			log("[Import] Verdict REFUSED on belt structural anomalies: " .. tostring(job.metrics.belt_anomalies))
 		end
 
-		PhaseProfiler.stop(job.job_id, "validation")
 		Timing.stop(job.job_id, "exact_verification")
 		if not success then Timing.fail(job.job_id, "exact_verification") end
 
@@ -710,8 +708,8 @@ function ImportCompletion.run_phase2(job, batch_size)
 		Timing.fail(job.job_id, "verdict_handling")
 		if validation_result.failedStage == "belts" then Timing.fail(job.job_id, "belts") end
 	end
+	TransactionHistory.record_import(job, validation_result)
 	Timing.finish(job.job_id, validation_result and validation_result.success == false and "failed" or "completed")
-	ImportReporting.record_performance(job, validation_result)
 
 	-- Preparation can fail after some entities have already been reactivated.
 	if validation_result and validation_result.cleanup_failed and not quarantine(job, validation_result.cleanup_error) then return end

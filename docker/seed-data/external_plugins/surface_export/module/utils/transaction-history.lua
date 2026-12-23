@@ -1,4 +1,17 @@
+local Timing = require("modules/surface_export/utils/operation-timing")
 local TransactionHistory = {}
+
+-- The rows of the phase table, each with the timed stages it adds up. Without stages it is the whole job.
+local IMPORT_ROWS = {
+	queue_setup = {"decode", "decompression", "decode_payload", "compatibility_checks", "platform_preparation"},
+	beacons = {"beacons"}, hub_restore = {"hub"}, belts = {"belts"}, state = {"state"},
+	inventories = {"inventories"}, held_items = {"held_items"}, fluids = {"fluids"},
+	validation = {"exact_verification"}, activation = {"activation"},
+}
+local EXPORT_ROWS = {
+	completion = {"belt_capture", "ground_items", "verification_census", "finalize_payload", "serialization", "compression", "cache_output"},
+	total = false,
+}
 
 local function ensure_storage()
 	if not storage.transaction_history then
@@ -10,16 +23,17 @@ local function ensure_storage()
 	end
 end
 
-local function snapshot_profilers(perf)
-	if not perf then return {} end
+local function phase_rows(job_id, rows)
 	local snapshot = {}
-	for phase_name, profiler_obj in pairs(perf) do
-		snapshot[phase_name] = {"", profiler_obj}
+	for row, stages in pairs(rows) do
+		local time = Timing.elapsed(job_id, stages)
+		if not time then return nil end
+		snapshot[row] = {"", time}
 	end
 	return snapshot
 end
 
-function TransactionHistory.record_import(job, validation_result, perf)
+function TransactionHistory.record_import(job, validation_result)
 	ensure_storage()
 	
 	local hist = storage.transaction_history
@@ -33,7 +47,7 @@ function TransactionHistory.record_import(job, validation_result, perf)
 		entity_count = job.total_entities,
 		duration_ticks = game.tick - (job.started_tick or game.tick),
 		status = "complete",
-		phase_snapshots = snapshot_profilers(perf),
+		phase_snapshots = phase_rows(job.job_id, IMPORT_ROWS),
 		validation = validation_result and {
 			success = validation_result.success,
 			mismatch_summary = validation_result.mismatchDetails,
@@ -58,7 +72,7 @@ function TransactionHistory.record_import(job, validation_result, perf)
 		entry.seq, entry.platform_name, entry.entity_count))
 end
 
-function TransactionHistory.record_export(job, perf)
+function TransactionHistory.record_export(job)
 	ensure_storage()
 	
 	local hist = storage.transaction_history
@@ -74,7 +88,7 @@ function TransactionHistory.record_export(job, perf)
 		entity_count = job.total_entities,
 		duration_ticks = duration_ticks,
 		status = "complete",
-		phase_snapshots = snapshot_profilers(perf),
+		phase_snapshots = phase_rows(job.job_id, EXPORT_ROWS),
 		destination_instance_id = job.destination_instance_id,
 		export_id = job.export_id or ("export_" .. hist.sequence)
 	}

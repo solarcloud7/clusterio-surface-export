@@ -143,4 +143,17 @@ for name, fn in pairs(Timing) do
 	end
 end
 
+-- How long the named stages have worked so far, or without names how long the job has lasted.
+-- Clocks are not saved, so after a reload there is nothing to report.
+function Timing.elapsed(id, names)
+	local job = jobs[id]
+	if not job then return nil end
+	if not names then return snapshot(job.clock) end
+	local worked = helpers.create_profiler(true)
+	for _, name in ipairs(names) do
+		if job.stages[name] then worked.add(job.stages[name].execution) end
+	end
+	return worked
+end
+
 return Timing

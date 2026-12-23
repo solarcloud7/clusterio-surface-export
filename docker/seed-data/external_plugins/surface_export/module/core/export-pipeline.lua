@@ -16,7 +16,6 @@ local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local clusterio_api = require("modules/clusterio/api")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local JobResults = require("modules/surface_export/core/job-results")
 -- Saved job.census fields and census_* event keys remain compatible with retained jobs/logs.
@@ -311,8 +310,6 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	storage.async_jobs[job_id] = job
 	Timing.stop(job_id, "preparation")
 	Timing.start(job_id, "scheduler_wait", "wait")
-	PhaseProfiler.init(job_id, {"completion", "total"})
-	PhaseProfiler.start(job_id, "total")
 	return job_id
 end
 
@@ -442,7 +439,6 @@ local function capture_circuit_outputs(job, keep)
 end
 
 local function prepare_completion(job, staged_belts)
-	PhaseProfiler.start(job.job_id, "completion")
 	if not staged_belts then capture_circuit_outputs(job) end
 
 	storage.platform_exports = storage.platform_exports or {}
@@ -493,7 +489,6 @@ local function prepare_completion(job, staged_belts)
 			error = job.census_verdict.flagError or "source_census_mismatch",
 		}
 		JobResults.prune(25)
-		PhaseProfiler.discard(job.job_id)
 		Timing.fail(job.job_id, "verification_census")
 		Timing.finish(job.job_id, "failed")
 		storage.async_jobs[job.job_id] = nil
@@ -579,8 +574,6 @@ local function publish_completion(job)
 	end
 
 	Timing.stop(job.job_id, "cache_output")
-	PhaseProfiler.stop(job.job_id, "completion")
-	PhaseProfiler.stop(job.job_id, "total")
 
 	local duration_ticks = game.tick - job.started_tick
 	local uncompressed_bytes = #json_string
@@ -608,21 +601,7 @@ local function publish_completion(job)
 		rcon.print(string.format("EXPORT_COMPLETE:%s", export_id))
 	end
 
-	local perf = PhaseProfiler.get(job.job_id)
-	if perf then
-		local msg = {"", "[Perf] Export '", job.platform_name, "' (", job.total_entities, " entities):\n",
-			"  Scheduling: ", duration_ticks, " ticks elapsed\n",
-			"  Completion (belt+verify+compress): ", perf.completion}
-		log(msg)
-		log({"", "[Perf] Export '", job.platform_name, "' (", job.total_entities, " entities, ",
-			duration_ticks, " ticks) WALL CLOCK total: ", perf.total})
-		log({"", "[Perf] Export '", job.platform_name, "' completion phase (belt+verify+compress): ",
-			perf.completion})
-		
-		TransactionHistory.record_export(job, perf)
-		
-		PhaseProfiler.discard(job.job_id)
-	end
+	TransactionHistory.record_export(job)
 
 	local notification_error
 	if clusterio_api and clusterio_api.send_json then
@@ -903,7 +882,6 @@ function ExportPipeline.abort_transfer_on_census_mismatch(job)
 	}
 	JobResults.prune(25)
 
-	PhaseProfiler.discard(job.job_id)
 	Timing.finish(job.job_id, "failed")
 	storage.async_jobs[job.job_id] = nil
 end
