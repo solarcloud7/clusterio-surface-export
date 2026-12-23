@@ -1,5 +1,4 @@
 // The API pin defines discoverable properties. Only an explicit decision changes the ledger.
-// A live sample describes one world and cannot establish a round trip.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +23,6 @@ export const contractClasses = entries => [...new Set([...DEFAULT_CLASSES, ...en
 
 
 const PROTOTYPE_PAIR = { LuaEntity: "LuaEntityPrototype", LuaItemStack: "LuaItemPrototype" };
-const ENTITIES_PER_CALL = 4;
-const VALUE_CHARS = 120;
 function member(index, className, attribute) {
 	return ((index.classes || {})[className] || {})[attribute];
 }
@@ -270,7 +267,6 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 				],
 				disposition: decision ? decision.disposition : null,
 				reason: decision ? decision.reason : null,
-				sample: null, types: null,
 			};
 			const cases = proofs.get(className + "." + a.name);
 			if (cases) {
@@ -349,133 +345,13 @@ export function coverageOffline({ classes: requested, triage = loadTriage(), evi
 		});
 	}
 
-	const report = { mode: "offline", pin, classes, byClass, live: null,
+	const report = { mode: "offline", pin, classes, byClass,
 		observationCoverage: readings.tags?.coverage ?? "Independent observation coverage is unknown." };
 	return { ...report, preservation: preservationInventory(allRows(report), results) };
 }
 
 export function allRows(report) {
 	return report.byClass.flatMap(c => [...c.universal, ...c.subclassSections.flatMap(s => s.rows)]);
-}
-
-function sweepLua(platformIndex, force, targets, attributeNames) {
-	const attrList = attributeNames.map(a => `"${a}"`).join(",");
-	const targetList = targets
-		.map(t => `{name="${t.name}",x=${t.position.x},y=${t.position.y}}`)
-		.join(",");
-	return `
-local attrs = {${attrList}}
-local targets = {${targetList}}
-local p
-for _, pl in pairs(game.forces['${force}'].platforms) do if pl.index == ${platformIndex} then p = pl end end
-if not (p and p.valid and p.surface and p.surface.valid) then
-  return { success = false, error = 'platform ${platformIndex} has no valid surface' }
-end
-local s = p.surface
-local out = {}
-for _, t in ipairs(targets) do
-  local ok_find, found = pcall(function()
-    return s.find_entities_filtered{ name = t.name, position = { t.x, t.y }, radius = 0.2 }
-  end)
-  local e = ok_find and found and found[1]
-  local row = { name = t.name, x = t.x, y = t.y }
-  if not e then
-    row.missing = true
-  else
-    row.type = e.type
-    local vals = {}
-    for _, a in ipairs(attrs) do
-      local ok, v = pcall(function() return e[a] end)
-      if not ok or v == nil then
-        vals[a] = { kind = "unknown", v = ok and "nil" or "read failed" }
-      else
-        if type(v) == 'boolean' or type(v) == 'number' then
-          vals[a] = { kind = type(v), v = v }
-        elseif type(v) == 'string' then
-          vals[a] = { kind = 'string', v = string.sub(v, 1, ${VALUE_CHARS}) }
-        elseif type(v) == 'table' then
-          local enc_ok, enc = pcall(helpers.table_to_json, v)
-          vals[a] = { kind = 'table', v = enc_ok and string.sub(enc, 1, ${VALUE_CHARS}) or '(unencodable table)' }
-        else
-          local on_ok, on = pcall(function() return v.object_name end)
-          vals[a] = { kind = 'object', v = on_ok and on or 'userdata' }
-        end
-      end
-    end
-    row.values = vals
-  end
-  out[#out + 1] = row
-end
-return { success = true, rows = out }`;
-}
-
-function display(cell) {
-	if (cell.kind === "string") return JSON.stringify(cell.v);
-	if (cell.kind === "object") return `<${cell.v}>`;
-	if (cell.kind === "table") return cell.v;
-	return String(cell.v);
-}
-
-export async function enrichLive(report, { platforms, host = 1, force = "player", perType = 2 }) {
-	if (!Array.isArray(platforms) || platforms.length === 0) {
-		throw new Error("enrichLive needs { platforms: [name, ...] }");
-	}
-	const { lua } = await import("../../../tests/lab-gallery/batch-lifecycle.mjs");
-	const { exportInspect, resolvePlatformIndex } = await import("./export-inspect.mjs");
-
-	const entityClass = report.byClass.find(c => c.className === "LuaEntity");
-	if (!entityClass) throw new Error("--live enriches LuaEntity rows, but LuaEntity is not in the class scope");
-	const allRows = [...entityClass.universal, ...entityClass.subclassSections.flatMap(s => s.rows)];
-	const rowByAttr = new Map(allRows.filter(r => r.api === "writable").map(r => [r.attribute, r]));
-	const attributeNames = [...rowByAttr.keys()].sort();
-
-	let entitiesSampled = 0;
-	let entitiesNotFoundLive = 0;
-	for (const platform of platforms) {
-		const inspector = await exportInspect({ platform, host, force });
-		const entities = inspector.entities.filter(e => e && e.name && e.position);
-		if (entities.length === 0) throw new Error(`payload for ${platform} carries no positioned entities`);
-		const platformIndex = resolvePlatformIndex(host, platform, force);
-		const byType = new Map();
-		for (const e of entities) {
-			const type = e.type || "(untyped)";
-			if (!byType.has(type)) byType.set(type, []);
-			if (byType.get(type).length < perType) byType.get(type).push(e);
-		}
-		const sampled = [...byType.values()].flat();
-		entitiesSampled += sampled.length;
-		for (let i = 0; i < sampled.length; i += ENTITIES_PER_CALL) {
-			const batch = sampled.slice(i, i + ENTITIES_PER_CALL);
-			const answer = lua(host, sweepLua(platformIndex, force, batch, attributeNames));
-			if (answer === null || typeof answer !== "object" || answer.success !== true) {
-				throw new Error(`live sweep failed: ${answer && answer.error ? answer.error : JSON.stringify(answer)}`);
-			}
-			const rows = Array.isArray(answer.rows) ? answer.rows : Object.values(answer.rows || {});
-			if (rows.length !== batch.length) {
-				throw new Error(`live sweep returned ${rows.length} rows for a batch of ${batch.length} — the `
-					+ "sweep and the payload disagree about which entities exist, so no verdict is safe");
-			}
-			for (const row of rows) {
-				if (row.missing) { entitiesNotFoundLive += 1; continue; }
-				for (const [attribute, cell] of Object.entries(row.values || {})) {
-					const slot = rowByAttr.get(attribute);
-					if (!slot) continue;
-					if (cell.kind === "unknown") {
-						slot.unknownSamples = (slot.unknownSamples || 0) + 1;
-						continue;
-					}
-					if (slot.types === null) slot.types = [];
-					if (!slot.types.includes(row.type)) slot.types.push(row.type);
-					if (slot.sample === null) {
-						slot.sample = { value: display(cell), at: `${row.name}@${row.x},${row.y}`, platform };
-					}
-				}
-			}
-		}
-	}
-	report.mode = "offline+live";
-	report.live = { platforms, host, perType, entitiesSampled, entitiesNotFoundLive };
-	return report;
 }
 
 export function renderChecklist(report) {
@@ -504,18 +380,11 @@ export function renderChecklist(report) {
 		lines.push(`| \`${key}\` | ${decision} | ${row.implementation} | ${row.verification} |`);
 	}
 	lines.push("");
-	if (report.live) {
-		lines.push(`Live samples: ${report.live.entitiesSampled} entities from ${report.live.platforms.join(", ")}`
-			+ (report.live.entitiesNotFoundLive > 0
-				? ` (${report.live.entitiesNotFoundLive} payload entities not found live; excluded)` : "") + ".");
-	}
 	lines.push("");
 	const rowText = r => {
 		let text = `- [ ] \`${r.attribute}\``;
 		if (r.doc) text += ` — ${r.doc}`;
 		text += ` [docs](${r.docUrl})`;
-		if (r.sample) text += `\n  - live sample: ${r.sample.value} _(${r.sample.at}, ${r.sample.platform})_`;
-		if (r.unknownSamples) text += `\n  - Unknown on ${r.unknownSamples} samples`;
 		for (const w of r.warnings) text += `\n  - ⚠ ${w}`;
 		return text;
 	};

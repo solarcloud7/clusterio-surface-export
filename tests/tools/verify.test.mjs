@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { changes, selectChecks } from "../../tools/tests/verify.mjs";
+import { sourceFiles } from "../../tools/shared/verification-evidence.mjs";
 import { readRun, recordChecks } from "../../tools/shared/verification-run.mjs";
 
 test("an exited runner without both same-save observations cannot pass verification", async t => {
@@ -115,8 +116,11 @@ test("the review plan includes branch commits, staged removals, local edits and 
 	git("add", "-A");
 	writeFileSync(join(dir, "notes.md"), "edit");
 	write("new test.mjs");
+	writeFileSync(join(dir, ".git/info/exclude"), "report.md");
+	write("report.md");
 	const files = changes(dir, "main");
 	assert.deepEqual(files, ["committed.mjs", "new test.mjs", "new.md", "notes.md", "old.lua"]);
+	assert.deepEqual(sourceFiles(dir), files.filter(file => file !== "old.lua"));
 	assert.ok(selectChecks(files).includes("lua"));
 	assert.throws(() => changes(dir, "no-such-ref"));
 });
@@ -138,7 +142,7 @@ test("a tool change runs its contracts without requiring a game, while full chec
 	const tools = selectChecks(["tools/tests/testkit/coverage.mjs"]);
 	assert.ok(tools.includes("repository"));
 	assert.ok(!tools.includes("lua"));
-	assert.deepEqual(selectChecks(["docs/README.md"]), ["integrity"]);
+	assert.deepEqual(selectChecks(["docs/README.md"]), ["repository"]);
 	const full = selectChecks([], true);
 	for (const name of ["repository", "plugin", "web", "pause", "lua"]) assert.ok(full.includes(name));
 });

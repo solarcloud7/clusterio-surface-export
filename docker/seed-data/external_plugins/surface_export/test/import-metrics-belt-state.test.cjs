@@ -25,7 +25,7 @@ test("the belt item-state counters survive into the metrics the transaction log 
 	for (const [key, value] of Object.entries(BELT_STATE)) {
 		assert.equal(metrics[key], value,
 			`${key} reaches the controller's raw event, but only enters summary.import — the store `
-			+ "TransactionLogsTab renders and testkit log answers with — if buildImportMetrics carries it. "
+			+ "TransactionLogsTab renders — if buildImportMetrics carries it. "
 			+ "The five values are distinct so a counter wired to the wrong source key cannot pass");
 	}
 	assert.equal(metrics.not_an_allowlisted_metric, undefined,

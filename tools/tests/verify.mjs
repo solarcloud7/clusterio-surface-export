@@ -41,10 +41,8 @@ export function selectChecks(files, all = false) {
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
 	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness|run-integration-tests)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
-	const root = full || !files.length || files.some(file => !file.endsWith(".md"));
 	return [
-		"integrity",
-		...(root ? ["repository"] : []),
+		"repository",
 		...(surface || touches(/^tools\//) ? ["lint"] : []),
 		...(surface ? ["plugin", "web"] : []),
 		...(pause ? ["pause"] : []),
@@ -74,7 +72,6 @@ function checks(dir) {
 	const build = (group, target, name = "surface_export") => run(group, "pwsh", ["-NoProfile", "-File",
 		"tools/clusterio/build-plugin.ps1", "-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
 	return {
-		integrity: () => run("integrity", process.execPath, ["tools/tests/testkit/cli.mjs", "check"]),
 		repository: () => run("repository", process.execPath, ["--test", "tests/**/*.test.mjs"]),
 		lint: () => build("lint", "lint"),
 		plugin: () => build("plugin", "test"),

@@ -43,7 +43,7 @@ test("editing one property keeps other decisions visible through source referenc
 	const edit = { class: "LuaEntity", attribute: "direction", disposition: "track", reason: "Preserve orientation" };
 	const triage = applyDecisions(prior, [edit], ["LuaEntity"]);
 	assert.deepEqual(triage, [...prior, edit]);
-	const report = coverageOffline({ triage });
+	const report = coverageOffline({ triage, evidence: [] });
 	const rows = allRows(report);
 	for (const entry of triage) {
 		const row = rows.find(r => r.class === entry.class && r.attribute === entry.attribute);
