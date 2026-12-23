@@ -25,8 +25,8 @@ prerelease and do not load on Clusterio 2.0; the `0.12.0` betas run on Clusterio
 not supported on the alphas; the `0.13.0` betas require Clusterio 2.1 and do not install on
 2.0. Every release is published by the
 [release workflow](https://github.com/solarcloud7/clusterio-surface-export/actions/workflows/ci.yml)
-from a `v*` tag after package acceptance and integration checks; the published
-archive matches the tested archive byte for byte and is attached to its release page. What changed in each version is
+from a `v*` tag once its tests pass. The same run packs the archive, publishes it and
+attaches it to its release page. No test installs that archive. What changed in each version is
 in the plugin's [changelog](../../docker/seed-data/external_plugins/surface_export/CHANGELOG.md).
 
 npm's `latest` tag still points to `0.9.82`, written for the Clusterio alpha API.
@@ -159,8 +159,8 @@ server refuses a transfer to or from an older version, and the original platform
 where it is. Older export files can still be imported.
 
 Do not create fresh worlds, delete volumes or rerun a development seed/reset script
-to update the plugin. Fresh-install acceptance does not establish compatibility with
-every historical save or code rollback.
+to update the plugin. The release tests do not cover every historical save or a code
+rollback.
 
 When upgrading Factorio, scenario migrations can replace Clusterio's patched scripts.
 The first start may fail with `clusterio_private.update_instance` reporting that
@@ -219,6 +219,5 @@ mod pack contents and the desired-state file revision. To roll back:
 
 Saves written by a newer plugin keep their travel histories and recovery journals;
 an older plugin that predates those fields ignores them but does not remove them.
-Never reset saves or volumes to roll back. Fresh-install acceptance does not
-establish compatibility with every historical save or code rollback, so rehearse
-the rollback on a copy first.
+Never reset saves or volumes to roll back. The release tests do not cover every
+historical save or a code rollback, so rehearse the rollback on a copy first.

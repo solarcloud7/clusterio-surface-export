@@ -7,13 +7,12 @@ Install the plugin package into Clusterio and add the
 [gateway mod](https://mods.factorio.com/mod/surfexp_gateways) to its mod pack.
 Use the [installation guide](docs/admins/deployment.md#release-availability)
 to install the newest [release](https://github.com/solarcloud7/clusterio-surface-export/releases) explicitly. This repository's Docker
-setup is for development and acceptance tests. Use [Clusterio](https://github.com/clusterio/clusterio#installation) or
+setup is for development and tests. Use [Clusterio](https://github.com/clusterio/clusterio#installation) or
 [clusterio-docker](https://github.com/clusterio/clusterio-docker) to host the cluster.
 
-**Status: development / pre-production.** Bounded transfer/recovery, coordinated
-volume restoration and packaged fresh-install fixtures pass. Upgrade compatibility,
-broader disaster recovery and supported operating limits remain open. The root
-Docker cluster is a development environment.
+**Status: development / pre-production.** A release needs a passing
+[Gallery](tests/README.md), which transfers test ships between real servers. Upgrade
+compatibility, disaster recovery and supported operating limits remain open.
 
 ## Start here
 
