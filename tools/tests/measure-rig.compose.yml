@@ -1,18 +1,10 @@
-# requires: SX_MEASURE_IMAGE_TAG, SX_MEASURE_SEED_DATA, SX_MEASURE_PLUGINS, SX_MEASURE_MOD_PACK,
-#           SX_MEASURE_CONTROLLER_PORT — all set by tools/tests/measure-rig.ps1, which also creates the
-#           external volume sx-rig-factorio-headless and fills it (one directory per Factorio version)
-#           before `up`
-# produces: sx-measure-{controller,host-1,host-2} on the isolated sx-measure_rig-net, volumes sx-measure_*,
-#           and both hosts running Factorio from sx-rig-factorio-headless mounted read-only at /opt/factorio
-# does not: mount any live-cluster volume or any external volume other than sx-rig-factorio-headless,
-#           write to that volume, remove it on `down -v`, publish game ports (measure-rig.gameports.yml
-#           does, on request), install a game client, run export-data, or keep any container, network
-#           or sx-measure_* volume after `down -v`
-
-name: sx-measure
+# requires: the SX_MEASURE_* variables and the container names from disposable-gallery.mjs, and the external volume
+#           sx-rig-factorio-headless filled by measure-rig.ps1
+# produces: one controller and two hosts on a private network, running Factorio from that volume
+# does not: publish ports, write to that volume or remove it on `down -v`, install a game client, or run export-data
 
 x-rig-host: &rig-host
-  image: ghcr.io/clusterio/clusterio-docker-host:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/measure-rig.ps1}
+  image: ghcr.io/clusterio/clusterio-docker-host:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/disposable-gallery.mjs}
   networks:
     - rig-net
   depends_on:
@@ -22,28 +14,25 @@ x-rig-host: &rig-host
 
 services:
   controller:
-    image: ghcr.io/clusterio/clusterio-docker-controller:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/measure-rig.ps1}
-    container_name: sx-measure-controller
+    image: ghcr.io/clusterio/clusterio-docker-controller:${SX_MEASURE_IMAGE_TAG:?set by tools/tests/disposable-gallery.mjs}
     hostname: clusterio-controller
     networks:
       - rig-net
     restart: "no"
-    ports:
-      - "${SX_MEASURE_CONTROLLER_PORT:?set by tools/tests/measure-rig.ps1}:8080"
     environment:
       - INIT_CLUSTERIO_ADMIN=sx-measure-admin
-      - DEFAULT_MOD_PACK=${SX_MEASURE_MOD_PACK:?set by tools/tests/measure-rig.ps1}
+      - DEFAULT_MOD_PACK=${SX_MEASURE_MOD_PACK:?set by tools/tests/disposable-gallery.mjs}
       - HOST_COUNT=2
       - EXPORT_HOST=0
     volumes:
       - controller-data:/clusterio/data
       - tokens:/clusterio/tokens
       - type: bind
-        source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/measure-rig.ps1}
+        source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/disposable-gallery.mjs}
         target: /clusterio/seed-data
         read_only: true
       - type: bind
-        source: ${SX_MEASURE_PLUGINS:?set by tools/tests/measure-rig.ps1}
+        source: ${SX_MEASURE_PLUGINS:?set by tools/tests/disposable-gallery.mjs}
         target: /clusterio/external_plugins
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8080/"]
@@ -54,7 +43,6 @@ services:
 
   host-1:
     <<: *rig-host
-    container_name: sx-measure-host-1
     hostname: clusterio-host-1
     environment:
       - HOST_NAME=clusterio-host-1
@@ -68,16 +56,15 @@ services:
         target: /opt/factorio
         read_only: true
       - type: bind
-        source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/measure-rig.ps1}/mods
+        source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/disposable-gallery.mjs}/mods
         target: /clusterio/seed-mods
         read_only: true
       - type: bind
-        source: ${SX_MEASURE_PLUGINS:?set by tools/tests/measure-rig.ps1}
+        source: ${SX_MEASURE_PLUGINS:?set by tools/tests/disposable-gallery.mjs}
         target: /clusterio/external_plugins
 
   host-2:
     <<: *rig-host
-    container_name: sx-measure-host-2
     hostname: clusterio-host-2
     environment:
       - HOST_NAME=clusterio-host-2
@@ -91,11 +78,11 @@ services:
         target: /opt/factorio
         read_only: true
       - type: bind
-        source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/measure-rig.ps1}/mods
+        source: ${SX_MEASURE_SEED_DATA:?set by tools/tests/disposable-gallery.mjs}/mods
         target: /clusterio/seed-mods
         read_only: true
       - type: bind
-        source: ${SX_MEASURE_PLUGINS:?set by tools/tests/measure-rig.ps1}
+        source: ${SX_MEASURE_PLUGINS:?set by tools/tests/disposable-gallery.mjs}
         target: /clusterio/external_plugins
 
 networks:
