@@ -24,12 +24,6 @@ env.storage.async_jobs={
 for tick=4,9 do env.game.tick=tick; scheduler=load();scheduler.process_tick() end
 assert(#calls==6,"default must advance one combined job per callback")
 for i,id in ipairs({"a","b","c","a","b","c"}) do assert(calls[i].id==id,"newer job starved or waiting job consumed slot") end
-scheduler.set_max_concurrent_jobs(2)
-env.game.tick=10;scheduler.process_tick()
-assert(#calls==8 and calls[7].id~=calls[8].id,"combined configured limit not honored")
-for _,value in ipairs({0,1.5,math.huge}) do
-  assert(not pcall(scheduler.set_max_concurrent_jobs,value),"accepted invalid callback budget")
-end
 env.game.tick=100;scheduler.process_tick()
-assert(calls[9].id=="wait","ready wait never resumed")
-print("PASS combined Lua step budget, import/export fairness, waiting jobs, reload and invalid limits")
+assert(#calls==7 and calls[7].id=="wait","ready wait never resumed")
+print("PASS one job per tick, import/export fairness, waiting jobs and reload")

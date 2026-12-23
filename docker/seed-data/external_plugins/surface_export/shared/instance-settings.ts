@@ -5,12 +5,6 @@
  */
 export const BELT_BUDGET_MAX = 1_000_000;
 
-/**
- * Completed exports each instance keeps in its save. Sent to the game at every instance start, so a save
- * that stored another number from the removed max_export_cache_size setting goes back to this one.
- */
-export const EXPORTS_KEPT_IN_SAVE = 10;
-
 export interface InstanceSetting {
 	name: string;
 	kind: "number" | "boolean";

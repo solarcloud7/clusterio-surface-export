@@ -247,7 +247,6 @@ export interface ValidationResult {
 	measurementAvailable?: boolean;
 	measurementErrors?: string[];
 	testForcedFailure?: boolean;
-	testForcedEntityFailure?: boolean;
 	itemLossByType?: Record<string, { expected: number; actual: number; loss: number }>;
 	totalItemLoss?: number;
 	entityCount?: number;

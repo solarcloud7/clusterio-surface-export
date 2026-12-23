@@ -28,14 +28,8 @@ local function configure(config)
   if config.belt_trace ~= nil then
     storage.surface_export_config.belt_trace = config.belt_trace == true
   end
-  if config.max_concurrent_jobs then
-    AsyncProcessor.set_max_concurrent_jobs(config.max_concurrent_jobs)
-  end
   if config.show_progress ~= nil then
     AsyncProcessor.set_show_progress(config.show_progress)
-  end
-  if config.max_export_cache_size then
-    AsyncProcessor.set_max_export_cache_size(config.max_export_cache_size)
   end
   if config.profile_batches ~= nil then
     storage.surface_export_config.profile_batches = config.profile_batches == true
@@ -82,12 +76,10 @@ local function configure(config)
     end
   end
 
-  log(string.format("[FactorioSurfaceExport] Configuration updated: batch_size=%s, max_concurrent_jobs=%s, show_progress=%s, debug_mode=%s, max_export_cache_size=%s",
+  log(string.format("[FactorioSurfaceExport] Configuration updated: batch_size=%s, show_progress=%s, debug_mode=%s",
     config.batch_size or "unchanged",
-    config.max_concurrent_jobs or "unchanged",
     tostring(config.show_progress),
-    tostring(config.debug_mode),
-    config.max_export_cache_size or "unchanged"))
+    tostring(config.debug_mode)))
 end
 
 return configure

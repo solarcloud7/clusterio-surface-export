@@ -4,7 +4,7 @@ import { escapeString } from "@clusterio/lib";
 import type { ExportData, PassengerCarry, PassengerManifestEntry } from "../messages.js";
 import { UploadSessions, type UploadReceipt } from "./upload-session.js";
 import { appliedPlanetList } from "../shared/planets.js";
-import { BELT_BUDGET_MAX, EXPORTS_KEPT_IN_SAVE } from "../shared/instance-settings.js";
+import { BELT_BUDGET_MAX } from "../shared/instance-settings.js";
 import {
 	chunkify,
 	GATEWAY_CONFIG_SINGLE_LIMIT, GATEWAY_CONFIG_CHUNK_SIZE,
@@ -58,8 +58,7 @@ export class LuaInterface {
 			`show_progress=${cfg.showProgress}, ` +
 			`debug_mode=${cfg.debugMode}, ` +
 			`debug_destination_snapshot=${cfg.debugDestinationSnapshot === true}, ` +
-			`profile_batches=${cfg.profileBatches === true}, ` +
-			`max_export_cache_size=${EXPORTS_KEPT_IN_SAVE}` +
+			`profile_batches=${cfg.profileBatches === true}` +
 			`}); rcon.print(helpers.table_to_json({configured=storage.surface_export_configuration_received == true, debugMode=storage.surface_export_config.debug_mode == true})) ` +
 			`end`;
 		const response = JSON.parse((await this.host.sendRcon(script)).trim());

@@ -56,7 +56,6 @@ and an instance created then keeps it. Set it to `false` there.
 
 Test commands, cloning, and lifecycle fixtures require `debug_mode` to be explicitly
 `true` at invocation.
-The leftover check remains available when it is off.
 
 ### Planets on each instance
 

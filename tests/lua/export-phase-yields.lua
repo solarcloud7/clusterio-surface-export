@@ -28,7 +28,7 @@ modules["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, job_
     assert(index == 3 and job_id == "test", "export cleanup omitted its job identity")
     mark("unlock"); return true
 end, destination_hold_owns_surface = function() return false end, get_lock_data = noop}
-modules["utils/export-cache"] = {set_concurrency = noop, prune_to_configured_cap = function() mark("prune") end,
+modules["utils/export-cache"] = {prune = function() mark("prune") end,
     record = function(_, data) mark("cache"); assert(data.payload == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
         assert(data.purpose == purpose, "the cached export lost its resolution purpose") end}
 modules["utils/platform-schedule"] = {summarize = function() return {} end}

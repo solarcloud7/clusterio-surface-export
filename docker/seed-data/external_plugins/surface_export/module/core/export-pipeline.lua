@@ -672,7 +672,7 @@ local function publish_completion(job)
 		log(string.format("[Export] Skipping unlock for transfer - platform %s will be deleted", job.platform_name))
 	end
 
-	ExportCache.prune_to_configured_cap()
+	ExportCache.prune()
 
 	if job.clone_dest_name then
 		job.export_data.platform_name = job.clone_dest_name
