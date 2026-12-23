@@ -1177,6 +1177,59 @@ local function add_section(owner, force, name, groups)
   return assert(owner.add_section(name), "no section was added"), not theirs
 end
 
+local function restore_slot(section, saved, owner)
+  if type(saved) ~= "table" or type(saved.value) ~= "table" then
+    log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", owner))
+    return
+  end
+  local slot = { value = saved.value, min = saved.min, max = saved.max, import_from = saved.import_from,
+    request_from = saved.request_from, minimum_delivery_count = saved.minimum_delivery_count, quality = saved.quality }
+  local ok, err = pcall(function() section.set_slot(saved.index, slot) end)
+  if not ok and slot.import_from then
+    log(string.format("[Deserializer] set_slot with import_from='%s' failed on %s (%s) — retrying without import_from",
+      tostring(slot.import_from), owner, tostring(err)))
+    slot.import_from = nil
+    ok, err = pcall(function() section.set_slot(saved.index, slot) end)
+  end
+  if not ok then
+    log(string.format("[Deserializer Error] set_slot(%s) for %s on %s: %s",
+      tostring(saved.index), tostring(saved.value.name), owner, tostring(err)))
+  end
+end
+
+-- target is a request point or the circuit control of a constant combinator.
+local function restore_sections(target, saved, entity, groups)
+  local cleared, clear_err = pcall(function()
+    for i = #target.sections, 1, -1 do
+      if target.sections[i].is_manual then target.remove_section(i) end
+    end
+    for _, section in pairs(target.sections) do assert(not section.is_manual, "the game kept a section") end
+  end)
+  if not cleared then
+    log(string.format("[Deserializer Error] sections of %s could not be cleared (%s) — saved sections NOT applied (a partial replace would duplicate requests)",
+      entity.name, tostring(clear_err)))
+    return
+  end
+
+  for _, record in ipairs(saved) do
+    local added, section, writable = pcall(function()
+      assert(type(record) == "table", "malformed section record")
+      return add_section(target, entity.force, record.group, groups)
+    end)
+    if not added then
+      log(string.format("[Deserializer Error] a section was not restored on %s: %s", entity.name, tostring(section)))
+    else
+      for _, filter in ipairs(writable and type(record.filters) == "table" and record.filters or {}) do
+        restore_slot(section, filter, entity.name)
+      end
+      safe_call("section multiplier/active on " .. entity.name, function()
+        section.multiplier = record.multiplier or 1
+        section.active = record.active ~= false
+      end)
+    end
+  end
+end
+
 function Deserializer.restore_control_behavior(entity, entity_data, groups)
   if not entity.valid or not entity_data.control_behavior then
     return
@@ -1222,48 +1275,7 @@ function Deserializer.restore_control_behavior(entity, entity_data, groups)
     end
   end
 
-  if cb_data.constant_sections then
-    local clear_ok, clear_err = pcall(function()
-      while #cb.sections > 0 do
-        cb.remove_section(1)
-      end
-    end)
-    if not clear_ok then
-      log(string.format("[Deserializer Error] clear combinator sections for %s: %s", entity.name, tostring(clear_err)))
-    end
-    
-    for sec_idx, section_data in ipairs(cb_data.constant_sections) do
-      local success, section, writable = pcall(add_section, cb, entity.force, section_data.group, groups)
-      
-      if not success then
-        log(string.format("[Deserializer Error] add_section %d for %s: %s", sec_idx, entity.name, tostring(section)))
-      elseif section then
-        local state_ok, state_err = pcall(function()
-          if section_data.active ~= nil then section.active = section_data.active end
-          if section_data.multiplier ~= nil then section.multiplier = section_data.multiplier end
-        end)
-        if not state_ok then
-          log(string.format("[Deserializer Error] section state %d for %s: %s", sec_idx, entity.name, tostring(state_err)))
-        end
-        for _, filter in ipairs(writable and section_data.filters or {}) do
-          local slot_ok, slot_err = pcall(function()
-            section.set_slot(filter.index, {
-              value = filter.value,
-              min = filter.min,
-              max = filter.max,
-              import_from = filter.import_from,
-              minimum_delivery_count = filter.minimum_delivery_count,
-              request_from = filter.request_from,
-              quality = filter.quality
-            })
-          end)
-          if not slot_ok then
-            log(string.format("[Deserializer Error] set_slot %d for %s: %s", filter.index, entity.name, tostring(slot_err)))
-          end
-        end
-      end
-    end
-  end
+  if cb_data.constant_sections then restore_sections(cb, cb_data.constant_sections, entity, groups) end
 
   -- Compatibility with earlier files. Current speaker settings live in specific_data.
   safe_set("parameters", cb_data.speaker_parameters)
@@ -1299,71 +1311,7 @@ function Deserializer.restore_logistic_sections(entity, entity_data, groups)
           tostring(point_data.point_index), entity.name, tostring(pt_ok and "nil point" or point)))
       else
         if point_data.trash_not_requested then point.trash_not_requested = true end
-        local rm_ok, rm_err = pcall(function()
-          for i = point.sections_count, 1, -1 do
-            local section = point.sections[i]
-            if section and section.is_manual then
-              point.remove_section(i)
-            end
-          end
-        end)
-        if not rm_ok then
-          log(string.format("[Deserializer Error] clearing manual sections on %s: %s", entity.name, tostring(rm_err)))
-        end
-        local remaining = 0
-        local count_ok, count_err = pcall(function()
-          for _, section in pairs(point.sections or {}) do
-            if section.is_manual then remaining = remaining + 1 end
-          end
-        end)
-        if not count_ok or remaining > 0 then
-          log(string.format(
-            "[Deserializer Error] %s manual section(s) still present on %s point %s after clear (%s) — payload sections NOT applied to this point (a partial replace would duplicate requests)",
-            tostring(remaining), entity.name, tostring(point_data.point_index),
-            count_ok and "remove refused/failed" or tostring(count_err)))
-        else
-          for _, sec_data in ipairs(point_data.sections) do
-            if type(sec_data) ~= "table" then
-              log(string.format("[Deserializer Error] malformed section record on %s (%s) — section skipped",
-                entity.name, type(sec_data)))
-            else
-              local add_ok, section, writable = pcall(add_section, point, entity.force, sec_data.group, groups)
-              if not add_ok then
-                log(string.format("[Deserializer Error] add_section(%s) failed on %s: %s",
-                  tostring(sec_data.group), entity.name, tostring(section)))
-              else
-                if writable and type(sec_data.filters) == "table" then
-                  for _, f in ipairs(sec_data.filters) do
-                    if type(f) ~= "table" or type(f.value) ~= "table" then
-                      log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", entity.name))
-                    else
-                      local slot = { value = f.value, min = f.min, max = f.max, import_from = f.import_from,
-                        request_from = f.request_from, minimum_delivery_count = f.minimum_delivery_count }
-                      local slot_ok, slot_err = pcall(function() section.set_slot(f.index, slot) end)
-                      if not slot_ok and f.import_from then
-                        log(string.format("[Deserializer] set_slot with import_from='%s' failed on %s (%s) — retrying without import_from",
-                          tostring(f.import_from), entity.name, tostring(slot_err)))
-                        slot.import_from = nil
-                        slot_ok, slot_err = pcall(function() section.set_slot(f.index, slot) end)
-                      end
-                      if not slot_ok then
-                        log(string.format("[Deserializer Error] set_slot(%s) for %s on %s: %s",
-                          tostring(f.index), tostring(f.value and f.value.name), entity.name, tostring(slot_err)))
-                      end
-                    end
-                  end
-                end
-                local prop_ok, prop_err = pcall(function()
-                  section.multiplier = sec_data.multiplier or 1
-                  section.active = sec_data.active ~= false
-                end)
-                if not prop_ok then
-                  log(string.format("[Deserializer Error] section multiplier/active on %s: %s", entity.name, tostring(prop_err)))
-                end
-              end
-            end
-          end
-        end
+        restore_sections(point, point_data.sections, entity, groups)
       end
     end
   end

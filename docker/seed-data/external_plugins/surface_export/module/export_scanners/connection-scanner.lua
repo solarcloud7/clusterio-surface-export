@@ -55,6 +55,39 @@ function ConnectionScanner.extract_circuit_connections(entity)
   return connections
 end
 
+-- Request points and constant combinators keep their settings in the same kind of section.
+-- The sections that are not manual belong to the game. A failed read raises.
+local function capture_sections(sections)
+  local captured = {}
+  for _, section in ipairs(sections or {}) do
+    if section.is_manual then
+      local filters = {}
+      for i = 1, section.filters_count do
+        local filter = section.get_slot(i)
+        if filter and filter.value then
+          local from = filter.import_from
+          filters[#filters + 1] = {
+            index = i,
+            value = filter.value,
+            min = filter.min,
+            max = filter.max,
+            import_from = type(from) == "string" and from or from and from.name,
+            request_from = filter.request_from,
+            minimum_delivery_count = filter.minimum_delivery_count,
+          }
+        end
+      end
+      captured[#captured + 1] = {
+        group = section.group ~= "" and section.group or nil,
+        multiplier = section.multiplier,
+        active = section.active,
+        filters = filters,
+      }
+    end
+  end
+  return captured
+end
+
 function ConnectionScanner.extract_control_behavior(entity)
   if not entity or not entity.valid then
     return nil
@@ -94,41 +127,13 @@ function ConnectionScanner.extract_control_behavior(entity)
   end
 
   if entity.name:find("constant%-combinator") then
-    local sections_data = {}
     local success, sections = pcall(function() return cb.sections end)
-    if not success then log(string.format("[connection-scanner] read constant-combinator sections failed on %s: %s", entity.name, tostring(sections))) end
-    if success and sections and #sections > 0 then
-      for _, section in ipairs(sections) do
-        local section_data = {
-          group = section.group,
-          active = section.active,
-          multiplier = section.multiplier,
-          filters = {}
-        }
-        
-        for i = 1, section.filters_count do
-          local filter = section.get_slot(i)
-          if filter and filter.value then
-            table.insert(section_data.filters, {
-              index = i,
-              value = filter.value,
-              min = filter.min,
-              max = filter.max,
-              import_from = type(filter.import_from) == "string" and filter.import_from
-                or (filter.import_from and filter.import_from.name),
-              minimum_delivery_count = filter.minimum_delivery_count,
-              request_from = filter.request_from,
-              quality = filter.quality and filter.quality.name or nil
-            })
-          end
-        end
-        
-        table.insert(sections_data, section_data)
-      end
+    if success then
+      -- A new combinator starts with one section, so a player who removed them all is saved as none.
+      data.constant_sections = capture_sections(sections)
+    else
+      log(string.format("[connection-scanner] read constant-combinator sections failed on %s: %s", entity.name, tostring(sections)))
     end
-    
-    -- A new combinator starts with one section, so a player who removed them all is saved as none.
-    if success then data.constant_sections = sections_data end
   end
 
   return next(data) and data or nil
@@ -150,42 +155,10 @@ function ConnectionScanner.extract_logistic_sections(entity)
 
   local out = {}
   for _, point in pairs(points) do
-    local captured = {}
-    local scan_ok, scan_err = pcall(function()
-      for _, section in pairs(point.sections or {}) do
-        if section.is_manual then
-          local filters = {}
-          for i = 1, section.filters_count do
-            local filter = section.get_slot(i)
-            if filter and filter.value then
-              table.insert(filters, {
-                index = i,
-                value = {
-                  type = filter.value.type,
-                  name = filter.value.name,
-                  quality = filter.value.quality,
-                  comparator = filter.value.comparator,
-                },
-                min = filter.min,
-                max = filter.max,
-                import_from = filter.import_from and filter.import_from.name or nil,
-                request_from = filter.request_from,
-                minimum_delivery_count = filter.minimum_delivery_count,
-              })
-            end
-          end 
-          table.insert(captured, { 
-            group = (section.group ~= "" and section.group) or nil,
-            multiplier = section.multiplier, 
-            active = section.active,
-            filters = filters,
-          })
-        end
-      end
-    end)
+    local scan_ok, captured = pcall(function() return capture_sections(point.sections) end)
     if not scan_ok then
       log(string.format("[connection-scanner] logistic section scan failed on %s: %s — point OMITTED from payload (a partial capture would truncate the destination's sections on restore)",
-        entity.name, tostring(scan_err)))
+        entity.name, tostring(captured)))
     elseif #captured > 0 or point.trash_not_requested then
       table.insert(out, { point_index = point.logistic_member_index, sections = captured,
         trash_not_requested = point.trash_not_requested or nil })
