@@ -824,6 +824,11 @@ All 40 local runs that finished them, on 2.1.25, gave the same results:
 - **Numbers.** Native JSON kept 64 neighbouring values near 0.31234567 and changed 32 of the
   64 whole numbers just below 2^53. `tostring` changed 63 and 64. The number 1−2^-53 read
   back as 1−2^-52 from native JSON and as 1 from `tostring`.
+- **Which values JSON changes.** Only numbers that need nearly all 53 bits. An offline 2.1.25 trial on
+  2026-12-23 sent values through native JSON and wrote them back. It changed 3,440 of 20,000 plain Lua
+  fractions, and none of 25,527 item healths, 1,000 request multipliers, 99 speaker volumes and 254 lamp
+  colours. The game keeps those four as 32-bit numbers. The same settings in the blueprint of an unbuilt
+  machine, and a valve's threshold, did not change either. So comparing them exactly refuses no healthy ship.
 - **Crafting.** An unpowered machine set to exactly full progress delivered on the next tick.
   One set to 1−2^-52 or 1−2^-53 waited, and delivered one tick after it first had power.
   Full progress delivered a gear even with no plates put in.
