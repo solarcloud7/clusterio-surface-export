@@ -195,7 +195,7 @@ function fault(file) {
 		recipeRefusal: lost("recipe", 10, "electronic-circuit", "iron-gear-wheel",
 			"Setting recipe on entity-ghost #37 differs: source=electronic-circuit live=iron-gear-wheel"),
 		wireRefusal: lost("wire", 10, 1, 0, "Setting wires on decider-combinator #38 differs: source=entity_38 3 to entity_40 1 live=nothing"),
-		damageRefusal: lost("damage", 10, 200, 350, "LuaEntity.health on stone-wall #41 differs: source=200 live=350"),
+		damageRefusal: lost("damage", 10, 175, 350, "LuaEntity.health on stone-wall #41 differs: source=175 live=350"),
 		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
 			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
 		upgradeRefusal: lost("upgrade", 10, true, false,
