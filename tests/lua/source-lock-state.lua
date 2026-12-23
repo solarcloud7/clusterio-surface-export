@@ -89,6 +89,9 @@ force.set_surface_hidden = function() error("the unlock showed a held destinatio
 env.storage.locked_platforms[3] = transfer_lock("job")
 env.storage.locked_platforms[3].original_platform_hidden = false
 env.storage.destination_holds = {hold = {surface_index = 8, platform_index = 3}}
+env.storage.locked_platforms[3].surface_index = 9
+assert(not lock.unlock_platform(3, nil, nil, nil, "job") and env.storage.locked_platforms[3], "a hold ended the lock of another ship")
+env.storage.locked_platforms[3].surface_index = 8
 assert(lock.unlock_platform(3, nil, nil, nil, "job") and not env.storage.locked_platforms[3])
 assert(held.hidden and env.storage.destination_holds.hold, "the unlock released a held destination")
 print("PASS an unlock leaves a platform hidden while a destination hold owns it")
