@@ -944,6 +944,13 @@ do
  assert(flags.check_destination({record},{[14]=box},readings),"a lost limit was approved")
  bar,record.specific_data.inventories=2,{}
  assert(flags.capture_source(box,record,{}),"a limit the payload lacks was approved")
+ -- It shows another inventory, here a locked hub's closed one, which the copy's hub does not have.
+ box.type,record.type,record.specific_data.inventories="proxy-container","proxy-container",saved
+ readings={}
+ assert(not flags.capture_source(box,record,readings))
+ bar=3
+ detail=flags.check_destination({record},{[14]=box},readings)
+ assert(not detail,detail)
  print("PASS an inventory keeps its limit, or refuses the transfer, and a chest on the floor is only an item")
 end
 do

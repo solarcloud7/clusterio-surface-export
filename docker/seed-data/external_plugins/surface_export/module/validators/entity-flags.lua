@@ -463,8 +463,10 @@ local required = {
   },
   {
     key = "inventory_limits", member = "LuaInventory", fields = {"limits"},
-    recorded = function(record) return saved_limits(record).limits ~= "" end,
+    -- A proxy container shows the inventory of its target, which has its own record.
+    recorded = function(record) return record.type ~= "proxy-container" and saved_limits(record).limits ~= "" end,
     applies = function(entity)
+      if entity.type == "proxy-container" then return false end
       local ok, found = pcall(limits_text, entity)
       return not ok or found.limits ~= "" -- what cannot be read is reported by read below
     end,
