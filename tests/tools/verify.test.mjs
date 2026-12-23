@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import fs, { mkdtempSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { changes, selectChecks } from "../../tools/tests/verify.mjs";
 import { readRun, recordChecks } from "../../tools/shared/verification-run.mjs";
 
@@ -15,6 +17,83 @@ test("an exited runner without both same-save observations cannot pass verificat
 	const run = readRun(dir);
 	assert.equal(run.status, "failed");
 	assert.equal(run.checks[0].evidence.verification, "unknown");
+});
+
+test("two lanes start after the cheap groups, overlap and leave one complete record", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "verify-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const source = { head: "revision", sourceSha256: "source" };
+	const calls = [];
+	const { promise: started, resolve: start } = Promise.withResolvers();
+	const plan = ["lint", "west", "north", "east"];
+	await recordChecks(dir, plan, {
+		lint: async () => { await delay(5); calls.push("lint"); },
+		west: async () => { await started; calls.push("west"); },
+		north: () => calls.push("north"),
+		east: async () => { calls.push("east"); start(); await delay(20); },
+	}, source, () => source, true, [["west", "north"], ["east"]]);
+	assert.deepEqual(calls, ["lint", "east", "west", "north"]);
+	const run = readRun(dir);
+	assert.deepEqual([run.status, run.full, run.source], ["passed", true, source]);
+	assert.deepEqual(run.checks.map(c => c.name), plan);
+	assert.ok(run.checks.every(c => c.status === "passed" && Number.isInteger(c.elapsedMs)));
+	await assert.rejects(recordChecks(dir, ["lint", "west"], { lint() { throw new Error("bad style"); }, west() {} },
+		source, () => source, false, [["west"]]), /bad style/);
+	assert.deepEqual(readRun(dir).checks.map(c => c.status), ["failed", "pending"]);
+});
+
+test("a failed Gallery skips the broken case, waits for the other lane and then checks the source", async t => {
+	const source = { head: "revision", sourceSha256: "source" };
+	for (const [status, late] of [["failed", source], ["source changed", { ...source, sourceSha256: "edited" }], ["source unknown", null]]) {
+		const dir = mkdtempSync(join(tmpdir(), "verify-"));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		let current = source;
+		await assert.rejects(recordChecks(dir, ["gallery", "negative", "reference"], {
+			gallery() { throw new Error("lost cargo"); },
+			negative: () => assert.fail("the broken case needs a passing control"),
+			reference: async () => { await delay(20); assert.equal(readRun(dir).status, "incomplete"); current = late; },
+		}, source, () => current ?? assert.fail("unreadable"), false, [["gallery", "negative"], ["reference"]]), /lost cargo/);
+		const run = readRun(dir);
+		assert.equal(run.status, status);
+		assert.deepEqual(run.checks.map(c => c.status), ["failed", "pending", "failed"]);
+		assert.match(run.checks[0].evidence.reason, /lost cargo/);
+		assert.equal(run.checks[2].evidence.verification, "unknown");
+	}
+});
+
+test("both causes are reported when both lanes fail", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "verify-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const said = t.mock.method(console, "error", () => {});
+	const source = { head: "revision", sourceSha256: "source" };
+	await assert.rejects(recordChecks(dir, ["west", "east"], {
+		west() { throw new Error("lost cargo"); },
+		east: async () => { await delay(5); throw new Error("servers left behind"); },
+	}, source, () => source, false, [["west"], ["east"]]), /lost cargo/);
+	assert.ok(said.mock.calls.some(c => c.arguments.join(" ").includes("servers left behind")));
+});
+
+test("a record that is briefly in use is still written, and one that stays blocked fails the run", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "verify-"));
+	const source = { head: "revision", sourceSha256: "source" };
+	let blocked = 3;
+	t.after(() => {
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	t.mock.method(Atomics, "wait", () => "timed-out");
+	const rename = fs.renameSync;
+	t.mock.method(fs, "renameSync", (...args) => {
+		if (blocked-- > 0) throw Object.assign(new Error("in use"), { code: "EPERM" });
+		return rename(...args);
+	});
+	syncBuiltinESMExports();
+	const record = () => recordChecks(dir, ["lint"], { lint() {} }, source, () => source);
+	await record();
+	assert.equal(readRun(dir).status, "passed");
+	blocked = Infinity;
+	await assert.rejects(record(), /in use/);
 });
 
 test("the review plan includes branch commits, staged removals, local edits and new files", t => {

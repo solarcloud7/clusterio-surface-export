@@ -2,8 +2,9 @@
 // produces: a private two-host project for one run, a Gallery log and teardown on success or failure
 // does not: publish ports, copy other plugins, mount development data, or remove the shared headless cache
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
@@ -84,17 +85,19 @@ export async function runProject(compose, test, events = process) {
 	events.on("SIGINT", cancel);
 	events.on("SIGTERM", cancel);
 	try {
-		compose("up", "-d", "--wait", "--wait-timeout", "300");
+		await compose("up", "-d", "--wait", "--wait-timeout", "300");
 		stop.signal.throwIfAborted();
 		await test(stop.signal);
-		stop.signal.throwIfAborted();
 	} finally {
-		try { compose("down", "--volumes", "--timeout", "15"); }
+		const down = () => compose("down", "--volumes", "--timeout", "15");
+		// One Ctrl-C also reaches a teardown that is already running.
+		try { await down().catch(error => { if (!stop.signal.aborted) throw error; return down(); }); }
 		finally {
 			events.off("SIGINT", cancel);
 			events.off("SIGTERM", cancel);
 		}
 	}
+	stop.signal.throwIfAborted();
 }
 
 function runSuite(env, dir, signal) {
@@ -218,9 +221,12 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 		SX_MEASURE_SEED_DATA: seed.replaceAll("\\", "/"),
 		SX_MEASURE_PLUGINS: join(seed, "external_plugins").replaceAll("\\", "/"),
 		SX_MEASURE_CONTROLLER_PORT: "8080" };
-	const compose = (...args) => execFileSync("docker", ["compose", "--env-file", ".env.example", "-p", project,
-		"-f", "tools/tests/measure-rig.compose.yml", "-f", overlay, ...args],
-		{ cwd: REPO_ROOT, env, stdio: "inherit", timeout: 480_000 });
+	const compose = async (...args) => {
+		const [code, signal] = await once(spawn("docker", ["compose", "--env-file", ".env.example", "-p", project,
+			"-f", "tools/tests/measure-rig.compose.yml", "-f", overlay, ...args],
+			{ cwd: REPO_ROOT, env, stdio: "inherit", timeout: 480_000 }), "close");
+		if (code !== 0) throw new Error("docker compose " + args[0] + " failed with " + (signal ?? "exit " + code));
+	};
 	console.log("Disposable project", project, "evidence in", dir);
 	writeFileSync(overlay, "services:\n" + ["controller", "host-1", "host-2"].map(service =>
 		"  " + service + ":\n    container_name: " + project + "-" + service + "\n    ports: !reset []\n").join(""));
@@ -271,6 +277,7 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 				+ readFileSync(remote, "utf8").replace("    lifecycle_setup =",
 					'    gallery_recovery = gallery_recovery,\n    lifecycle_setup ='));
 		}
+		// Blocking keeps two lanes from filling the shared engine cache at once.
 		execFileSync("pwsh", ["-NoProfile", "-File", "tools/tests/measure-rig.ps1", "-Action", "cache"],
 			{ cwd: REPO_ROOT, stdio: "inherit", env });
 		await runProject(compose, async signal => {

@@ -3,8 +3,8 @@
 # produces: an image built from tools/clusterio/lua-tests.Dockerfile alone, each test run in a network-less read-only
 #           container with only its files mounted, logs and result.json in ci-artifacts/lua-tests-<id>, and exit 1 on a
 #           failed test
-# does not: run a test absent from ci.yml, continue after the first failing test, or check Factorio sandbox or API
-#           compatibility (that needs the pinned engine)
+# does not: run a test absent from ci.yml, start the Node/Lua contracts of -PluginDist after a failed test, or check
+#           Factorio sandbox or API compatibility (that needs the pinned engine)
 param(
     [string[]]$Test = @(),
     [switch]$List,
@@ -60,7 +60,6 @@ foreach ($testPath in $Test) {
     $timer.Stop()
     Get-Content -LiteralPath $logPath
     $results += [ordered]@{ test = $testPath; exitCode = $testExit; elapsedMs = $timer.Elapsed.TotalMilliseconds; log = $logPath }
-    if ($testExit -ne 0) { break }
 }
 [ordered]@{ image = $image; recipeSha256 = $recipeHash; requested = $Test; results = $results } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'result.json')

@@ -44,7 +44,7 @@ function assessGallery(dir, check) {
 	}
 }
 
-export async function recordChecks(dir, plan, tasks, source, identify = () => sourceIdentity(REPO_ROOT), full = false) {
+export async function recordChecks(dir, plan, tasks, source, identify = () => sourceIdentity(REPO_ROOT), full = false, lanes = []) {
 	const run = {
 		started: new Date().toISOString(), directory: basename(dir), source, full,
 		status: "incomplete", checks: plan.map(name => ({ name, status: "pending" })),
@@ -61,9 +61,16 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 	const save = () => {
 		const path = join(dir, "verification.json");
 		writeFileSync(path + ".tmp", JSON.stringify(run, null, 2) + "\n");
-		renameSync(path + ".tmp", path);
+		// Windows can refuse the rename for a moment while another process reads the record.
+		for (let tries = 1; ; tries++) {
+			try { return renameSync(path + ".tmp", path); }
+			catch (error) {
+				if (tries === 20 || !["EACCES", "EBUSY", "EPERM"].includes(error.code)) throw error;
+				Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+			}
+		}
 	};
-	for (const check of run.checks) {
+	const perform = async check => {
 		check.status = "running";
 		save();
 		const start = Date.now();
@@ -104,20 +111,33 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 		} catch (error) {
 			if (check.name === "reference") check.evidence ??= { verification: "unknown", reason: error.message };
 			check.status = "failed";
-			run.status = "failed";
 			throw error;
 		} finally {
 			check.elapsedMs = Date.now() - start;
-			if ((check.required || check.name === "reference") && check.status === "failed") {
-				try {
-					if (identify().sourceSha256 !== source.sourceSha256) run.status = "source changed";
-				} catch (error) {
-					console.error("Could not confirm source", error.message);
-					run.status = "source unknown";
-				}
-			}
 			save();
 		}
+	};
+	const failures = [];
+	const inTurn = async checks => {
+		try { for (const check of checks) await perform(check); }
+		catch (error) { failures.push(error); }
+	};
+	await inTurn(run.checks.filter(c => !lanes.flat().includes(c.name)));
+	// Every lane finishes and removes its own servers before a failure ends the run.
+	if (!failures.length) await Promise.all(lanes.map(names => inTurn(run.checks.filter(c => names.includes(c.name)))));
+	if (failures.length) {
+		run.status = "failed";
+		if (run.checks.some(c => c.status === "failed" && (c.required || c.name === "reference"))) {
+			try {
+				if (identify().sourceSha256 !== source.sourceSha256) run.status = "source changed";
+			} catch (error) {
+				console.error("Could not confirm source", error.message);
+				run.status = "source unknown";
+			}
+		}
+		save();
+		for (const error of failures.slice(1)) console.error("Also failed:", error.message);
+		throw failures[0];
 	}
 	const end = identify();
 	const changed = run.source.sourceSha256 !== end.sourceSha256 || run.source.head !== end.head;

@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setImmediate as turn } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { breakRestoration, copySeedFiles, requireTrackedSeed, runningIds, runProject } from "../../tools/tests/disposable-gallery.mjs";
@@ -49,7 +50,8 @@ test("only a unique pair of running servers is linked, in seed order", () => {
 test("partial startup and failed transfers both release disposable volumes and still fail the run", async () => {
 	for (const failure of ["up", "transfer", "down"]) {
 		const calls = [];
-		const compose = (action, ...options) => {
+		const compose = async (action, ...options) => {
+			await turn();
 			calls.push(action);
 			if (action === "down") assert.ok(options.includes("--volumes"));
 			if (failure === action) throw new Error(failure);
@@ -62,15 +64,24 @@ test("partial startup and failed transfers both release disposable volumes and s
 	}
 });
 
-test("interrupting Gallery aborts the active wait and tears down the project before returning", async () => {
-	const events = new EventEmitter();
-	const calls = [];
-	await assert.rejects(runProject(action => calls.push(action), async signal => {
-		events.emit("SIGINT");
-		assert.equal(signal.aborted, true);
-	}, events), /interrupted/);
-	assert.deepEqual(calls, ["up", "down"]);
-	assert.equal(events.listenerCount("SIGINT"), 0);
+test("interrupting Gallery at any point tears down the project before returning", async () => {
+	for (const point of ["up", "transfer", "down"]) {
+		const events = new EventEmitter();
+		const calls = [];
+		const reach = async action => {
+			const hit = action === point && !calls.includes(action);
+			if (hit) events.emit("SIGINT");
+			await turn();
+			calls.push(action);
+			if (hit && action === "down") throw new Error("teardown killed");
+		};
+		await assert.rejects(runProject(reach, async signal => {
+			await reach("transfer");
+			assert.equal(signal.aborted, point === "transfer");
+		}, events), /interrupted/);
+		assert.deepEqual(calls, { up: ["up", "down"], transfer: ["up", "transfer", "down"], down: ["up", "transfer", "down", "down"] }[point]);
+		assert.equal(events.listenerCount("SIGINT"), 0);
+	}
 });
 
 test("the Gallery child targets its private controller and hosts and refuses the development name", () => {

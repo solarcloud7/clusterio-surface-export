@@ -27,7 +27,7 @@ export function createClusterTransport({ controller = CONTROLLER, config = CTL_C
 		encoding: "utf8", timeout: dockerTimeoutMs, stdio: ["ignore", "pipe", "pipe"],
 		maxBuffer: maxBufferBytes, ...options,
 	});
-	const request = (args, options = {}) => docker(["exec", controller, "npx", "clusterioctl",
+	const request = (args, options = {}) => docker(["exec", controller, "/clusterio/node_modules/.bin/clusterioctl",
 		"--log-level", "error", "--config", config, ...args], { timeout: requestTimeoutMs, ...options });
 	const ctl = (...args) => request(args);
 	const resolver = instances ?? createInstanceResolver({ hosts, list: () => ctl("instance", "list", "--output", "json"),

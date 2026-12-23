@@ -249,7 +249,7 @@ export async function transferPlatform(io, source, index, destinationId, label, 
 			const failure = io.transferFailureLines()?.slice(baseline).find(line => line.includes(job));
 			if (failure) throw new Error("Transfer failed before a matching import report. " + redactDiagnostic(failure));
 		}
-		await io.sleep(1500);
+		await io.sleep(250);
 	} while (Date.now() < deadline);
 	throw new Error(`No matching import report for ${job} on Game ${destination} within ${timeoutMs} ms. Ownership unknown.` +
 		(lastReadError ? " Last read failed. " + redactDiagnostic(lastReadError) : ""));

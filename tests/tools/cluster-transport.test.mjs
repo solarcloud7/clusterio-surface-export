@@ -32,7 +32,7 @@ test("transport honors target, request timeout and output bounds without shell i
 	assert.deepEqual(transport.lua(1, "return {success=true,count=2}"), { success: true, count: 2 });
 	const [program, args, options] = calls[0];
 	assert.equal(program, "docker");
-	assert.deepEqual(args.slice(0, -1), ["exec", "isolated-controller", "npx", "clusterioctl", "--log-level", "error",
+	assert.deepEqual(args.slice(0, -1), ["exec", "isolated-controller", "/clusterio/node_modules/.bin/clusterioctl", "--log-level", "error",
 		"--config", "/private/control.json", "instance", "send-rcon", "4242"]);
 	assert.equal(options.timeout, 240_000);
 	assert.equal(options.maxBuffer, 64 * 1024 * 1024);

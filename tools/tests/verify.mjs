@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // requires: npm run verify on Node 24 and Git. The plugin and Lua suites use pwsh and Docker.
-// produces: a plan or sequential checks for the branch and working tree. A failed check stops the run.
+// produces: a plan or checks for the branch and working tree. A failed check stops the run, but the
+//           reference comparison runs beside the other Gallery checks and both finish first.
 // does not: fetch a base, write to the mounted development plugin's dist, deploy or publish.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -53,7 +54,9 @@ export function selectChecks(files, all = false) {
 	];
 }
 
-export const galleryChecks = ["gallery", "negative", "reference"];
+// The reference pair has its own servers, so it can run beside the other two.
+const galleryLanes = [["gallery", "negative"], ["reference"]];
+export const galleryChecks = galleryLanes.flat();
 
 export async function referencePair(dir, dist = join(dir, "surface_export/dist")) {
 	const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
@@ -88,11 +91,11 @@ function checks(dir) {
 	};
 }
 
-export async function executePlan(dir, source, plan, tasks) {
+export async function executePlan(dir, source, plan, tasks, lanes) {
 	let completed = false;
 	try {
 		const full = selectChecks([], true).every(name => plan.includes(name));
-		await recordChecks(dir, plan, tasks, source, undefined, full);
+		await recordChecks(dir, plan, tasks, source, undefined, full, lanes);
 		completed = true;
 	} finally {
 		if (plan.includes("gallery") || plan.includes("reference")) {
@@ -158,7 +161,7 @@ async function main() {
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	console.log("Verification evidence:", dir);
-	await withHandoff(() => executePlan(dir, source, plan, tasks), () => writeHandoff({ offline: true, review, dir }));
+	await withHandoff(() => executePlan(dir, source, plan, tasks, galleryLanes), () => writeHandoff({ offline: true, review, dir }));
 	console.log("Completed:", plan.join(", "));
 }
 
