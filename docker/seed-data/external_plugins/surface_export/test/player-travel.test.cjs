@@ -27,7 +27,7 @@ test("travel is announced only after joining another instance, including a late 
 	await emit(2, "join");
 	assert.equal(sent.length, 1);
 	assert.deepEqual(sent[0].target, { instanceId: 2 });
-	assert.deepEqual(sent[0].request.toJSON(), { playerName: "Solar", sourceName: "fact1", targetName: "fact2" });
+	assert.deepEqual({ ...sent[0].request }, { playerName: "Solar", sourceName: "fact1", targetName: "fact2" });
 	await emit(3, "join");
 	assert.equal(sent[1].request.sourceName, "fact2");
 });

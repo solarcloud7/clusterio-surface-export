@@ -208,11 +208,11 @@ function makeTransferHarness() {
 		controller: {
 			sendTo: async (_dst, msg) => {
 				if (msg && msg.constructor && msg.constructor.name === "ImportPlatformRequest") {
-					calls.imports.push(msg.toJSON());
+					calls.imports.push(msg);
 					return { success: true };
 				}
 				if (msg && msg.constructor && msg.constructor.name === "DeleteSourcePlatformRequest") {
-					calls.sourceDeletes.push(msg.toJSON());
+					calls.sourceDeletes.push(msg);
 					return { success: true };
 				}
 				return { success: true };
@@ -232,7 +232,7 @@ test("TransferPlatformRequest serializes canonical export id and raw source id",
 		sourceInstanceId: 1,
 		sourceExportId: "001_test",
 	});
-	assert.deepEqual(request.toJSON(), {
+	assert.deepEqual({ ...request }, {
 		exportId: "1:001_test",
 		targetInstanceId: 2,
 		sourceInstanceId: 1,

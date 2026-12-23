@@ -46,7 +46,6 @@ test("gateway pushes and pulls carry passenger carry settings with defaults", as
 	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).passengerCarry, { armor: true, inventory: false });
 	await plugin.pushGatewayConfigToInstance(1);
 	assert.deepEqual(sends.at(-1).message.passengerCarry, { armor: true, inventory: false });
-	assert.deepEqual(sends.at(-1).message.toJSON().passengerCarry, { armor: true, inventory: false });
 	config.set("surface_export.passenger_carry_armor", false);
 	config.set("surface_export.passenger_carry_inventory", true);
 	assert.deepEqual((await plugin.handleGetGatewayConfigRequest({ instanceId: 1 })).passengerCarry, { armor: false, inventory: true });

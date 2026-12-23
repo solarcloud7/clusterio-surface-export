@@ -77,7 +77,7 @@ function makeInstanceHarness() {
 	plugin.instance = {
 		id: 22,
 		sendTo: async (_dst, message) => {
-			if (message.constructor.name !== "OperationTimingEvent") sent.push(message.toJSON ? message.toJSON() : message);
+			if (message.constructor.name !== "OperationTimingEvent") sent.push(message);
 			return { success: true };
 		},
 	};
@@ -406,7 +406,7 @@ test("a verdict survives the wire encoding, not just the constructor", () => {
 		validation: GATE_VERDICT,
 	});
 
-	const overWire = messages.ImportOperationCompleteEvent.fromJSON(JSON.parse(JSON.stringify(event.toJSON())));
+	const overWire = messages.ImportOperationCompleteEvent.fromJSON(JSON.parse(JSON.stringify(event)));
 
 	assert.deepEqual(overWire.validation, GATE_VERDICT,
 		"instance and controller are separate processes — the verdict has to survive JSON, not just a "

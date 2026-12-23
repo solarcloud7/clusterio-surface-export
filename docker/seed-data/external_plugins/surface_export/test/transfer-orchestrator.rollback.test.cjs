@@ -1292,7 +1292,7 @@ test("the source passenger manifest is stored on the transfer and forwarded with
 	const gates = [];
 	const h = makeHarness(() => ({success: true}), msg => {
 		if (msg.constructor.name === "DeleteSourcePlatformRequest") return {success: true, passengers};
-		if (msg.constructor.name === "DestinationTransferGateRequest") gates.push(msg.toJSON());
+		if (msg.constructor.name === "DestinationTransferGateRequest") gates.push(msg);
 		return {success: true};
 	});
 	t.after(() => h.orch.stop());
@@ -1317,7 +1317,7 @@ for (const replayCarriesManifest of [false]) {
 				return deletes === 1 || replayCarriesManifest ? {success: true, passengers} : {success: true};
 			}
 			if (msg.constructor.name === "DestinationTransferGateRequest" && msg.action === "go_live") {
-				goLive.push(msg.toJSON().passengers);
+				goLive.push(msg.passengers);
 				if (goLive.length === 1) return {success: false, error: "activation refused"};
 			}
 			return {success: true};
@@ -1386,7 +1386,7 @@ test("a lineage transfer commits the registry after the source deletion acknowle
 
 test("the destination import carries the lineage only through the controller transfer envelope", async () => {
 	const imports = [];
-	const h = makeHarness(msg => { imports.push(msg.toJSON().exportData); return { success: true }; });
+	const h = makeHarness(msg => { imports.push(msg.exportData); return { success: true }; });
 	await h.orch.transferPlatform("1:envelope", 2);
 	clearTimeout(onlyTransfer(h.activeTransfers).validationTimeout);
 	assert.deepEqual([imports[0]._lineage, imports[0]._lineageGeneration], [HARNESS_LINEAGE, 0]);

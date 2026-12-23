@@ -52,7 +52,6 @@ export class OperationTimingEvent {
 	static dst = "controller" as const;
 	static jsonSchema: JsonSchema = { type: "object", properties: { record: { type: "object" } }, required: ["record"], additionalProperties: false };
 	constructor(public record: TimingRecord) {}
-	toJSON() { return { record: this.record }; }
 	static fromJSON(json: { record: TimingRecord }) { return new this(json.record); }
 }
 
@@ -72,6 +71,11 @@ export interface SimpleResponse {
 	success: boolean;
 	error?: string;
 }
+
+const SIMPLE_RESPONSE = {
+	jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
+	fromJSON(json: unknown) { return json as SimpleResponse; },
+};
 
 export const SOURCE_TRANSFER_LOCK_STATES = [
 	"pre_commit",
@@ -125,10 +129,6 @@ export class ExportPlatformRequest {
 		return new ExportPlatformRequest(json);
 	}
 
-	toJSON() {
-		return { platformUid: this.platformUid, operationId: this.operationId, platformIndex: this.platformIndex, forceName: this.forceName, targetInstanceId: this.targetInstanceId };
-	}
-
 	static Response = {
 		jsonSchema: {
 			type: "object",
@@ -165,7 +165,6 @@ export class RecoveryPolicyRequest {
 		if (json.planets !== undefined) this.planets = json.planets;
 	}
 	static fromJSON(json: { instanceId: number; epoch: string; action: string; planets?: string[] }) { return new RecoveryPolicyRequest(json); }
-	toJSON() { return { instanceId: this.instanceId, epoch: this.epoch, action: this.action, planets: this.planets }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { mode: { type: "string" }, allowAdoption: { type: "boolean" },
 			protectedSourceIndexes: {type: "array", items: {type: "integer"}} }, required: ["mode", "allowAdoption"] } as JsonSchema,
@@ -206,7 +205,6 @@ export class LineageClassifyRequest {
 		this.instanceId = json.instanceId; this.epoch = json.epoch; this.platforms = json.platforms;
 	}
 	static fromJSON(json: { instanceId: number; epoch: string; platforms: import("./shared/lineage.js").PlatformFacts[] }) { return new LineageClassifyRequest(json); }
-	toJSON() { return { instanceId: this.instanceId, epoch: this.epoch, platforms: this.platforms }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { verdicts: { type: "array", maxItems: 500, items: { type: "object" } } }, required: ["verdicts"] } as JsonSchema,
 		fromJSON(json: unknown) { return json as { verdicts: import("./shared/lineage.js").LineageVerdict[] }; },
@@ -226,7 +224,6 @@ export class LineagePresenceRequest {
 	lineages: string[];
 	constructor(json: { lineages: string[] }) { this.lineages = json.lineages; }
 	static fromJSON(json: { lineages: string[] }) { return new LineagePresenceRequest(json); }
-	toJSON() { return { lineages: this.lineages }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, epoch: { type: "string" }, error: { type: "string" },
 			lineages: { type: "array", items: { type: "object", properties: { lineage: LINEAGE_SCHEMA, present: { type: "boolean" },
@@ -252,7 +249,6 @@ export class ListLineageConflictsRequest {
 	instanceId: number | null;
 	constructor(json: { instanceId?: number | null } = {}) { this.instanceId = json.instanceId ?? null; }
 	static fromJSON(json: { instanceId?: number | null }) { return new ListLineageConflictsRequest(json); }
-	toJSON() { return { instanceId: this.instanceId }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { conflicts: { type: "array", items: { type: "object" } },
 			unavailable: { type: "array", items: { type: "object" } }, resolutions: { type: "array", items: { type: "object" } } },
@@ -293,7 +289,6 @@ export class ResolvePlatformLineageRequest {
 	static fromJSON(json: { instanceId: number; platformIndex: number; platformUid: string; action: import("./shared/lineage-resolution.js").ResolutionAction; requestId: string }) {
 		return new ResolvePlatformLineageRequest(json);
 	}
-	toJSON() { return { instanceId: this.instanceId, platformIndex: this.platformIndex, platformUid: this.platformUid, action: this.action, requestId: this.requestId }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, requestId: { type: "string" },
 			status: { type: "string" }, step: { type: "string" }, snapshotExportId: { type: ["string", "null"] }, passengers: { type: ["integer", "null"] } },
@@ -317,7 +312,6 @@ export class LineageCandidatesRequest {
 	protectedSourceIndexes: number[];
 	constructor(json: { protectedSourceIndexes: number[] }) { this.protectedSourceIndexes = json.protectedSourceIndexes; }
 	static fromJSON(json: { protectedSourceIndexes: number[] }) { return new LineageCandidatesRequest(json); }
-	toJSON() { return { protectedSourceIndexes: this.protectedSourceIndexes }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, epoch: { type: "string" }, error: { type: "string" },
 			platforms: { type: "array", items: { type: "object" } } }, required: ["success"] } as JsonSchema,
@@ -344,7 +338,6 @@ export class AbandonPlatformResolutionRequest {
 	requestId: string;
 	constructor(json: { requestId: string }) { this.requestId = json.requestId; }
 	static fromJSON(json: { requestId: string }) { return new AbandonPlatformResolutionRequest(json); }
-	toJSON() { return { requestId: this.requestId }; }
 	static Response = ResolvePlatformLineageRequest.Response;
 }
 
@@ -384,10 +377,6 @@ export class ApplyLineageResolutionRequest {
 	static fromJSON(json: ApplyJson) {
 		return new ApplyLineageResolutionRequest(json);
 	}
-	toJSON() {
-		return { requestId: this.requestId, step: this.step, platformIndex: this.platformIndex, platformUid: this.platformUid, token: this.token,
-			lineage: this.lineage, generation: this.generation, exportId: this.exportId, refreshIdentity: this.refreshIdentity };
-	}
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, jobId: { type: "string" },
 			lineage: { type: "string" }, generation: { type: "integer" }, platformUid: { type: "string" }, committed: { type: "boolean" } },
@@ -417,7 +406,6 @@ export class GetStoredExportRequest {
 	}
 
 	static fromJSON(json: { exportId: string }) { return new GetStoredExportRequest(json); }
-	toJSON() { return { exportId: this.exportId }; }
 
 	static Response = {
 		jsonSchema: {
@@ -497,10 +485,6 @@ export class ImportUploadedExportRequest {
 		return new ImportUploadedExportRequest(json);
 	}
 
-	toJSON() {
-		return { targetInstanceId: this.targetInstanceId, exportData: this.exportData, restoreExportId: this.restoreExportId, restoreRequestId: this.restoreRequestId, forceName: this.forceName, platformName: this.platformName, targetPlanet: this.targetPlanet };
-	}
-
 	static Response = {
 		jsonSchema: {
 			type: "object",
@@ -576,10 +560,6 @@ export class ImportBlueprintRequest {
 		return new ImportBlueprintRequest(json);
 	}
 
-	toJSON() {
-		return { targetInstanceId: this.targetInstanceId, blueprintString: this.blueprintString, platformName: this.platformName, targetPlanet: this.targetPlanet };
-	}
-
 	static Response = BLUEPRINT_IMPORT_RESPONSE;
 }
 
@@ -612,10 +592,6 @@ export class ImportBlueprintPlatformRequest {
 
 	static fromJSON(json: { blueprintString: string; platformName: string; targetPlanet: string }) {
 		return new ImportBlueprintPlatformRequest(json);
-	}
-
-	toJSON() {
-		return { blueprintString: this.blueprintString, platformName: this.platformName, targetPlanet: this.targetPlanet };
 	}
 
 	static Response = BLUEPRINT_IMPORT_RESPONSE;
@@ -656,32 +632,7 @@ export class ExportPlatformForDownloadRequest {
 		return new ExportPlatformForDownloadRequest(json);
 	}
 
-	toJSON() {
-		return { sourcePlatformUid: this.sourcePlatformUid, sourceInstanceId: this.sourceInstanceId, sourcePlatformIndex: this.sourcePlatformIndex, forceName: this.forceName };
-	}
-
-	static Response = {
-		jsonSchema: {
-			type: "object",
-			properties: {
-				success: { type: "boolean" },
-				error: { type: "string" },
-				exportId: { type: "string" },
-				platformName: { type: "string" },
-				instanceId: { type: "integer" },
-				timestamp: { type: "number" },
-				size: { type: "integer" },
-				exportData: { type: "object" },
-			},
-			required: ["success"],
-		} as JsonSchema,
-		fromJSON(json: unknown) {
-			return json as SimpleResponse & {
-				exportId?: string; platformName?: string; instanceId?: number;
-				timestamp?: number; size?: number; exportData?: Record<string, unknown>;
-			};
-		},
-	};
+	static Response = GetStoredExportRequest.Response;
 }
 
 export class GetPlatformTreeRequest {
@@ -704,7 +655,6 @@ export class GetPlatformTreeRequest {
 	}
 
 	static fromJSON(json: { forceName?: string }) { return new GetPlatformTreeRequest(json); }
-	toJSON() { return { forceName: this.forceName }; }
 
 	static Response = {
 		jsonSchema: {
@@ -744,7 +694,6 @@ export class ListTransactionLogsRequest {
 	}
 
 	static fromJSON(json: { limit?: number }) { return new ListTransactionLogsRequest(json); }
-	toJSON() { return { limit: this.limit }; }
 
 	static Response = {
 		jsonSchema: { type: "array", items: { type: "object" } } as JsonSchema,
@@ -785,10 +734,6 @@ export class SetSurfaceExportSubscriptionRequest {
 	static fromJSON(json: { tree?: boolean; transfers?: boolean; logs?: boolean; transferId?: string | null }) {
 		return new SetSurfaceExportSubscriptionRequest(json);
 	}
-
-	toJSON() {
-		return { tree: this.tree, transfers: this.transfers, logs: this.logs, transferId: this.transferId };
-	}
 }
 
 export class SurfaceExportTreeUpdateEvent {
@@ -824,10 +769,6 @@ export class SurfaceExportTreeUpdateEvent {
 	static fromJSON(json: { revision: number; generatedAt: number; forceName: string; tree: Record<string, unknown> }) {
 		return new SurfaceExportTreeUpdateEvent(json);
 	}
-
-	toJSON() {
-		return { revision: this.revision, generatedAt: this.generatedAt, forceName: this.forceName, tree: this.tree };
-	}
 }
 
 export class SurfaceExportTransferUpdateEvent {
@@ -859,10 +800,6 @@ export class SurfaceExportTransferUpdateEvent {
 
 	static fromJSON(json: { revision: number; generatedAt: number; transfer: TransferSummaryModel }) {
 		return new SurfaceExportTransferUpdateEvent(json);
-	}
-
-	toJSON() {
-		return { revision: this.revision, generatedAt: this.generatedAt, transfer: this.transfer };
 	}
 }
 
@@ -904,13 +841,6 @@ export class SurfaceExportLogUpdateEvent {
 
 	static fromJSON(json: { revision: number; generatedAt: number; transferId: string; event: TransactionLogEntryModel; transferInfo: Record<string, unknown> | null; summary: Record<string, unknown> | null }) {
 		return new SurfaceExportLogUpdateEvent(json);
-	}
-
-	toJSON() {
-		return {
-			revision: this.revision, generatedAt: this.generatedAt, transferId: this.transferId,
-			event: this.event, transferInfo: this.transferInfo, summary: this.summary,
-		};
 	}
 }
 
@@ -956,14 +886,6 @@ export class PlatformExportEvent {
 	static fromJSON(json: { exportId: string; platformName: string; platformIndex?: number | null; instanceId: number; exportData: Record<string, unknown>; timestamp: number; exportMetrics?: ExportMetrics | null }) {
 		return new PlatformExportEvent(json);
 	}
-
-	toJSON() {
-		return {
-			exportId: this.exportId, platformName: this.platformName, platformIndex: this.platformIndex,
-			instanceId: this.instanceId,
-			exportData: this.exportData, timestamp: this.timestamp, exportMetrics: this.exportMetrics,
-		};
-	}
 }
 
 export class ImportPlatformRequest {
@@ -1000,8 +922,6 @@ export class ImportPlatformRequest {
 		return new ImportPlatformRequest(json);
 	}
 
-	toJSON() { return { exportId: this.exportId, exportData: this.exportData, forceName: this.forceName, targetPlanet: this.targetPlanet }; }
-
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, jobId: {type: "string"}, epoch: {type: "string"}, attemptId: {type: "string"}, admissionUncertain: {type: "boolean"} }, required: ["success"] } as JsonSchema,
 		fromJSON(json: unknown) { return json as ImportResult & { platformName?: string }; },
@@ -1020,7 +940,6 @@ export class ReadExportRequest {
 	};
 	constructor(readonly exportId: string, readonly epoch: string) {}
 	static fromJSON(json: {exportId: string; epoch: string}) { return new ReadExportRequest(json.exportId, json.epoch); }
-	toJSON() { return {exportId: this.exportId, epoch: this.epoch}; }
 	static Response = {
 		jsonSchema: {type: "object", properties: {success: {type: "boolean"}, error: {type: "string"},
 			exportId: {type: "string"}, epoch: {type: "string"}, exportData: {type: "object"}}, required: ["success"]} as JsonSchema,
@@ -1041,7 +960,6 @@ export class JobsStatusRequest {
 	};
 	constructor(readonly jobs: import("./shared/job-status.js").JobReference[]) {}
 	static fromJSON(json: {jobs: import("./shared/job-status.js").JobReference[]}) { return new JobsStatusRequest(json.jobs); }
-	toJSON() { return {jobs: this.jobs}; }
 	static Response = {
 		jsonSchema: {type: "object", properties: {version: {type: "number"}, epoch: {type: "string"}, observedTick: {type: "number"}, jobs: {type: "array", items: {type: "object"}}}, required: ["version", "epoch", "jobs"]} as JsonSchema,
 		fromJSON(json: unknown) { return json as import("./shared/job-status.js").JobStatusBatch; },
@@ -1059,7 +977,6 @@ export class ListExportsRequest {
 
 	constructor() { }
 	static fromJSON() { return new ListExportsRequest(); }
-	toJSON() { return {}; }
 
 	static Response = {
 		jsonSchema: { type: "array", items: { type: "object" } } as JsonSchema,
@@ -1099,7 +1016,6 @@ export class TransferPlatformRequest {
 	}
 
 	static fromJSON(json: { exportId: string; targetInstanceId: number; sourceInstanceId?: number | null; sourceExportId?: string | null }) { return new TransferPlatformRequest(json); }
-	toJSON() { return { exportId: this.exportId, targetInstanceId: this.targetInstanceId, sourceInstanceId: this.sourceInstanceId, sourceExportId: this.sourceExportId }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, transferId: { type: "string" }, message: { type: "string" }, safeToUnlockSource: { type: "boolean" } }, required: ["success"] } as JsonSchema,
@@ -1151,10 +1067,6 @@ export class StartPlatformTransferRequest {
 		return new StartPlatformTransferRequest(json);
 	}
 
-	toJSON() {
-		return { sourcePlatformUid: this.sourcePlatformUid, platformName: this.platformName, sourceInstanceId: this.sourceInstanceId, sourcePlatformIndex: this.sourcePlatformIndex, targetInstanceId: this.targetInstanceId, forceName: this.forceName, targetPlanet: this.targetPlanet };
-	}
-
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, transferId: { type: "string" }, exportId: { type: "string" }, message: { type: "string" }, safeToUnlockSource: { type: "boolean" } }, required: ["success"] } as JsonSchema,
 		fromJSON(json: unknown) { return json as SimpleResponse & { transferId?: string; exportId?: string; message?: string; safeToUnlockSource?: boolean }; },
@@ -1180,7 +1092,6 @@ export class InstanceListPlatformsRequest {
 	}
 
 	static fromJSON(json: { forceName?: string }) { return new InstanceListPlatformsRequest(json); }
-	toJSON() { return { forceName: this.forceName }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { instanceId: { type: "integer" }, instanceName: { type: "string" }, forceName: { type: "string" }, platforms: { type: "array" }, platformError: { type: ["string", "null"] }, debugMode: { type: ["boolean", "null"] }, autoPause: { type: ["boolean", "null"] }, tickPaused: { type: ["boolean", "null"] } }, required: ["instanceId", "instanceName", "forceName", "platforms"] } as JsonSchema,
@@ -1246,7 +1157,6 @@ export class GetGatewaysRequest {
 	constructor(_json: Record<string, unknown> = {}) {}
 
 	static fromJSON(_json: unknown) { return new GetGatewaysRequest(); }
-	toJSON() { return {}; }
 
 	static Response = {
 		jsonSchema: {
@@ -1289,12 +1199,8 @@ export class SetGatewayLinkRequest {
 	}
 
 	static fromJSON(json: { link: GatewayLinkPair[]; unlink: GatewayLinkPair[] }) { return new SetGatewayLinkRequest(json); }
-	toJSON() { return { link: this.link, unlink: this.unlink }; }
 
-	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse; },
-	};
+	static Response = SIMPLE_RESPONSE;
 }
 
 export interface GatewayConfigPayload {
@@ -1325,7 +1231,6 @@ export class GetGatewayConfigRequest {
 	}
 
 	static fromJSON(json: { instanceId: number; planets?: string[] }) { return new GetGatewayConfigRequest(json); }
-	toJSON() { return { instanceId: this.instanceId, planets: this.planets }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { gateways: RESOLVED_GATEWAYS_SCHEMA, activeGatewayNames: { type: "array", items: { type: "string" } }, passengerCarry: PASSENGER_CARRY_SCHEMA }, required: ["gateways"] } as JsonSchema,
@@ -1379,7 +1284,6 @@ export class GetInstanceRosterRequest {
 	}
 
 	static fromJSON(json: { instanceId: number }) { return new GetInstanceRosterRequest(json); }
-	toJSON() { return { instanceId: this.instanceId }; }
 
 	static Response = {
 		jsonSchema: {
@@ -1405,14 +1309,10 @@ export class AnnouncePlayerTravelRequest {
 		required: ["playerName", "sourceName", "targetName"], additionalProperties: false,
 	};
 	constructor(public playerName: string, public sourceName: string, public targetName: string) {}
-	toJSON() { return { playerName: this.playerName, sourceName: this.sourceName, targetName: this.targetName }; }
 	static fromJSON(json: { playerName: string; sourceName: string; targetName: string }) {
 		return new this(json.playerName, json.sourceName, json.targetName);
 	}
-	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse; },
-	};
+	static Response = SIMPLE_RESPONSE;
 }
 
 export interface RouteAlert {
@@ -1442,7 +1342,6 @@ export class RouteAlertEvent {
 	static dst = "controller" as const;
 	static jsonSchema: JsonSchema = { type: "object", properties: { alert: ROUTE_ALERT_SCHEMA }, required: ["alert"], additionalProperties: false };
 	constructor(public alert: RouteAlert) {}
-	toJSON() { return { alert: this.alert }; }
 	static fromJSON(json: { alert: RouteAlert }) { return new this(json.alert); }
 }
 
@@ -1459,14 +1358,10 @@ export class RelayRouteAlertRequest {
 		additionalProperties: false,
 	};
 	constructor(public alert: RouteAlert, public sourceInstanceId: number, public sourceName: string) {}
-	toJSON() { return { alert: this.alert, sourceInstanceId: this.sourceInstanceId, sourceName: this.sourceName }; }
 	static fromJSON(json: { alert: RouteAlert; sourceInstanceId: number; sourceName: string }) {
 		return new this(json.alert, json.sourceInstanceId, json.sourceName);
 	}
-	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse; },
-	};
+	static Response = SIMPLE_RESPONSE;
 }
 
 export class PushGatewayConfigRequest {
@@ -1501,12 +1396,8 @@ export class PushGatewayConfigRequest {
 	static fromJSON(json: GatewayConfigPayload) {
 		return new PushGatewayConfigRequest(json);
 	}
-	toJSON() { return { gateways: this.gateways, activeGatewayNames: this.activeGatewayNames, passengerCarry: this.passengerCarry }; }
 
-	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse; },
-	};
+	static Response = SIMPLE_RESPONSE;
 }
 
 export class TransferValidationEvent {
@@ -1547,10 +1438,6 @@ export class TransferValidationEvent {
 
 	static fromJSON(json: { transferId: string; platformName: string; sourceInstanceId: number; success: boolean; validation?: ValidationResult; metrics?: Record<string, unknown> }) {
 		return new TransferValidationEvent(json);
-	}
-
-	toJSON() {
-		return { transferId: this.transferId, platformName: this.platformName, sourceInstanceId: this.sourceInstanceId, success: this.success, validation: this.validation, metrics: this.metrics };
 	}
 }
 
@@ -1611,10 +1498,6 @@ export class ImportOperationCompleteEvent {
 	static fromJSON(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; destinationPreserved?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
 		return new ImportOperationCompleteEvent(json);
 	}
-
-	toJSON() {
-		return { operationId: this.operationId, platformName: this.platformName, instanceId: this.instanceId, success: this.success, error: this.error, failedStage: this.failedStage, cleanupFailed: this.cleanupFailed, destinationPreserved: this.destinationPreserved, durationTicks: this.durationTicks, entityCount: this.entityCount, metrics: this.metrics, validation: this.validation };
-	}
 }
 
 export class DestinationTransferGateRequest {
@@ -1637,7 +1520,6 @@ export class DestinationTransferGateRequest {
 		this.passengers = json.passengers;
 	}
 	static fromJSON(json: { transferId: string; action: "verify" | "go_live" | "discard"; passengers?: PassengerManifestEntry[] }) { return new DestinationTransferGateRequest(json); }
-	toJSON() { return { transferId: this.transferId, action: this.action, passengers: this.passengers }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" },
 			lineage: LINEAGE_SCHEMA, generation: { type: "integer", minimum: 1 }, localCopy: { type: "boolean" } }, required: ["success"] } as JsonSchema,
@@ -1676,7 +1558,6 @@ export class DeleteSourcePlatformRequest {
 	}
 
 	static fromJSON(json: { platformIndex: number; platformName: string; forceName?: string; exportId?: string | null }) { return new DeleteSourcePlatformRequest(json); }
-	toJSON() { return { platformIndex: this.platformIndex, platformName: this.platformName, forceName: this.forceName, exportId: this.exportId }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, passengers: PASSENGER_MANIFEST_SCHEMA }, required: ["success"] } as JsonSchema,
@@ -1716,12 +1597,8 @@ export class UnlockSourcePlatformRequest {
 	}
 
 	static fromJSON(json: { operationId?: string; platformIndex: number; platformName?: string | null; forceName?: string }) { return new UnlockSourcePlatformRequest(json); }
-	toJSON() { return { operationId: this.operationId, platformIndex: this.platformIndex, platformName: this.platformName, forceName: this.forceName }; }
 
-	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse; },
-	};
+	static Response = SIMPLE_RESPONSE;
 }
 
 export class GetSourceTransferLockStateRequest {
@@ -1755,7 +1632,6 @@ export class GetSourceTransferLockStateRequest {
 	}
 
 	static fromJSON(json: { transferId: string; platformIndex: number; platformName: string; forceName?: string }) { return new GetSourceTransferLockStateRequest(json); }
-	toJSON() { return { transferId: this.transferId, platformIndex: this.platformIndex, platformName: this.platformName, forceName: this.forceName }; }
 
 	static Response = {
 		jsonSchema: {
@@ -1805,12 +1681,7 @@ export class TransferStatusUpdate {
 		return new TransferStatusUpdate(json);
 	}
 
-	toJSON() { return { transferId: this.transferId, platformName: this.platformName, message: this.message, color: this.color }; }
-
-	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse; },
-	};
+	static Response = SIMPLE_RESPONSE;
 }
 
 export class ReadEntityEvidenceRequest {
@@ -1824,7 +1695,6 @@ export class ReadEntityEvidenceRequest {
 	}, required: ["transferId", "file", "tick"], additionalProperties: false };
 	constructor(public transferId: string, public file: string, public tick: number) {}
 	static fromJSON(json: { transferId: string; file: string; tick: number }) { return new ReadEntityEvidenceRequest(json.transferId, json.file, json.tick); }
-	toJSON() { return { transferId: this.transferId, file: this.file, tick: this.tick }; }
 	static Response = {
 		jsonSchema: { type: "object", properties: { status: { enum: ["available", "unavailable"] }, file: { type: "string" }, rows: { type: "array" }, totalRows: { type: "integer" }, truncated: { type: "boolean" }, reason: { type: "string" } }, required: ["status", "file", "rows", "totalRows", "truncated"] } as JsonSchema,
 		fromJSON(json: unknown) { return json as import("./shared/entity-evidence.js").EntityEvidence; },
@@ -1852,7 +1722,6 @@ export class GetTransactionLogRequest {
 	}
 
 	static fromJSON(json: { transferId: string }) { return new GetTransactionLogRequest(json); }
-	toJSON() { return { transferId: this.transferId }; }
 
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, transferId: { type: "string" }, events: { type: "array" }, detailRetained: { type: "boolean" }, transferInfo: { type: ["object", "null"] }, summary: { type: ["object", "null"] }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
@@ -1898,8 +1767,6 @@ export class PlatformStateChangedEvent {
 	static fromJSON(json: { instanceId: number; platformName: string; forceName: string }) {
 		return new PlatformStateChangedEvent(json);
 	}
-
-	toJSON() { return { instanceId: this.instanceId, platformName: this.platformName, forceName: this.forceName }; }
 }
 
 

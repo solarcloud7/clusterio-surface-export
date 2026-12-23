@@ -105,12 +105,13 @@ test("a target server is found by its own id only", () => {
 
 test("source UID survives request serialization and a delayed admission", async () => {
 	const messages = require(path.join(__dirname, "..", "dist", "node", "messages.js"));
+	const overWire = message => message.constructor.fromJSON(JSON.parse(JSON.stringify(message)));
 	for (const Message of [messages.StartPlatformTransferRequest, messages.ExportPlatformForDownloadRequest]) {
-		const encoded = new Message({sourceInstanceId: 20, sourcePlatformIndex: 3, sourcePlatformUid: "selected", targetInstanceId: 21}).toJSON();
-		assert.equal(Message.fromJSON(encoded).sourcePlatformUid, "selected");
+		const message = new Message({sourceInstanceId: 20, sourcePlatformIndex: 3, sourcePlatformUid: "selected", targetInstanceId: 21});
+		assert.equal(overWire(message).sourcePlatformUid, "selected");
 	}
 	const message = new messages.ExportPlatformRequest({platformIndex: 3, platformUid: "selected"});
-	assert.equal(messages.ExportPlatformRequest.fromJSON(message.toJSON()).platformUid, "selected");
+	assert.equal(overWire(message).platformUid, "selected");
 	const { tree, polled } = makeTree([[20, "running"]]);
 	assert.equal(await tree.resolvePlatformUid(20, 3, "player", "selected"), "selected");
 	assert.deepEqual(polled, [], "a stale selection must not silently adopt the latest UID");

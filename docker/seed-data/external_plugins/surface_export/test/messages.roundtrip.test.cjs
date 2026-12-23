@@ -36,6 +36,8 @@ function sampleFromSchema(schema) {
 	return out;
 }
 
+const overWire = message => JSON.parse(JSON.stringify(message));
+
 test("message classes are discovered", () => {
 	assert.ok(
 		messageClasses.length >= 20,
@@ -44,28 +46,28 @@ test("message classes are discovered", () => {
 });
 
 for (const { name, cls } of messageClasses) {
-	test(`${name}: toJSON -> fromJSON round-trips stably`, () => {
+	test(`${name}: sending and reading back is stable`, () => {
 		const sample = sampleFromSchema(cls.jsonSchema);
-		const first = new cls(sample).toJSON();
-		const second = cls.fromJSON(first).toJSON();
-		assert.deepEqual(second, first, `${name} diverged across a toJSON/fromJSON round-trip`);
+		const first = overWire(new cls(sample));
+		const second = overWire(cls.fromJSON(first));
+		assert.deepEqual(second, first, `${name} diverged after being sent and read back`);
 	});
 
-	test(`${name}: toJSON output agrees with jsonSchema`, () => {
-		const json = new cls(sampleFromSchema(cls.jsonSchema)).toJSON();
+	test(`${name}: its fields agree with jsonSchema`, () => {
+		const json = { ...new cls(sampleFromSchema(cls.jsonSchema)) };
 		const props = (cls.jsonSchema.properties) || {};
 		if (cls.jsonSchema.additionalProperties === false) {
 			for (const key of Object.keys(json)) {
-				assert.ok(key in props, `${name}.toJSON emits "${key}" which is not in jsonSchema.properties`);
+				assert.ok(key in props, `${name} sends "${key}" which is not in jsonSchema.properties`);
 			}
 		}
 		for (const key of (cls.jsonSchema.required || [])) {
-			assert.ok(key in json, `${name}.toJSON omits required field "${key}"`);
+			assert.ok(key in json, `${name} omits required field "${key}"`);
 		}
 		for (const key of Object.keys(props)) {
 			// Only older controllers send the retired invite field.
 			if (cls === messages.PushGatewayConfigRequest && key === "discordInvite") continue;
-			assert.ok(key in json, `${name}.toJSON omits declared field "${key}" — it can never reach the wire`);
+			assert.ok(key in json, `${name} omits declared field "${key}" — it can never reach the wire`);
 		}
 	});
 }
