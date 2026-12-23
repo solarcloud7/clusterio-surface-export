@@ -537,28 +537,6 @@ function SelectionLab.paste(event)
 end
 
 
-function SelectionLab.preview(event)
-	local player = event_player(event)
-	local st = pstate(event.player_index)
-	local cap = st.export
-	if not (cap and cap.records and #cap.records > 0) then
-		say(player, "[color=yellow][font=default-bold][SelectionLab][/font][/color] nothing copied — plain-drag a source selection first", { r = 1, g = 0.4, b = 0.4 })
-		return lab_result("preview", { outcome = "no_capture" })
-	end
-	local surface = event.surface
-	local offset = paste_offset(cap, event)
-	local plan = plan_paste(surface, cap, offset)
-	draw_plan_boxes(surface, plan.clear, PLACEABLE_GREEN, player.index)
-	draw_plan_boxes(surface, plan.conflict, CONFLICT_RED, player.index)
-	say(player, string.format(
-		"[color=yellow][font=default-bold][SelectionLab][/font][/color] PREVIEW: %d placeable (green), %d conflicted (red) at offset (%d,%d). Nothing was placed.",
-		#plan.clear, #plan.conflict, offset.x, offset.y), { r = 0.6, g = 0.9, b = 1 })
-	return lab_result("preview", {
-		outcome = "previewed", clear = #plan.clear, conflicts = #plan.conflict, offset = offset,
-	})
-end
-
-
 local function blocker_guard_reason(entity, player)
 	if entity.type == "character" then return "character" end
 	if entity.name == "space-platform-hub" then return "platform hub" end
@@ -971,7 +949,6 @@ function SelectionLab.handle(event, mode)
 	if mode == "copy" then return SelectionLab.copy(event)
 	elseif mode == "paste" then return SelectionLab.paste(event)
 	elseif mode == "audit" then return SelectionLab.audit(event)
-	elseif mode == "preview" then return SelectionLab.preview(event)
 	elseif mode == "force" then return SelectionLab.force(event)
 	else
 		log("[SelectionLab] unknown mode: " .. tostring(mode))
