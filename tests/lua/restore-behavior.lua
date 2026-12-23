@@ -1,7 +1,7 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
 package.preload["modules/surface_export/utils/util"] = function() return { QUALITY_NORMAL = "normal" } end
-package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {} end
+package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return { has_state = function() return false end } end
 package.preload["modules/surface_export/import_phases/connection_restoration"] = function()
   return dofile(root .. "import_phases/connection_restoration.lua")
 end

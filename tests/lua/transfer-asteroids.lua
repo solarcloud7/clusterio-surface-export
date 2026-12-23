@@ -14,6 +14,7 @@ local modules = {
 	["core/gateway"] = {},
 	["export_scanners/entity-handlers"] = {},
 	["export_scanners/connection-scanner"] = {},
+	["export_scanners/inventory-scanner"] = {},
 }
 env.require = function(name)
 	local short = name:match("^modules/surface_export/(.*)$")

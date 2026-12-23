@@ -59,7 +59,7 @@ local function stack(name, count, extra)
 		if params.name:find("armor", 1, true) then
 			local g = {valid = true, equipment = {}}
 			g.clear = function() g.equipment = {} end
-			g.put = function(spec) g.equipment[#g.equipment + 1] = {name = spec.name, position = spec.position}; return g.equipment[#g.equipment] end
+			g.put = function(spec) g.equipment[#g.equipment + 1] = {name = spec.name, position = spec.position, quality = {name = spec.quality}}; return g.equipment[#g.equipment] end
 			s.grid = g
 		end
 		return true

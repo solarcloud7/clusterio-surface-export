@@ -447,12 +447,13 @@ local function prepare_completion(job, staged_belts)
 	else
 		belt_scan_count, belt_item_total = capture_belts_atomically(job)
 	end
-	local ground_items = Timing.scope(job.job_id, "ground_items", EntityScanner.scan_items_on_ground, job.surface)
 	Timing.start(job.job_id, "verification_census")
-	for _, ground_item in ipairs(ground_items) do
+	-- An export that an older version started has not read these yet.
+	job.ground_items = job.ground_items or EntityScanner.scan_items_on_ground(job.surface)
+	for _, ground_item in ipairs(job.ground_items) do
 		table.insert(job.export_data.entities, ground_item)
 	end
-	log(string.format("[Export] Atomic ground-item scan: %d loose item stack(s) captured", #ground_items))
+	log(string.format("[Export] Atomic ground-item scan: %d loose item stack(s) captured", #job.ground_items))
 
 	job.export_data.fluid_segments = FluidRegistry.list(job.fluid_registry)
 

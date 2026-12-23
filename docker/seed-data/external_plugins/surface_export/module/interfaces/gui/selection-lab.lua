@@ -180,15 +180,10 @@ function SelectionLab.copy(event)
 	local copy_ok, copy_err = pcall(function()
 	for _, entity in ipairs(event.entities) do
 		if entity.valid and entity.type == "item-entity" and entity.stack and entity.stack.valid_for_read then
-			local stack = entity.stack
-			records[#records + 1] = {
-				type = "item-on-ground",
-				entity_id = "ground-" .. (#records + 1),
-				name = stack.name,
-				count = stack.count,
-				position = { x = entity.position.x, y = entity.position.y },
-				quality = stack.quality and stack.quality.name or Util.QUALITY_NORMAL,
-			}
+			local record = InventoryScanner.extract_item_properties(entity.stack)
+			record.type, record.entity_id = "item-on-ground", "ground-" .. (#records + 1)
+			record.position = { x = entity.position.x, y = entity.position.y }
+			records[#records + 1] = record
 			minx = math.min(minx, entity.position.x)
 			miny = math.min(miny, entity.position.y)
 		elseif entity.valid and EntityScanner.is_exportable_entity(entity) then

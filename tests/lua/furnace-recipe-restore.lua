@@ -4,7 +4,7 @@ package.preload["modules/surface_export/utils/ghost-settings"] = function() retu
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name, quality) return name .. "@" .. quality end }
 end
-package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {} end
+package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {has_state = function() return false end} end
 package.preload["modules/surface_export/import_phases/connection_restoration"] = function()
   return dofile(root .. "import_phases/connection_restoration.lua")
 end
@@ -178,6 +178,21 @@ test("a machine with a recipe takes its dump leftovers into its recipe slots; wh
   assert(e.recipe == "oxide-asteroid-crushing" and e.held.crafter_output.ice == 50)
   assert(lost.total == 20 and lost.items["ice@normal"] == 18 and lost.items["calcite@normal"] == 2)
   assert(lost.dump_items["ice@normal"] == 18 and lost.dump_items["calcite@normal"] == 2)
+end)
+
+test("a leftover with contents of its own gets a slot of its own", function()
+  local e, lost, slot = crusher("oxide-asteroid-crushing"), losses(), { valid_for_read = false }
+  local other = { valid_for_read = false, set_stack = function() return false end, clear = function() end }
+  slot.set_stack = function(stack) slot.valid_for_read, slot.name, slot.count = true, stack.name, stack.count return true end
+  slot.clear = function() slot.valid_for_read = false end
+  local function restore()
+    e.get_inventory = function() return { other, slot, insert = function() error("the contents would be lost") end } end
+    Deserializer.restore_inventories(e, dump_record({ { name = "power-armor", count = 1, label = "Mine", slot = 1 } }, true), lost)
+  end
+  restore()
+  assert(slot.valid_for_read and slot.name == "power-armor" and lost.total == 0)
+  restore()
+  assert(lost.total == 1, "a leftover without a free slot was not reported")
 end)
 
 test("a machine without a recipe and without circuit control is not given a recipe", function()

@@ -8,6 +8,9 @@ InventoryScanner.fluid_registry = nil
 local IDENTITY_FIELDS = { name = true, count = true, quality = true }
 
 local OPTIONAL_READS = { "health", "durability", "ammo", "spoil_percent", "custom_description", "grid" }
+-- Everything extract_item_properties can record beside the name, count and quality.
+local STATE_FIELDS = { "health", "durability", "ammo", "spoil_percent", "custom_description", "grid",
+  "label", "nested_inventory", "entity_data", "export_string" }
 local item_kinds = {}
 
 local function read_attribute(stack, key)
@@ -94,11 +97,15 @@ local function extract_item_properties(stack)
   if kind.with_entity_data then
     local entity_data_ok, entity_data_values = pcall(function()
       return {
+        entity_label = stack.entity_label,
         entity_color = stack.entity_color,
         entity_enable_logistics_while_moving = stack.entity_enable_logistics_while_moving,
         entity_logistic_sections = stack.entity_logistic_sections,
         entity_logistics_enabled = stack.entity_logistics_enabled,
         entity_request_from_buffers = stack.entity_request_from_buffers,
+        entity_driver_is_gunner = stack.entity_driver_is_gunner,
+        entity_auto_target_with_gunner = stack.entity_auto_target_with_gunner,
+        entity_auto_target_without_gunner = stack.entity_auto_target_without_gunner,
       }
     end)
     if entity_data_ok then
@@ -113,23 +120,63 @@ end
 
 InventoryScanner.extract_item_properties = extract_item_properties
 
+-- What the game makes of a blueprint's text. It adds an empty request section beside one that is switched off.
+local function pasted_text(name, text)
+  local inventory = game.create_inventory(1)
+  inventory[1].set_stack({ name = name })
+  local pasted = inventory[1].import_stack(text) == 0 and inventory[1].valid_for_read and inventory[1].export_stack()
+  inventory.destroy()
+  return pasted
+end
+
+-- Allows only what the game itself changes when a value is written.
+function InventoryScanner.same_reading(item, field, wanted, seen)
+  if wanted == seen then return true end
+  if type(wanted) ~= type(seen) then return false end
+  if field == "spoil_percent" then
+    -- Factorio stores spoilage as a tick, so a written share can read back one tick later.
+    return math.abs(wanted - seen) * prototypes.item[item.name].get_spoil_ticks(item.quality) < 1.01
+  end
+  return field == "export_string" and pasted_text(item.name, wanted) == seen
+end
+
+-- A named request list shows the destination's own entries (owner decision 2026-12-21).
+function InventoryScanner.shares_list(a, b)
+  return type(a.group) == "string" and a.group ~= "" and a.group == b.group
+end
+
+-- Player gear saved by a published version can still wait for its owner. It lacks these readings.
+local ADDED_SINCE_2_0 = { inhibit_movement_bonus = true, entity_driver_is_gunner = true,
+  entity_auto_target_with_gunner = true, entity_auto_target_without_gunner = true }
+
 local function values_equal(a, b)
   if a == b then return true end
   if type(a) ~= "table" or type(b) ~= "table" then return false end
+  local shared = InventoryScanner.shares_list(a, b)
   for key, value in pairs(a) do
-    if not values_equal(value, b[key]) then return false end
+    if not (shared and key == "filters") and not InventoryScanner.same_reading(a, key, value, b[key])
+        and not values_equal(value, b[key]) then return false end
   end
   for key in pairs(b) do
-    if a[key] == nil then return false end
+    if a[key] == nil and not ADDED_SINCE_2_0[key] then return false end
   end
   return true
 end
 
+function InventoryScanner.has_state(item)
+  for _, field in ipairs(STATE_FIELDS) do
+    if item[field] ~= nil and not (field == "health" and item.health == 1) then return true end
+  end
+  return false
+end
+
 function InventoryScanner.verify_item_state(stack, expected)
   local actual = extract_item_properties(stack)
-  for field, value in pairs(expected) do
-    if not values_equal(value, actual[field]) then
-      error("Belt stack readback differs for " .. stack.name .. "." .. field)
+  for _, field in ipairs(STATE_FIELDS) do
+    local value, seen = expected[field], actual[field]
+    -- A belt's record has no name of its own.
+    if value ~= nil and not InventoryScanner.same_reading(actual, field, value, seen) and not values_equal(value, seen) then
+      error("Placed stack readback differs for " .. stack.name .. "." .. field)
     end
   end
 end
@@ -238,6 +285,7 @@ function InventoryScanner.extract_all_inventories(entity)
 
         local inv_data = {
           type = inv_type_name,
+          bar = limit or nil,
           items = {}
         }
 
@@ -250,7 +298,7 @@ function InventoryScanner.extract_all_inventories(entity)
           end
         end
 
-        if #inv_data.items > 0 then
+        if #inv_data.items > 0 or inv_data.bar then
           table.insert(inventories, inv_data)
         end
       end
@@ -273,9 +321,15 @@ function InventoryScanner.extract_equipment_grid(grid)
       position = equip.position,
       energy = equip.energy,
       shield = (equip.max_shield and equip.max_shield > 0) and equip.shield or nil,
+      ghost_name = equip.type == "equipment-ghost" and equip.ghost_name or nil,
+      to_be_removed = equip.to_be_removed or nil,
       quality = equip.quality and equip.quality.name or Util.QUALITY_NORMAL
     }
-    
+    if equip.type == "electric-energy-interface-equipment" then
+      equip_data.power = {electric_buffer_size = equip.electric_buffer_size,
+        power_production = equip.power_production, power_usage = equip.power_usage}
+    end
+
     if equip.burner then
       local burner = equip.burner
       local eq_burning = burner.currently_burning
@@ -304,7 +358,8 @@ function InventoryScanner.extract_equipment_grid(grid)
   end
 
   return {
-    equipment = equipment
+    equipment = equipment,
+    inhibit_movement_bonus = grid.inhibit_movement_bonus,
   }
 end
 
@@ -382,20 +437,5 @@ function InventoryScanner.extract_fluidboxes(entity)
   return FluidRegistry.capture_entity(registry, entity)
 end
 
-
-function InventoryScanner.count_all_items(inventories)
-  local totals = {}
-
-  for _, inv in ipairs(inventories) do
-    if inv.items then
-      for _, item in ipairs(inv.items) do
-        local key = Util.make_quality_key(item.name, item.quality)
-        totals[key] = (totals[key] or 0) + item.count
-      end
-    end
-  end
-
-  return totals
-end
 
 return InventoryScanner

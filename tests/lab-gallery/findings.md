@@ -229,8 +229,8 @@ destination copy absent and the resident unchanged.
 The trial is [removed](#removed-trials). The Gallery platform now carries a stopped
 inserter holding a rare magazine with 7 rounds. It must arrive that way, and
 refilling it on the copy must refuse the transfer. An additional case in the
-trial kept different durability on two normal repair packs. These checks cover stationary scripted hands. Timing of moving hands,
-perishables and nested item metadata need their own engine evidence.
+trial kept different durability on two normal repair packs. These checks cover stationary scripted hands. Food in
+a hand is covered under [Items with their own contents](#items-with-their-own-contents).
 
 ### Original failures
 

@@ -606,7 +606,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.exportStringWrites = writes
 			if success and ((writes.failed or 0) > 0 or (writes.declined or 0) > 0) then
 				success, result.success, result.failedStage = false, false, "items"
-				result.mismatchDetails = "An inventory export string could not be restored"
+				result.mismatchDetails = "An item could not be restored completely"
 			end
 		end
 		if success and job.platform_data._standaloneImport ~= true then

@@ -1,5 +1,6 @@
 local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local EntityHandlers = require("modules/surface_export/export_scanners/entity-handlers")
 local ConnectionScanner = require("modules/surface_export/export_scanners/connection-scanner")
 
@@ -102,6 +103,9 @@ function EntityScanner.serialize_entity(entity)
   if entity.destructible == false then
     entity_data.destructible = false
   end
+  entity_data.protected = GameUtils.safe_get(entity, "protected") or nil
+  local effect = GameUtils.safe_get(entity, "local_effect")
+  if effect and next(effect) then entity_data.local_effect = effect end
 
   local name_tag = GameUtils.safe_get(entity, "name_tag")
   if name_tag ~= nil and name_tag ~= "" then

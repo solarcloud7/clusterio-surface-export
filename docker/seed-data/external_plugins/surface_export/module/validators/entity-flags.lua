@@ -469,7 +469,8 @@ end
 
 local function check(entity, record, readings, capture, seen, heat, groups)
   local fields = by_type[record.type] or (entity and entity.valid and by_type[entity.type])
-  local chest = record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest")
+  -- A steel chest lying on the floor is an item without slots.
+  local chest = record.type ~= "item-on-ground" and (record.name == "steel-chest" or (entity and entity.valid and entity.name == "steel-chest"))
   local ghost = record.type == "entity-ghost" or (entity and entity.valid and entity.type == "entity-ghost")
   local tag = record.name_tag
   if capture then

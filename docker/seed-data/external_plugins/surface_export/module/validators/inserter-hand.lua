@@ -42,9 +42,12 @@ local function difference(expected, actual, path)
   if type(expected) ~= "table" or type(actual) ~= "table" then
     return path .. " differs", type(expected) ~= type(actual)
   end
+  local shared = InventoryScanner.shares_list(expected, actual)
   for k, v in pairs(expected) do
-    local detail, unknown = difference(v, actual[k], path .. "." .. k)
-    if detail then return detail, unknown end
+    if not (shared and k == "filters") and not InventoryScanner.same_reading(expected, k, v, actual[k]) then
+      local detail, unknown = difference(v, actual[k], path .. "." .. k)
+      if detail then return detail, unknown end
+    end
   end
   for k in pairs(actual) do
     if expected[k] == nil then return path .. "." .. k .. " missing from source", true end
