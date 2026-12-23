@@ -518,18 +518,12 @@ export class TransactionLogger {
 		if (observed && rollback) observed.sourceRollback = rollback;
 		if (observed && lateDestinationCleanupFromEvents([{ eventType, ...data }])) observed.lateDestinationCleanup = true;
 		if (observed) this.finishObservation(observed);
-		if (!this.plugin.transactionLogs.has(transferId)) {
-			this.plugin.transactionLogs.set(transferId, []);
-		}
 
 		const now = atMs ?? Date.now();
-		const events = this.plugin.transactionLogs.get(transferId) || [];
-		if (!this.plugin.transactionLogs.has(transferId)) {
-			this.plugin.transactionLogs.set(transferId, events);
-		}
-		const transfer = this.plugin.activeTransfers.get(transferId);
+		const events = this.plugin.transactionLogs.get(transferId) ?? [];
+		this.plugin.transactionLogs.set(transferId, events);
 
-		const elapsedMs = atMs === null && this.clocks.has(transferId) ? this.clock(transferId).offset() : transfer?.startedAt ? now - transfer.startedAt : 0;
+		const elapsedMs = atMs === null && this.clocks.has(transferId) ? this.clock(transferId).offset() : observed?.startedAt ? now - observed.startedAt : 0;
 		const lastEvent = events.length > 0 ? events[events.length - 1] : null;
 		const deltaMs = lastEvent?.timestampMs ? now - lastEvent.timestampMs : 0;
 
