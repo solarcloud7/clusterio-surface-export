@@ -16,7 +16,6 @@ local CHAT_RED = { r = 1, g = 0.4, b = 0.4 }
 local CHAT_YELLOW = { r = 1, g = 0.8, b = 0.3 }
 local FAILURE_TEMPLATE = "Failure {failure-message}"
 local RUN_PREFIX = "[color=yellow][font=default-bold][test-run][/font][/color]"
-local CLEAR_PREFIX = "[color=yellow][font=default-bold][test-clear][/font][/color]"
 local CHECK = "[virtual-signal=signal-check]"
 local CROSS = "[virtual-signal=signal-deny]"
 
@@ -48,13 +47,9 @@ end
 local function reset_cell(surface, cell)
   local comb, panel = find_trio(surface, cell.ox, cell.oy)
   if not (comb and panel) then error("status trio missing at origin (" .. cell.ox .. "," .. cell.oy .. ")") end
-  local cleared = 0
   local sweep_area = { { cell.ox + 14, cell.oy }, { cell.ox + 27.5, cell.oy + 12 } }
   for _, e in ipairs(surface.find_entities_filtered({ area = sweep_area })) do
-    if e ~= comb and e ~= panel then
-      e.destroy()
-      cleared = cleared + 1
-    end
+    if e ~= comb and e ~= panel then e.destroy() end
   end
   local leftover = 0
   for _, e in ipairs(surface.find_entities_filtered({ area = sweep_area })) do
@@ -64,7 +59,7 @@ local function reset_cell(surface, cell)
     error("paste-half sweep left " .. leftover .. " entities at origin (" .. cell.ox .. "," .. cell.oy .. ")")
   end
   set_status(cell.text_obj, comb, panel, "waiting")
-  return cleared, comb, panel
+  return comb, panel
 end
 
 local function report_delta(left, right)
@@ -144,16 +139,8 @@ local DISPATCH = {
   ["omnibus-ghosts-and-proxies"]    = { args = "area", meter = FM.measure_omnibus_ghosts },
   ["omnibus-ground-items"]          = { args = "area", meter = FM.measure_omnibus_ground },
   ["omnibus-platform-schedule"]     = { args = "platform", meter = FM.measure_omnibus_schedule },
-  ["energy-accumulator-drain"]      = { args = "surface", meter = FM.measure_energy },
-  ["belt-corner-recovery"]          = { args = "surface", meter = FM.measure_belt_corner },
   ["transfer-workhorse"]            = { args = "surface", meter = meter_entities },
   ["active-state-parity"]           = { args = "surface", meter = FM.measure_active_state },
-  ["consumable-hub-1"]              = { args = "surface", meter = meter_entities },
-  ["consumable-hub-2"]              = { args = "surface", meter = meter_entities },
-  ["consumable-hub-3"]              = { args = "surface", meter = meter_entities },
-  ["hold-buffer-spoil"]             = { args = "none", meter = FM.measure_hold_spoil_pair },
-  ["hold-buffer-damage"]            = { args = "none", meter = FM.measure_hold_damage_pair },
-  ["hold-buffer-pod"]               = { args = "none", meter = FM.measure_hold_pod_pair },
 }
 
 local function compare_fingerprint(reads, fingerprint, exclude)
@@ -228,15 +215,6 @@ local function run_pad_body(player, surface, cell, fixture, dispatch, roster, ct
   end
 
   local act = (has_lc and fixture.lifecycle.act) or "copy-paste"
-  local verify_dx = 0
-  local transfer_act = has_lc and (act == "transfer" or act == "clone")
-  if has_lc and type(act) == "table" then
-    local ok_a, act_err = LifecycleEngine.run_act(surface, fixture, ctx)
-    if not ok_a then
-      set_status(cell.text_obj, comb, panel, "fail", "act error")
-      return "fail", tostring(act_err)
-    end
-  else
   local player_index = (player and player.index) or 0
   local drive = function(mode, x1, y1, x2, y2)
     return remote.call("surface_export", "selection_lab_drive", mode, player_index, x1, y1, x2, y2, surface.name)
@@ -301,12 +279,10 @@ local function run_pad_body(player, surface, cell, fixture, dispatch, roster, ct
     set_status(cell.text_obj, comb, panel, "fail", "paste " .. paste_drift)
     return "fail", "paste " .. paste_drift
   end
-    verify_dx = 14
-  end
 
   local detail = nil
-  if has_lc and not transfer_act then
-    local result = LifecycleEngine.run_verify(surface, fixture, ctx, { dx = verify_dx })
+  if has_lc and act ~= "transfer" then
+    local result = LifecycleEngine.run_verify(surface, fixture, ctx, { dx = 14 })
     local parts = {}
     for _, c in ipairs(result.checks) do
       parts[#parts + 1] = c.name .. ":" .. c.verdict .. "(" .. tostring(c.detail) .. ")"
@@ -329,7 +305,7 @@ end
 local function run_pad(player, surface, cell, fixture, dispatch, roster)
   local ctx = { armed_hooks = {}, restores = {}, captured = {} }
   local has_lc = fixture.lifecycle ~= nil
-  local _, comb, panel = reset_cell(surface, cell)
+  local comb, panel = reset_cell(surface, cell)
 
   if has_lc then
     LifecycleEngine.reset_mutable(surface, fixture, 0)
@@ -359,32 +335,13 @@ local function run_pad(player, surface, cell, fixture, dispatch, roster)
 end
 
 
-local function first_platform_name(name)
-  if type(name) ~= "string" then return nil end
-  return (name:match("^([^+]+)") or name):gsub("%s+$", "")
-end
-
 local function run_platform(fixture, dispatch)
-  local reads, surface, platform
-  if dispatch.args == "none" then
-    local first = first_platform_name(fixture.platformName)
-    surface = first and FM.surface_for_platform(first)
-    if not surface then
-      return "missing", "platform " .. tostring(first) .. " absent"
-    end
-    reads = dispatch.meter()
-  else
-    surface, platform = FM.surface_for_platform(fixture.platformName)
-    if not surface then
-      return "missing", "platform " .. tostring(fixture.platformName) .. " absent"
-    end
-    if dispatch.args == "platform" then
-      reads = dispatch.meter(platform)
-    elseif dispatch.args ~= "lifecycle" then
-      reads = dispatch.meter(surface)
-    end
+  local surface, platform = FM.surface_for_platform(fixture.platformName)
+  if not surface then
+    return "missing", "platform " .. tostring(fixture.platformName) .. " absent"
   end
   if dispatch.args ~= "lifecycle" then
+    local reads = dispatch.meter(dispatch.args == "platform" and platform or surface)
     local drift = compare_fingerprint(reads, fixture.fingerprint)
     if drift then return "fail", drift end
   end
@@ -392,17 +349,6 @@ local function run_platform(fixture, dispatch)
     local drift = lifecycle_reading(surface, fixture, 0)
     if drift then return "fail", drift end
   end
-  return "pass"
-end
-
-local function run_surface(fixture, dispatch)
-  local surface = fixture.surfaceName and game.surfaces[fixture.surfaceName]
-  if not surface then
-    return "missing", "surface " .. tostring(fixture.surfaceName) .. " absent"
-  end
-  local reads = dispatch.meter(surface)
-  local drift = compare_fingerprint(reads, fixture.fingerprint)
-  if drift then return "fail", drift end
   return "pass"
 end
 
@@ -442,22 +388,6 @@ local function match_cell(cells, fixture)
 end
 
 
-local function command_context(cmd, ctx)
-  if not (storage.surface_export_config and storage.surface_export_config.debug_mode) then
-    ctx.print("Error: this is a debug instrument (enable debug_mode)")
-    return nil
-  end
-  local player = ctx.player or game.connected_players[1]
-  if not player then
-    ctx.print("Error: needs a connected player (the selection lab is player-scoped)")
-    return nil
-  end
-  local filter = cmd.parameter and cmd.parameter:gsub("%s+", "") or nil
-  if filter == "" then filter = nil end
-  local cells = discover_cells(player.surface, filter)
-  return player, player.surface, cells, filter
-end
-
 local function test_run_context(cmd, ctx)
   if not (storage.surface_export_config and storage.surface_export_config.debug_mode) then
     ctx.print("Error: this is a debug instrument (enable debug_mode)")
@@ -479,28 +409,6 @@ local function emit_summary(summary, player)
   log("[TESTRUN-JSON] " .. json)
   if not player then rcon.print("[TESTRUN-JSON] " .. json) end
 end
-
-Base.admin_command("test-clear",
-  "Reset every gallery test cell on this surface (right-half sweep + waiting status). Usage: /test-clear [name-filter]",
-  function(cmd, ctx)
-    local player, surface, cells, filter = command_context(cmd, ctx)
-    if not player then return end
-    if #cells == 0 then
-      ctx.print(CLEAR_PREFIX .. " no test cells found on " .. surface.name .. (filter and (" matching '" .. filter .. "'") or ""))
-      return
-    end
-    for _, cell in ipairs(cells) do
-      local ok, cleared_or_err = pcall(reset_cell, surface, cell)
-      if ok then
-        ctx.print(string.format("%s %s: reset (%d entities swept)", CLEAR_PREFIX, cell.name, cleared_or_err))
-      else
-        ctx.print(string.format("%s %s: FAILED to reset — %s", CLEAR_PREFIX, cell.name, tostring(cleared_or_err)))
-        log("[test-clear] " .. cell.name .. " reset failed: " .. tostring(cleared_or_err))
-      end
-    end
-    ctx.print(string.format("%s %d cell(s) reset on %s", CLEAR_PREFIX, #cells, surface.name))
-  end
-)
 
 Base.admin_command("test-run",
   "Reconcile the saved manifest roster against the live map and run each fixture. Usage: /test-run [name-filter]",
@@ -621,8 +529,8 @@ Base.admin_command("test-run",
                 end
               end
             end
-          elseif fx.padKind == "platform" or fx.padKind == "surface" then
-            local run_ok, verdict, detail = pcall(fx.padKind == "surface" and run_surface or run_platform, fx, dispatch)
+          elseif fx.padKind == "platform" then
+            local run_ok, verdict, detail = pcall(run_platform, fx, dispatch)
             if not run_ok then
               failed = failed + 1
               record(id, "fail", "runner error: " .. tostring(verdict))

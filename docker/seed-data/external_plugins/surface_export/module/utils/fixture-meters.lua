@@ -6,28 +6,6 @@ local function table_size(value)
     return count
 end
 
-local function detailed_census(belts, selected_line)
-    local seen, quantity, maximum_stack, physical_stacks = {}, 0, 0, 0
-    for _, belt in ipairs(belts or {}) do
-        if belt and belt.valid then
-            local first_line = selected_line or 1
-            local last_line = selected_line or belt.get_max_transport_line_index()
-            for line_index = first_line, last_line do
-                local line = belt.get_transport_line(line_index)
-                for _, row in ipairs(line.get_detailed_contents()) do
-                    if not seen[row.unique_id] then
-                        seen[row.unique_id] = true
-                        quantity = quantity + row.stack.count
-                        maximum_stack = math.max(maximum_stack, row.stack.count)
-                        physical_stacks = physical_stacks + 1
-                    end
-                end
-            end
-        end
-    end
-    return { quantity = quantity, maximumStack = maximum_stack, physicalStacks = physical_stacks }
-end
-
 local function surface_for_platform(name)
     for _, platform in pairs(game.forces.player.platforms) do
         if platform.valid and platform.name == name then return platform.surface, platform end
@@ -308,71 +286,6 @@ local function measure_active_state(surface)
     return out
 end
 
-local function measure_energy(surface)
-    local acc = surface.find_entities_filtered({ type = "accumulator" })[1]
-    local electric = 0
-    for _, e in pairs(surface.find_entities_filtered({})) do
-        if e.type ~= "space-platform-hub" and e.prototype.electric_energy_source_prototype then electric = electric + 1 end
-    end
-    return {
-        accEnergy = acc and acc.energy or nil,
-        accName = acc and acc.name or nil,
-        electricEntities = electric,
-        entities = #surface.find_entities_filtered({}),
-    }
-end
-
-local function measure_belt_corner(surface, anchor)
-    local cx, cy = anchor("turbo-transport-belt")
-    local area = { { cx - 8, cy - 4 }, { cx + 4, cy + 4 } }
-    local belts = surface.find_entities_filtered({ type = "transport-belt", area = area })
-    local total = 0
-    for _, b in ipairs(belts) do
-        for line_index = 1, b.get_max_transport_line_index() do
-            for _, row in ipairs(b.get_transport_line(line_index).get_detailed_contents()) do total = total + row.stack.count end
-        end
-    end
-    local corner = surface.find_entity("turbo-transport-belt", { cx, cy })
-    local inside = corner and corner.get_transport_line(1) or nil
-    local inside_count = 0
-    if inside then for _, row in ipairs(inside.get_detailed_contents()) do inside_count = inside_count + row.stack.count end end
-    return {
-        beltCount = #belts,
-        totalIron = total,
-        cornerShape = corner and corner.belt_shape or nil,
-        cornerX = corner and corner.position.x or nil,
-        cornerY = corner and corner.position.y or nil,
-        insideItems = inside_count,
-        insideLength = inside and inside.line_length or nil,
-    }
-end
-
-local function measure_belt_loop(surface, anchor)
-    local ax, ay = anchor("turbo-transport-belt")
-    local area = { { ax - 1, ay - 1 }, { ax + 6, ay + 6 } }
-    local belts = surface.find_entities_filtered({ type = "transport-belt", area = area })
-    local all = detailed_census(belts)
-    local line1 = detailed_census(belts, 1)
-    local line2 = detailed_census(belts, 2)
-    local item_name = nil
-    for _, b in ipairs(belts) do
-        for line_index = 1, b.get_max_transport_line_index() do
-            local row = b.get_transport_line(line_index).get_detailed_contents()[1]
-            if row then item_name = row.stack.name break end
-        end
-        if item_name then break end
-    end
-    return {
-        beltName = belts[1] and belts[1].name or nil,
-        beltCount = #belts,
-        itemName = item_name,
-        quantity = all.quantity,
-        physicalStacks = all.physicalStacks,
-        maximumStack = all.maximumStack,
-        lineQuantities = { line1.quantity, line2.quantity },
-    }
-end
-
 local function measure_no_tick_pair(surface, anchor)
     local machine = anchored(surface, anchor, "assembling-machine-1", "no-tick")
     local inserter = anchored(surface, anchor, "inserter", "no-tick")
@@ -399,69 +312,6 @@ local function measure_repin_beacon(surface, anchor)
         beaconActive = beacon.active,
         machineActive = machine.active,
         allIndestructible = (not beacon.destructible) and (not machine.destructible),
-    }
-end
-
-local function measure_hold_spoil_pair()
-    local live = surface_for_platform("lab-hold-spoil-live-v1")
-    local held = surface_for_platform("lab-hold-spoil-held-v1")
-    assert(live and held, "hold-buffer-spoil platforms missing")
-    local function read(surface, label)
-        local chest = assert(surface.find_entities_filtered({ name = "steel-chest" })[1], label .. " chest missing")
-        local stack = chest.get_inventory(defines.inventory.chest)[1]
-        assert(stack and stack.valid_for_read, label .. " stack missing")
-        -- intentional probe; spoil_percent errors on non-spoilable stacks, a nil reading is valid
-        local ok, spoil = pcall(function() return stack.spoil_percent end)
-        return { item = stack.name, count = stack.count, spoil = ok and spoil or nil }
-    end
-    local lr, hr = read(live, "spoil live"), read(held, "spoil held")
-    local function seeded(row) return row.spoil ~= nil and row.spoil > 0.5 and row.spoil < 1 end
-    return {
-        liveItem = lr.item, heldItem = hr.item, liveCount = lr.count, heldCount = hr.count,
-        liveSpoilSeeded = seeded(lr), heldSpoilSeeded = seeded(hr),
-        bothPaused = live.platform.paused == true and held.platform.paused == true,
-    }
-end
-
-local function measure_hold_damage_pair()
-    local live = surface_for_platform("lab-hold-damage-live-v1")
-    local held = surface_for_platform("lab-hold-damage-held-v1")
-    assert(live and held, "hold-buffer-damage platforms missing")
-    local function read(surface, label)
-        local chest = assert(surface.find_entities_filtered({ name = "steel-chest" })[1], label .. " chest missing")
-        local asteroid = surface.find_entities_filtered({ force = "neutral" })[1]
-        return { chest = true, destructible = chest.destructible,
-            healthFull = chest.health == chest.max_health,
-            asteroid = asteroid and asteroid.name or nil }
-    end
-    local lr, hr = read(live, "damage live"), read(held, "damage held")
-    return {
-        liveChest = lr.chest, heldChest = hr.chest,
-        liveChestDestructible = lr.destructible, heldChestDestructible = hr.destructible,
-        liveChestHealthFull = lr.healthFull, heldChestHealthFull = hr.healthFull,
-        liveAsteroid = lr.asteroid, heldAsteroid = hr.asteroid,
-        bothPaused = live.platform.paused == true and held.platform.paused == true,
-    }
-end
-
-local function measure_hold_pod_pair()
-    local live = surface_for_platform("lab-hold-pod-live-v1")
-    local held = surface_for_platform("lab-hold-pod-held-v1")
-    assert(live and held, "hold-buffer-pod platforms missing")
-    local function read(surface)
-        local hub = surface.find_entities_filtered({ name = "space-platform-hub" })[1]
-        local iron = 0
-        if hub then
-            local inv = hub.get_inventory(defines.inventory.hub_main)
-            iron = inv and inv.get_item_count("iron-plate") or 0
-        end
-        return { pods = surface.count_entities_filtered({ name = "cargo-pod" }), ironSeeded = iron > 0 }
-    end
-    local lr, hr = read(live), read(held)
-    return {
-        livePodCount = lr.pods, heldPodCount = hr.pods,
-        liveHubIronSeeded = lr.ironSeeded, heldHubIronSeeded = hr.ironSeeded,
-        bothPaused = live.platform.paused == true and held.platform.paused == true,
     }
 end
 
@@ -559,7 +409,6 @@ end
 
 
 M.table_size = table_size
-M.detailed_census = detailed_census
 M.surface_for_platform = surface_for_platform
 M.at = at
 M.anchor_lookup = anchor_lookup
@@ -579,16 +428,10 @@ M.measure_scratch_anchor = measure_scratch_anchor
 M.measure_belt_combined = measure_belt_combined
 M.measure_mining_drill_acid = measure_mining_drill_acid
 M.measure_omnibus_schedule = measure_omnibus_schedule
-M.measure_energy = measure_energy
 M.measure_active_state = measure_active_state
-M.measure_belt_corner = measure_belt_corner
-M.measure_belt_loop = measure_belt_loop
 
 M.measure_no_tick_pair = measure_no_tick_pair
 M.measure_repin_beacon = measure_repin_beacon
-M.measure_hold_spoil_pair = measure_hold_spoil_pair
-M.measure_hold_damage_pair = measure_hold_damage_pair
-M.measure_hold_pod_pair = measure_hold_pod_pair
 M.measure_fusion_loop = measure_fusion_loop
 M.measure_thruster_pair = measure_thruster_pair
 

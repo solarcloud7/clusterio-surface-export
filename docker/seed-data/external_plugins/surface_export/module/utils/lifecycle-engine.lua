@@ -112,33 +112,6 @@ local function op_spawn_fluid(surface, fixture, ctx, op)
 	return true
 end
 
-local function op_set_stack_field(surface, fixture, ctx, op)
-	local entity, err = resolve_target_entity(surface, fixture, op.locator and op.locator.anchor, 0)
-	if not entity then return false, "set_stack_field: " .. err end
-	local inv = main_inventory(entity)
-	local stack
-	if inv then for i = 1, #inv do if inv[i].valid_for_read then stack = inv[i] break end end end
-	if not stack then return false, "set_stack_field: no stack in target" end
-	local ok, set_err = pcall(function() stack[op.field] = op.value end)
-	if not ok then return false, "set_stack_field: write failed: " .. tostring(set_err) end
-	local readback = stack[op.field]
-	if readback ~= op.value then
-		return false, "set_stack_field: readback " .. tostring(readback) .. " ~= " .. tostring(op.value)
-	end
-	return true
-end
-
-local function op_set_health(surface, fixture, ctx, op)
-	local entity, err = resolve_target_entity(surface, fixture, op.locator and op.locator.anchor, 0)
-	if not entity then return false, "set_health: " .. err end
-	local ok, set_err = pcall(function() entity.health = op.value end)
-	if not ok then return false, "set_health: write failed: " .. tostring(set_err) end
-	if math.abs((entity.health or -1) - op.value) > 0.01 then
-		return false, "set_health: readback " .. tostring(entity.health) .. " ~= " .. tostring(op.value)
-	end
-	return true
-end
-
 local function op_arm_hook(ctx, op)
 	if not ALLOWED_HOOKS[op.name] then
 		return false, "arm_hook: '" .. tostring(op.name) .. "' is not in the fail-safe allowlist"
@@ -160,54 +133,26 @@ local function op_mutate_force(ctx, op)
 	return true
 end
 
-local function op_lua(op)
-	log("[lifecycle] lua op: " .. tostring(op.reason))
-	local fn, load_err = load(op.code)
-	if not fn then return false, "lua: compile failed: " .. tostring(load_err) end
-	local ok, run_err = pcall(fn)
-	if not ok then return false, "lua: run failed: " .. tostring(run_err) end
-	return true
-end
-
-local function run_ops(surface, fixture, ctx, ops, label, end_filter)
-	if type(ops) ~= "table" then return true end
+function LifecycleEngine.run_setup(surface, fixture, ctx, end_filter)
 	end_filter = end_filter or "source"
-	for index, op in ipairs(ops) do
+	for index, op in ipairs(fixture.lifecycle and fixture.lifecycle.setup or {}) do
 		if (op["end"] or "source") == end_filter then
-		local ok, err
-		if op.op == "spawn_item" then
-			ok, err = op_spawn_item(surface, fixture, ctx, op, index)
-		elseif op.op == "spawn_fluid" then
-			ok, err = op_spawn_fluid(surface, fixture, ctx, op)
-		elseif op.op == "set_stack_field" then
-			ok, err = op_set_stack_field(surface, fixture, ctx, op)
-		elseif op.op == "set_health" then
-			ok, err = op_set_health(surface, fixture, ctx, op)
-		elseif op.op == "arm_hook" then
-			ok, err = op_arm_hook(ctx, op)
-		elseif op.op == "mutate_force" then
-			ok, err = op_mutate_force(ctx, op)
-		elseif op.op == "lua" then
-			ok, err = op_lua(op)
-		else
-			ok, err = false, "unknown op '" .. tostring(op.op) .. "'"
-		end
-		if not ok then return false, label .. " #" .. index .. " " .. tostring(err) end
+			local ok, err
+			if op.op == "spawn_item" then
+				ok, err = op_spawn_item(surface, fixture, ctx, op, index)
+			elseif op.op == "spawn_fluid" then
+				ok, err = op_spawn_fluid(surface, fixture, ctx, op)
+			elseif op.op == "arm_hook" then
+				ok, err = op_arm_hook(ctx, op)
+			elseif op.op == "mutate_force" then
+				ok, err = op_mutate_force(ctx, op)
+			else
+				ok, err = false, "unknown op '" .. tostring(op.op) .. "'"
+			end
+			if not ok then return false, "setup op #" .. index .. " " .. tostring(err) end
 		end
 	end
 	return true
-end
-
-function LifecycleEngine.run_setup(surface, fixture, ctx, end_filter)
-	local lc = fixture.lifecycle
-	if not lc then return true end
-	return run_ops(surface, fixture, ctx, lc.setup, "setup op", end_filter)
-end
-
-function LifecycleEngine.run_act(surface, fixture, ctx)
-	local lc = fixture.lifecycle
-	if not (lc and type(lc.act) == "table") then return true end
-	return run_ops(surface, fixture, ctx, lc.act, "act op")
 end
 
 
@@ -221,16 +166,13 @@ local function resolve_read_locator(surface, fixture, locator, dx)
 	dx = dx or 0
 	if locator.self then
 		return { kind = "self", surface = surface }
-	elseif locator.platform then
-		local psurface = FixtureMeters.surface_for_platform(locator.platform)
-		return { kind = "platform", platform_name = locator.platform, surface = psurface }
 	elseif locator.area then
 		return { kind = "area", surface = surface, area = pad_area(fixture, dx) }
 	elseif locator.anchor then
 		local entity, err = resolve_target_entity(surface, fixture, locator.anchor, dx)
 		return { kind = "anchor", surface = surface, entity = entity, err = err }
 	end
-	return { kind = "none", err = "locator has no anchor/area/platform" }
+	return { kind = "none", err = "locator has no self/anchor/area" }
 end
 
 local PROPERTY_MAX_DEPTH = 8
@@ -303,13 +245,6 @@ end
 
 local function perform_read(loc, check)
 	local read = check.read
-	if read == "platform_present" then
-		return loc.surface ~= nil and 1 or 0
-	end
-	if read == "surface_entity_count" then
-		if not loc.surface then return nil, "no surface for surface_entity_count" end
-		return #loc.surface.find_entities_filtered({})
-	end
 	if read == "surface_entity_count_stable" then
 		if not loc.surface then return nil, "no surface for surface_entity_count_stable" end
 		return FixtureMeters.count_stable_entities(loc.surface)
@@ -325,12 +260,6 @@ local function perform_read(loc, check)
 		local value = reading[check.field]
 		if value == nil then return nil, "fluid_stats has no field " .. tostring(check.field) end
 		return value
-	end
-	if read == "entity_present" then
-		if loc.kind == "area" then
-			return #loc.surface.find_entities_filtered({ area = loc.area })
-		end
-		return loc.entity ~= nil and 1 or 0
 	end
 	if read == "infinity_pipe_filter" then
 		local pipe = loc.entity
@@ -414,8 +343,6 @@ local function perform_read(loc, check)
 	elseif read == "held" then
 		local held = loc.entity.held_stack
 		return (held and held.valid_for_read) and held.count or 0
-	elseif read == "crafting_progress" then
-		return loc.entity.crafting_progress
 	elseif read == "spoil_percent" then
 		local inv = main_inventory(loc.entity)
 		if inv then
@@ -458,7 +385,7 @@ end
 
 local function check_physical_read(surface, fixture, ctx, check, dx)
 	local loc = resolve_read_locator(surface, fixture, check.locator or {}, dx)
-	local where = (check.locator and (check.locator.anchor or check.locator.platform)) or "area"
+	local where = (check.locator and check.locator.anchor) or "area"
 	local actual, read_err = perform_read(loc, check)
 	if read_err then
 		return { name = where .. "." .. read_label(check), verdict = "fail", detail = tostring(read_err) }
@@ -491,8 +418,6 @@ function LifecycleEngine.run_verify(surface, fixture, ctx, extra)
 			result = check_physical_read(surface, fixture, ctx, check, dx)
 		elseif check.check == "report_field" then
 			result = { name = "report_field", verdict = "skipped", detail = "report_field is orchestrator-side" }
-		elseif check.check == "log_line" then
-			result = { name = "log_line", verdict = "skipped", detail = "log_line is orchestrator-side" }
 		elseif check.check == "census_pass" then
 			result = { name = "census_pass", verdict = "skipped", detail = "census_pass is orchestrator-side" }
 		elseif check.check == "fingerprint" then
