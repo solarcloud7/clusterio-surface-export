@@ -26,6 +26,16 @@ if ($TransferId -eq "latest") {
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
 # Zero means the reading exists and lacks that name. Without a reading the count stays $null.
+# A count that failed is unknown, not a mismatch.
+function Format-Verdict($Validation) {
+    $shown = $Validation | Select-Object *
+    foreach ($field in 'itemCountMatch', 'fluidCountMatch', 'entityCount') {
+        $failed = $field -ne 'entityCount' -and $Validation.measurementAvailable -eq $false
+        if ($failed -or $null -eq $Validation.$field) { $shown | Add-Member -NotePropertyName $field -NotePropertyValue 'unknown' -Force }
+    }
+    return $shown
+}
+
 function Merge-Counts($Expected, $Actual) {
     $absent = if ($null -eq $Actual) { $null } else { 0 }
     $rows = @{}
@@ -243,7 +253,7 @@ try {
                 Write-Host "    Error: $($event.error)" -ForegroundColor Red
             }
             if ($event.PSObject.Properties['validation'] -and $event.validation) {
-                $v = $event.validation
+                $v = Format-Verdict $event.validation
                 Write-Host "    Validation: " -NoNewline -ForegroundColor Yellow
                 Write-Host "items=$($v.itemCountMatch) fluids=$($v.fluidCountMatch) entities=$($v.entityCount) (frozen exact gate)" -ForegroundColor Yellow
                 if ($v.PSObject.Properties['fluidReconciliation'] -and $v.fluidReconciliation) {
@@ -336,15 +346,15 @@ try {
         }
         
         if ($s.PSObject.Properties['validation'] -and $s.validation) {
-            $v = $s.validation
+            $v = Format-Verdict $s.validation
             Write-Host "`n  Validation:" -ForegroundColor Green
             
             Write-Host "    (frozen-world exact gate; post-activation recount is reporting only)" -ForegroundColor DarkGray
             
-            $itemIcon = if ($v.itemCountMatch) { "`u{2705}" } else { "`u{274C}" }
-            $fluidIcon = if ($v.fluidCountMatch) { "`u{2705}" } else { "`u{274C}" }
-            Write-Host "    $itemIcon Items: match=$($v.itemCountMatch)" -ForegroundColor $(if ($v.itemCountMatch) { "Green" } else { "Red" })
-            Write-Host "    $fluidIcon Fluids: match=$($v.fluidCountMatch)" -ForegroundColor $(if ($v.fluidCountMatch) { "Green" } else { "Red" })
+            foreach ($cargo in @(@('Items', $v.itemCountMatch), @('Fluids', $v.fluidCountMatch))) {
+                $icon, $color = switch ("$($cargo[1])") { 'True' { "`u{2705}", 'Green' } 'unknown' { '?', 'DarkGray' } default { "`u{274C}", 'Red' } }
+                Write-Host "    $icon $($cargo[0]): match=$($cargo[1])" -ForegroundColor $color
+            }
             Write-Host "    Entities: $($v.entityCount)" -ForegroundColor White
             
             if ($v.PSObject.Properties['totalExpectedItems'] -and $v.PSObject.Properties['totalActualItems']) {
