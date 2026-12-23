@@ -57,7 +57,7 @@ export interface TransferSummaryModel {
 	targetInstanceId: number;
 	targetInstanceName: string | null;
 	status: string;
-	startedAt: number;
+	startedAt: number | null;
 	completedAt: number | null;
 	failedAt: number | null;
 	error: string | null;

@@ -49,6 +49,7 @@ test("log summary conversion replaces stale rollback claims and preserves explic
 		fs.readFileSync(path.join(__dirname, "../web/utils.ts"), "utf8"),
 		{ compilerOptions: { module: ts.ModuleKind.CommonJS } },
 	).outputText, { exports: utils, require: name => require(`../dist/node/${name.slice(3)}`) });
+	assert.equal(utils.summaryFromTransferInfo({ transferId: "live" }).startedAt, null);
 	let rows = [{ transferId: "live", status: "failed", sourceRollback: "succeeded", sourceRestored: true }];
 	for (const outcome of ["attempted", "failed", "succeeded"]) {
 		const restored = outcome === "succeeded";

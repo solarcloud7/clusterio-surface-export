@@ -331,7 +331,7 @@ export class TransactionLogger {
 			targetInstanceName: info.targetInstanceName,
 			status: info.status,
 			observedDurationMs: info.observedDurationMs,
-			startedAt: info.startedAt || Date.now(),
+			startedAt: info.startedAt,
 			completedAt: info.completedAt,
 			failedAt: info.failedAt,
 			error: info.error,
@@ -451,7 +451,7 @@ export class TransactionLogger {
 					sourceRollback: row.sourceRollback,
 					lateDestinationCleanup: row.lateDestinationCleanup,
 					...(row.observedDurationMs !== undefined ? { observedDurationMs: row.observedDurationMs } : {}),
-					startedAt: row.startedAt || row.savedAt || Date.now(),
+					startedAt: row.startedAt || null,
 					completedAt: row.completedAt || null,
 					failedAt: row.failedAt || null,
 					error: row.error || null,
@@ -467,16 +467,16 @@ export class TransactionLogger {
 			this.hydrateRecovery(transferInfo, persistedLog.events || []);
 			const existing = byId.get(persistedLog.transferId);
 			const ledgerRow = this.plugin.auditIndex.get(persistedLog.transferId);
+			const sameAttempt = transferInfo.startedAt != null && transferInfo.startedAt === ledgerRow?.startedAt;
 			// A start row is not a verdict. Retained terminal detail can survive a
 			// missing terminal append; do not resurrect that attempt as in transit.
 			const retainedVerdict = existing?.registrySource === "persisted"
 				&& ledgerRow?.rowKind === "start"
-				&& transferInfo.startedAt != null
-				&& transferInfo.startedAt === ledgerRow.startedAt
+				&& sameAttempt
 				&& hasRecordedOutcome(transferInfo.status);
 			if (existing && !retainedVerdict) {
 				if (existing.registrySource === "persisted" && ledgerRow
-					&& existing.startedAt === transferInfo.startedAt && existing.status === transferInfo.status
+					&& sameAttempt && existing.status === transferInfo.status
 					&& persistedLog.savedAt >= ledgerRow.savedAt) {
 					if (existing.timingPendingRecovery === undefined) {
 						existing.timingPendingRecovery = transferInfo.timingPendingRecovery;
@@ -508,7 +508,7 @@ export class TransactionLogger {
 				sourceRollback: transferInfo.sourceRollback,
 				lateDestinationCleanup: transferInfo.lateDestinationCleanup,
 				...(transferInfo.observedDurationMs !== undefined ? { observedDurationMs: transferInfo.observedDurationMs } : {}),
-				startedAt: transferInfo.startedAt || persistedLog.savedAt || Date.now(),
+				startedAt: transferInfo.startedAt || null,
 				completedAt: transferInfo.completedAt || null,
 				failedAt: transferInfo.failedAt || null,
 				error: transferInfo.error || null,

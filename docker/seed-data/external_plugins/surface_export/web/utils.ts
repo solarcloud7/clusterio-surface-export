@@ -74,7 +74,7 @@ export function summaryFromTransferInfo(transferInfo: JsonObject | null, lastEve
 		targetInstanceId: getNumber(transferInfo, "targetInstanceId", -1),
 		targetInstanceName: getString(transferInfo, "targetInstanceName", null),
 		status: getString(transferInfo, "status", "unknown"),
-		startedAt: getNumber(transferInfo, "startedAt", Date.now()),
+		startedAt: getNumber(transferInfo, "startedAt", null),
 		completedAt: getNumber(transferInfo, "completedAt", null),
 		failedAt: getNumber(transferInfo, "failedAt", null),
 		error: getString(transferInfo, "error", null),
