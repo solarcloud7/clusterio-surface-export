@@ -189,7 +189,7 @@ Nothing now measures how loud a speaker is. Its settings and signals are still c
 
 ## Removed self-tests
 
-Most of the plugin's built-in self-tests were removed on 2026-12-22. Their code is in commit
+The plugin's built-in self-tests were removed on 2026-12-22 and 2026-12-23. Their code is in commit
 `b4000bda` as `module/interfaces/remote/*-selftest.lua`. Checks that need no game moved to
 `tests/lua`. These readings were measured on Factorio 2.1.11 and not repeated on 2.1.25:
 

@@ -4,6 +4,26 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- A transfer is now refused when a wire, a link or a machine setting that a blueprint keeps differs on the copy, or
+  when damage on a machine was lost. That includes recipes, circuit conditions and every kind of combinator. Values
+  that a circuit is changing at that moment, and circuit memory, are still restored without a comparison.
+- When a transfer stops after its export, the player who started it gets a message in the game.
+- A transfer, import or blueprint build for a server number that does not exist is refused at once.
+- The Gateways page says so when the ships of a server cannot be read, with the reason.
+- The transfer history shows "Not recorded" for missing cargo counts and "Start unavailable" for a missing start
+  time. It used to show 0 and the current time.
+- A damaged file of stored exports is reported and kept. It used to load as empty and was then overwritten.
+- Metrics name each stage at which a transfer can fail.
+- Recovery does not start while the controller's record of past transfers cannot be read. It used to continue as if
+  no transfer had ever happened.
+- Saves no longer keep every past transfer check, and an import no longer writes a log line for each machine.
+- The experimental instance setting `surface_export.sectioned_codec` is removed. A desired-state file that still sets
+  it is refused by `reconcile.mjs`.
+- Removed: the "Preview logs" button and the map's debug panel, `/test-entity`, `/test-entity-at`, `/step-tick`,
+  `/export-sync-mode`, `/test-clear`, and remote functions that only tests used.
+
 ## 0.13.0-beta.4
 
 - Update both servers together. A server with this version and an older one refuse each other's transfers,
