@@ -395,7 +395,7 @@ export const expectedState = {
 	inserter_filter_mode: [true, "blacklist"], inserter_filters: ["iron-plate any any", "empty", "steel-plate rare >", "copper-plate normal ="],
 	held_stack: ["firearm-magazine", "rare", 1, 7],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
-	loader_circuit: [true, 1], inserter_circuit: [true, 1, true], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
+	marked_circuit: [true, 1], loader_circuit: [true, 1], inserter_circuit: [true, 1, true], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
 	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
@@ -560,6 +560,7 @@ export function checkState(proof, pin, setup = false) {
 	const { hub_automatic_requests: automatic, ...fixed } = expected;
 	assert.equal(before.values.hub_automatic_requests, automatic);
 	assert.equal(before.vacant, 1, "Expected the emptied request slot of a platform that has travelled");
+	assert.equal(before.met, true, "Expected a marked belt whose condition is met");
 	const age = Math.min(300000, Math.floor(destination.tick / 2));
 	assert.equal(armed.values.tick_grown, 400000);
 	assert.equal(armed.values.character_corpse_tick_of_death, age);

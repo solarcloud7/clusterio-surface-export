@@ -285,6 +285,11 @@ of the original and compares the copy's. Update both servers before
 transferring inserters. Schema 2.9 includes this evidence alongside the
 hand readings. Older transfers with inserters lack the required proof.
 
+A blueprint leaves out machines marked for removal, so the validator reads their filters,
+circuit settings and wires directly. A direct reading also holds live values. In Gallery run
+`verify-6sbRu6` a marked belt wired to the hub refused a healthy ship, because the copy's hub
+is empty until just before the check and `circuit_condition.fulfilled` was still false there.
+
 In focused Gallery run `filters-htl0pd` the fresh feed produced the same
 deliveries on the arrival and resident as on both originals. All three
 filters stayed unchanged from restoration through release. The deletion

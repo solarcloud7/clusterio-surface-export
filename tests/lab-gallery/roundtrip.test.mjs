@@ -79,7 +79,7 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 function stateSample(engine) {
 	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
 		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
-	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1,
+	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1, met: true,
 		power: { charge: storedCharge, capacity: 5000000, sun: 0, shared: false }, values: {
 		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
 		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,

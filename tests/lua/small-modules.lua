@@ -259,7 +259,7 @@ do
 	-- The game leaves an inserter marked for removal out of the blueprint, and its wire too.
 	local function mark(first, change)
 		local entities, owners = ship(first)
-		local parameters = {first_signal = "copper", second_constant = 3}
+		local parameters = {first_signal = "copper", second_constant = 3, fulfilled = true}
 		marked = {valid = true, unit_number = first + 2, name = "inserter", type = "inserter", filter_slot_count = 1,
 			get_filter = function() return {name = "iron-plate", quality = "rare", comparator = "="} end,
 			get_control_behavior = function() return {object_name = "LuaArithmeticCombinatorControlBehavior", parameters = parameters} end,
@@ -281,6 +281,19 @@ do
 	records[2].type = "inserter"
 	check_marked(nil, function(_, parameters) parameters.first_constant = 0 end)
 	check_marked("Setting filters on inserter #12 differs", function(e) e.get_filter = function() end end)
+	-- A circuit already sees other cargo on the copy.
+	check_marked(nil, function(_, parameters) parameters.fulfilled = false end)
+	local function collector(chunk)
+		return function(e) e.type, e.get_filter = "asteroid-collector", function() return {name = chunk} end end
+	end
+	local before = original
+	for _, held in ipairs({true, false}) do
+		records[2].control_behavior, records[2].circuit_connections = {set_filter = true}, held and {{}} or nil
+		mark(10, collector("ice-chunk"))
+		original = settings.pack(settings.read(world, records))
+		check_marked(not held and "Setting chunk-filter on inserter #12 differs" or nil, collector("metal-chunk"))
+	end
+	original, records[2].control_behavior = before, nil
 	check_marked("Setting spoil_priority on inserter #12 differs", function(e) e.inserter_spoil_priority = "fresh-first" end)
 	refuses("no answer", check_marked, nil, function(e) e.get_filter = function() error("no answer") end end)
 	check_marked("Setting circuit parameters on inserter #12 differs", function(_, parameters) parameters.second_constant = 4 end)

@@ -71,12 +71,15 @@ local LEFT_OUT = {
 
 local function read_directly(entity)
   local found, filters = {control_behavior = ConnectionScanner.extract_control_behavior(entity)}, {}
+  for _, value in pairs(found.control_behavior or {}) do
+    if type(value) == "table" then value.fulfilled = nil end -- whether a condition is met now
+  end
   for member, field in pairs(LEFT_OUT[entity.type] or {}) do found[field] = entity[member] end
   for slot = 1, entity.filter_slot_count do
     local filter = entity.get_filter(slot)
     filters[slot] = type(filter) == "userdata" and filter.name or filter -- a chunk is a prototype
   end
-  found.filters = next(filters) and filters
+  found[entity.type == "asteroid-collector" and "chunk-filter" or "filters"] = next(filters) and filters
   if entity.type == "assembling-machine" then
     local recipe, quality = entity.get_recipe()
     found.recipe, found.recipe_quality = recipe and recipe.name, quality and quality.name
