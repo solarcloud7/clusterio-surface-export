@@ -1,5 +1,5 @@
 import * as lib from "@clusterio/lib";
-import type { ActiveTransfer } from "../messages.js";
+import type { ActiveTransfer } from "./controller-types.js";
 import { FAILED_STAGES } from "../shared/dto.js";
 
 const TERMINAL_RESULT: Record<string, string> = {

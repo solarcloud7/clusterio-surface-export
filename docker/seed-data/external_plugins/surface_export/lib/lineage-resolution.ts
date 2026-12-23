@@ -5,7 +5,7 @@ import { protectedSourceIndexes } from "../shared/recovery.js";
 import { getErrorMessage } from "../helpers.js";
 import type { LineageEntry, LineageVerdict, PlatformFacts, ResolutionCandidate } from "../shared/lineage.js";
 import { resolutionActions, type ConflictEntry, type PublicResolutionRecord, type ResolutionAction, type ResolutionRecord } from "../shared/lineage-resolution.js";
-import type { ActiveTransfer, PendingTransferIntent, StoredExport } from "../messages.js";
+import type { ActiveTransfer, PendingTransferIntent, StoredExport } from "./controller-types.js";
 
 export interface ResolverHost {
 	lineageRegistry: LineageRegistry;

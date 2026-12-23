@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { coercePlatformIndex, getErrorMessage } from "../helpers.js";
-import type { ActiveTransfer, IControllerPlugin } from "../messages.js";
+import type { ActiveTransfer, IControllerPlugin } from "./controller-types.js";
 import { hasRecordedOutcome, isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import type { TimingRecord } from "../shared/timing.js";
 import { createOperationRecord } from "./operation-record.js";

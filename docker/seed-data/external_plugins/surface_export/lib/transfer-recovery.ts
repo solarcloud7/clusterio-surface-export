@@ -1,4 +1,4 @@
-import type { ActiveTransfer, IControllerPlugin, PersistedTransactionLog } from "../messages.js";
+import type { ActiveTransfer, IControllerPlugin, PersistedTransactionLog } from "./controller-types.js";
 import { isAdmissionSettled, isJobObservationPending } from "../shared/operation-lifecycle.js";
 import { isQueueRetirement } from "./audit-ledger.js";
 import { createOperationRecord } from "./operation-record.js";

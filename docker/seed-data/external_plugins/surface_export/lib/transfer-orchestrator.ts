@@ -12,8 +12,9 @@ import { isInstanceRouteRejection } from "./request-errors.js";
 import { isGeneration, isLineage, lineageCommitPlan } from "./lineage-registry.js";
 import { normalizeSourceTransferLockState } from "./source-lock-state.js";
 import type { JobStatusBatch } from "../shared/job-status.js";
-import type { IControllerPlugin, ActiveTransfer, SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, StoredExport, PassengerManifestEntry,
-	PendingTransferIntent, SourceTransferLockStateResponse } from "../messages.js";
+import type { SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, PassengerManifestEntry,
+	SourceTransferLockStateResponse } from "../messages.js";
+import type { IControllerPlugin, ActiveTransfer, StoredExport, PendingTransferIntent } from "./controller-types.js";
 
 const ROLLBACK_RETRY_INITIAL_MS = 30_000;
 const ROLLBACK_RETRY_MAX_MS = 10 * 60_000;

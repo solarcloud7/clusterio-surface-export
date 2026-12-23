@@ -34,14 +34,14 @@ import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBluepri
 import type {
 	IControllerPlugin,
 	ActiveTransfer,
-	ExportData,
 	OperationOptions,
 	OperationType,
+	PendingTransferIntent,
 	SubscriptionState,
 	StoredExport,
-	TransactionLogEntryModel,
 	PersistedTransactionLog,
-} from "./messages.js";
+} from "./lib/controller-types.js";
+import type { ExportData, TransactionLogEntryModel } from "./messages.js";
 import * as messages from "./messages.js";
 import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId } from "./helpers.js";
 
@@ -99,7 +99,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	txLogger!: TransactionLogger;
 	subscriptions!: SubscriptionManager;
 	orchestrator!: TransferOrchestrator;
-	pendingTransfers!: Map<string, messages.PendingTransferIntent>;
+	pendingTransfers!: Map<string, PendingTransferIntent>;
 	pendingTransfersPath!: string;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	pendingTransfersLoadError: string | null = null;
@@ -1150,7 +1150,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (Array.isArray(entries)) {
 				for (const e of entries) {
 					if (e && typeof e.transferId === "string") {
-						this.pendingTransfers.set(e.transferId, e as messages.PendingTransferIntent);
+						this.pendingTransfers.set(e.transferId, e as PendingTransferIntent);
 					}
 				}
 			}
@@ -1180,7 +1180,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 	}
 
-	persistPendingTransfer(intent: messages.PendingTransferIntent): void {
+	persistPendingTransfer(intent: PendingTransferIntent): void {
 		// Unresolved recovery authority is not log retention. Only explicit resolution removes it.
 		this.pendingTransfers.set(intent.transferId, intent);
 		this.clusterPauseHoldsChanged();

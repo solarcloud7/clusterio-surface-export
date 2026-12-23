@@ -1,4 +1,4 @@
-import type { ActiveTransfer, OperationOptions, OperationType } from "../messages.js";
+import type { ActiveTransfer, OperationOptions, OperationType } from "./controller-types.js";
 import { generateOperationId } from "../helpers.js";
 
 export function createOperationRecord(

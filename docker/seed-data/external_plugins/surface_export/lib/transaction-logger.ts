@@ -3,7 +3,7 @@ import { snapshotAvailability } from "../shared/snapshot.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { buildAuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
-import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "../messages.js";
+import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
 import { TimingClock } from "./timing.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../helpers.js";

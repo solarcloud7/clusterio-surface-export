@@ -1,4 +1,5 @@
-import type { IControllerPlugin, SubscriptionState, TransactionLogEntryModel, ActiveTransfer } from "../messages.js";
+import type { TransactionLogEntryModel } from "../messages.js";
+import type { IControllerPlugin, SubscriptionState, ActiveTransfer } from "./controller-types.js";
 import { getErrorMessage } from "../helpers.js";
 import { recordOperationOutcome } from "./metrics.js";
 

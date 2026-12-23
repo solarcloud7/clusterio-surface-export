@@ -1,4 +1,4 @@
-import type { PersistedTransactionLog } from "../messages.js";
+import type { PersistedTransactionLog } from "./controller-types.js";
 
 
 export const RESERVED_SUCCESS_SLOTS = 25;

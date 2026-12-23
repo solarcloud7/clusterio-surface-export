@@ -4,7 +4,7 @@ import {
 } from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
 import { getErrorMessage } from "../helpers.js";
-import type { IControllerPlugin } from "../messages.js";
+import type { IControllerPlugin } from "./controller-types.js";
 
 type ControllerAuditState = Pick<IControllerPlugin,
 	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs">;

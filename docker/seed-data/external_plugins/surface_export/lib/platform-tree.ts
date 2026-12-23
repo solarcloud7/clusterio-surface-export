@@ -1,4 +1,5 @@
-import type { IControllerPlugin, HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
+import type { HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
+import type { IControllerPlugin } from "./controller-types.js";
 import { getErrorMessage } from "../helpers.js";
 import { recoveryMode } from "../shared/recovery.js";
 import { hasRecordedOutcome } from "../shared/operation-lifecycle.js";
