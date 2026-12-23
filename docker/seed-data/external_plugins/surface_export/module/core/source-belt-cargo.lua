@@ -173,13 +173,11 @@ local function capture_unit(job, state, record, unit, cache, seen, sweeping)
 		lines[#lines + 1] = line
 	end
 	if #lines_out > 0 or not sweeping then
-		SourceCargoIntegrity.record(job.census, entity, {
-			entity_id = entity_data.entity_id, name = entity_data.name, type = entity_data.type,
-			name_tag = entity_data.name_tag, entity_filters = entity_data.entity_filters,
-			control_behavior = entity_data.control_behavior, circuit_connections = entity_data.circuit_connections,
-			orders = entity_data.orders,
-			specific_data = { items = lines_out, filter = (entity_data.specific_data or {}).filter },
-		}, nil, sweeping)
+		-- A robot or the hub may have repaired it since the listing.
+		if not sweeping then entity_data.health = entity.health end
+		-- The belt's own record, with only the cargo of this reading.
+		local reading = { items = lines_out, filter = (entity_data.specific_data or {}).filter }
+		SourceCargoIntegrity.record(job.census, entity, setmetatable({ specific_data = reading }, { __index = entity_data }), nil, sweeping)
 	end
 	for _, entry in ipairs(pending) do
 		local g = state.groups[root_of(state, entry.gi)]
