@@ -20,6 +20,7 @@ export type InstanceLike = {
 	planets?: string[] | null;
 	modPackId?: number | null;
 	platforms?: PlatformLike[];
+	platformError?: string | null;
 };
 
 export type HostLike = {
@@ -232,6 +233,7 @@ export function buildGraph(
 					hostKey: column.key,
 					hostName: column.name,
 					platforms,
+					platformError: instance.platformError ?? null,
 					planets: instance.planets ?? null,
 					modPackId: instance.modPackId ?? null,
 				},

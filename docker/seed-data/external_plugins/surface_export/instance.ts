@@ -781,30 +781,25 @@ export class InstancePlugin {
 	}
 
 	async listPlatforms(forceName = "player") {
-		try {
-			const parsed = await this.lua.listPlatformsJson(forceName || "player");
-			return parsed.map((platform: Record<string, unknown>) => ({
-				platformIndex: platform.platform_index,
-				platformUid: platform.platform_uid ?? null,
-				lineage: platform.lineage ?? null,
-				lineageGeneration: platform.lineage_generation ?? null,
-				lockKind: platform.lock_kind ?? null,
-				platformName: platform.platform_name,
-				forceName: platform.force_name || forceName || "player",
-				surfaceIndex: platform.surface_index ?? null,
-				surfaceName: platform.surface_name ?? null,
-				entityCount: Number(platform.entity_count || 0),
-				isLocked: Boolean(platform.is_locked),
-				hasSpaceHub: Boolean(platform.has_space_hub),
-				spaceLocation: platform.space_location ?? null,
-				currentTarget: platform.current_target ?? null,
-				speed: typeof platform.speed === "number" ? platform.speed : 0,
-				state: platform.state ?? null,
-			}));
-		} catch (err: unknown) {
-			this.logger.error(`List platforms failed: ${getErrorMessage(err)}`);
-			return [];
-		}
+		const parsed = await this.lua.listPlatformsJson(forceName || "player");
+		return parsed.map((platform: Record<string, unknown>) => ({
+			platformIndex: platform.platform_index,
+			platformUid: platform.platform_uid ?? null,
+			lineage: platform.lineage ?? null,
+			lineageGeneration: platform.lineage_generation ?? null,
+			lockKind: platform.lock_kind ?? null,
+			platformName: platform.platform_name,
+			forceName: platform.force_name || forceName || "player",
+			surfaceIndex: platform.surface_index ?? null,
+			surfaceName: platform.surface_name ?? null,
+			entityCount: Number(platform.entity_count || 0),
+			isLocked: Boolean(platform.is_locked),
+			hasSpaceHub: Boolean(platform.has_space_hub),
+			spaceLocation: platform.space_location ?? null,
+			currentTarget: platform.current_target ?? null,
+			speed: typeof platform.speed === "number" ? platform.speed : 0,
+			state: platform.state ?? null,
+		}));
 	}
 
 	async importPlatform(exportData: ExportData, forceName = "player"): Promise<ImportResult> {
@@ -939,7 +934,13 @@ export class InstancePlugin {
 
 	async handleInstanceListPlatformsRequest(request: { forceName?: string }) {
 		const forceName = request.forceName || "player";
-		const platforms = await this.listPlatforms(forceName);
+		let platforms: Awaited<ReturnType<InstancePlugin["listPlatforms"]>> = [];
+		let platformError: string | null = null;
+		try { platforms = await this.listPlatforms(forceName); }
+		catch (err: unknown) {
+			platformError = getErrorMessage(err);
+			this.logger.error(`List platforms failed: ${platformError}`);
+		}
 		const tickPaused = await this.readTickPaused();
 		return {
 			debugMode: this.appliedDebugMode === true,
@@ -949,6 +950,7 @@ export class InstancePlugin {
 			instanceName: this.i.config.get("instance.name"),
 			forceName,
 			platforms,
+			platformError,
 			recovery: this.recoveryStatus,
 		};
 	}

@@ -75,8 +75,9 @@ function PlatformRow({ platform, instanceId, instanceName, canEdit }: {
 	);
 }
 
-export default function PlatformRows({ platforms, instanceId, instanceName, canEdit, onHold, onRelease, onPressed }: {
+export default function PlatformRows({ platforms, platformError, instanceId, instanceName, canEdit, onHold, onRelease, onPressed }: {
 	platforms: PlatformLike[];
+	platformError?: string | null;
 	instanceId: number;
 	instanceName: string;
 	canEdit: boolean;
@@ -93,7 +94,9 @@ export default function PlatformRows({ platforms, instanceId, instanceName, canE
 	if (!platforms.length) {
 		return (
 			<div className="surface-export-platform-list surface-export-platform-list-empty nodrag nopan" {...holdProps}>
-				<Text type="secondary" style={{ fontSize: 11 }}>No platforms with a space hub</Text>
+				<Text type={platformError ? "danger" : "secondary"} style={{ fontSize: 11 }}>
+					{platformError ? `Platforms could not be read: ${platformError}` : "No platforms with a space hub"}
+				</Text>
 			</div>
 		);
 	}

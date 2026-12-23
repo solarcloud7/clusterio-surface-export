@@ -79,6 +79,7 @@ export class PlatformTree {
 			);
 			return {
 				platforms: Array.isArray(response?.platforms) ? response.platforms : [],
+				platformError: response?.platformError ?? null,
 				debugMode: response?.debugMode === true,
 				autoPause: typeof response?.autoPause === "boolean" ? response.autoPause : null,
 				tickPaused: typeof response?.tickPaused === "boolean" ? response.tickPaused : null,
@@ -99,7 +100,8 @@ export class PlatformTree {
 			return expectedUid;
 		}
 		const response = await this.requestInstancePlatforms(instanceId, forceName);
-		if (response.error) throw new Error(response.error);
+		const readError = response.error ?? response.platformError;
+		if (readError) throw new Error(readError);
 		const platform = response.platforms.find((p: PlatformModel) => p.platformIndex === platformIndex && (p.forceName || "player") === forceName);
 		if (!platform?.platformUid) throw new Error("Source platform identity is unavailable; refresh before exporting");
 		return platform.platformUid;
@@ -193,13 +195,13 @@ export class PlatformTree {
 
 			if (host?.connected && node.status === "running") {
 				platformLoads.push((async () => {
-					const { platforms, error, recovery, debugMode, autoPause } = await this.requestInstancePlatforms(instanceId, forceName);
+					const { platforms, platformError, error, recovery, debugMode, autoPause } = await this.requestInstancePlatforms(instanceId, forceName);
 					node.debugMode = debugMode === true;
 					node.autoPause = autoPause === true;
 					node.recovery = recovery;
 					node.platforms = this.applyActiveTransferState(platforms, instanceId)
 						.sort((a, b) => a.platformName.localeCompare(b.platformName));
-					node.platformError = error;
+					node.platformError = error ?? platformError ?? null;
 				})());
 			}
 		}

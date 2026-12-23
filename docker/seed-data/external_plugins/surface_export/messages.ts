@@ -1183,8 +1183,8 @@ export class InstanceListPlatformsRequest {
 	toJSON() { return { forceName: this.forceName }; }
 
 	static Response = {
-		jsonSchema: { type: "object", properties: { instanceId: { type: "integer" }, instanceName: { type: "string" }, forceName: { type: "string" }, platforms: { type: "array" }, debugMode: { type: "boolean" }, autoPause: { type: ["boolean", "null"] }, tickPaused: { type: ["boolean", "null"] } }, required: ["instanceId", "instanceName", "forceName", "platforms"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as { instanceId: number; instanceName: string; forceName: string; platforms: PlatformModel[]; debugMode?: boolean; autoPause?: boolean | null; tickPaused?: boolean | null; recovery?: import("./shared/recovery.js").InstanceRecoveryStatus }; },
+		jsonSchema: { type: "object", properties: { instanceId: { type: "integer" }, instanceName: { type: "string" }, forceName: { type: "string" }, platforms: { type: "array" }, platformError: { type: ["string", "null"] }, debugMode: { type: "boolean" }, autoPause: { type: ["boolean", "null"] }, tickPaused: { type: ["boolean", "null"] } }, required: ["instanceId", "instanceName", "forceName", "platforms"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as { instanceId: number; instanceName: string; forceName: string; platforms: PlatformModel[]; platformError?: string | null; debugMode?: boolean; autoPause?: boolean | null; tickPaused?: boolean | null; recovery?: import("./shared/recovery.js").InstanceRecoveryStatus }; },
 	};
 }
 

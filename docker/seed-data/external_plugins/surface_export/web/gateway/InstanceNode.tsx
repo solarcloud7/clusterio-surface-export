@@ -106,6 +106,7 @@ export type InstanceNodeData = {
 	hostKey: string;
 	hostName: string;
 	platforms: PlatformLike[];
+	platformError?: string | null;
 	planets?: string[] | null;
 	modPackId?: number | null;
 };
@@ -183,6 +184,7 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 				{list.visible || quarantinedPlatforms.length ? (
 					<PlatformRows
 						platforms={list.visible ? node.platforms : quarantinedPlatforms}
+						platformError={node.platformError}
 						instanceId={node.instanceId}
 						instanceName={node.instanceName}
 						canEdit={Boolean(isConnectable)}

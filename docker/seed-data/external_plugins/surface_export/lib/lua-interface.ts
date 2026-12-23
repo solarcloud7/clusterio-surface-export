@@ -223,7 +223,8 @@ export class LuaInterface {
 			`/sc rcon.print(remote.call("surface_export", "list_platforms_json", "${escapeString(forceName)}"))`,
 		);
 		const parsed = JSON.parse(result);
-		return Array.isArray(parsed) ? parsed as Record<string, unknown>[] : [];
+		if (!Array.isArray(parsed)) throw new Error(`The platform list reply is not a list: ${String(result).trim().slice(0, 200)}`);
+		return parsed as Record<string, unknown>[];
 	}
 
 	async importPlatformChunked(
