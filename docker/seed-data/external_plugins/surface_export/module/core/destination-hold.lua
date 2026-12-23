@@ -145,7 +145,7 @@ end
 
 local function restart_hub_deliveries(surface, hold)
 	local hub = hold.hub_deliveries and find_hub(surface)
-	if hub then GameUtils.restart_hub_deliveries(hub, hold.hub_deliveries) end
+	if hub then GameUtils.restart_hub_deliveries(hub) end
 end
 
 local function find_hold_for_platform(holds, surface_index, platform_index, except_transfer_id)

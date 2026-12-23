@@ -946,6 +946,14 @@ do
  assert(flags.capture_source(box,record,{}),"a limit the payload lacks was approved")
  print("PASS an inventory keeps its limit, or refuses the transfer, and a chest on the floor is only an item")
 end
+do
+ -- An import and a lock can both stop them, and end in either order.
+ local points={{enabled=true},{enabled=true}}
+ local hub={get_logistic_point=function()return points end}
+ assert(gu.stop_hub_deliveries(hub) and gu.stop_hub_deliveries(hub) and not points[1].enabled and not points[2].enabled)
+ gu.restart_hub_deliveries(hub)
+ assert(points[1].enabled and points[2].enabled,"a hub stopped twice stayed without deliveries")
+end
 local original=scanner.extract_all_inventories
 scanner.extract_all_inventories=function()return {}end
 local data={entity_id=1,name=entity.name,type=entity.type,specific_data={inventories=scanner.extract_all_inventories(entity)}}

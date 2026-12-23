@@ -187,6 +187,16 @@ do
     local active = protect(4, {kind = "export", job_id = "live", expires_tick = 2})
     local legacy = protect(5, {kind = "export", job_id = "legacy"})
     env.storage.locked_platforms[5].locked_tick = nil
+    local arriving = add(6, 60)
+    arriving.surface.find_entities_filtered = function() return {} end
+    env.storage.async_jobs = {arriving = {type = "import", target_platform = arriving}}
+    local refused, reason = locks.lock_platform(arriving, force, {kind = "transfer", job_id = "early"})
+    assert(not refused and reason:find("still being imported", 1, true) and not locks.get_lock_data(6), "half a ship could be sent away")
+    assert(locks.lock_platform(arriving, force, {kind = "startup"}), "startup left an unfinished import unprotected")
+    env.storage.async_jobs.arriving.completion_interrupted = true
+    env.storage.locked_platforms[6] = nil
+    assert(locks.lock_platform(arriving, force), "an import that never finishes blocked its platform for good")
+    env.storage.locked_platforms[6] = nil
     env.storage.async_jobs = {live = {}}
     env.game.tick = 36000
     locks.scan_transfer_expiries()

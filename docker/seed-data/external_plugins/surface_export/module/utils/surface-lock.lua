@@ -471,6 +471,13 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         return false, "Circuit memory restoration is still pending on this platform"
     end
 
+    -- Sent now, the ship would leave without what is not placed yet.
+    for _, job in pairs(not startup and storage.async_jobs or {}) do
+        if job.type == "import" and job.target_platform == platform and not job.completion_interrupted then
+            return false, "This platform is still being imported"
+        end
+    end
+
     -- The hold stopped the machines, so an unlock after its release would stop them again for good.
     if SurfaceLock.destination_hold_owns_surface(surface, platform) then
         return false, "This platform just arrived and is held until its transfer is finished"
@@ -713,7 +720,7 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
     local restored = unfreeze_entities(surface, lock_data.frozen_states, lock_data.burner_heat)
     if lock_data.hub_deliveries and platform.hub then
         GameUtils.pcall_warn("[SurfaceLock] restarting hub deliveries", function()
-            GameUtils.restart_hub_deliveries(platform.hub, lock_data.hub_deliveries)
+            GameUtils.restart_hub_deliveries(platform.hub)
         end)
     end
     if lock_data.hub_closed and platform.hub then

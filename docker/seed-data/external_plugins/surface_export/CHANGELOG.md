@@ -33,6 +33,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   would have sent to a planet meanwhile stays aboard instead of arriving twice.
 - A ship is no longer refused when a planned part is to come from something that was marked for removal later.
 - The hub and asteroid collectors keep the limit (red bar) on their slots.
+- A platform cannot be locked, exported or sent on while it is still being imported. Before, it could leave without
+  the part that was not placed yet, or stay without hub deliveries.
 - `/resume-platform` refuses a locked platform. `/unlock-platform` puts back everything a lock stopped.
 - A requester chest keeps its "request from buffer chests" and "trash unrequested" switches, and a machine keeps its open module swaps.
 - The plugin no longer prints a Discord invite to joining players, and the `surface_export.discord_invite`

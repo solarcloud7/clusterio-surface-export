@@ -62,11 +62,11 @@ function PlatformHubMapping.restore_hub(job, cargo_state)
     
     if cargo_state then
       Deserializer.restore_inventories(hub, entity_data, nil, cargo_state)
-      GameUtils.restart_hub_deliveries(hub, job.hub_deliveries or {})
+      GameUtils.restart_hub_deliveries(hub)
       job.hub_entity_data = nil
     else
       Deserializer.restore_entity_state(hub, entity_data)
-      job.hub_deliveries = GameUtils.stop_hub_deliveries(hub)
+      GameUtils.stop_hub_deliveries(hub)
     end
     log(string.format("[Import] Restored space-platform-hub %s (hub_main slots=%d)", cargo_state and "inventories" or "state", slots_before))
 end

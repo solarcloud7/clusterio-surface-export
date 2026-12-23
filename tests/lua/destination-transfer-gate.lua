@@ -37,8 +37,8 @@ env.require = function(name)
         script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
         write_burner_heat = function() return true end,
         pcall_warn = function(_, fn) assert(pcall(fn)) end,
-        stop_hub_deliveries = function(hub) hub.sending = false return {true} end,
-        restart_hub_deliveries = function(hub, enabled) hub.sending = enabled[1] end,
+        stop_hub_deliveries = function(hub) hub.sending = false return true end,
+        restart_hub_deliveries = function(hub) hub.sending = true end,
     } end
     if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end

@@ -20,20 +20,14 @@ function GameUtils.write_orders(entity, orders, force)
 end
 
 -- A hub sends its cargo to a planet that asks for it even while its ship is hidden and stopped.
--- Returns what restart_hub_deliveries needs.
 function GameUtils.stop_hub_deliveries(hub)
-  local enabled = {}
-  for i, point in ipairs(hub.get_logistic_point() or {}) do
-    enabled[i] = point.enabled
-    point.enabled = false
-  end
-  return enabled
+  for _, point in ipairs(hub.get_logistic_point() or {}) do point.enabled = false end
+  return true
 end
 
-function GameUtils.restart_hub_deliveries(hub, enabled)
-  for i, point in ipairs(hub.get_logistic_point() or {}) do
-    if enabled[i] ~= nil then point.enabled = enabled[i] end
-  end
+-- A player cannot switch these off on a hub. A state saved by one step could be the stop of another.
+function GameUtils.restart_hub_deliveries(hub)
+  for _, point in ipairs(hub.get_logistic_point() or {}) do point.enabled = true end
 end
 
 -- The first slot behind the red bar, or nil without one. The game then reports one slot more than there are.
