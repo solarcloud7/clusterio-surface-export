@@ -208,16 +208,23 @@ There is no automatic rollback. Before updating, take a coordinated
 [backup](recovery.md#back-up-a-deployment) and note the installed plugin version,
 mod pack contents and the desired-state file revision. To roll back:
 
-1. Stop the affected instances through the normal save-preserving procedure.
-2. Reinstall the previous plugin version with the same `npm install --save-exact`
+1. While the newer version still runs, finish every transfer, resolve every
+   [quarantined platform](recovery.md#resolve-a-quarantined-copy) and unlock what is
+   left. On each server `/lock-status` must answer `No platforms are currently locked`.
+   Since 0.13.0-beta.4 a protected platform's hub is switched off and its storage is
+   closed. Older versions do not know this: they release the platform, but its hub
+   keeps requesting and sending nothing.
+2. Stop the affected instances through the normal save-preserving procedure.
+3. Reinstall the previous plugin version with the same `npm install --save-exact`
    route on the controller, hosts and control clients, and restart the controller
    and hosts.
-3. Restore the previous mod pack (a desired-state file from the previous revision
+4. Restore the previous mod pack (a desired-state file from the previous revision
    applied with the reconcile tool, or edit the pack by hand) and restart the
    instances on their existing saves.
-4. Verify loaded versions in the web interface and run one supervised transfer.
+5. Verify loaded versions in the web interface and run one supervised transfer.
 
-Saves written by a newer plugin keep their travel histories and recovery journals;
-an older plugin that predates those fields ignores them but does not remove them.
+Saves written by a newer plugin keep their travel histories and recovery journals.
+An older plugin that predates those fields does not use or remove them, which is why
+step 1 comes first.
 Never reset saves or volumes to roll back. The release tests do not cover every
 historical save or a code rollback, so rehearse the rollback on a copy first.
