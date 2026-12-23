@@ -416,7 +416,8 @@ do
     lock_env.require = function(name)
         if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, write_burner_heat = function() return true end} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-        if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+        if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end,
+            start = function(restored, items) assert(restored == surface and items == "outputs" and not lock_env.storage.locked_platforms[7]) calls[#calls + 1] = "circuits" end} end
         if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("source-belt-cargo", 1, true) then
@@ -439,6 +440,10 @@ do
     assert(surface_lock.unlock_platform(7, nil, nil, nil, "job-1"), "the transfer unlock must succeed after the cargo is back")
     assert(calls[1] == "restore:Ship" and calls[2] == "unfreeze" and lock_env.storage.locked_platforms[7] == nil,
         "captured cargo goes back before the machines are unfrozen: " .. table.concat(calls, ","))
+    calls = {}
+    lock()
+    lock_env.storage.locked_platforms[7].circuits = "outputs"
+    assert(surface_lock.unlock_platform(7, nil, nil, nil, "job-1") and calls[3] == "circuits", "a refusal left the circuits as the empty belts made them")
     calls = {}
     restore_result = false
     lock()

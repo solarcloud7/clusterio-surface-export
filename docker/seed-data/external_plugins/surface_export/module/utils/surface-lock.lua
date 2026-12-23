@@ -1,6 +1,6 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
-local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
+local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 local SourceBeltCargo = require("modules/surface_export/core/source-belt-cargo")
 
@@ -419,7 +419,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
     end
 
     local startup = lock_opts and lock_opts.kind == "startup"
-    if not startup and LatchRearm.pending_on_surface(surface.index) then
+    if not startup and CircuitMemory.pending_on_surface(surface.index) then
         return false, "Circuit memory restoration is still pending on this platform"
     end
 
@@ -642,6 +642,7 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
     end
 
     storage.locked_platforms[platform_index] = nil
+    if lock_data.circuits then CircuitMemory.start(surface, lock_data.circuits, platform_name) end
 
     log(string.format("[SurfaceLock] Unlocked platform '%s' (index %s), restored %d entities",
         tostring(platform_name), tostring(platform_index), restored))

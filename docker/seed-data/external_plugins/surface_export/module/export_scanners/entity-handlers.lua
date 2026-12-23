@@ -515,21 +515,6 @@ EntityHandlers["combinator"] = function(entity)
     if success and params then
       data.parameters = params
     end
-
-    if entity.type == "decider-combinator" then
-      local sig_ok, sigs = pcall(function() return cb.signals_last_tick end)
-      if not sig_ok then
-        log(string.format("[EntityHandlers] signals_last_tick read failed on %s: %s",
-          entity.name, tostring(sigs)))
-      elseif sigs and #sigs > 0 then
-        local captured = {}
-        for _, s in pairs(sigs) do
-          captured[#captured + 1] = { signal = s.signal, count = s.count }
-        end
-        data.output_signals = captured
-      end
-    end
-
   end
 
   return data

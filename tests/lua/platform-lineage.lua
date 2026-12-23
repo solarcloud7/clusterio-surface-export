@@ -156,7 +156,7 @@ do
     env.require = function(name)
         if name:find("platform-identity", 1, true) then return function(p) return "copy:" .. p.index end end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
-        if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+        if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end} end
         if name:find("platform-schedule", 1, true) then
             return {capture = function() return {} end, apply = function() return true end}
         end

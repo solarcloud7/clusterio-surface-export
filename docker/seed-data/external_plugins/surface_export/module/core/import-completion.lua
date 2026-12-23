@@ -6,7 +6,7 @@ local EntityStateRestoration = require("modules/surface_export/import_phases/ent
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
-local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
+local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
@@ -443,6 +443,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 		PhaseRecorder.start(job, "activation")
 		ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states)
 		PhaseRecorder.stop(job, "activation")
+		CircuitMemory.schedule(job)
 	end
 
 	log("[Import] Post-processing complete")
@@ -732,7 +733,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end
 				end
 				result.destinationHeld = true
-				LatchRearm.schedule(job)
+				CircuitMemory.schedule(job)
 				if job.platform_data._standaloneImport == true then
 					local released, release_error = DestinationHold.go_live(job.transfer_id, job.job_id)
 					assert(released, release_error)

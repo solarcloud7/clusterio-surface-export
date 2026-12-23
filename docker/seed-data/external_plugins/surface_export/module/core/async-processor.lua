@@ -7,7 +7,7 @@ local ExportPipeline = require("modules/surface_export/core/export-pipeline")
 local ImportPipeline = require("modules/surface_export/core/import-pipeline")
 local ImportCompletion = require("modules/surface_export/core/import-completion")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
-local LatchRearm = require("modules/surface_export/import_phases/latch_rearm")
+local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local GatewayConfigStaging = require("modules/surface_export/core/gateway-config-staging")
 
 local AsyncProcessor = {}
@@ -104,9 +104,9 @@ function AsyncProcessor.queue_import(json_data, new_platform_name, force_name, r
 end
 
 function AsyncProcessor.process_tick(recovery_only)
+	CircuitMemory.process_tick(recovery_only)
 	if not recovery_only then
 		ActiveStateRestoration.service_pending_progress()
-		LatchRearm.process_tick()
 		GatewayConfigStaging.prune()
 	end
 	if not storage.async_jobs then return end

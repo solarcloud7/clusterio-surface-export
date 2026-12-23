@@ -102,7 +102,7 @@ local stubs = {
 		{__index = function() return noop end}),
 	["modules/surface_export/utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end,
 		summarize = function() return {record_count = 0, interrupt_count = 0} end},
-	["modules/surface_export/import_phases/latch_rearm"] = {pending_on_surface = function() return false end},
+	["modules/surface_export/import_phases/circuit_memory"] = {pending_on_surface = function() return false end},
 	["modules/surface_export/core/passenger-transit"] = {depart = function() return {} end, settle = noop, notify_departed = noop,
 		transfer_released = noop, manifest = function() return {} end},
 	["modules/surface_export/core/passenger-arrival"] = {take_staged = function() return nil, nil end, process_connected = noop},

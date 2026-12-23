@@ -19,22 +19,17 @@ local function entity(spec)
 	})
 end
 
-local deferred_writes = {}
 local env = setmetatable({storage = {}, game = {tick = 1, forces = {}, print = noop}, log = noop}, {__index = _G})
 local modules = {
 	["utils/version-compat"] = {},
 	["utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end},
 	["utils/platform-identity"] = function(platform) return "uid:" .. platform.index end,
-	["import_phases/latch_rearm"] = {pending_on_surface = function() return false end},
+	["import_phases/circuit_memory"] = {pending_on_surface = function() return false end},
 	["core/passenger-transit"] = {transfer_released = noop},
 	["core/source-belt-cargo"] = {},
 	["core/route-alerts"] = {raise = noop},
 	["core/gateway"] = {},
-	["core/deserializer"] = {restore_segmented_unit_state = function() return false end,
-		restore_deferred_control_behavior = function(target, record)
-			deferred_writes[#deferred_writes + 1] = {entity = target, record = record}
-			return 1
-		end},
+	["core/deserializer"] = {restore_segmented_unit_state = function() return false end},
 }
 env.require = function(name)
 	local short = name:match("^modules/surface_export/(.*)$")
@@ -144,13 +139,8 @@ for name, spec in pairs(arrival.specs) do
 	entities_to_create[#entities_to_create + 1] = {entity_id = spec.unit_number, type = spec.type}
 	entity_map[spec.unit_number] = arrival.entities[name]
 end
-deferred_writes = {}
 Restoration.restore(entities_to_create, entity_map, payload)
 assert_as_built(arrival, "captured states applied to an arrival whose entities all start script-disabled")
-assert(#deferred_writes == #entities_to_create, "activation must give every arriving entity its deferred circuit settings")
-for _, write in ipairs(deferred_writes) do
-	assert(entity_map[write.record.entity_id] == write.entity, "a deferred setting must go to the entity its record names")
-end
 print("PASS transfer: the states the source lock records restore each arriving entity as built")
 
 -- A running speed beacon lets the machine hold 46,000 J. Without beacons it holds 8,889 J, and beside only

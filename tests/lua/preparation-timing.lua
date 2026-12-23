@@ -4,6 +4,7 @@ local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function scenario(side, fault)
     local calls, deleted = {}, false
+    local lock_data = fault == "held" and {cleared_belts = {}} or nil
     local function called(name) calls[#calls + 1] = name end
     local timing = setmetatable({scope = function(_, _, fn, ...) return fn(...) end}, {__index = function() return noop end})
     local force = {valid = true, name = "player", platforms = {}, get_surface_hidden = function() return false end,
@@ -29,7 +30,7 @@ local function scenario(side, fault)
         ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return fault == "crossing" and 1 or 0 end,
             delete_platform = function() called("delete"); deleted = true; return true end},
         ["core/source-belt-cargo"] = {describe = function() return "other job" end},
-        ["utils/surface-lock"] = {get_lock_data = function() return fault == "held" and {cleared_belts = {}} or nil end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000,
+        ["utils/surface-lock"] = {get_lock_data = function() return lock_data end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000,
             lock_platform = function() called("lock"); return true end,
             unlock_platform = function() called("unlock"); return true end},
         ["utils/platform-schedule"] = {
@@ -125,7 +126,7 @@ do
         ["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, id)
             unlocks[#unlocks + 1] = {index, id}
             return true
-        end},
+        end, get_lock_data = noop},
         ["core/job-results"] = {prune = noop},
         ["utils/game-utils"] = {pcall_warn = function(_, fn) fn() end},
         ["modules/clusterio/api"] = {send_json = function(event, payload)

@@ -302,7 +302,6 @@ export interface ValidationResult {
 	};
 	failureBlackBox?: { file: string; tick: number };
 	gatewayParked?: boolean;
-	latchRearmScheduled?: number;
 	cleanup_failed?: boolean;
 	cleanup_error?: string;
 	destinationPreserved?: boolean;

@@ -21,6 +21,7 @@ local TransactionHistory = require("modules/surface_export/utils/transaction-his
 local JobResults = require("modules/surface_export/core/job-results")
 -- Saved job.census fields and census_* event keys remain compatible with retained jobs/logs.
 local SourceCargoIntegrity = require("modules/surface_export/export_scanners/source-cargo-integrity")
+local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local BlueprintDiff = require("modules/surface_export/export_scanners/blueprint-diff")
 local ExportCache = require("modules/surface_export/utils/export-cache")
 local ImportPipeline = require("modules/surface_export/core/import-pipeline")
@@ -331,11 +332,18 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 			if EntityScanner.is_exportable_entity(entity) then
 				local entity_data = EntityScanner.serialize_entity(entity)
 				if entity_data then
+					-- An earlier transfer of this ship may have turned the setting off while it holds the lock.
+					local saved = lock and lock.circuits and lock.circuits[entity.unit_number or 0]
+					if saved and saved.recipe then entity_data.control_behavior.circuit_set_recipe = true end
 					maybe_inject_census_omission(entity_data)
 
 					table.insert(job.export_data.entities, entity_data)
 
 					local category = Util.get_entity_category(entity)
+					if CircuitMemory.remembers(entity.type) or CircuitMemory.takes_recipe(entity_data) then
+						job.circuit_entities = job.circuit_entities or {}
+						job.circuit_entities[#job.export_data.entities] = entity
+					end
 					if GameUtils.BELT_ENTITY_TYPES[category] then
 						local serialized_index = #job.export_data.entities
 						job.belt_entities[serialized_index] = entity
@@ -405,8 +413,31 @@ local function capture_belts_atomically(job)
 	return belt_scan_count, belt_item_total
 end
 
+-- All in one tick, so a loop of several combinators is saved in a state it really had.
+-- keep: the lock's own table when the belts are about to be emptied. Machines then stop taking their recipe
+-- from the circuit. Without it the belts may be empty already, and what the lock holds is older and right.
+local function capture_circuit_outputs(job, keep)
+	local earlier = not keep and (SurfaceLock.get_lock_data(job.platform_index) or {}).circuits or {}
+	for index, entity in pairs(job.circuit_entities or {}) do
+		local control = entity.valid and entity.get_control_behavior()
+		if control and not CircuitMemory.remembers(entity.type) then
+			if keep then
+				keep[entity.unit_number] = CircuitMemory.recipe_item(entity)
+				control.circuit_set_recipe = false
+			end
+		elseif control then
+			local outputs = (earlier[entity.unit_number] or {}).outputs or CircuitMemory.read_outputs(entity)
+			local record = job.export_data.entities[index]
+			record.specific_data = record.specific_data or {}
+			record.specific_data.output_signals = outputs
+			if keep then keep[entity.unit_number] = { entity = entity, outputs = outputs } end
+		end
+	end
+end
+
 local function prepare_completion(job, staged_belts)
 	PhaseProfiler.start(job.job_id, "completion")
+	if not staged_belts then capture_circuit_outputs(job) end
 
 	storage.platform_exports = storage.platform_exports or {}
 
@@ -714,6 +745,10 @@ function ExportPipeline.complete(job, batch_size)
 			ExportPipeline.abort_transfer_on_census_mismatch(job)
 		elseif belts_staggered(job) then
 			Timing.start(job.job_id, "belt_capture")
+			-- Circuits that read a belt react once it is emptied. A refusal gives the original these outputs back.
+			local lock = SourceBeltCargo.owning_lock(job)
+			lock.circuits = {}
+			capture_circuit_outputs(job, lock.circuits)
 			local ok, err = pcall(SourceBeltCargo.begin, job)
 			Timing.stop(job.job_id, "belt_capture")
 			if not ok then

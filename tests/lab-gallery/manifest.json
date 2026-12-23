@@ -373,37 +373,14 @@
 			"owningRunner": null,
 			"saveRole": "source",
 			"platformName": "lab-omnibus-state-v1",
-			"engineVersion": "2.1.25",
-			"mods": {
-				"base": "2.1.25",
-				"elevated-rails": "2.1.25",
-				"FluidMustFlow": "1.5.1",
-				"PlanetsLib": "2.5.4",
-				"quality": "2.1.25",
-				"recycler": "2.1.25",
-				"SpidertronEnhancements": "1.11.0",
-				"space-age": "2.1.25",
-				"SpidertronPatrols": "2.7.1",
-				"surfexp_gateways": "0.8.3",
-				"maraxsis": "1.42.1"
-			},
-			"invariant": "The decider-combinator's red output network carries signal-S = 1 from its own feedback. This holds on any world that has RUN, and since revision 3 it also survives a transfer: the output register itself is not script-writable (see note), but the post-activation latch re-arm pass (module/import_phases/latch_rearm.lua, circuit-latch-rearm R3) re-derives it by forcing the captured condition true for one evaluated tick and restoring it. The destination board asserts the transferred latch arrives ARMED.",
-			"independentOracleRequired": true,
+			"invariant": "The decider-combinator's red output network carries signal-S = 1 from its own feedback. This holds on any world that has RUN, and it also survives a transfer: the output register itself is not script-writable (see note), so after release module/import_phases/circuit_memory.lua puts the saved outputs on the wires with a temporary constant combinator while the rules return. The destination board asserts the transferred latch arrives ARMED.",
 			"fingerprint": {
 				"signalS": 1
-			},
-			"testCard": {
-				"law": "A decider-combinator latched on by its own red-wire self-feedback stays latched: the red output network carries signal-S = 1.",
-				"build": "Migrated 2026-07-18 from the legacy y=0 zone onto the test-foundation pad at (64,-20) via surface.clone_area (seed-prep migrate_omnibus_zone; exact-state move, originals destroyed).",
-				"action": "/test-run: reset the compare area, selection-lab copy of the pad build area, paste at +14,0, physical audit of both halves.",
-				"expected": "Audit reports equal entities; the pasted decider's red output network still reads signal-S = 1.",
-				"forbidden": "An unlatched paste (signal-S absent/0); a dropped self-feedback wire."
 			},
 			"pasteExclude": [
 				"signalS"
 			],
-			"note": " pasteExclude signalS: the decider output register is not script-writable (signals_last_tick nil on fresh entities, writes rejected), so the self-held signal cannot ride a frozen paste (the transfer path re-arms it post-activation since revision 3) — engine limit, per-field exclusion, never a blanket skip.",
-			"owningRunnerWaiver": "Absorbed onto this pad; the original runner (tests/integration/circuit-latch-state/run-tests.ps1) was deleted; deletions are accounted by problem class in the class ledger in tests/integration/gallery-suite/run-tests.mjs. The law is now baked state run by /test-run (the pad system), not a standalone runner."
+			"note": " pasteExclude signalS: the decider output register is not script-writable (signals_last_tick nil on fresh entities, writes rejected), so the self-held signal cannot ride a frozen paste (the transfer restores it after release) — engine limit, per-field exclusion, never a blanket skip."
 		},
 		{
 			"id": "omnibus-midcraft-progress",

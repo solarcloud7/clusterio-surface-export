@@ -688,7 +688,7 @@ local released = {}
 lock_env.require = function(name)
 	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}} end
 	if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-	if name:find("latch_rearm", 1, true) then return {pending_on_surface = function() return false end} end
+	if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end} end
 	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
 	if name:find("source-belt-cargo", 1, true) then return {restore = function() return true end} end
 	if name:find("passenger-transit", 1, true) then

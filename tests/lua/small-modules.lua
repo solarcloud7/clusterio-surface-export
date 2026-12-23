@@ -84,80 +84,107 @@ do
 	print("PASS Gateway settings apply only from a complete, current upload with the right checksum")
 end
 
-local function signal(name, count, quality)
-	return {signal = {type = "virtual", name = name, quality = quality}, count = count}
-end
-
 do
-	local signals = env.require("utils/signal-stability")
-	local normal, rare = signal("signal-S", 3), signal("signal-S", 7, "rare")
-	local snapshot = signals.snapshot({normal, rare})
-	assert(snapshot[signals.signal_key(normal.signal)] == 3 and snapshot[signals.signal_key(rare.signal)] == 7,
-		"two qualities of one signal share a key")
-	assert(next(signals.snapshot(nil)) == nil, "a missing register is not empty")
-	assert(signals.registers_equal({a = 1, b = 2}, {b = 2, a = 1}))
-	for _, other in ipairs({{a = 1}, {a = 1, b = 3}, {a = 1, b = 2, c = 1}}) do
-		assert(not signals.registers_equal({a = 1, b = 2}, other), "different registers compare equal")
+	local memory = env.require("import_phases/circuit_memory")
+	local wires = {circuit_red = 1, circuit_green = 2, combinator_output_red = 3, combinator_output_green = 4}
+	env.defines.wire_connector_id = wires
+	local made
+	-- One combinator, wired by its red output only.
+	local function combinator(id, outputs)
+		local rules = {id = id}
+		local behavior = {parameters = rules, signals_last_tick = outputs}
+		local out = {connection_count = 1}
+		local entity = {valid = true, type = "arithmetic-combinator", status = 1, position = {x = id, y = 0}, force = "player",
+			unit_number = id, get_control_behavior = function() return behavior end,
+			get_or_create_control_behavior = function() return behavior end, get_wire_connector = function(which) return which == wires.combinator_output_red and out or nil end}
+		entity.surface = {index = 5, platform = {index = 7}, create_entity = function(spec)
+			local source = {valid = true, name = spec.name, position = spec.position, slots = {}, wired = {}}
+			source.get_or_create_control_behavior = function()
+				return {get_section = function() return {set_slot = function(i, slot) source.slots[i] = slot end} end}
+			end
+			source.get_wire_connector = function(which) return {connect_to = function(target) source.wired[which] = target return true end} end
+			source.destroy = function() source.valid = false end
+			made[#made + 1] = source
+			return source
+		end}
+		return entity, behavior, rules, out
 	end
-	print("PASS circuit registers compare by signal, quality and count")
-end
+	local saved = {{signal = {name = "iron-plate", quality = "rare"}, count = 47}, {signal = {type = "virtual", name = "signal-Q"}, count = -7}}
+	local function start()
+		made = {}
+		local a, a_behavior, a_rules, out = combinator(1, {})
+		local b, b_behavior, b_rules = combinator(2, {{signal = {name = "coal"}, count = 9}})
+		local m = {valid = true, unit_number = 4, surface = a.surface, position = {x = 4, y = 0}, type = "assembling-machine",
+			control = {circuit_set_recipe = false}}
+		a.surface.valid = true
+		m.get_or_create_control_behavior = function() return m.control end
+		a.maker, a.machine, a.electric_buffer_size, a.energy = m, m.control, 71, 4
+		env.storage, env.game.tick = {}, 100
+		memory.schedule({job_id = "job", platform_name = "ship", target_surface = a.surface, entity_map = {a, b, {valid = true}, m}, entities_to_create = {
+			{entity_id = 1, type = a.type, specific_data = {output_signals = saved}}, {entity_id = 2, type = b.type}, {entity_id = 3, type = "lamp"},
+			{entity_id = 5, type = "entity-ghost", control_behavior = {circuit_set_recipe = true}},
+			{entity_id = 4, type = "assembling-machine", control_behavior = {circuit_set_recipe = true}}}})
+		assert(memory.pending_on_surface(5), "another trip would leave the saved outputs behind")
+		env.game.tick = 102
+		memory.process_tick()
+		assert(a_behavior.parameters == a_rules, "circuits continued before the belts could be read")
+		return a, a_behavior, a_rules, b_behavior, b_rules, out
+	end
+	local function tick(n) env.game.tick = env.game.tick + (n or 1) memory.process_tick() end
+	local function finished() return next(env.storage.latch_rearm_jobs) == nil end
 
-do
-	local latch = env.require("import_phases/latch_rearm")
-	local captured = {signal("signal-S", 47), signal("signal-Q", -7), signal("signal-R", 3, "rare")}
-	local rules = {conditions = {{first_signal = captured[1].signal, comparator = ">", constant = 0}},
-		outputs = {{signal = captured[1].signal, copy_count_from_input = true}},
-		else_outputs = {{signal = captured[2].signal, constant = 1}}, future_field = "kept"}
-	local function decider(status)
-		local state, seeds = {parameters = rules, signals_last_tick = captured}, {}
-		local behavior = setmetatable({}, {__index = state, __newindex = function(_, key, value)
-			assert(key == "parameters")
-			state.parameters = value
-			if value ~= rules then seeds[#seeds + 1] = value end
-		end})
-		local entity = {valid = true, surface = {index = 5}, status = status, get_control_behavior = function() return behavior end}
-		return {entity = entity, entity_id = 1, captured_outputs = captured, captured_parameters = rules}, state, seeds
+	local a, ab, ar, bb, br, out = start()
+	tick()
+	assert(ab.parameters == nil and bb.parameters == nil and #made == 1, "a combinator that remembered nothing kept what it held on the copy")
+	assert(memory.pending_on_surface(5) and not memory.pending_on_surface(6), "unfinished circuit memory does not block an export")
+	assert(a.energy == 71, "a combinator short of power would skip the ticks that restore it")
+	local source = made[1]
+	assert(source.name == "constant-combinator" and source.wired[wires.circuit_red] == out and source.wired[wires.circuit_green] == nil,
+		"the saved outputs do not reach the wires the combinator writes to")
+	local first, second = source.slots[1], source.slots[2]
+	assert(first.min == 47 and first.value.type == "item" and first.value.name == "iron-plate" and first.value.quality == "rare")
+	assert(second.min == -7 and second.value.type == "virtual" and second.value.name == "signal-Q" and second.value.quality == "normal")
+	tick()
+	assert(ab.parameters == ar and bb.parameters == br and source.valid and not finished(), "the source left before the rules could read it")
+	assert(not a.machine.circuit_set_recipe, "an idle machine drops its recipe while its circuit is still empty")
+	tick()
+	assert(not source.valid and finished() and not memory.pending_on_surface(5), "a temporary combinator stayed on the ship")
+	assert(a.machine.circuit_set_recipe, "the circuit no longer chooses the machine's recipe")
+
+	a, ab, ar = start()
+	a.type = "selector-combinator"
+	tick()
+	assert(ab.parameters.operation == "count", "a selector without rules passes its input on")
+	tick()
+	assert(ab.parameters == ar)
+
+	-- A stopped ship can still upgrade a machine, and a restarted server recovers first.
+	a, ab, ar = start()
+	env.game.tick = 200
+	memory.process_tick(true)
+	assert(ab.parameters == ar, "a restore began while the server was still recovering")
+	memory.process_tick()
+	local upgraded = {circuit_set_recipe = false}
+	a.maker.valid = false
+	a.surface.find_entities_filtered = function(where)
+		assert(where.type == "assembling-machine" and where.position.x == 4)
+		return {{get_or_create_control_behavior = function() return upgraded end}}
 	end
-	-- change(stage, item, state, job) runs before each stage.
-	local function restore(change, sibling)
-		local item, state, seeds = decider(1)
-		local job = {version = 2, stage = "preflight", items = {item, sibling}}
-		env.storage = {latch_rearm_jobs = {job = job}}
-		for _ = 1, 8 do
-			if not env.storage.latch_rearm_jobs.job then break end
-			change(job.stage, item, state, job)
-			assert(latch.pending_on_surface(5) == item.entity.valid and not latch.pending_on_surface(6), "unfinished circuit memory does not block an export")
-			env.game.tick = env.game.tick + 100
-			latch.process_tick()
-		end
-		assert(not env.storage.latch_rearm_jobs.job and not latch.pending_on_surface(5), "circuit memory never finished")
-		assert(state.parameters == rules or not item.entity.valid, "the seed replaced the player's rules")
-		return env.storage.latch_rearm_results.job, seeds
-	end
-	local dark, _, dark_seeds = decider(2)
-	local result, seeds = restore(function() end, dark)
-	assert(result.rearmed == 1 and result.failed == 1 and #dark_seeds == 0 and dark.outcome:find("no_power", 1, true),
-		"an unpowered decider held back a working one or was seeded")
-	local seed = seeds[1]
-	assert(#seeds == 1 and #seed.outputs == 3 and #seed.else_outputs == 0 and seed.future_field == "kept")
-	assert(seed.conditions[1].comparator == ">=" and seed.conditions[1].constant == -2147483648, "the seed can fail to fire")
-	for index, output in ipairs(seed.outputs) do
-		assert(output.signal == captured[index].signal and output.constant == captured[index].count and output.copy_count_from_input == false,
-			"the seed does not write the captured signals")
-	end
-	assert(rules.outputs[1].copy_count_from_input and #rules.else_outputs == 1 and rules.conditions[1].constant == 0, "seeding changed the captured rules")
-	result = restore(function(stage, _, state) if stage == "verify" then state.signals_last_tick = {captured[1]} end end)
-	assert(result.resumed == 1 and result.failed == 0, "a register its own rules changed was not reported as resumed")
-	for name, change in pairs({
-		["power lost before the seed was read"] = function(stage, item) if stage == "seed_verify" then item.entity.status = 3 end end,
-		["seed read back wrong"] = function(stage, _, state) if stage == "seed_verify" then state.signals_last_tick = {captured[1]} end end,
-		["job saved by an older version"] = function(stage, _, _, job) if stage == "preflight" then job.version, job.stage = nil, "seed" end end,
-		["decider removed"] = function(stage, item) if stage == "seed_verify" then item.entity.valid = false end end,
-	}) do
-		result = restore(change)
-		assert(result.failed == 1 and result.rearmed == 0 and result.resumed == 0, name .. ": counted as restored")
-	end
-	print("PASS circuit memory counts as restored only after a powered decider reads back the captured signals")
+	for _ = 1, 2 do env.game.tick = env.game.tick + 1 memory.process_tick(true) end
+	assert(ab.parameters == ar and finished(), "a started restore waited for the recovery")
+	assert(upgraded.circuit_set_recipe, "an upgraded machine no longer takes its recipe from the circuit")
+
+	-- Losing one combinator or failing half way must never leave another without its rules.
+	a, _, _, bb, br = start()
+	tick()
+	a.valid = false
+	tick() tick()
+	assert(bb.parameters == br and finished(), "a removed combinator held back the others")
+	a, ab, ar, bb, br = start()
+	a.surface.create_entity = function() error("no room") end
+	tick() tick() tick()
+	assert(ab.parameters == ar and bb.parameters == br and finished(), "a failed step left cleared rules")
+	print("PASS circuits continue from the saved outputs and every combinator gets its rules back")
 end
 
 do

@@ -283,18 +283,18 @@ assert(not holds.go_live("incomplete"))
 receipts.incomplete=nil
 print("PASS incomplete location metadata retains destination ownership without engine lookup errors")
 
--- Deferred latch work must not execute or consume its job while the hold owns the surface.
+-- Circuit memory must not run or use up its job while the hold owns the surface.
 env.storage = {destination_holds = {transfer = {}}, latch_rearm_jobs = {
-    latch = {transfer_id = "transfer", at_tick = 0, stage = "preflight", items = {}},
+    held = {version = 3, transfer_id = "transfer", at_tick = 0, stage = "supply", items = {}},
 }}
 env.require = function() return {} end
-local rearm = assert(loadfile(root .. "import_phases/latch_rearm.lua", "t", env))()
+local rearm = assert(loadfile(root .. "import_phases/circuit_memory.lua", "t", env))()
 rearm.process_tick()
-assert(env.storage.latch_rearm_jobs.latch.stage == "preflight", "held latch job ran")
-assert(env.storage.latch_rearm_jobs.latch.at_tick == 0, "held latch job was rescheduled")
-print("PASS deferred latch work waits for destination release")
+assert(env.storage.latch_rearm_jobs.held.stage == "supply", "a held job ran")
+assert(env.storage.latch_rearm_jobs.held.at_tick == 0, "a held job was rescheduled")
+print("PASS circuit memory waits for destination release")
 
--- Persistent engine refusal must not lose the original rules.
+-- A job saved by an older plugin version still returns the original rules, however often the engine refuses them.
 local allow_write = false
 local parameters = {original = true}
 local cb = setmetatable({}, {__newindex = function(_, key, value)
@@ -307,16 +307,24 @@ env.storage = {latch_rearm_jobs = {retry = record}}
 for _ = 1, 3 do
     env.game.tick = record.at_tick
     rearm.process_tick()
-    assert(env.storage.latch_rearm_jobs.retry == record and not item.parameters_restored)
+    assert(env.storage.latch_rearm_jobs.retry == record and item.rules == parameters)
+    rearm.process_tick()
 end
 allow_write = true
 env.game.tick = record.at_tick
 rearm.process_tick()
-assert(item.parameters_restored and record.stage == "verify")
-env.game.tick = record.at_tick
+assert(item.rules == nil and record.stage == "finish")
 rearm.process_tick()
 assert(not env.storage.latch_rearm_jobs.retry)
 print("PASS a refused rule restore retains the original rules and completes after engine recovery")
+
+-- Saved before the older version had touched any rules: only the outputs are missing.
+local early = {entity = {valid = false}, captured_parameters = parameters, captured_outputs = {{signal = {name = "signal-A"}, count = 1}}}
+record = {version = 2, stage = "preflight", at_tick = 0, items = {early}}
+env.storage = {latch_rearm_jobs = {early = record}}
+rearm.process_tick()
+assert(early.outputs == early.captured_outputs and not early.rules, "a memory saved before its restoration began was dropped")
+print("PASS a memory restoration saved before it began starts over with its saved outputs")
 
 -- An interrupted restoration may be quarantined, but that hold is never a validated destination.
 local stub = setmetatable({}, {__index = function() return noop end})

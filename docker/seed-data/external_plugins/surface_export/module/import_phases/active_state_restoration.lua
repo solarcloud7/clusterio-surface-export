@@ -139,7 +139,6 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
     local skipped_count = 0
     local held_items_restored = 0
     local held_items_failed = 0
-    local deferred_settings = 0
     
     for _, entity_data in ipairs(entities_to_create) do
         local entity = entity_map[entity_data.entity_id]
@@ -148,9 +147,6 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
             goto continue
         end
 
-        deferred_settings = deferred_settings + Deserializer.restore_deferred_control_behavior(entity, entity_data)
-        
-        
         local was_active = frozen_states[entity_data.entity_id]
         if was_active == nil and entity_data.entity_id ~= nil then
             was_active = frozen_states[tostring(entity_data.entity_id)]
@@ -217,9 +213,6 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
 
     if activated_count > 0 then
         log(string.format("[Import] Activated %d entities (restored to original state)", activated_count))
-    end
-    if deferred_settings > 0 then
-        log(string.format("[Import] Circuit settings written at activation: %d", deferred_settings))
     end
 
     local segmented_units = 0
