@@ -59,11 +59,11 @@ changes separately, even when the incoming copy matches the source.
 The six linked comparisons keep changes to identifiers, clocks and moving values.
 No drift is automatically forgiven. `comparison.json` records failed reads by
 reason and sample. A type error alone cannot establish that state is unsupported.
-The manifest lists absent prototypes. An empty belt cannot demonstrate belt cargo
-preservation. The raw `.jsonl` batches retain exact numeric parts for
+The manifest lists what the save holds and how many prototypes exist. An empty belt
+cannot demonstrate belt cargo preservation. The raw `.jsonl` batches retain exact numeric parts for
 [`readSample`](lab-gallery/reference-diff.mjs).
 
-### Wired speaker and client audio
+### Wired speaker
 
 The reference run uses the existing collision pair for the wired speaker.
 Before the successful hub delivery transfer, Gallery connects a constant
@@ -76,32 +76,8 @@ after saving. The first read after loading must find 37 and 63 with T on before
 any driver write. See `reference/collision/delivery/speaker-circuit.json`.
 The separate fresh pair still exercises a speaker without a circuit behavior.
 
-The headless server cannot measure sound. For local audio evidence use
-the existing full Linux client testkit with its matching client volume.
-Run the following from the checkout in PowerShell, substituting the directory
-name printed by Gallery for `verify-XXXXXX`.
-
-```powershell
-$env:SX_GALLERY_SPEAKER_SAVES='1'
-try { npm run gallery -- --reference } finally { Remove-Item Env:SX_GALLERY_SPEAKER_SAVES }
-node tools/tests/testkit/cli.mjs client speaker verify-XXXXXX
-```
-
-The optional saves stay under `ci-artifacts/client/`. The testkit checks
-their hashes and opens isolated copies with its observation mod. With the
-listener at each speaker the mod changes only the driver slots. SDL writes
-stereo samples to disk without using the computer's speakers or microphone.
-Each client records its own game log, `work/edges.jsonl` and `work/sdlaudio.raw`.
-
-`speaker-audio.json` beside the circuit evidence records the 90, 20, 0, 20,
-90 sequence with the note triggered independently each time. The test
-compares the RMS signal level 150–450 ms after each trigger with the
-same interval before it. The gaps exclude the trigger boundary and buffer
-timing jitter. Zero must stay within twice the maximum background RMS.
-Both 20 readings must exceed twice the louder of zero and background.
-Both 90 readings must exceed twice the louder 20 reading. These separation
-checks allow for variation in the alarm and ambient sound. They test a
-repeatable change in volume, without assuming exact gain or digital silence.
+The headless server cannot measure sound. [Earlier measurements](lab-gallery/findings.md#circuit-driven-speaker-volume-and-reload)
+used a full client.
 
 ### Independent observation coverage
 
@@ -117,18 +93,8 @@ pass leaves preservation unresolved. The production deletion decision is unchang
 See `coverage-incomplete.json` if reconciliation stopped the check.
 
 Run the offline controls with `node --test tests/lab-gallery/reference-coverage.test.mjs`.
-The small [retained excerpts](lab-gallery/reference-witnesses.json) are always tested.
-To replay both older runs and the live signal controls from local artifacts, use PowerShell
-with the run directories containing `verification.json` and `reference/`.
-
-```powershell
-$env:SX_GALLERY_REPLAY = 'ci-artifacts/verify-lMlO6I;ci-artifacts/verify-zOLWBD;ci-artifacts/verify-SX4o5I'
-try { node --test tests/lab-gallery/reference-coverage.test.mjs }
-finally { Remove-Item Env:SX_GALLERY_REPLAY }
-```
-
-The replay uses private copies for evidence corruption checks. It never upgrades
-an old run to current evidence. See [findings](lab-gallery/findings.md) for the
+They use small [retained excerpts](lab-gallery/reference-witnesses.json) and a built evidence
+record. See [findings](lab-gallery/findings.md) for the
 historical inputs and limits. When repinning Factorio, retain the exact full
 Wube `runtime-api.json` under `tests/lab-gallery/` and update the SHA-256 in
 `reference-coverage.mjs` alongside the reader's compact index. Review changed
@@ -137,8 +103,7 @@ obligations and preserve the historical controls.
 ### Other same-save evidence
 
 `controls.json` records deliberate changes **after** release and a simulated read
-failure. `engine.json` and `crafting.json` describe separate engine experiments
-with their own inputs and power schedule. Their results apply to those conditions.
+failure.
 Use `../verification.json` and `fixture.json` to identify the code and archive.
 
 `drift.json` groups incoming and resident paths against the last completed local
@@ -160,7 +125,7 @@ Run `npm run verify` from the root with Node 24. It checks the branch against th
 local `origin/main` (or `main`), including staged, unstaged and untracked files.
 Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compare
 with another branch, or `--all` for every group. Refresh the base before review.
-On an unchanged checkout it runs the repository tests and static checks.
+The repository tests always run, also for a documentation-only change.
 
 The plan compares decisions with the Git merge base. Each run saves
 `scope.json` with old and new values, history, API files and behavioral checks
@@ -180,9 +145,8 @@ compared with their first committed version on the branch.
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
 The full run includes the Node/Lua and POSIX checks in Linux. The native Node
-runner reports unavailable platform-specific tests as skipped. Static integrity
-checks skip live anchors. The command stops at the first failing group, except that
-the same-save comparison and the other Gallery checks run side by side and both finish.
+runner reports unavailable platform-specific tests as skipped. The command stops
+at the first failing group, except that the same-save comparison and the other Gallery checks run side by side and both finish.
 
 Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine

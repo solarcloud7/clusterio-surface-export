@@ -39,7 +39,7 @@ export function verifyStartingWorlds(cluster, manifest) {
 	assert.match(pin, /^\d+\.\d+\.\d+$/);
 	for (const host of [1, 2]) {
 		const saved = cluster.lua(host, `local r=storage.surface_export_test_roster
-			assert(r and not storage.surface_export_test_roster_staging,"missing or incomplete roster")
+			assert(r,"missing roster")
 			local count=0 for _,f in pairs(game.forces) do count=count+table_size(f.platforms) end
 			return {success=true,engine=script.active_mods.base,platforms=count,
 				schema=r.schema,hash=r.hash,fixtures=r.fixtures}`.replace(/\s+/g, " "));

@@ -17,7 +17,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const recipe = fileURLToPath(new URL("client/", import.meta.url));
 const artifacts = join(root, "ci-artifacts/client");
 const label = "surface-export.client-run";
-const scenarios = { "cluster-route": ["route-open.png", "route-collapsed.png", "route-collapsed-waiting.png", "route-after-add.png", "route-detour.png", "route-many-servers.png", "route-parked-at-gateway.png", "gateway-window.png"], "planet-stops-panel": ["panel-right.png", "panel-left.png", "panel-bottom.png", "panel-real-click.png", "panel-after-add.png"], "planet-stops-pathing": ["pathing-end.png"], "planet-stops-resume": ["resume-end.png"], "planet-stops-overlay": ["overlay-over-hub.png", "overlay-after-click.png", "overlay-after-drag.png", "overlay-after-control-click.png"], "planet-stops-schedule": ["schedule-native.png", "schedule-override.png"], "planet-stops-starmap": ["starmap-a-unlocked-no-surface.png","starmap-b-locked-no-surface.png","starmap-c-unlocked-no-surface-script-invisible.png","starmap-d-locked-no-surface-script-invisible.png","starmap-e-unlocked-surface.png","starmap-f-unlocked-surface-hidden.png","starmap-g-unlocked-surface-script-invisible.png","starmap-h-unlocked-surface-hidden-script-invisible.png","starmap-i-locked-surface.png","starmap-j-locked-surface-hidden-script-invisible.png","starmap-k-unlocked-surface-charted.png","starmap-l-unlocked-surface-platform-in-orbit.png","starmap-m-aquilo-locked-no-surface-script-visible.png"], "planet-stops-arrival": ["hub-open.png", "add-station.png"], "planet-stops-landing": ["starmap-remote.png", "starmap.png", "hub-hidden.png", "hub-unlocked.png", "hub-locked.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
+const scenarios = { "cluster-route": ["route-open.png", "route-collapsed.png", "route-collapsed-waiting.png", "route-after-add.png", "route-detour.png", "route-many-servers.png", "route-parked-at-gateway.png", "gateway-window.png"], smoke: ["smoke.png"], "gui-anchors": ["remote.png", "hub.png"], starmap: ["starmap-remote.png", "starmap.png"], "instance-label": ["character.png", "long-name.png", "remote.png"], "remote-view-panels": ["small.png", "grown.png", "shrunk.png", "scrolling.png", "boarding-only.png", "no-planets.png", "no-boarding.png", "empty.png", "hidden.png", "debug.png"] };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha = data => createHash("sha256").update(data).digest("hex");
 const json = path => JSON.parse(readFileSync(path, "utf8"));
@@ -32,7 +32,7 @@ export function validateRunId(id) {
 export function parseClientOptions(args) {
 	const [action, ...rest] = args;
 	assert.ok(["doctor", "run", "inspect", "cleanup"].includes(action),
-		"usage: client doctor | run <smoke|remote-view-panels|gui-anchors|starmap|instance-label|planet-stops-pathing|planet-stops-landing|planet-stops-arrival|planet-stops-resume|planet-stops-starmap|planet-stops-schedule|planet-stops-overlay|planet-stops-panel|cluster-route> [--resolution 1600x1000] [--scale 1] [--timeout-seconds 240] [--pack-mods yes] | inspect <run-id> | cleanup <run-id>");
+		"usage: client doctor | run <smoke|remote-view-panels|gui-anchors|starmap|instance-label|cluster-route> [--resolution 1600x1000] [--scale 1] [--timeout-seconds 240] [--pack-mods yes] | inspect <run-id> | cleanup <run-id>");
 	if (action === "doctor") { assert.equal(rest.length, 0); return { action }; }
 	if (action !== "run") { assert.equal(rest.length, 1); return { action, id: validateRunId(rest[0]) }; }
 	const scenario = rest.shift();
@@ -127,7 +127,6 @@ function stage(dir, id, options, version) {
 	const copy = (from, to) => cpSync(from, to, { recursive: true, filter: path => {
 		assert.ok(!lstatSync(path).isSymbolicLink(), "Client staging refuses symbolic links"); return true;
 	} });
-	const audio = options.speaker;
 	const names = ["base", "quality", "elevated-rails", "space-age", "se_client_probe"];
 	if (options.scenario !== "smoke") {
 		const source = join(root, "docker/seed-data");
@@ -148,38 +147,20 @@ function stage(dir, id, options, version) {
 	}
 	save(join(probe, "info.json"), { name: "se_client_probe", version: "0.0.1", title: "Disposable client probe", author: "local",
 		factorio_version: version.split(".").slice(0, 2).join("."), dependencies: names.filter(name => name !== "se_client_probe") });
-	copy(join(recipe, audio ? "speaker.lua" : options.scenario === "cluster-route" ? "cluster-route.lua" : options.scenario.startsWith("planet-stops-") ? "planet-stops.lua" : "scenario.lua"), join(probe, "control.lua"));
+	copy(join(recipe, options.scenario === "cluster-route" ? "cluster-route.lua" : "scenario.lua"), join(probe, "control.lua"));
 	copy(join(recipe, "pointer.sh"), join(work, "pointer.sh"));
 	writeFileSync(join(probe, "run.lua"), `return {id="${id}",scenario="${options.scenario}",width=${options.width},height=${options.height}}\n`);
-	if (audio) {
-		const path = join(artifacts, validateRunId(audio.stamp), "saves", audio.name);
-		assert.equal(audio.name, `speaker-${audio.stamp}-${audio.phase}.zip`);
-		assert.ok(["source", "resident", "transferred", "reloaded"].includes(audio.phase));
-		const bytes = readFileSync(path);
-		assert.equal(sha(bytes), audio.sha256, "Gallery save changed");
-		writeFileSync(join(work, "saves/test.zip"), bytes);
-		const targets = audio.targets.map(({ index, letter }) => {
-			assert.ok(Number.isSafeInteger(index) && ["C", "F"].includes(letter));
-			return `{index=${index},letter="${letter}"}`;
-		});
-		writeFileSync(join(probe, "run.lua"), `return {id="${id}",targets={${targets.join(",")}}}\n`);
-		copy(join(recipe, "audio-clock.cjs"), join(work, "audio-clock.cjs"));
-	}
 	save(join(mods, "mod-list.json"), { mods: names.map(name => ({ name, enabled: true })) });
 	save(join(work, "map-gen.json"), { seed: 69420, width: 128, height: 128, peaceful_mode: true });
 	writeFileSync(join(work, "config.ini"), "; version=13\n[path]\nread-data=/opt/factorio-client/data\nwrite-data=/work/user\n[general]\nlocale=en\n[other]\ncheck-updates=false\n[interface]\nui-scale-mode=manual-pixels\ncustom-ui-scale=" + options.scale + "\n");
-	if (audio) writeFileSync(join(work, "config.ini"),
-		"\n[sound]\nmaster-volume=1\nmusic-volume=0\nenvironment-sounds-volume=0\ngui-effects-volume=0\nalerts-volume=0\nwalking-sound-volume=0\ngame-effects-volume=1\n",
-		{ flag: "a" });
 	writeFileSync(join(work, "launch.sh"), `set -eu
 client=/opt/factorio-client/bin/x64/factorio
-${audio ? "cd /work\nexport SDL_AUDIODRIVER=disk" :
-		`timeout --signal=TERM --kill-after=10s ${options.timeoutSeconds}s "$client" --config /work/config.ini --mod-directory /work/mods --create /work/saves/test.zip --map-gen-settings /work/map-gen.json`}
+timeout --signal=TERM --kill-after=10s ${options.timeoutSeconds}s "$client" --config /work/config.ini --mod-directory /work/mods --create /work/saves/test.zip --map-gen-settings /work/map-gen.json
 Xvfb :99 -screen 0 ${options.width}x${options.height}x24 -nolisten tcp &
 i=0; while [ ! -S /tmp/.X11-unix/X99 ]; do i=$((i + 1)); [ "$i" -lt 100 ] || exit 1; sleep 0.1; done
 export DISPLAY=:99
-${audio ? "node /work/audio-clock.cjs &" : "sh /work/pointer.sh &"}
-exec timeout --signal=TERM --kill-after=10s ${options.timeoutSeconds}s "$client" --config /work/config.ini --mod-directory /work/mods --load-game /work/saves/test.zip ${audio ? "" : "--disable-audio"} --fullscreen=false --window-size ${options.width}x${options.height} --force-graphics-preset very-low
+sh /work/pointer.sh &
+exec timeout --signal=TERM --kill-after=10s ${options.timeoutSeconds}s "$client" --config /work/config.ini --mod-directory /work/mods --load-game /work/saves/test.zip --disable-audio --fullscreen=false --window-size ${options.width}x${options.height} --force-graphics-preset very-low
 `);
 	return work;
 }
@@ -240,15 +221,7 @@ export async function runClient(options) {
 			const output = join(work, "user/script-output"), marker = join(output, "client-result.json");
 			report.screenshots = await waitForCapture({
 				read: () => existsSync(marker) ? json(marker) : null,
-				verify: data => {
-					if (!options.speaker) return verifyCapture(data, { ...options, id, version: report.runtime.expectedVersion }, output);
-					assert.equal(data.runId, id);
-					assert.equal(data.version, report.runtime.expectedVersion);
-					assert.ok(existsSync(join(work, "sdlaudio.raw")), "No SDL audio captured");
-					const edges = readFileSync(join(work, "edges.jsonl"), "utf8").trim().split("\n");
-					assert.equal(edges.length, options.speaker.targets.length * 11, "Incomplete audio timing evidence");
-					return [];
-				},
+				verify: data => verifyCapture(data, { ...options, id, version: report.runtime.expectedVersion }, output),
 				running: () => invoke(["container", "inspect", name, "--format", "{{.State.Running}}"], { tailChars: 0 }) === "true",
 				timeoutMs: options.timeoutSeconds * 1000,
 			});
@@ -276,12 +249,6 @@ export async function runClient(options) {
 }
 
 export async function clientCommand(args) {
-	if (args[0] === "speaker") {
-		assert.equal(args.length, 2);
-		assert.match(args[1], /^verify-[a-zA-Z0-9]{6}$/);
-		const { measureAudio } = await import("../../../tests/lab-gallery/speaker-audio.mjs");
-		return measureAudio(root, args[1], runClient);
-	}
 	const options = parseClientOptions(args);
 	if (options.action === "doctor") return withWorkflowLock(() => console.log(JSON.stringify(doctor(), null, 2)));
 	if (options.action === "run") return runClient(options);

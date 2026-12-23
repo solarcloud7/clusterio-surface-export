@@ -182,21 +182,15 @@ function stageTwins(seed, reference) {
 		api.push(`  ["${name}"]={${fields.sort().map(k => JSON.stringify(k)).join(",")}},`);
 	}
 	writeFileSync(join(module, "reference-api.lua"), api.join("\n") + "\n}\n");
-	for (const file of ["reference-reader.lua", "reference-capture.lua", "crafting-observation.lua"]) {
+	for (const file of ["reference-reader.lua", "reference-capture.lua"]) {
 		cpSync(join(REPO_ROOT, "tests/lab-gallery", file), join(module, file));
 	}
 	const remote = join(module, "interfaces/remote-interface.lua");
 	const src = readFileSync(remote, "utf8");
 	const marker = "    lifecycle_setup =";
 	assert.equal(src.split(marker).length, 2);
-	const crafting = 'local craft = require("modules/surface_export/crafting-observation")\n';
-	writeFileSync(remote, crafting + 'local capture = require("modules/surface_export/reference-capture")\n'
-		+ src.replace(marker, "    gallery_reference = capture, gallery_crafting = craft,\n" + marker));
-	const control = join(module, "control.lua");
-	const handlers = readFileSync(control, "utf8");
-	const tick = "[e.on_tick] = function()";
-	assert.equal(handlers.split(tick).length, 2);
-	writeFileSync(control, crafting + handlers.replace(tick, tick + "\n\t\tcraft(true)"));
+	writeFileSync(remote, 'local capture = require("modules/surface_export/reference-capture")\n'
+		+ src.replace(marker, "    gallery_reference = capture,\n" + marker));
 	const bytes = readFileSync(join(REPO_ROOT, reference.artifact));
 	const hosts = seededInstances();
 	assert.deepEqual(hosts.map(h => h.hostNumber), [1, 2]);

@@ -237,36 +237,3 @@ function validateLifecycle(fixture) {
 		throw new Error(`lifecycle for ${id}: expect "${expect}" requires a source-end physical_read (source-preserved witness)`);
 	}
 }
-
-export function renderExpectFromLifecycle(fixture) {
-	const lc = fixture.lifecycle;
-	if (!lc) return null;
-	const lines = [];
-	const checks = lc.verify || [];
-	if ((lc.expect ?? "success") === "gate-failure") {
-		lines.push("GATE MUST REFUSE: dest discarded, source preserved");
-	} else if (lc.expect === "census-abort") {
-		lines.push("CENSUS MUST REFUSE: export aborted, dest never contacted, source preserved + unlocked");
-	}
-	if (!checks.some(check => check?.check === "fingerprint" && check.enabled === false)) {
-		lines.push("fingerprint matches the manifest pin");
-	}
-	for (const check of checks) {
-		const endTag = check.end ? `[${check.end}] ` : "";
-		if (check.check === "physical_read") {
-			const where = check.locator?.anchor || check.locator?.platform || "area";
-			const what = check.read === "property"
-				? check.path
-				: (check.item ? `${check.item} ${check.read}` : check.read);
-			const bound = check.op === "monotone" ? `monotone (<=${check.driftTicks ?? "?"}t drift)` : `${check.op} ${JSON.stringify(check.expected)}`;
-			lines.push(`${endTag}${where}: ${what} ${bound}`);
-		} else if (check.check === "report_field") {
-			lines.push(`${endTag}report ${check.path} ${check.op} ${JSON.stringify(check.expected)}`);
-		} else if (check.check === "log_line") {
-			lines.push(`${endTag}log line matches ${check.pattern}`);
-		} else if (check.check === "census_pass") {
-			lines.push("source census ran + passed (paired-reads, fail-closed)");
-		}
-	}
-	return lines;
-}

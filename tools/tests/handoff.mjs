@@ -169,7 +169,7 @@ export function referenceSummary(dir, run, current, pin) {
 	const lines = [link(run, "Same-save review", "reference/review.md"),
 		evidence.coverage, link(run, "Observation coverage", "reference/coverage.json"),
 		...evidence.claims.map(c => "- " + c.behavior + " — " + c.verification),
-		"- " + ["tags.json", "collision/comparison.json", "drift.json", "engine.json", "crafting.json"]
+		"- " + ["tags.json", "collision/comparison.json", "drift.json"]
 			.map(file => link(run, file, "reference/" + file)).join(" · ")];
 	for (const side of ["resident", "transfer"]) {
 		const g = drift[side];

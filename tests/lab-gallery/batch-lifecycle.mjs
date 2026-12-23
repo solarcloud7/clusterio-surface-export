@@ -1,16 +1,16 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { createSaveSession } from "./save-session.mjs";
 import { startPatchedSave } from "./start-patched-save.mjs";
 import { probeCluster, compareWorlds, evaluateRuntime, expectedModuleVersion } from "../../tools/tests/cluster-readiness.mjs";
-import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
+import { developmentCluster, CONTROLLER, CTL_CONFIG, HOSTS, sleep } from "../../tools/shared/cluster-transport.mjs";
 import { parseInstanceList } from "../../tools/shared/cluster-instances.mjs";
 import { requireColumns } from "../../tools/shared/ctl-table.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { redactDiagnostic } from "../../tools/shared/diagnostics.mjs";
 
-export { CONTROLLER, CTL_CONFIG, HOSTS, sleep, lastLine } from "../../tools/shared/cluster-transport.mjs";
+export { CONTROLLER, CTL_CONFIG, HOSTS, sleep } from "../../tools/shared/cluster-transport.mjs";
 export const { docker, ctl, rcon, lua, instanceIds, instance, instanceName, instanceDir, locate } = developmentCluster;
 export const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const FLUID_EPSILON = 1e-6;
@@ -182,18 +182,6 @@ export function inspectInitialPair(io, files) {
 	}
 }
 
-// Independent destination/source read for fixture expectations, not the importer's report.
-export function readPlatformPause(host, name) {
-	if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error("Invalid platform fixture name");
-	const state = lua(host, `for _,p in pairs(game.forces.player.platforms) do `
-		+ `if p.valid and p.name=='${name}' then return {success=true,present=true,tick=game.tick,`
-		+ `paused=p.paused,state_paused=p.state==defines.space_platform_state.paused} end end `
-		+ `return {success=true,present=false,tick=game.tick}`);
-	if (!state.success) throw new Error(`Cannot read platform pause: ${state.error}`);
-	return state;
-}
-
-
 export async function waitReady(host, timeoutMs = 180_000, read = lua) {
 	const deadline = Date.now() + timeoutMs;
 	let lastError;
@@ -332,27 +320,18 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 
 	// A reference run owns both disposable worlds. Never rewind a development
 	// instance or its journal. Use the same snapshot checks as the paired runner.
-	async function referenceSnapshot(host, phase) {
+	async function referenceSnapshot() {
 		if (!/^sx-gallery-[a-f0-9]{16}$/.test(process.env.SX_GALLERY_PROJECT ?? "") ||
 			process.env.SX_GALLERY_SCENARIO !== "reference") throw new Error("Requires a private Gallery reference pair");
-		if (![1, 2].includes(host) || !["source", "resident", "transferred", "reloaded"].includes(phase)) throw new Error("Invalid checkpoint");
-		const name = `speaker-${stamp}-${phase}.zip`;
+		const name = `speaker-${stamp}-transferred.zip`;
 		snapshotIO.preflight();
-		const tick = snapshotIO.save(host, name);
-		await snapshotIO.confirm(host, name);
-		const checkpoint = { name, tick };
-		if (process.env.SX_GALLERY_SPEAKER_SAVES === "1") {
-			const dir = join(REPO_ROOT, "ci-artifacts/client", stamp, "saves");
-			mkdirSync(dir, { recursive: true });
-			const file = join(dir, name);
-			docker(["cp", HOSTS[host].container + ":" + instancePath(host, "saves/" + name), file]);
-			checkpoint.sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
-		}
-		return checkpoint;
+		const tick = snapshotIO.save(2, name);
+		await snapshotIO.confirm(2, name);
+		return { name, tick };
 	}
 
 	async function reloadReferenceDestination(afterSave) {
-		const snapshot = await referenceSnapshot(2, "transferred");
+		const snapshot = await referenceSnapshot();
 		const { name } = snapshot;
 		await afterSave(snapshot);
 		snapshotIO.preflight();
@@ -445,12 +424,12 @@ export function createBatchLifecycle({ goldenSourceSave, goldenDestSave, markerP
 	return {
 		goldenSourceSave, goldenDestSave, markerPrefix,
 		CONTROLLER, CTL_CONFIG, HOSTS, FLUID_EPSILON, DOUBLE_EPSILON,
-		sleep, lastLine, docker, ctl, rcon, lua, instanceIds, instancePath,
+		sleep, docker, ctl, rcon, lua, instanceIds, instancePath,
 		preflightState, assertLeaseClean, loadedSave, waitReady, readContainerJson,
 		exportIdFloor, bumpExportIdCounter, recoveryEpoch,
 		sanitizePlatformName, makeExportJobId, canonicalTransferId,
 		predictCanonicalIds, fetchTransferSummaries, checkTransferIdCollisions,
-		loadGoldenPair, referenceSnapshot, reloadReferenceDestination, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure, restoreLivePair,
+		loadGoldenPair, reloadReferenceDestination, dropMarker, filesNewerThanMarker, transferFailureLines, recordFailure, restoreLivePair,
 		transfer(source, index, destinationId, label) { return transferPlatform(this, source, index, destinationId, label); },
 	};
 }

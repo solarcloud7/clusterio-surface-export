@@ -11,7 +11,7 @@ Offline replay used `verify-lMlO6I` at `97da526d` and `verify-zOLWBD` at
 second run's decoded `reference/original.jsonl` (raw SHA-256
 `e0df567c9f5cf164aa45d6b5d1030e205177d64512267be5b56bb9971da1bee6`).
 The [controls](reference-coverage.test.mjs) exercise the same reconciliation
-as the Gallery reference runner. [Replay instructions](../README.md#independent-observation-coverage).
+as the Gallery reference runner.
 
 Both originals had all 371,880 expected direct attribute paths. The cryogenic
 plant at (174.5, −1.5) read zero crafting progress on both original and arrival.
@@ -133,7 +133,7 @@ remained fulfilled with volume input zero. After saving, both inputs were
 changed to 11 with the trigger off. Loading the named destination save restored
 37 and 63 with both triggers on, before any further driver writes.
 
-The [full client check](speaker-audio.mjs) loaded copies of four server
+The [removed](#removed-trials) full client check loaded copies of four server
 saves with the test observation mod. It measured the output of the game
 with the listener at each speaker. Each cell below is the RMS level in
 a 300 ms window during the triggered alarm. Lower means quieter.
@@ -153,7 +153,7 @@ reload. The repeated readings vary. This establishes the level response for
 one alarm, local playback, red wire and this save. It leaves exact gain,
 other instruments and connected multiplayer audio untested. See
 `reference/collision/delivery/{ownership,speaker-circuit,speaker-audio}.json`
-under the run directory and the [reproduction steps](../README.md#wired-speaker-and-client-audio).
+under the run directory.
 
 ### Remaining limits
 
@@ -178,6 +178,31 @@ magazine. The reference run already checked the speaker signals. Nothing in the 
 measures the fuel a burner inserter spends extending its arm, placement under surface
 conditions, or magazines exchanged between two hands. The owner accepted the first, ruled
 that placement is a separate game rule, and agreed to leave out the exchange.
+
+Removed later, and last in commit [`bc0b6b99`](https://github.com/solarcloud7/clusterio-surface-export/tree/bc0b6b99df1c14e65dc1aac96b6313c032273766/):
+
+- the full client sound measurement, `tests/lab-gallery/speaker-audio.mjs`
+- the number and crafting experiments, `engine-observations.*` and `crafting-observation.lua` beside it
+- the [planet experiments](#locked-and-hidden-planets), `tools/tests/testkit/client/planet-stops.lua`
+
+Nothing now measures how loud a speaker is. Its settings and signals are still compared.
+
+## Removed self-tests
+
+Most of the plugin's built-in self-tests were removed on 2026-12-22. Their code is in commit
+`b4000bda` as `module/interfaces/remote/*-selftest.lua`. Checks that need no game moved to
+`tests/lua`. These readings were measured on Factorio 2.1.11 and not repeated on 2.1.25:
+
+- `disconnect_from` without an origin removes only a player-origin copper wire. A
+  script-origin wire stays until `origin=script` is passed.
+- A script cannot create a radars-origin copper wire. `connect_to` throws.
+- The export records a wire but not its origin, so a script-origin wire arrives as
+  player-origin.
+- `import_stack` returns 0 even when the text changes the item's type, -1 when it drops
+  unknown entities, and 1 when it writes nothing.
+- Any member of a fluid segment reads the whole segment's total. Segment getters throw on a
+  box without a segment. Plasma writes stop at the box's capacity.
+- `game.delete_surface` only queues the deletion. A check in the same tick still sees the surface.
 
 ## Occupied inserter hands
 
@@ -681,9 +706,9 @@ wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests 
 
 ## Turret orientation and numbers
 
-The [engine probe](engine-observations.mjs) at `804c8793` accepted an orientation
+The [removed](#removed-trials) engine probe at `804c8793` accepted an orientation
 write on the artillery turret and read back zero. The relative turret orientation
-read back 0.312345683574676513671875 for input 0.31234567. See `reference/engine.json`.
+read back 0.312345683574676513671875 for input 0.31234567.
 This establishes setter behavior under those conditions, not transfer support.
 
 The owner-supplied transcript (SHA-256
@@ -695,10 +720,48 @@ JSON. Near completion, a craft that rounded up delivered a gear on tick 1
 instead of tick 60. The original input vector and raw logs were unavailable.
 These are historical reports, not rates for the current build.
 
-Gallery uses a different 64-value sample and a [30-tick unpowered interval](crafting-observation.lua).
-Check `reference/crafting.json` for actual ingredients, progress and delivery.
-Keep the two experiments separate. A small numeric change can cross an engine
-boundary. No blanket tolerance follows from these observations.
+Gallery repeated both experiments with its own inputs until they were [removed](#removed-trials).
+All 40 local runs that finished them, on 2.1.25, gave the same results:
+
+- **Numbers.** Native JSON kept 64 neighbouring values near 0.31234567 and changed 32 of the
+  64 whole numbers just below 2^53. `tostring` changed 63 and 64. The number 1−2^-53 read
+  back as 1−2^-52 from native JSON and as 1 from `tostring`.
+- **Crafting.** An unpowered machine set to exactly full progress delivered on the next tick.
+  One set to 1−2^-52 or 1−2^-53 waited, and delivered one tick after it first had power.
+  Full progress delivered a gear even with no plates put in.
+
+A small numeric change can cross an engine boundary. Inferred: a value rounded up to 1 would
+finish a craft and could create an item. No blanket tolerance follows from these observations.
+
+## Locked and hidden planets
+
+Eight client experiments, added from 2026-12-03 to 2026-12-05, asked how the game treats a planet
+that a force cannot use. The code is [removed](#removed-trials). Except where noted, the results were
+measured on 2.1.25 in one single-player client, one to three times each. They are copied from pull requests
+#435, #437 to #440 and #443. The run files were not kept.
+
+- **Routes.** A platform reads `no_path` when its target, or every stop on the way, is locked.
+  An unlocked planet that a script hides is still reached. Unlocking the target released a
+  waiting platform in the same tick. A platform already on its way arrived although its target
+  was locked. The script moved it most of the distance, so a whole flight was not seen.
+- **Schedules.** A stop at a locked planet can be added. A temporary stop added at the current
+  position becomes current only after `go_to_station`, and was gone within 30 ticks of arrival
+  (the exact tick was not measured). Two servers without players showed the same detour and
+  `no_path` in #440. The game's own list of stops offers a hidden planet and leaves
+  out a locked one. Circuit conditions on a stop kept their numbers through `set_records` and a
+  JSON copy.
+- **Landing and cargo.** `land_on_planet` and landing pad requests worked on unlocked, hidden
+  and locked planets. The player was still in the pod at the last reading.
+- **Star map.** Script visibility decides whether a planet is bright or dim. If it was never
+  set, the lock decides. The Planets list shows only unlocked planets whose surface exists and is
+  not hidden.
+- **Hub screen.** A frame anchored to its right side is drawn beside it. A free frame placed
+  over it is drawn behind it, and a click there did not reach the frame. The frame came forward
+  after the hub screen was dragged aside and the uncovered part was clicked. Opening
+  another window in `on_gui_opened` replaces the hub screen.
+- **Unknown.** No result was recorded for a panel on the left or bottom of the hub screen, a
+  locked planet that a script makes visible as a target, the button that drops a player to a
+  planet, a player's own edits in the schedule editor, or several players.
 
 ## Destination forces
 

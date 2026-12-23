@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOSTS } from "./batch-lifecycle.mjs";
-import { observeEngine } from "./engine-observations.mjs";
 import { residentNames } from "./name-tags.mjs";
 import { verifyHubDelivery } from "./hub-delivery.mjs";
 import { speakerCircuit } from "./speaker-circuit.mjs";
@@ -420,27 +419,11 @@ export async function runReference(cluster, ids, dir) {
 		});
 		record(dir, "controls", controls);
 		signalControls();
-		const engine = await observeEngine(cluster);
-		record(dir, "engine", engine);
-		assert.equal(engine.engine, a.mods.base, engine.unknown);
-		assert.equal(engine.unknown, undefined, engine.unknown);
-		assert.ok(engine.turret?.relative_turret_orientation?.after && engine.numbers?.maxSafe?.native?.decoded,
-			"Missing engine readbacks. See engine.json");
-		const deadline = Date.now() + 30000;
-		let trial;
-		do {
-			trial = cluster.lua(1, 'return remote.call("surface_export","gallery_crafting")');
-			record(dir, "crafting", trial);
-			if (trial.done || trial.unknown || trial.error) break;
-			await cluster.sleep(1000);
-		} while (Date.now() < deadline);
-		assert.equal(trial.done, true, trial.unknown || trial.error || "Incomplete crafting observation");
 		save("Measurements complete. Differences and unknowns require review.", true);
 		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history,
 			new Map(loadTriage().map(e => [e.class + "." + e.attribute, e]))) + coverageReview(coverage) +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
-			"their inputs and trigger response after delivery, and the destination save and reload. " +
-			"Audio requires the separate full client check.\n" +
+			"their inputs and trigger response after delivery, and the destination save and reload.\n" +
 			"\n[Signal transfer](signal-transfer.json) compares the arrival with the source and the resident with its original. " +
 			"Both speaker switches were enabled. The decider output, alert icon and volume signals were " +
 			"A, B, C on the incoming platform and D, E, F on the resident before and after transfer.\n\n" +

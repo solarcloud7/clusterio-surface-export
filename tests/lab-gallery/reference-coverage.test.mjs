@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import fixture from "./reference-save.json" with { type: "json" };
 import witnesses from "./reference-witnesses.json" with { type: "json" };
 import signalWitnesses from "./signal-witnesses.json" with { type: "json" };
-import { differences, readSample } from "./reference-diff.mjs";
-import { checkPlayback, checkSignals, checkSignalTransfer, compareSignals, observeSignals, readPlayback } from "./signal-controls.mjs";
-import { reconcile } from "./reference-coverage.mjs";
-import { checkFixture, checkItems, earlierReading } from "./reference-controls.mjs";
-import { coverageRecord, coverageReview, inspectSample, readReferenceEvidence, snapshotKeys } from "./reference-evidence.mjs";
+import { differences } from "./reference-diff.mjs";
+import { checkSignals, compareSignals, observeSignals } from "./signal-controls.mjs";
+import { digest, reconcile } from "./reference-coverage.mjs";
+import { checkItems, earlierReading } from "./reference-controls.mjs";
+import { coverageRecord, readReferenceEvidence, snapshotKeys } from "./reference-evidence.mjs";
 
 // Narrow excerpts from verify-zOLWBD original.jsonl. Assert only the paths
 // under test here. The same function checks whole samples in runReference.
@@ -207,13 +207,15 @@ test("empty hands require occupancy checks and expanded objects require identity
 	assert.ok(inspect(rows).missing.some(g => g.path === control && g.kind === "expected LuaControlBehavior"));
 });
 
+const intact = () => Object.fromEntries(snapshotKeys.map(key => [key, {
+	missing: [], items: { unresolved: 0 }, attributes: { expected: 1, missing: 0 },
+	unknown: 0, nested: [], confirmedUnset: [], unexplored: [],
+}]));
+
 test("coverage requires the pinned API and all six intact readings", () => {
 	assert.throws(() => reconcile(readings(), "wrong"), /versions disagree/);
 	const source = { head: "test", sourceSha256: "test" };
-	const snapshots = Object.fromEntries(snapshotKeys.map(key => [key, {
-		missing: [], items: { unresolved: 0 }, attributes: { expected: 1, missing: 0 },
-		unknown: 0, nested: [], confirmedUnset: [], unexplored: [],
-	}]));
+	const snapshots = intact();
 	const report = coverageRecord(source, snapshots);
 	assert.equal(report.completeness, "unresolved");
 	assert.equal(report.fidelity, "unresolved");
@@ -265,114 +267,52 @@ test("bacteria may arrive as ore only when the elapsed time proves they ran out"
 	assert.throws(() => checkItems(sample(6122, 697), items), /slot\[16\]/, "A first reading has nothing to prove elapsed time");
 });
 
-function replaySignalTrials(root, trials, gaps, t) {
-	for (const key of ["configured", "enabled", "cleared", "reset"]) {
-		const trial = trials[key];
-		const name = "signals-" + key;
-		const configured = key === "configured" || key === "enabled";
-		// The first live run stored trial row counts only in Gallery's log.
-		if (!trial.rows) {
-			const log = readFileSync(join(root, "gallery.log"), "utf8");
-			const block = log.split(name + " {")[1]?.split("signals:")[0];
-			assert.ok(block?.includes("tick: " + trial.tick), "Missing capture for " + name);
-			trial.rows = Number(block.match(/rows: (\d+)/)?.[1]);
-		}
-		const rows = readSample(root, name, trial);
-		const actual = observeSignals(trial, rows);
-		assert.deepEqual(actual.observer, trial.observer);
-		checkSignals(actual, configured, key === "enabled" || key === "cleared");
-		const result = inspect(rows, trial);
-		assert.deepEqual(result.missing, []);
-		assert.deepEqual(result.nested, []);
-		assert.deepEqual(result.confirmedUnset.map(({ unit, ...gap }) => gap), configured ? [] : gaps);
-		t.diagnostic(name + " — " + result.confirmedUnset.length + " confirmed unset");
+// A small built record. Each change is made alone and undone, so only that change can cause its refusal.
+test("same-save evidence is refused when it is missing, edited or from another run", t => {
+	const dir = mkdtempSync(join(tmpdir(), "gallery-evidence-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const root = join(dir, "reference");
+	mkdirSync(join(root, "collision"), { recursive: true });
+	const source = { head: "test", sourceSha256: "test" };
+	const { rows, sample } = signalExcerpt();
+	const samples = {}, snapshots = intact(), files = {};
+	for (const [i, key] of snapshotKeys.entries()) {
+		samples[key] = key === "original" ? sample : { tick: i, surface: 1, index: 1 };
+		const { tick, surface, index } = samples[key];
+		Object.assign(snapshots[key], { tick, surface, index, sha256: digest(key) });
+		files[key + ".jsonl"] = key;
 	}
-}
-
-// Optional full historical controls. Older runs have no coverage.json. Exercise
-// verification on a private copy without retroactively certifying a saved run.
-for (const dir of process.env.SX_GALLERY_REPLAY?.split(delimiter).filter(Boolean) ?? []) {
-	test("retained Gallery measurements in " + dir, t => {
-		const root = join(dir, "reference");
-		const json = file => JSON.parse(readFileSync(join(root, file + ".json")));
-		const { source } = JSON.parse(readFileSync(join(dir, "verification.json")));
-		const samples = json("samples"), saved = json("fixture");
-		assert.equal(saved.engineVersion, fixture.engineVersion);
-		assert.equal(saved.sha256, fixture.sha256);
-		const snapshots = {}, pair = {};
-		const signals = inspect(readings()).nested;
-		const probes = existsSync(join(root, "signals.json")) && json("signals");
-		const transfer = existsSync(join(root, "signal-transfer.json")) && json("signal-transfer");
-		const baseline = {};
-		const playback = {};
-		for (const key of snapshotKeys) {
-			const rows = inspectSample(root, key, samples[key], snapshots);
-			if (transfer) {
-				baseline[key] = observeSignals(samples[key], rows);
-				playback[key] = readPlayback(rows);
-				assert.deepEqual(baseline[key], transfer.baseline[key]);
-			} else if (probes) {
-				assert.deepEqual(samples[key].signals, probes.baseline[key].signals);
-				checkSignals(observeSignals(samples[key], rows), false, false);
-			}
-			assert.deepEqual(snapshots[key].nested, probes || transfer ? [] : signals, key + " nested discrepancies changed");
-			if (!transfer) assert.deepEqual(snapshots[key].confirmedUnset.map(({ unit, ...gap }) => gap), probes ? signals : []);
-			if (key === "sourceEarly" || key === "original" || key === "arrival") pair[key] = rows;
-		}
-		const report = coverageRecord(source, snapshots);
-		if (transfer) {
-			assert.deepEqual(compareSignals(baseline), transfer.comparisons);
-			// Preserve the live failure and identify the affected owner and field
-			// before requiring artifacts produced only by a successful transfer check.
-			checkSignalTransfer(baseline, transfer.setup);
-			if (transfer.playback) {
-				assert.deepEqual(playback, transfer.playback);
-				checkPlayback(playback);
-			}
-			for (const key of snapshotKeys) assert.deepEqual(snapshots[key].confirmedUnset, []);
-		}
-		assert.ok(coverageReview(report).includes(transfer ? "0 signals confirmed unset" :
-			probes ? "3 signals confirmed unset" : "3 unresolved missing members"));
-		t.diagnostic("All six samples each had " + snapshots.original.confirmedUnset.length + " confirmed unset and " +
-			snapshots.original.nested.length + " unresolved missing members");
-		if (probes) replaySignalTrials(root, probes.trials, signals, t);
-		for (const [key, rows] of Object.entries(pair)) {
-			assert.deepEqual(rows.get(progress), ["value", 0]);
-			rows.delete(progress);
-			checkFixture(rows, saved, earlierReading(key, samples, pair));
-			assert.deepEqual(inspect(rows).missing, [{ path: progress, kind: "attribute" }]);
-		}
-		differences(pair.original, pair.arrival, row => assert.notEqual(row.path, progress));
-		t.diagnostic("Both fixture checks passed. Only the independent checks detected the omission of " + progress);
-
-		const work = mkdtempSync(join(tmpdir(), "gallery-coverage-"));
-		t.after(() => rmSync(work, { recursive: true, force: true }));
-		const copy = join(work, "reference");
-		mkdirSync(join(copy, "collision"), { recursive: true });
-		for (const file of ["fixture", "collision/fixture", "drift", "comparison", "tags", "collision/startup",
-			"collision/comparison", "collision/import", "ownership", "samples"]) {
-			copyFileSync(join(root, file + ".json"), join(copy, file + ".json"));
-		}
-		for (const key of snapshotKeys) copyFileSync(join(root, key + ".jsonl"), join(copy, key + ".jsonl"));
-		const read = hash => readReferenceEvidence(work, fixture.engineVersion, source, hash);
-		const file = join(copy, "coverage.json");
-		assert.throws(() => read(), /coverage.json/);
-		writeFileSync(file, JSON.stringify(report));
-		const { sha256 } = read();
-		assert.equal(read(sha256).verification, "passed");
-		if (probes && !transfer) {
-			const changed = json("samples");
-			delete changed.original.signals.signal.direct;
-			writeFileSync(join(copy, "samples.json"), JSON.stringify(changed));
-			assert.throws(() => read(), /original lacks a direct nil read/);
-			copyFileSync(join(root, "samples.json"), join(copy, "samples.json"));
-		}
-		writeFileSync(file, JSON.stringify({ ...report, fidelity: "passed" }));
-		assert.throws(() => read(sha256), /Incompatible coverage record/);
-		writeFileSync(file, JSON.stringify(report, null, 2));
-		assert.throws(() => read(sha256), /Reference evidence changed/);
-		writeFileSync(file, JSON.stringify(report));
-		writeFileSync(join(copy, "original.jsonl"), "");
-		assert.throws(() => read(sha256), /original readings changed/);
-	});
-}
+	snapshots.original.confirmedUnset = inspect(rows, sample).confirmedUnset;
+	const report = coverageRecord(source, snapshots);
+	const saved = { engineVersion: fixture.engineVersion, sha256: fixture.sha256 };
+	const first = { ...saved, distinctResidentTags: true };
+	for (const name of ["drift", "tags", "ownership", "collision/startup", "collision/comparison", "collision/import"]) files[name + ".json"] = {};
+	Object.assign(files, { "fixture.json": first, "collision/fixture.json": saved, "comparison.json": { complete: true },
+		"samples.json": samples, "coverage.json": report });
+	const put = (file, data) => writeFileSync(join(root, file), typeof data === "string" ? data : JSON.stringify(data));
+	for (const [file, data] of Object.entries(files)) put(file, data);
+	const read = (hash, pin = fixture.engineVersion, revision = source) => readReferenceEvidence(dir, pin, revision, hash);
+	const { sha256, verification } = read();
+	assert.equal(verification, "unknown", "An intact record without tag readings is not a pass");
+	assert.throws(() => read(sha256, "wrong"), /Missing or incomplete same-save measurements/);
+	assert.throws(() => read(sha256, undefined, { ...source, sourceSha256: "other" }), /another revision/);
+	const unproven = structuredClone(samples);
+	delete unproven.original.signals.signal.direct;
+	for (const [file, change, refusal] of [
+		["coverage.json", undefined, /coverage\.json/],
+		["coverage.json", { ...report, fidelity: "passed" }, /Incompatible coverage record/],
+		["coverage.json", JSON.stringify(report, null, 2), /Reference evidence changed/],
+		["samples.json", unproven, /original lacks a direct nil read/],
+		["samples.json", { ...samples, arrival: { ...samples.arrival, tick: 99 } }, { actual: [samples.arrival.tick, 1, 1], expected: [99, 1, 1] }],
+		["original.jsonl", "", /original readings changed/],
+		["arrival.jsonl", undefined, /arrival\.jsonl/],
+		["fixture.json", { ...first, sha256: "other" }, /Missing or incomplete same-save measurements/],
+		["tags.json", { edited: true }, /Reference evidence changed/],
+	]) {
+		if (change === undefined) rmSync(join(root, file));
+		else put(file, change);
+		assert.throws(() => read(sha256), refusal, file);
+		put(file, files[file]);
+		assert.equal(read(sha256).sha256, sha256);
+	}
+});

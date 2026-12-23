@@ -59,9 +59,8 @@ export function createClusterTransport({ controller = CONTROLLER, config = CTL_C
 		if (!/^\d+$/.test(String(id))) throw new Error(`Not an instance id: ${id}`);
 		return luaAt(String(id), body, options);
 	};
-	const luaTable = (host, body, options) => lua(host, `local out={} local function apply() ${body} end apply() return out`, options);
 	const instanceIds = () => Object.fromEntries(Object.keys(hosts).map(host => [host, locate(host).id]));
-	return { docker, ctl, rcon, lua, luaById, luaTable, locate, instance, instanceName, instanceDir, instanceIds, sleep };
+	return { docker, ctl, rcon, lua, luaById, locate, instance, instanceName, instanceDir, instanceIds, sleep };
 }
 
 export const developmentCluster = createClusterTransport();

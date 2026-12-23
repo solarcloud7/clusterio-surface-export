@@ -39,21 +39,19 @@ function manifest(source, sha256, prepared, first, last) {
 	const names = Object.keys(entities).sort();
 	assert.ok(names.every(name => entityTypes[name] && entities[name] > 0));
 	const types = [...new Set(names.map(n => entityTypes[n]))].sort();
-	const all = Object.keys(entityTypes).sort();
-	const universe = [...new Set(Object.values(entityTypes))].sort();
 	return {
 		artifact: archive, sha256, source, engineVersion: mods.base, mods, platformName, platforms,
 		ticks: { prepared: prepared.tick, reloaded: first.tick, later: last.tick }, readings,
 		items: {
 			scope: "One normal stack of one per item prototype. Sorted by name in 48-slot steel chests from (3.5,-8.5) eastward.",
-			total: itemNames.length, present: items, absent: itemNames.filter(name => !items.includes(name)),
+			total: itemNames.length, present: items,
 			placementErrors: prepared.failures,
 		},
 		entities: {
 			scope: "All live entities on this platform, including engine-created segments and legs. Absence means unrepresented.",
-			total: all.length, count: Object.values(entities).reduce((a, b) => a + b, 0),
-			present: Object.fromEntries(names.map(n => [n, entities[n]])), absent: all.filter(n => !entities[n]),
-			types: { total: universe.length, present: types, absent: universe.filter(t => !types.includes(t)) },
+			total: Object.keys(entityTypes).length, count: Object.values(entities).reduce((a, b) => a + b, 0),
+			present: Object.fromEntries(names.map(n => [n, entities[n]])),
+			types: { total: new Set(Object.values(entityTypes)).size, present: types },
 		},
 	};
 }

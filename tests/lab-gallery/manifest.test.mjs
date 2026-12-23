@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import test from "node:test";
 
-import { loadGalleryManifest, renderExpectFromLifecycle, validateGalleryManifest } from "./manifest.mjs";
+import { loadGalleryManifest, validateGalleryManifest } from "./manifest.mjs";
 import { galleryRoster, verifyStartingWorlds } from "./roster.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 
@@ -178,8 +178,6 @@ test("lifecycle validation teeth: hook allowlist, grounding rule, mutable-anchor
 		verify: [{ check: "physical_read", locator: { anchor: "scratch-chest" }, read: "item_count", item: "raw-fish", op: "eq", expected: 10 }],
 	}, [{ entity: "steel-chest", x: 1, y: 1, name: "scratch-chest" }]);
 	assert.doesNotThrow(() => validateGalleryManifest(ok, { requireArtifacts: false }));
-	const lines = renderExpectFromLifecycle(ok.fixtures.find(fixture => fixture.id === "belt-combined-omnibus"));
-	assert.ok(lines.some(line => /raw-fish item_count eq 10/.test(line)));
 
 	const SUITE = "tests/integration/gallery-suite/run-tests.mjs";
 	const withTransferLifecycle = (lifecycle) => {
@@ -213,7 +211,6 @@ test("lifecycle validation teeth: hook allowlist, grounding rule, mutable-anchor
 	const teeth = manifest.fixtures.find(fixture => fixture.id === "gate-item-loss");
 	assert.ok(teeth, "gate-item-loss fixture present");
 	assert.equal(teeth.lifecycle.expect, "gate-failure");
-	assert.ok(renderExpectFromLifecycle(teeth).some(line => /GATE MUST REFUSE/.test(line)));
 
 	assert.throws(() => validateGalleryManifest(withTransferLifecycle({
 		version: 1, mutable: ["scratch"], act: "transfer", expect: "census-abort",
@@ -236,7 +233,6 @@ test("lifecycle validation teeth: hook allowlist, grounding rule, mutable-anchor
 	const census = manifest.fixtures.find(fixture => fixture.id === "census-omission-abort");
 	assert.ok(census, "census-omission-abort fixture present");
 	assert.equal(census.lifecycle.expect, "census-abort");
-	assert.ok(renderExpectFromLifecycle(census).some(line => /CENSUS MUST REFUSE/.test(line)));
 
 	assert.throws(() => validateGalleryManifest(withTransferLifecycle({
 		version: 1, mutable: ["scratch"], act: "transfer", expect: "gate-failure",
@@ -269,13 +265,18 @@ test("lifecycle validation teeth: hook allowlist, grounding rule, mutable-anchor
 	}), { requireArtifacts: false }), /report_field op "approx" is not implemented/);
 	const heat = manifest.fixtures.find(fixture => fixture.id === "omnibus-heat-temperature");
 	assert.equal(heat.lifecycle.act, "transfer");
-	assert.ok(renderExpectFromLifecycle(heat).some(line => /heat-pipe: temperature eq 500/.test(line)),
-		`expected a line naming the property path, got: ${renderExpectFromLifecycle(heat).join(" | ")}`);
+	assert.ok(heat.lifecycle.verify.some(check => check.locator?.anchor === "heat-pipe" && check.path === "temperature"
+		&& check.op === "eq" && check.expected === 500));
 
 	const workhorse = manifest.fixtures.find(fixture => fixture.id === "transfer-workhorse");
 	assert.ok((workhorse.lifecycle.verify || []).some(check => check.check === "census_pass"),
 		"the workhorse clean transfer must witness the source census ran + passed");
-	assert.ok(renderExpectFromLifecycle(workhorse).some(line => /source census ran \+ passed/.test(line)));
+});
+
+test("the board tolerates rounding on two progress fields only", () => {
+	const meters = readFileSync(new URL("docker/seed-data/external_plugins/surface_export/module/utils/fixture-meters.lua", repoRoot), "utf8");
+	assert.match(meters, /local tolerant_double_fields = \{ progress = true, bonusProgress = true \}/);
+	assert.match(meters, /math\.abs\(a - b\) <= 1e-9$/m);
 });
 
 test("validateGalleryManifest accepts any x.y.z engine and refuses a malformed one", () => {

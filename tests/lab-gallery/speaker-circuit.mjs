@@ -52,7 +52,7 @@ function checkPhase(phase, role, original, owner, previous) {
 	}
 }
 
-export function checkCircuit(report, source, resident, arrival) {
+function checkCircuit(report, source, resident, arrival) {
 	const { before, transferred, reloaded, snapshot, changed, loaded } = report;
 	const moved = { ...arrival, lineage: source.lineage, generation: source.generation + 1 };
 	checkPhase(before.source, "incoming", before.source, source);
@@ -101,11 +101,6 @@ export function speakerCircuit(cluster, source, resident, save) {
 		async beforeTransfer() {
 			await sweep(report.before.source = {}, [1, source.index, undefined], true);
 			await sweep(report.before.resident = {}, [2, undefined, resident.index], true);
-			if (process.env.SX_GALLERY_SPEAKER_SAVES === "1") {
-				report.source = await cluster.referenceSnapshot(1, "source");
-				report.resident = await cluster.referenceSnapshot(2, "resident");
-				save(report);
-			}
 			checkPhase(report.before.source, "incoming", report.before.source, source);
 			checkPhase(report.before.resident, "resident", report.before.resident, resident);
 			console.log("Measured both wired speakers before transfer");
@@ -121,10 +116,6 @@ export function speakerCircuit(cluster, source, resident, save) {
 				await sample(report, "changed", pair, "drive", 11, 0);
 			});
 			await sweep(report.reloaded = {}, pair);
-			if (process.env.SX_GALLERY_SPEAKER_SAVES === "1") {
-				report.reloadedSave = await cluster.referenceSnapshot(2, "reloaded");
-				save(report);
-			}
 			checkCircuit(report, source, resident, arrival);
 			console.log("Both speakers retained circuit inputs and trigger response after transfer and save/reload");
 		},
