@@ -35,7 +35,6 @@ local lifecycle = require("modules/surface_export/interfaces/remote/lifecycle")
 local teleport_roster_update = require("modules/surface_export/interfaces/remote/teleport-roster")
 local route_alert_remote = require("modules/surface_export/interfaces/remote/route-alert")
 local route_transfer_failed = require("modules/surface_export/interfaces/remote/route-transfer-failed")
-local get_planet_directory = require("modules/surface_export/interfaces/remote/get-planet-directory")
 local announce_player_travel = require("modules/surface_export/interfaces/gui/teleport-gui").announce_arrival
 
 for _, name in ipairs({"lifecycle_setup", "lifecycle_dest_setup", "lifecycle_verify", "lifecycle_teardown"}) do
@@ -55,11 +54,9 @@ function RemoteInterface.register()
     resolution_apply_json = Base.json_wrap(Resolution.apply),
     export_platform = export_platform,
     export_platform_to_file = export_platform_to_file,
-    get_export = get_export,
     get_export_json = Base.json_wrap(get_export),
     list_platforms = list_platforms,
     list_platforms_json = Base.json_wrap(list_platforms),
-    get_planet_directory_json = Base.json_wrap(get_planet_directory),
     
     import_platform_chunk = import_platform_chunk,
     
@@ -82,7 +79,6 @@ function RemoteInterface.register()
     teleport_roster_update = teleport_roster_update,
     route_alert_remote = route_alert_remote,
     route_transfer_failed = route_transfer_failed,
-    get_planet_directory = get_planet_directory,
     announce_player_travel = announce_player_travel,
     selection_lab_drive = selection_lab_drive,
     configure_gateways = configure_gateways_remote.configure_gateways,
@@ -90,9 +86,7 @@ function RemoteInterface.register()
     configure_gateways_chunk = configure_gateways_remote.configure_gateways_chunk,
     configure_gateways_commit = configure_gateways_remote.configure_gateways_commit,
     delete_platform_for_transfer = delete_platform_for_transfer,
-    get_source_transfer_lock_state = get_source_transfer_lock_state,
     get_source_transfer_lock_state_json = Base.json_wrap(get_source_transfer_lock_state),
-    destination_hold = destination_hold,
     destination_hold_json = Base.json_wrap(destination_hold),
     passenger_manifest = passenger_manifest_remote.passenger_manifest,
     passenger_manifest_stage = passenger_manifest_remote.passenger_manifest_stage,
@@ -101,7 +95,6 @@ function RemoteInterface.register()
     lifecycle_dest_setup = lifecycle.lifecycle_dest_setup,
     lifecycle_verify = lifecycle.lifecycle_verify,
     lifecycle_teardown = lifecycle.lifecycle_teardown,
-    lifecycle_leftovers = lifecycle.lifecycle_leftovers,
   })
 end
 

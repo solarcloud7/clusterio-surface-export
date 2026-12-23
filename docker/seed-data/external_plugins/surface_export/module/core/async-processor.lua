@@ -16,7 +16,6 @@ local config = {
 	batch_size = 50,
 	max_concurrent_jobs = 1,
 	show_progress = true,
-	sync_mode = false,
 }
 
 ExportCache.set_concurrency(config.max_concurrent_jobs)
@@ -31,25 +30,6 @@ function AsyncProcessor.set_batch_size(value)
 	assert(type(value) == "number" and value >= 1 and value % 1 == 0 and value < math.huge,
 		"batch_size must be a positive finite integer")
 	config.batch_size = value
-end
-
-function AsyncProcessor.set_sync_mode(value)
-	assert(type(value) == "boolean", "sync mode must be a boolean")
-	assert(not value or (storage.surface_export_config and storage.surface_export_config.debug_mode == true),
-		"sync mode requires debug_mode")
-	config.sync_mode = value
-	if value then
-		log("[AsyncProcessor] SYNC MODE ENABLED - all entities will be processed in single tick")
-	else
-		log("[AsyncProcessor] Sync mode disabled - normal async processing")
-	end
-end
-
-function AsyncProcessor.get_sync_mode()
-	if not (storage.surface_export_config and storage.surface_export_config.debug_mode == true) then
-		config.sync_mode = false
-	end
-	return config.sync_mode
 end
 
 function AsyncProcessor.set_max_concurrent_jobs(value)
@@ -72,9 +52,6 @@ function AsyncProcessor.get_max_concurrent_jobs()
 end
 
 local function get_batch_size()
-	if AsyncProcessor.get_sync_mode() then
-		return 1000000
-	end
 	return config.batch_size
 end
 

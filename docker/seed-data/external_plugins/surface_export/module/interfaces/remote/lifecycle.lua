@@ -211,20 +211,9 @@ local function lifecycle_teardown(fixture_id)
   return { ok = true, hadRecord = record ~= nil, deletedScratch = deleted }
 end
 
-local function lifecycle_leftovers()
-  local names = {}
-  for _, platform in pairs(game.forces.player.platforms) do
-    if platform.valid and platform.name:sub(1, #SCRATCH_PREFIX) == SCRATCH_PREFIX then
-      names[#names + 1] = platform.name
-    end
-  end
-  return { ok = true, leftovers = names, records = table_size(storage.surface_export_lifecycle_runs or {}) }
-end
-
 return {
   lifecycle_setup = lifecycle_setup,
   lifecycle_dest_setup = lifecycle_dest_setup,
   lifecycle_verify = lifecycle_verify,
   lifecycle_teardown = lifecycle_teardown,
-  lifecycle_leftovers = lifecycle_leftovers,
 }

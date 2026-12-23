@@ -64,8 +64,7 @@ env.require = function(name)
 	if name:find("core/gateway", 1, true) then return env.Gateway end
 	if name:find("planet-policy", 1, true) then
 		return {is_disabled = function(planet) return disabled[planet] == true end,
-			available_elsewhere = function(_, planet) return researched[planet] == true end,
-			applied_planets = function() return nil end}
+			available_elsewhere = function(_, planet) return researched[planet] == true end}
 	end
 	if name:find("planet-route", 1, true) then return env.PlanetRoute end
 	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
