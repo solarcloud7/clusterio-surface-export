@@ -55,8 +55,8 @@ Leave `debug_mode`, `debug_destination_snapshot`, `belt_trace`, and `profile_bat
 unless investigating a problem. Up to 0.13.0-beta.3 the default for debug mode was `true`,
 and an instance created then keeps it. Set it to `false` there.
 
-Test commands, self-tests, cloning, and lifecycle fixtures require
-`debug_mode` to be explicitly `true` at invocation, including their JSON aliases.
+Test commands, cloning, and lifecycle fixtures require `debug_mode` to be explicitly
+`true` at invocation.
 The leftover check remains available when it is off.
 
 ### Planets on each instance

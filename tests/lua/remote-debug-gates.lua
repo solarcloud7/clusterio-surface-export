@@ -85,7 +85,7 @@ api.register() -- registration must work before storage initialization
 assert(registered.get_module_version() == "fixture-version")
 assert(registered.get_module_build_id() == "fixture-build")
 local test_commands = {
-    "test_import_entity", "clone_platform", "timing_selftest", "selection_lab_drive", "no_tick_sync_selftest",
+    "clone_platform", "selection_lab_drive",
     "lifecycle_setup", "lifecycle_dest_setup", "lifecycle_verify", "lifecycle_teardown",
 }
 env.storage = {surface_export_config = {debug_mode = false}}
