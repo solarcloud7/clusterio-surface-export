@@ -908,10 +908,10 @@ function ExportPipeline.report_property_findings(job)
 		.. "items and fluids are exact, but this entity state did not reach the payload intact.",
 		job.platform_name, #findings, table.concat(parts, " ")))
 	for _, finding in ipairs(findings) do
-		log(string.format("[PropertyCensus][WARN]   %s %s on %s @%s,%s live=%s serialized=%s",
+		log(string.format("[PropertyCensus][WARN]   %s %s on %s @%s,%s value=%s",
 			finding.kind, finding.property, finding.entity_name,
 			finding.position.x, finding.position.y,
-			tostring(finding.live), tostring(finding.serialized)))
+			tostring(finding.engine_value)))
 	end
 end
 
