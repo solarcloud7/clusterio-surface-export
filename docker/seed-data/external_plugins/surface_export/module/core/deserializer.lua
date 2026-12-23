@@ -554,7 +554,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
   if data.grown_ticks_remaining ~= nil then
     -- A plant can have been grown for longer than this world exists. The game refuses a date before its start.
     safe_call(string.format("plant grow-tick for %s", entity.name),
-      function() entity.tick_grown = game.tick + data.grown_ticks_remaining end)
+      function() entity.tick_grown = math.max(0, game.tick + data.grown_ticks_remaining) end)
   end
 
   if data.corpse_death_ticks_ago ~= nil then

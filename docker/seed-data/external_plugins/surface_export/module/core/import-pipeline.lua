@@ -669,6 +669,7 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 						if entity_data.entity_id then
 							job.entity_map[entity_data.entity_id] = entity
 						end
+						Deserializer.restore_entity_state(entity, entity_data)
 						entity_data._beacon_placed = true
 						beacons_created = beacons_created + 1
 					else

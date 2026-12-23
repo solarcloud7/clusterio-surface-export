@@ -69,6 +69,7 @@ local function scenario(options)
         return true, options.stagedHold
     end}
     cache["core/deserializer"] = {
+        restore_entity_state = function() end,
         create_entity = function(_, record)
             if record.type == "deconstructible-tile-proxy" then return nil end
             if record.type == "item-request-proxy" then
