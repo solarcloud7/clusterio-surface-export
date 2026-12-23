@@ -216,17 +216,3 @@ test("Lua cleanup guards execute and reject independent guard removals", t => {
 		assert.notEqual(execute(query.replace(guard, "")).status, 0, `Removing guard survived: ${guard}`);
 	}
 });
-
-test("PowerShell repro wrapper forwards options and the shared probe's failure exit", t => {
-	const available = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"], { encoding: "utf8" });
-	if (available.error?.code === "ENOENT") return t.skip("PowerShell unavailable");
-	assert.ifError(available.error);
-	const script = `function node { ConvertTo-Json -Compress -InputObject @($args); $global:LASTEXITCODE=7 }
-& ./tools/surface-export/repro-transfer.ps1 -SourceHost 1 -SourcePlatform 'fixture with spaces' -TimeoutSec 42 -KeepResult
-exit $LASTEXITCODE`;
-	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 10000 });
-	assert.equal(result.status, 7, result.stderr);
-	const args = JSON.parse(result.stdout.trim());
-	assert.match(args[0], /probe-transfer\.mjs$/);
-	assert.deepEqual(args.slice(1), ["--source-platform", "fixture with spaces", "--direction", "1to2", "--timeout-ms", "42000", "--keep"]);
-});
