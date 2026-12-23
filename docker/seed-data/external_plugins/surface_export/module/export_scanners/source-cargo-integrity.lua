@@ -76,7 +76,6 @@ function SourceCargoIntegrity.new(fluid_registry)
         serialized_fluids = {},
         mismatches = {},
         measurement_errors = {},
-        property_findings = {},
         entity_count = 0,
         fluid_registry = fluid_registry,
         seen_segment_refs = {},
@@ -162,7 +161,6 @@ function SourceCargoIntegrity.verdict(acc)
         measurementErrors = acc.measurement_errors,
         flagError = acc.flag_error,
         mismatches = acc.mismatches,
-        property_findings = acc.property_findings,
         totals = {
             entity_count = acc.entity_count,
             physical_items = acc.physical_items,

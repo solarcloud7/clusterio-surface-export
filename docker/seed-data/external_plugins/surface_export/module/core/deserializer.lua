@@ -937,22 +937,13 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
             stack_params.quality = item.quality
           end
 
-          local ok, err
-          if item.slot and item.slot <= #inventory then
-            ok, err = pcall(function()
-              -- A furnace can buffer more than one ordinary stack in its single input slot.
-              -- set_stack clips the buffer to the item stack size before cargo validation.
-              if entity.type == "furnace" and inv_index == defines.inventory.crafter_input and #inventory == 1 then
-                inventory.insert(stack_params)
-              else
-                inventory[item.slot].set_stack(stack_params)
-              end
-            end)
-          else
-            ok, err = pcall(function()
-              return inventory.insert(stack_params)
-            end)
-          end
+          local ok, err = pcall(function()
+            -- A furnace can buffer more than one ordinary stack in its single input slot.
+            -- set_stack clips the buffer to the item stack size before cargo validation.
+            local buffer = entity.type == "furnace" and inv_index == defines.inventory.crafter_input and #inventory == 1
+            if buffer or not item.slot or item.slot > #inventory then return inventory.insert(stack_params) end
+            inventory[item.slot].set_stack(stack_params)
+          end)
 
           if not ok then
             log(string.format("[FactorioSurfaceExport] Warning: Skipped unknown item '%s' for %s (mod missing?): %s",

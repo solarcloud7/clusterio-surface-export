@@ -214,6 +214,7 @@ if create then
     collector.get_inventory(defines.inventory.asteroid_collector_output).set_bar(12)
     p.damage_tile{position={34,-9},damage=12.5}
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
+    wall.health=200
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
     toggle(silo,"use_transitional_requests")

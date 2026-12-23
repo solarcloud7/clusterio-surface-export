@@ -150,8 +150,7 @@ function EntityScanner.serialize_entity(entity)
     entity_data.logistic_sections = logistic_sections
   end
 
-  local entity_filters, filter_error = ConnectionScanner.extract_entity_filters(entity)
-  entity_data.filter_read_error = filter_error
+  local entity_filters = ConnectionScanner.extract_entity_filters(entity)
   if #entity_filters > 0 then
     entity_data.entity_filters = entity_filters
   end

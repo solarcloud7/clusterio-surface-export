@@ -1,4 +1,4 @@
--- The real Gateway guard, Gateway settings upload, circuit memory and blueprint comparison modules.
+-- The real Gateway guard, Gateway settings upload, circuit memory and ship settings modules.
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local env = setmetatable({storage = {}, game = {tick = 100}, log = function() end,
 	defines = {entity_status = {working = 1, no_power = 2, low_power = 3}}}, {__index = _G})
@@ -188,42 +188,71 @@ do
 end
 
 do
-	local diff = env.require("export_scanners/blueprint-diff")
-	local ghost = {entity_id = 27, specific_data = {ghost_settings = {}}}
-	local function findings()
-		return diff.findings_for({name = "arithmetic-combinator", recipe = "iron-plate", wires = {{1, 1, 2, 1}}},
-			ghost, "entity-ghost", {x = 0, y = 0}, 27)
+	local settings = env.require("validators/ship-settings")
+	local plan, broken
+	env.table_size = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+	env.game.create_inventory = function()
+		return {{set_stack = function() end,
+			create_blueprint = function() return plan.owners end,
+			get_blueprint_entities = function() return not broken and plan.entities or nil end}, destroy = function() end}
 	end
-	local lost = findings()
-	assert(#lost == 1 and lost[1].property == "wires", "a ghost's lost wires were not reported")
-	ghost.circuit_connections = {}
-	assert(#findings() == 0, "a ghost's saved settings and wires were reported lost")
-	print("PASS a ghost's saved settings cover everything in its blueprint except its wires")
+	-- One machine, one inserter that a wire joins, and a wall. The copy numbers them differently.
+	local function ship(first)
+		plan = {owners = {}, entities = {
+			{entity_number = 1, name = "assembling-machine-3", position = {x = 0, y = 0}, recipe = "gear", control_behavior = {set_recipe = true, limit = 0.1}},
+			{entity_number = 2, name = "inserter", position = {x = 2, y = 0}, filters = {{index = 1, name = "iron-plate"}},
+				control_behavior = {arithmetic_conditions = {operation = "*"}, sections = {{group = "Shared", filters = {{index = 1, count = 5}}}}},
+				wires = {{2, 1, 1, 1}}},
+			{entity_number = 3, name = "stone-wall", position = {x = 4, y = 0}}}}
+		for i, blueprint in ipairs(plan.entities) do plan.owners[i] = {valid = true, unit_number = first + i, name = blueprint.name} end
+		return plan.entities, plan.owners
+	end
+	local records = {
+		{entity_id = 11, name = "assembling-machine-3", type = "assembling-machine", position = {x = 0, y = 0}, force = "player"},
+		{entity_id = 12, name = "inserter", type = "inserter", position = {x = 2, y = 0}, force = "player"},
+		{entity_id = 13, name = "stone-wall", type = "wall", position = {x = 4, y = 0}, force = "player"}}
+	ship(10)
+	local original = settings.pack(settings.read(1, records))
+	assert(#original.combinations == 2 and not original.machines.entity_13, "a wall without settings was listed")
+	original = env.helpers.json_to_table(env.require("core/json").encode(original))
+	local function check(text, change, groups)
+		local entities, owners = ship(50)
+		if change then change(entities, owners) end
+		local map = {[11] = owners[1], [12] = owners[2], [13] = owners[3]}
+		local found, unknown = settings.differences(original, settings.read(1, records, map), records, groups)
+		assert(not unknown and #found == (text and 1 or 0), (text or "no difference") .. ": " .. table.concat(found, " | "))
+		assert(not text or found[1]:find(text, 1, true), found[1])
+	end
+	check()
+	check(nil, function(e) e[1].wires, e[2].wires = {{1, 1, 2, 1}}, {{2, 1, 1, 1}} end)
+	check(nil, function(e) e[1].control_behavior.set_recipe = nil e[2].control_behavior.arithmetic_conditions.first_constant = 0 end)
+	check("Setting recipe on assembling-machine-3 #11 differs: source=gear live=pipe", function(e) e[1].recipe = "pipe" end)
+	check("Setting recipe on assembling-machine-3 #11 differs: source=gear live=nothing", function(e) e[1].recipe = nil end)
+	check("Setting circuit limit on assembling-machine-3 #11 differs", function(e) e[1].control_behavior.limit = 0.2 end)
+	check("Setting circuit arithmetic_conditions on inserter #12 differs", function(e) e[2].control_behavior.arithmetic_conditions.first_constant = 1 end)
+	check("Setting anything_new on stone-wall #13 differs: source=nothing live=true", function(e) e[3].anything_new = true end)
+	check("Setting wires on assembling-machine-3 #11 differs", function(e) e[2].wires = nil end)
+	check("Setting wires on assembling-machine-3 #11 differs", function(e) e[2].wires = {{2, 2, 1, 1}} end)
+	check("Setting wires on inserter #12 differs", function(e) e[3].wires = {{3, 1, 2, 1}} end)
+	local function restocked(e) e[2].control_behavior.sections[1].filters[1].count = 9 end
+	check("Setting list Shared on inserter #12 differs", restocked)
+	check(nil, restocked, {player = {joined = {Shared = true}}})
+	check("Setting list Shared on inserter #12 differs", restocked, {enemy = {joined = {Shared = true}}})
+	local function filtered(e) e[2].filters[1].name = "coal" end
+	check("Setting filters on inserter #12 differs", filtered)
+	records[2].control_behavior = {circuit_set_filters = true}
+	check("Setting filters on inserter #12 differs", filtered)
+	records[2].circuit_connections = {{}}
+	ship(10)
+	original = settings.pack(settings.read(1, records))
+	check(nil, filtered)
 
-	-- Entity type, blueprint field, what the export holds, and whether the field is reported lost.
-	for index, case in ipairs({
-		{"container", "unknown_field", {}, true},
-		{"container", "direction", {}, false},
-		{"space-platform-hub", "schedule", {}, false},
-		{"assembling-machine", "recipe", {recipe = "gear"}, false},
-		{"infinity-pipe", "infinity_settings", {infinity_pipe_filter = {}}, false},
-		{"asteroid-collector", "chunk-filter", {entity_filters = {}}, false},
-		{"asteroid-collector", "chunk-filter", {}, true},
-		{"display-panel", "control_behavior", {display_panel_messages = {}}, false},
-		{"arithmetic-combinator", "control_behavior", {display_panel_messages = {}}, true},
-		{"underground-belt", "type", {belt_to_ground_type = "output"}, false},
-		{"underground-belt", "type", {}, true},
-		{"loader", "type", {loader_type = "output"}, false},
-		{"loader-1x1", "type", {loader_type = "output"}, false},
-		{"entity-ghost", "type", {loader_type = "output"}, false},
-		{"entity-ghost", "type", {ghost_name = "underground-belt"}, true},
-		{"turbo-loader", "type", {}, true},
-	}) do
-		local reported = diff.findings_for({name = "machine", [case[2]] = "value"}, {type = case[1], specific_data = case[3]}, case[1])
-		assert((#reported == 1) == case[4], "case " .. index .. ": " .. case[2] .. " on " .. case[1])
-	end
-	assert(#diff.findings_for({name = "machine", recipe_quality = "normal"}, {}, "assembling-machine") == 0, "a default was reported lost")
-	local area = diff.bounding_area({{position = {x = 1, y = 2}}, {position = {x = 5, y = -3}}})
-	assert(area[1][1] == -3 and area[1][2] == -7 and area[2][1] == 9 and area[2][2] == 6 and not diff.bounding_area({}))
-	print("PASS the blueprint comparison reports the fields an export does not hold")
+	local lost, unknown = settings.differences(nil, {}, records)
+	assert(#lost == 1 and unknown, "a ship without a reading was approved")
+	ship(10)
+	plan.owners[3].unit_number = 99
+	refuses("stone-wall was not saved", settings.read, 1, records)
+	broken = true
+	refuses("returned no blueprint", settings.read, 1, records)
+	print("PASS every setting and wire in the game's own blueprint must reach the copy")
 end

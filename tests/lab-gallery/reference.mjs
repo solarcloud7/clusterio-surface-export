@@ -223,7 +223,7 @@ async function verifySpeakerRefusals(cluster, ids, dir, fixture, a, b) {
 		assert.equal(verdict.measurementAvailable, true);
 		assert.ok(!verdict.cleanup_failed && !verdict.destinationPreserved);
 		assert.ok(verdict.mismatchDetails.startsWith(
-			`LuaEntity.parameters.${field} on programmable-speaker #${before.source.unit} differs: source=`), verdict.mismatchDetails);
+			`Setting parameters on programmable-speaker #${before.source.unit} differs: source=`), verdict.mismatchDetails);
 		assert.deepEqual(after, before);
 		console.log("Refused loss of", field, "source intact and unlocked, resident unchanged, copy discarded");
 	}

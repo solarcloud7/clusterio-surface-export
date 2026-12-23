@@ -52,8 +52,7 @@ local function scenario(options)
         if options.evacuation == "missing" then return nil end
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
-    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, circuit_sets_filters = GameUtils.circuit_sets_filters,
-        record_circuit_sets_filters = GameUtils.record_circuit_sets_filters, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
+    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
@@ -139,6 +138,17 @@ local function scenario(options)
         end
         mark("fluids"); return {count = 0, segment_temps = {witness = 15}}
     end}
+    cache["validators/ship-settings"] = {
+        read = function(_, _, entity_map)
+            assert(options.settings ~= "unread", "injected unreadable copy")
+            return assert(entity_map, "the copy was read as the original")
+        end,
+        differences = function(_, _, _, groups)
+            local lists = groups and groups.player
+            assert(not options.ghosts or (lists.joined.existing and not lists.joined.pasted), "the check cannot tell whose list it is")
+            local lost = options.settings == "lost" or options.ghosts == "lost" or options.ghosts == "list"
+            return lost and {"a setting differs", "another one differs"} or {}
+        end}
     cache["validators/transfer-validation"] = {
         validate_import = function(_, expected, opts)
             mark("validate"); assert(opts.segment_temps.witness == 15)
@@ -277,13 +287,8 @@ local function scenario(options)
             write = function(ghost, settings)
                 mark("ghosts"); ghost.settings = settings.blueprint.name; groups = {"existing", "pasted"}
             end,
-            read = function(ghost)
-                return {blueprint = {name = ghost.settings, ["list existing"] = "theirs",
-                    ["list pasted"] = options.ghosts == "list" and "changed" or "ours"}}
-            end,
-            texts = function(settings) return settings.blueprint end}
-        job.platform_data.verification.entity_flags.entity_4 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
-            ghost_settings = {name = options.ghosts == "lost" and "other" or "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}
+        }
+        job.platform_data.verification.entity_flags.entity_4 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0}}
         if options.secondForce then
             local blue = {name = "blue", delete_logistic_group = function(name) mark("sweep blue " .. name) end}
             for _, call in ipairs({"get_logistic_groups", "get_logistic_group"}) do blue[call] = env.game.forces.player[call] end
@@ -291,8 +296,7 @@ local function scenario(options)
             table.insert(job.entities_to_create, {entity_id = 5, name = "entity-ghost", type = "entity-ghost",
                 specific_data = job.entities_to_create[#job.entities_to_create].specific_data})
             job.entity_map[5] = ghost(blue)
-            job.platform_data.verification.entity_flags.entity_5 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
-                ghost_settings = {name = "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}
+            job.platform_data.verification.entity_flags.entity_5 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0}}
         end
         job.entity_map[1].get_logistic_point = noop
     end
@@ -430,12 +434,9 @@ local function scenario(options)
         assert(#eventTicks("sweep blue existing") == 0 and #eventTicks("sweep blue pasted") == (options.secondForce and options.ghosts == "lost" and 1 or 0),
             "a refusal did not remove exactly what a second force's ghosts brought")
         assert(#eventTicks("sweep pasted") == ((options.ghosts == "kept" or options.shared) and 0 or 1), tostring(result.validation.mismatchDetails))
-        if options.ghosts == "list" then
-            assert(result.validation.mismatchDetails:find("Ghost setting list pasted", 1, true), result.validation.mismatchDetails)
-        end
         if options.ghosts ~= "kept" then
             assert(result.validation.success == false and #eventTicks("hold") == 0)
-            assert(options.ghosts == "list" or result.validation.mismatchDetails:find("Ghost setting name on entity-ghost #4 differs: source=other", 1, true), result.validation.mismatchDetails)
+            assert(result.validation.mismatchDetails == "a setting differs", result.validation.mismatchDetails)
         else assert(result.validation.success, tostring(result.validation.mismatchDetails)) end
     end
     if options.largeInventory then
@@ -445,7 +446,12 @@ local function scenario(options)
         local stored = assert(options.stagedHold.burner_heat[1], "the hold cannot restore the heat on release")
         assert(stored.entity == job.entity_map[1] and stored.heat == 30000)
     end
-    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
+    if options.settings then
+        local found = result.validation.mismatchDetails
+        assert(options.settings == "lost" and found == "a setting differs" and not result.validation.measurementErrors
+            or found:find("injected unreadable copy", 1, true) and result.validation.measurementAvailable == false, found)
+    end
+    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -520,6 +526,8 @@ scenario({label = "refuse a charge that differs from the original", storedEnergy
 scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
 scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
 scenario({label = "a changed list that the ship brought refuses the import", ghosts = "list"})
+scenario({label = "a lost setting refuses the import", settings = "lost"})
+scenario({label = "settings that cannot be read refuse the import", settings = "unread"})
 scenario({label = "a refused import leaves a list that another ship has joined", ghosts = "lost", shared = "joined"})
 scenario({label = "a refused import leaves a list whose users cannot be read", ghosts = "lost", shared = "unreadable"})
 scenario({label = "ghosts of a second force use the lists that force has", ghosts = "kept", secondForce = true})

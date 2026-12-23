@@ -27,68 +27,6 @@ local counter=loadmod('validators/cargo-counter')
 local verification=loadmod('validators/verification')
 local accumulator=loadmod('export_scanners/source-cargo-integrity')
 do
- local flags=loadmod('validators/entity-flags')
- local function settings(controlled, name)
-  return {playback_volume=0.375,playback_mode='local',allow_polyphony=false,
-   volume_controlled_by_signal=controlled,volume_signal_id=name and {type='virtual',name=name}}
- end
- local speaker={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='programmable-speaker',name='programmable-speaker'}
- local data={}
- local record={entity_id=43,type=speaker.type,name=speaker.name,specific_data=data}
- local readings={}
- local function capture(controlled, name)
-  readings={}
-  speaker.parameters=settings(controlled,name)
-  data.speaker_parameters=settings(controlled,name)
-  assert(not flags.capture_source(speaker,record,readings))
-  assert(readings.entity_43 and readings.entity_43.speaker,'untagged speaker must be independently measured')
- end
- local function check(field,expectedUnknown)
-  local detail,unknown=flags.check_destination({record},{[43]=speaker},readings)
-  if not field then assert(not detail,detail);return end
-  assert(detail and detail:find(field,1,true) and unknown==expectedUnknown,tostring(detail))
- end
- capture(false,nil)
- check()
- speaker.parameters.volume_signal_id={name='iron-plate'}
- check('volume_signal_id',false)
- capture(false,'signal-C')
- check()
- capture(true,'signal-C')
- check()
- for _,field in ipairs({'volume_signal_id','volume_controlled_by_signal','playback_mode','playback_volume','allow_polyphony'}) do
-  speaker.parameters=settings(true,'signal-C')
-  speaker.parameters[field]=({volume_controlled_by_signal=false,playback_mode='global',playback_volume=0,allow_polyphony=true})[field]
-  check(field,false)
- end
- for k,v in pairs({name='signal-F',type='item',quality='rare'}) do
-  speaker.parameters=settings(true,'signal-C')
-  speaker.parameters.volume_signal_id[k]=v
-  check('volume_signal_id',false)
- end
- speaker.parameters=settings(true,'signal-C')
- data.speaker_parameters.volume_signal_id.name='signal-F'
- speaker.parameters.volume_signal_id.name='signal-F'
- check('volume_signal_id',false) -- payload and live agree with each other only
- data.speaker_parameters=nil
- local detail,unknown=flags.capture_source(speaker,record,{})
- assert(detail and unknown)
- check('payload',true)
- capture(true,'signal-C')
- speaker.parameters.volume_controlled_by_signal=nil
- check('volume_controlled_by_signal',true)
- speaker.parameters=nil
- setmetatable(speaker,{__index=function(_,key) if key=='parameters' then error('unreadable') end end})
- check('unreadable',true)
- detail,unknown=flags.capture_source(speaker,record,{})
- assert(detail and unknown)
- capture(true,'signal-C')
- readings.entity_43.speaker.volume_signal_id=nil
- check('volume_signal_id',true)
- readings={}
- check('source',true)
-end
-do
  local inserter={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,name='burner-inserter',type='inserter',unit_number=7,fluids_count=0,
   use_filters=false,filter_slot_count=0,
   position={x=1.5,y=0.5},held_stack={valid=true,valid_for_read=false},
@@ -163,65 +101,6 @@ do
  readings.entity_9.hand=nil
  check("source hand",true)
  print("PASS independent held stack, metadata, owner, unknown reads and transfer schema")
-end
-do
- local flags=loadmod('validators/entity-flags')
- local slots={{name="iron-plate"},nil,{name="iron-plate",quality="rare",comparator="≥"}}
- local arm={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type="inserter",name="inserter",position={x=1,y=2},held_stack={valid=true,valid_for_read=false},
-  pickup_from_left_lane=true,pickup_from_right_lane=true,filter_slot_count=3,use_filters=true,
-  inserter_filter_mode="blacklist",get_filter=function(i) return slots[i] end}
- local record={entity_id=9,type="inserter",name="inserter",specific_data={pickup_from_left_lane=true,
-  pickup_from_right_lane=true,use_filters=true,filter_mode="blacklist"},
-  entity_filters={{index=3,name="iron-plate",quality="rare",comparator="≥"},{index=1,name="iron-plate"}}}
- local readings={}
- assert(not flags.capture_source(arm,record,readings))
- local function check(field,unknown)
-  local reason,missing=flags.check_destination({record},{[9]=arm},readings)
-  if not field then assert(not reason,reason);return end
-  assert(reason and reason:find(field,1,true) and missing==unknown,tostring(reason))
- end
- check()
- local original=readings.entity_9.filters
- assert(original.slots[1].quality==false and original.slots[2]==false)
- slots[1].quality="normal"
- check("slot 1 live quality",false)
- record.entity_filters[2].quality="normal"
- check("slot 1 payload quality",false) -- a matching payload and arrival still differ from the witness
- slots[1].quality=nil
- assert(flags.capture_source(arm,record,{}):find("payload quality"))
- record.entity_filters[2].quality=nil
- slots[2]=slots[1];check("slot 2 live occupancy",false);slots[2]=nil
- slots[3].comparator="=";check("live comparator",false);slots[3].comparator="≥"
- slots[3].name="copper-plate";check("live name",false);slots[3].name="iron-plate"
- arm.use_filters=false;check("use_filters",false);arm.use_filters=true
- arm.inserter_filter_mode="whitelist";check("filter_mode",false);arm.inserter_filter_mode="blacklist"
- record.specific_data.filter_mode=nil;check("filter_mode",true);record.specific_data.filter_mode="blacklist"
- arm.filter_slot_count=2;check("filter_slot_count",false);arm.filter_slot_count=3
- record.entity_filters[1].index=1;check("duplicate",true);record.entity_filters[1].index=3
- original.slots[2]=nil;check("missing source reading",true);original.slots[2]=false
- original.slots[1].quality=nil;check("missing source reading",true);original.slots[1].quality=false
- readings.entity_9.filters=nil;check("missing source filter",true);readings.entity_9.filters=original
- record.filter_read_error="failed initial read"
- local reason,unknown=flags.capture_source(arm,record,{})
- assert(unknown and reason:find("failed initial read"))
- record.filter_read_error=nil
- arm.get_filter=function(i) if i==2 then error("failed empty slot") end return slots[i] end
- check("failed empty slot",true)
- reason,unknown=flags.capture_source(arm,record,{})
- assert(unknown and reason:find("failed empty slot"))
- -- Once a circuit sets the filters, only the control and the presence of a wire are compared.
- local wires=1
- arm.get_filter=function(i) return slots[i] end
- arm.get_control_behavior=function() return {circuit_set_filters=true} end
- arm.get_wire_connectors=function() return {{connection_count=wires}} end
- record.control_behavior,record.circuit_connections={circuit_set_filters=true},{{target_entity_id=4}}
- readings={}
- assert(not flags.capture_source(arm,record,readings))
- slots[1]={name="copper-plate"};check()
- arm.use_filters=false;check("use_filters",false);arm.use_filters=true
- wires=0;check("circuit control differs",false);wires=1
- record.control_behavior=nil;check("circuit control differs",false)
- print("PASS independent inserter filters, occupied and empty slots, mismatches and unknown reads")
 end
 do
  local flags=loadmod('validators/entity-flags')
@@ -320,70 +199,24 @@ do
  print('PASS labs, radars, roboports, locomotives and train stops keep their names or refuse the transfer')
 end
 do
- local flags=loadmod('validators/entity-flags')
- local scanner=loadmod('export_scanners/connection-scanner')
- local handlers=loadmod('export_scanners/entity-handlers')
  -- The game returns item filters as tables of names and a chunk filter as its prototype, which has no quality.
+ local scanner=loadmod('export_scanners/connection-scanner')
  local chunk=setmetatable({name='metallic-asteroid-chunk'},{__index=function(_,key)error("LuaAsteroidChunkPrototype doesn't contain key "..key)end})
- local cases={
-  {type='loader',slots={{name='iron-plate'},false,{name='iron-plate',quality='rare',comparator='>'},'copper-plate'},
-   text='1:iron-plate/any/any 3:iron-plate/rare/> 4:copper-plate/normal/='},
-  {type='loader-1x1',slots={{quality='rare',comparator='='}},text='1:any item/rare/='},
-  {type='loader',slots={},text=''},
-  {type='asteroid-collector',slots={chunk,false,chunk},text='1:metallic-asteroid-chunk/any/any 3:metallic-asteroid-chunk/any/any'},
-  {type='splitter',filter={name='iron-plate',quality='rare',comparator='>'},text='1:iron-plate/rare/>'},
-  {type='splitter',filter={name='iron-plate'},text='1:iron-plate/any/any'},
-  {type='splitter',filter='iron-plate',text='1:iron-plate/normal/='},
-  {type='lane-splitter',text=''}}
- for _,case in ipairs(cases)do
-  local kind=case.type
-  local entity={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type=kind,name=kind,splitter_filter=case.filter}
-  if case.slots then
-   entity.filter_slot_count=#case.slots
-   entity.get_filter=function(i)return case.slots[i] or nil end
+ local function saved(kind,slots)
+  local rows={}
+  for _,f in ipairs(scanner.extract_entity_filters({valid=true,type=kind,name=kind,filter_slot_count=#slots,get_filter=function(i)return slots[i] or nil end}))do
+   rows[#rows+1]=string.format('%d:%s/%s/%s',f.index,f.name or 'any item',f.quality or 'any',f.comparator or 'any')
   end
-  handlers.skip_belt_items=true
-  local record={entity_id=11,type=kind,name=kind,specific_data=case.slots and {} or handlers.splitter(entity)}
-  if case.slots then record.entity_filters=scanner.extract_entity_filters(entity)end
-  local readings={}
-  local detail=flags.capture_source(entity,record,readings)
-  assert(not detail and readings.entity_11.slot_filters.filters==case.text,detail or readings.entity_11.slot_filters.filters)
-  assert(not flags.check_destination({record},{[11]=entity},readings))
-  local function check(text,expected)
-   local failure,unknown=flags.check_destination({record},{[11]=entity},readings)
-   assert(failure and failure:find(text,1,true) and (unknown==true)==expected,failure or 'a changed filter was approved')
-  end
-  if case.slots then
-   entity.filter_slot_count=math.max(1,#case.slots)
-   case.slots[1]={name='copper-plate',quality='normal',comparator='='}
-  else entity.splitter_filter={name='copper-plate',quality='normal',comparator='='} end
-  if kind~='asteroid-collector' then check('LuaEntity.filters on '..kind..' #11 differs: source='..case.text..' live=1:copper-plate/normal/=',false)
-  else check('differs: source=1:metallic',false) end
-  if case.slots then entity.get_filter=function()error('slot read failed')end;entity.filter_slot_count=1 else entity.splitter_filter={name=3} end
-  check('unreadable',true)
-  local lost,unknown=flags.capture_source(entity,record,{})
-  assert(lost and lost:find('unreadable',1,true) and unknown,'a failed source read was approved')
+  return table.concat(rows,' ')
  end
+ for _,kind in ipairs({'inserter','loader','loader-1x1'})do
+  assert(saved(kind,{{name='iron-plate'},false,{name='iron-plate',quality='rare',comparator='>'},'copper-plate',{quality='rare',comparator='='}})
+   =='1:iron-plate/any/any 3:iron-plate/rare/> 4:copper-plate/normal/= 5:any item/rare/=',kind)
+ end
+ assert(saved('asteroid-collector',{chunk,false,chunk})=='1:metallic-asteroid-chunk/any/any 3:metallic-asteroid-chunk/any/any')
  assert(scanner.extract_infinity_filters({valid=true,type='infinity-container',infinity_container_filters={
   {name='iron-plate',quality='rare',count=5,mode='exactly',index=1}}})[1].quality=='rare','an infinity chest lost its quality')
- -- Once a circuit sets the filters, only the control and the presence of a wire are compared.
- for kind,setting in pairs({loader='circuit_set_filters',splitter='set_filter',['asteroid-collector']='set_filter'})do
-  local wires,name=1,'iron-plate'
-  local entity={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type=kind,name=kind,filter_slot_count=1,get_control_behavior=function()return {[setting]=true}end,
-   get_wire_connectors=function()return {{connection_count=wires}}end,get_filter=function()return {name=name}end}
-  setmetatable(entity,{__index=function(_,key)if key=='splitter_filter'then return {name=name}end end})
-  local record={entity_id=11,type=kind,name=kind,control_behavior={[setting]=true},circuit_connections={{target_entity_id=4}},
-   specific_data={filter={name=name}},entity_filters={{index=1,name=name}}}
-  local readings={}
-  name='copper-plate';assert(not flags.capture_source(entity,record,readings),kind)
-  name='steel-plate';assert(not flags.check_destination({record},{[11]=entity},readings),kind)
-  wires=0;assert(flags.check_destination({record},{[11]=entity},readings):find('source=set by the circuit network live=1:steel-plate/any/any',1,true),kind)
-  assert(flags.capture_source(entity,record,{}):find('differs from source in payload',1,true),kind)
- end
- local loader={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,get_control_behavior=noop,type='loader',name='loader',filter_slot_count=1,get_filter=function()return {name='iron-plate',quality='rare',comparator='='}end}
- local detail,unknown=flags.capture_source(loader,{entity_id=11,type='loader',name='loader'},{})
- assert(detail:find('differs from source in payload',1,true) and not unknown,'a filter missing from the payload was approved')
- print('PASS loader, splitter and asteroid collector filters match the original or refuse the transfer')
+ print('PASS an export saves each filter at its slot, with its quality and comparison')
 end
 do
  local flags=loadmod('validators/entity-flags')
@@ -429,37 +262,29 @@ do
  reading.platform.name='A.*%d';platform.name='Abc1 #1';resident.name='A.*%d';check('differs',false)
  reading.platform=nil;platform.name='Alpha';check('missing source reading',true)
 
- local params={operation='*',second_constant=0,first_signal_networks={red=true,green=true},second_signal_networks={red=true,green=true}}
- local control={parameters=params}
- local combinator={type='arithmetic-combinator',get_control_behavior=function() return control end}
- record={control_behavior={parameters=copy(params)}}
- check,reading=setup(combinator,record)
- params.first_constant=0;check()
- params.first_constant=1;check('parameters.first_constant on arithmetic-combinator #4 differs: source=false live=1',false)
- params.first_constant=nil;params.second_constant=nil;check('second_constant on arithmetic-combinator #4 differs: source=0 live=false',false)
- local full={operation='<<',first_signal={type='virtual',name='signal-A'},second_constant=-7,output_signal={name='iron-plate',quality='rare'},
-  first_signal_networks={red=true,green=false},second_signal_networks={red=true,green=true}}
- for _,change in ipairs({
-  {'operation',function(p) p.operation='>>' end},{'first_signal',function(p) p.first_signal.name='signal-B' end},
-  {'first_signal',function(p) p.first_signal=nil p.first_constant=0 end},{'first_constant',function(p) p.first_constant=3 end},
-  {'first_signal_networks',function(p) p.first_signal_networks.green=true end},{'second_constant',function(p) p.second_constant=7 end},
-  {'second_signal',function(p) p.second_signal={name='coal'} end},{'second_signal_networks',function(p) p.second_signal_networks.red=false end},
-  {'output_signal',function(p) p.output_signal.quality=nil end},{'output_signal',function(p) p.output_signal=nil end},
- }) do
-  control.parameters=copy(full);record={control_behavior={parameters=copy(full)}}
-  check=setup(combinator,record)
-  change[2](control.parameters);check('parameters.'..change[1]..' on arithmetic-combinator #4 differs: source=',false)
-  control.parameters=copy(full);change[2](record.control_behavior.parameters);check('parameters.'..change[1]..' on arithmetic-combinator #4 differs from source in payload',false)
- end
- control.parameters=copy(full);record={control_behavior={parameters=copy(full)}}
- check,reading=setup(combinator,record)
- control.parameters=nil;check('unreadable',true)
- control.parameters=copy(full);control.parameters.first_signal_networks=nil;check('unreadable',true)
- control.parameters=copy(full);record.control_behavior=nil;check('missing from the payload',true)
- record.control_behavior={parameters=copy(full)};reading.arithmetic.output_signal=nil;check('output_signal on arithmetic-combinator #4 missing source reading',true)
- record.control_behavior.parameters.second_constant=8
- local detail,unknown=flags.capture_source(combinator,record,{})
- assert(detail:find('second_constant on arithmetic-combinator #4 differs from source in payload',1,true) and not unknown)
+ local wall={type='wall',health=123.45600128173828,max_health=350,prototype={}}
+ check=setup(wall,{health=wall.health})
+ wall.health=350;check('LuaEntity.health on wall #4 differs: source=123.456001 live=350',false)
+ wall.health=100;check('differs: source=123.456001 live=100',false)
+ wall.prototype.healing_per_tick=0.01;check('live=100',false);wall.health=200;check()
+ wall.health=nil;check('unreadable',true)
+ wall={type='wall',health=350,max_health=350,prototype={}}
+ check,reading=setup(wall,{health=350})
+ assert(reading==nil,'an undamaged machine was recorded')
+ wall.health=349;check('LuaEntity.health on wall #4 missing source reading',true)
+
+ local ship,other={},{}
+ local function target(x,surface) return {name='chest',position={x=x,y=1.5},surface=surface or ship} end
+ local belt={type='linked-belt',surface=ship,linked_belt_neighbour=target(3)}
+ check=setup(belt,{})
+ belt.linked_belt_neighbour=target(4);check('linked_belt_neighbour on linked-belt #4 differs: source=chest 3.00 1.50 live=chest 4.00 1.50',false)
+ belt.linked_belt_neighbour=nil;check('live=false',false)
+ belt.linked_belt_neighbour=target(3,other);check('live=false',false)
+ check=setup(belt,{});belt.linked_belt_neighbour=nil;check() -- a link that leaves the ship belongs to its mod
+ local proxy={type='proxy-container',surface=ship,proxy_target_entity=target(3),proxy_target_inventory=1}
+ check=setup(proxy,{})
+ proxy.proxy_target_inventory=2;check('proxy_target_entity on proxy-container #4 differs: source=chest 3.00 1.50 1 live=chest 3.00 1.50 2',false)
+ proxy.proxy_target_entity=nil;check('live=false',false)
 
  local function prototype(name) return {name=name} end
  local burner={currently_burning={name=prototype('coal'),quality=prototype('normal')},remaining_burning_fuel=483440.5,heat=640}
@@ -494,7 +319,7 @@ do
   hot.heat=heat;local detail,unknown=flags.capture_source(chamber,saved,{},lock_heat)
   assert(detail:find('heat changed on the locked platform',1,true) and unknown,heat)
  end
- print('PASS platform names, arithmetic combinators and burners match the original or refuse the transfer')
+ print('PASS platform names, floors, damage, links and burners match the original or refuse the transfer')
 end
 do
  local flags=loadmod('validators/entity-flags')
@@ -725,73 +550,20 @@ do
  local saved=settings.read(ghost)
  assert(saved.blueprint.entity_number==nil and saved.blueprint.position==nil and saved.blueprint.wires==nil and state.inventories==0)
  assert(saved.pickup_from_left_lane==false)
- local record={entity_id=8,type='entity-ghost',specific_data={ghost_name=ghost.ghost_name,insert_plan={},ghost_settings=deep(saved)}}
- local readings={}
- local detail,unknown=flags.capture_source(ghost,record,readings)
- assert(not detail,detail)
- local function check(text,expected)
-  detail,unknown=flags.check_destination({record},{[8]=ghost},readings)
-  if not text then assert(not detail,detail);return end
-  assert(detail and detail:find(text,1,true) and (unknown==true)==expected,detail or 'a changed ghost was approved')
- end
- check()
- state.offset=2;check() -- a shape that does not cover its own position
- state.offset=9;check('no blueprint entry was found for this ghost',true)
+ state.offset=2;assert(settings.read(ghost).blueprint.recipe=='electronic-circuit') -- a shape that does not cover its own position
+ state.offset=9;local ok,failure=pcall(settings.read,ghost)
+ assert(not ok and failure:find('no blueprint entry was found for this ghost',1,true))
  state.offset=nil
- state.record.recipe='iron-gear-wheel'
- check('Ghost setting recipe on entity-ghost #8 differs: source=electronic-circuit live=iron-gear-wheel',false)
- state.record.recipe=nil
- check('source=electronic-circuit live=nothing',false)
- state.record=original();state.record.bar=4
- check('Ghost setting bar on entity-ghost #8 differs: source=nothing live=4',false)
- state.record=original();state.record.control_behavior.circuit_condition.constant=0.33333
- check('Ghost setting control_behavior',false)
- state.record=original();ghost.pickup_from_left_lane=true
- check('Ghost setting pickup_from_left_lane on entity-ghost #8 differs: source=false live=true',false)
+ local record={entity_id=8,type='entity-ghost',name='entity-ghost',specific_data={ghost_name=ghost.ghost_name,insert_plan={},ghost_settings=deep(saved)}}
+ local readings={}
+ assert(not flags.capture_source(ghost,record,readings) and not flags.check_destination({record},{[8]=ghost},readings))
+ ghost.pickup_from_left_lane=true
+ local detail,unknown=flags.check_destination({record},{[8]=ghost},readings)
+ assert(detail:find('pickup_from_left_lane on entity-ghost #8 differs: source=false live=true',1,true) and not unknown,detail)
+ ghost.pickup_from_left_lane=nil
+ detail,unknown=flags.check_destination({record},{[8]=ghost},readings)
+ assert(detail and unknown,'an unread lane was approved')
  ghost.pickup_from_left_lane=false
- record.specific_data.ghost_settings.blueprint.recipe='iron-gear-wheel'
- check('source=electronic-circuit payload=iron-gear-wheel',false)
- assert(flags.capture_source(ghost,record,{}):find('payload=iron-gear-wheel',1,true),'the source approved a payload with another recipe')
- record.specific_data.ghost_settings=nil
- check('missing from the payload',true)
- detail,unknown=flags.capture_source(ghost,record,{})
- assert(detail and unknown,'a ghost whose settings could not be saved was approved')
- record.specific_data.ghost_settings=deep(saved)
- readings.entity_8.ghost_settings=nil
- check('missing source reading',true)
- readings={};assert(not flags.capture_source(ghost,record,readings))
- local create=env.game.create_inventory
- env.game.create_inventory=function()error('read failed')end
- check('read failed',true)
- env.game.create_inventory=create
-
- -- A list the destination already had may differ. One the ship brought may not.
- local function lists(fuel,ore)
-  local function section(group,amount)return {index=1,group=group,multiplier=2,filters={{index=1,name='coal',count=amount}}}end
-  local with=original();with.control_behavior.sections={sections={section('fuel',fuel),section('ore',ore),section(nil,3)}}
-  return with
- end
- state.record=lists(100,7)
- record.specific_data.ghost_settings=settings.read(ghost)
- readings={};assert(not flags.capture_source(ghost,record,readings));check()
- ghost.force={name='player'}
- local groups={player={joined={fuel=true},created={ore=true}}}
- local function arrived(altered)
-  state.record=altered
-  return flags.check_destination({record},{[8]=ghost},readings,groups)
- end
- assert(not arrived(lists(200,7)),'a ghost that joined a list was refused')
- detail=arrived(lists(100,8))
- assert(detail:find('Ghost setting list ore on entity-ghost #8 differs',1,true),detail)
- for _,alter in ipairs({function(s)s[1].multiplier=1 end,function(s)s[1].group='iron' end,function(s)s[3].filters[1].count=4 end}) do
-  local other=lists(200,7);alter(other.control_behavior.sections.sections)
-  detail=arrived(other)
-  assert(detail and detail:find('Ghost setting control_behavior',1,true) or detail:find('Ghost setting list iron',1,true),tostring(detail))
- end
- groups={blue=groups.player}
- assert(arrived(lists(200,7)):find('Ghost setting list fuel',1,true),'a changed list passed without proof that the destination had it')
- state.record=original();record.specific_data.ghost_settings=deep(saved)
- readings={};assert(not flags.capture_source(ghost,record,readings));check()
 
  -- The copy starts bare.
  local copy={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='entity-ghost',name='entity-ghost',ghost_name=ghost.ghost_name,ghost_type='inserter',position=ghost.position,item_requests={},insert_plan={},
@@ -800,10 +572,9 @@ do
  copy.set_filter=function(i,name)copy.filters[i]=name end
  state=blueprints(copy,{name=ghost.ghost_name})
  state.floor={valid=true,destroy=function()state.swept=true end}
- local function live() return flags.check_destination({record},{[8]=copy},readings) end
- assert(live(),'a bare copy was approved')
  settings.write(copy,record.specific_data.ghost_settings)
- assert(not live(),live())
+ local wanted,arrived=settings.texts(saved),settings.texts(settings.read(copy))
+ for _,pair in ipairs({{wanted,arrived},{arrived,wanted}})do for field,value in pairs(pair[1])do assert(pair[2][field]==value,field)end end
  assert(state.swept and state.inventories==0 and copy.controls==1 and copy.surface.ignore_surface_conditions==false)
  state.fail=true
  assert(not pcall(settings.write,copy,record.specific_data.ghost_settings))
@@ -814,7 +585,7 @@ do
  state.record=nil;state.fail=true
  settings.write(copy,{blueprint={name='steel-chest',quality='rare',direction=4}})
  env.defines=definesBefore
- print('PASS each ghost keeps every setting of its blueprint, and its lanes, or refuses the transfer')
+ print('PASS each ghost gets every setting of its blueprint, and its lanes')
 end
 do
  local flags=loadmod('validators/entity-flags')
@@ -1003,6 +774,7 @@ cache['import_phases/active_state_restoration']=setmetatable({with_full_room=fun
 cache['core/deserializer']={new_item_state_session=function()return {applied=0,declined=0,failed=0}end,release_item_state_session=noop}
 local fluid_result={count=0}
 cache['import_phases/fluid_restoration']={restore=function()return fluid_result end}
+cache['validators/ship-settings']={read=noop,differences=function()return {}end}
 local completion=loadmod('core/import-completion')
 local captured
 local validate=validation.validate_import

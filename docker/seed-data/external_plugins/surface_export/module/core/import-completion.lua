@@ -11,6 +11,7 @@ local EntityCreation = require("modules/surface_export/import_phases/entity_crea
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
+local ShipSettings = require("modules/surface_export/validators/ship-settings")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
@@ -663,6 +664,15 @@ function ImportCompletion.run_phase2(job, batch_size)
 				job.platform_data.verification.entity_flags, job.logistic_groups)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			detail = detail or job.lost_order
+			if not detail then
+				local read, found, unread = pcall(function()
+					return ShipSettings.differences(job.platform_data.verification.settings,
+						ShipSettings.read(job.target_surface, entities_to_create, entity_map), entities_to_create, job.logistic_groups)
+				end)
+				if not read then found, unread = {"The copy's settings could not be read: " .. tostring(found)}, true end
+				for _, difference in ipairs(found) do log("[Import] " .. difference) end
+				detail, unknown = found[1], unread
+			end
 			if detail then
 				success = false
 				result.success = false

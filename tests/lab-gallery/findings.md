@@ -279,10 +279,9 @@ transfer. This does not establish when the arrival changed in other runs.
 ### Transfer protection
 
 The scanner and setter now preserve omitted quality, explicit quality and
-the comparison operator. The [validator](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-filters.lua)
-reads filter enablement, mode, count and each slot from the original
-inserter independently of serialization. It compares the payload and
-the restored inserter against that reading. Update both servers before
+the comparison operator. The [validator](../../docker/seed-data/external_plugins/surface_export/module/validators/ship-settings.lua)
+reads them, like every other setting and wire, from the game's own blueprint
+of the original and compares the copy's. Update both servers before
 transferring inserters. Schema 2.9 includes this evidence alongside the
 hand readings. Older transfers with inserters lack the required proof.
 
@@ -594,7 +593,7 @@ transfer.
   a platform without a name is refused until it has one. The owner has not ruled on that.
 - **Arithmetic combinators.** In an offline 2.1.25 trial, writing the settings back added
   a `first_constant` of 0 when no first signal was set and changed nothing else. Only
-  that zero is accepted. Decider and selector combinators are restored but not compared.
+  that zero is accepted. Every combinator is compared through the ship's blueprint.
 - **Burners.** A real transfer at `4fa2ee8a` passed with two losses (`verify-3NlUaK`).
   A burner inserter that had used up its fuel arrived with wood at 0 J, because a new one
   starts with free wood. A burner generator lost its heat, because it reports electricity

@@ -19,7 +19,7 @@ for _, name in ipairs({"utils/surface-lock", "core/import-session", "core/import
     "core/import-completion", "import_phases/active_state_restoration",
     "core/gateway-config-staging", "utils/phase-profiler", "utils/transaction-history", "core/job-results",
     "utils/version-compat", "export_scanners/entity-handlers", "export_scanners/tile_scanner",
-    "export_scanners/blueprint-diff", "import_phases/belt_restoration"}) do modules[name] = stub end
+    "validators/ship-settings", "import_phases/belt_restoration"}) do modules[name] = stub end
 modules["import_phases/circuit_memory"] = {process_tick = noop, remembers = noop, recipe_item = function(entity) return entity end}
 modules["utils/operation-timing"] = {start = noop, stop = noop, finish = noop,
     scope = function(_, stage, fn, ...) mark(stage); return fn(...) end}

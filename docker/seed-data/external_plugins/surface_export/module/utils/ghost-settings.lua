@@ -10,7 +10,7 @@ local RESTORED_AT_CREATION = { name = true, quality = true, direction = true, mi
 -- The game leaves these out of blueprints.
 local LANES = { "pickup_from_left_lane", "pickup_from_right_lane" }
 
-local function with_blueprint(use)
+function GhostSettings.with_blueprint(use)
   local inventory = game.create_inventory(1)
   local ok, result = pcall(function()
     inventory[1].set_stack({ name = "blueprint" })
@@ -23,7 +23,7 @@ end
 
 local function read_blueprint(ghost, reach)
   local at = ghost.position
-  return with_blueprint(function(stack)
+  return GhostSettings.with_blueprint(function(stack)
     local sources = stack.create_blueprint({
       surface = ghost.surface, force = ghost.force,
       area = { { at.x - reach, at.y - reach }, { at.x + reach, at.y + reach } },
@@ -55,7 +55,7 @@ local function paste(ghost, blueprint)
   -- The ghost is already here, so the machine's surface conditions must not stop its settings.
   local conditions = surface.ignore_surface_conditions
   surface.ignore_surface_conditions = true
-  local ok, result = pcall(with_blueprint, function(stack)
+  local ok, result = pcall(GhostSettings.with_blueprint, function(stack)
     stack.set_blueprint_entities({ entity })
     return stack.build_blueprint({
       surface = surface, force = ghost.force, position = ghost.position,
@@ -89,7 +89,7 @@ function GhostSettings.write(ghost, settings)
 end
 
 local function text(value)
-  if type(value) == "number" then return string.format("%.17g", value) end
+  if type(value) == "number" then return string.format("%.14g", value) end
   if type(value) ~= "table" then return tostring(value) end
   local rows = {}
   for key, item in pairs(value) do rows[#rows + 1] = tostring(key) .. "=" .. text(item) end

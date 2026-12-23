@@ -1,8 +1,6 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local check_hand = require("modules/surface_export/validators/inserter-hand")
-local check_filters = require("modules/surface_export/validators/inserter-filters")
 local LogisticRequests = require("modules/surface_export/validators/logistic-requests")
-local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
@@ -165,37 +163,6 @@ local function joined_lists(entity, groups)
   return lists and lists.joined
 end
 
--- Every setting the game would write into a blueprint of the ghost.
-local function check_ghost_settings(entity, record, source, capture, groups)
-  local owner = " on entity-ghost #" .. tostring(record.entity_id)
-  local ok, live = pcall(function() return GhostSettings.texts(GhostSettings.read(entity)) end)
-  if not ok then return "Ghost settings" .. owner .. " unreadable: " .. tostring(live), true end
-  local saved = record.specific_data.ghost_settings
-  if type(saved) ~= "table" or type(saved.blueprint) ~= "table" then
-    return "Ghost settings" .. owner .. " missing from the payload", true
-  end
-  saved = GhostSettings.texts(saved)
-  if capture then source.ghost_settings = live end
-  local original = source.ghost_settings
-  if type(original) ~= "table" or type(original.name) ~= "string" then
-    return "Ghost settings" .. owner .. " missing source reading", true
-  end
-  local function show(value) return value and value:sub(1, 200) or "nothing" end
-  local joined = joined_lists(entity, groups)
-  for _, side in ipairs({ { "payload", saved }, { "live", live } }) do
-    local name, texts = side[1], side[2]
-    for _, fields in ipairs({ original, texts }) do
-      for field in pairs(fields) do
-        local theirs = name == "live" and joined and joined[field:match("^list (.+)$") or ""]
-        if original[field] ~= texts[field] and not theirs then
-          return "Ghost setting " .. field .. owner .. " differs: source=" .. show(original[field])
-            .. " " .. name .. "=" .. show(texts[field]), false
-        end
-      end
-    end
-  end
-end
-
 local function check_tag(entity, record, source)
   local label = "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   local tag = type(source) == "table" and source.name_tag
@@ -228,53 +195,6 @@ local function check_backer_name(entity, record, source)
   if live ~= name then return label .. " differs: source=" .. name .. " live=" .. live, false end
 end
 
--- Snapshot the live parameters separately from the scanner. Only a successful
--- nil read means unset. Keep the signal even when volume control is disabled.
-local speaker_fields = {"volume_signal_id", "volume_controlled_by_signal", "playback_volume", "playback_mode", "allow_polyphony"}
-local function speaker_settings(p)
-  assert(type(p) == "table", "missing parameters")
-  local id = p.volume_signal_id
-  local signal = "unset"
-  if id ~= nil then
-    assert(type(id) == "table" and type(id.name) == "string" and id.name ~= "", "invalid volume_signal_id")
-    assert(id.type == nil or (type(id.type) == "string" and id.type ~= ""), "invalid volume_signal_id type")
-    assert(id.quality == nil or (type(id.quality) == "string" and id.quality ~= ""), "invalid volume_signal_id quality")
-    signal = string.format("%q/%q/%q", id.type or "", id.name, id.quality or "")
-  end
-  assert(type(p.volume_controlled_by_signal) == "boolean", "missing volume_controlled_by_signal")
-  assert(type(p.playback_volume) == "number", "missing playback_volume")
-  assert(type(p.playback_mode) == "string", "missing playback_mode")
-  assert(type(p.allow_polyphony) == "boolean", "missing allow_polyphony")
-  return {
-    volume_signal_id = signal, volume_controlled_by_signal = p.volume_controlled_by_signal,
-    playback_volume = p.playback_volume, playback_mode = p.playback_mode, allow_polyphony = p.allow_polyphony,
-  }
-end
-
-local function check_speaker(entity, record, source, capture)
-  local owner = " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
-  if not (entity and entity.valid and entity.type == "programmable-speaker"
-      and record.type == entity.type and record.name == entity.name) then
-    return "No matching live speaker" .. owner, true
-  end
-  local ok, live = pcall(function() return speaker_settings(entity.parameters) end)
-  if not ok then return "LuaEntity.parameters unreadable" .. owner .. ": " .. tostring(live), true end
-  local saved, payload = pcall(function() return speaker_settings(record.specific_data.speaker_parameters) end)
-  if not saved then return "Missing or invalid speaker payload" .. owner .. ": " .. tostring(payload), true end
-  if capture then source.speaker = live end
-  local original = type(source) == "table" and source.speaker
-  for _, field in ipairs(speaker_fields) do
-    local label = "LuaEntity.parameters." .. field .. owner
-    if type(original) ~= "table" or type(original[field]) ~= type(live[field]) then
-      return label .. " has no independent source reading", true
-    end
-    if original[field] ~= payload[field] then return label .. " differs from source in payload", false end
-    if original[field] ~= live[field] then
-      return label .. " differs: source=" .. tostring(original[field]) .. " live=" .. tostring(live[field]), false
-    end
-  end
-end
-
 local function check_energy(entity, record, source, capture)
   local label = "LuaEntity.energy on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
@@ -291,35 +211,6 @@ local function check_energy(entity, record, source, capture)
   if live ~= original then return string.format("%s differs: source=%.17g live=%.17g", label, original, live), false end
 end
 
--- False records a member that was read as absent. A member that could not be read raises.
-local function signal_text(id)
-  if id == nil then return false end
-  assert(type(id) == "table" and type(id.name) == "string", "invalid signal")
-  return string.format("%s/%s/%s", id.type or "item", id.name, id.quality or "normal")
-end
-
-local function networks_text(networks)
-  assert(type(networks) == "table" and type(networks.red) == "boolean" and type(networks.green) == "boolean", "invalid networks")
-  return "red=" .. tostring(networks.red) .. " green=" .. tostring(networks.green)
-end
-
-local function number_or_absent(value)
-  assert(value == nil or type(value) == "number", "invalid constant")
-  return value or false
-end
-
-local function read_arithmetic(control)
-  local p = control.parameters
-  assert(type(p) == "table" and type(p.operation) == "string", "missing parameters")
-  return {
-    operation = p.operation, output_signal = signal_text(p.output_signal),
-    first_signal = signal_text(p.first_signal), first_constant = number_or_absent(p.first_constant),
-    first_signal_networks = networks_text(p.first_signal_networks),
-    second_signal = signal_text(p.second_signal), second_constant = number_or_absent(p.second_constant),
-    second_signal_networks = networks_text(p.second_signal_networks),
-  }
-end
-
 -- The payload names the fuel. The game returns its prototype.
 local function read_burner(burner)
   local item, fuel, heat = burner.currently_burning, burner.remaining_burning_fuel, burner.heat
@@ -327,57 +218,6 @@ local function read_burner(burner)
   local function name(prototype) return type(prototype) == "string" and prototype or prototype.name end
   return {currently_burning = item and name(item.name) .. "/" .. name(item.quality) or false,
     remaining_burning_fuel = fuel, heat = heat}
-end
-
--- One entry per occupied slot, in slot order. A filter without a quality matches any quality.
-local function filters_text(slots)
-  local rows = {}
-  for index, filter in pairs(slots) do
-    if type(filter) == "string" then filter = {name = filter, quality = "normal", comparator = "="} end
-    assert(type(index) == "number", "invalid filter slot")
-    for _, field in ipairs({"name", "quality", "comparator"}) do
-      assert(filter[field] == nil or type(filter[field]) == "string", "invalid filter " .. field)
-    end
-    rows[#rows + 1] = {index = index, text = string.format("%d:%s/%s/%s", index, filter.name or "any item",
-      filter.quality or "any", filter.comparator or "any")}
-  end
-  table.sort(rows, function(a, b) return a.index < b.index end)
-  for i, row in ipairs(rows) do rows[i] = row.text end
-  return table.concat(rows, " ")
-end
-
-local filtered_types = {loader = true, ["loader-1x1"] = true, splitter = true, ["lane-splitter"] = true, ["asteroid-collector"] = true}
-
--- A circuit keeps changing the filters it sets, on stopped machines too.
-local by_circuit = "set by the circuit network"
-
-local function read_filters(entity)
-  if GameUtils.circuit_sets_filters(entity) then return {filters = by_circuit} end
-  local filters = {}
-  if entity.type == "splitter" or entity.type == "lane-splitter" then
-    filters[1] = entity.splitter_filter
-  else
-    for i = 1, entity.filter_slot_count do
-      local filter = entity.get_filter(i)
-      -- A collector returns the chunk's prototype.
-      filters[i] = filter and entity.type == "asteroid-collector" and {name = filter.name} or filter
-    end
-  end
-  return {filters = filters_text(filters)}
-end
-
-local function saved_filters(record)
-  if GameUtils.record_circuit_sets_filters(record) then return {filters = by_circuit} end
-  local filters = {}
-  if record.type == "splitter" or record.type == "lane-splitter" then
-    filters[1] = record.specific_data.filter
-  else
-    for _, filter in pairs(record.entity_filters or {}) do
-      assert(filters[filter.index] == nil, "duplicate filter slot")
-      filters[filter.index] = filter
-    end
-  end
-  return {filters = filters_text(filters)}
 end
 
 -- One entry per slot an order names, such as "speed-module/normal 4:0 x1".
@@ -436,8 +276,46 @@ local function floor_text(tiles)
   return table.concat(rows, " ")
 end
 
--- Every field must equal the original's, apart from the differences the owner accepted.
+-- Every field must equal the original's, apart from the differences the owner accepted. The settings that
+-- the game lists in a blueprint are compared for the whole ship, in ship-settings.
 local required = {
+  {
+    key = "damage", member = "LuaEntity", fields = {"health"},
+    recorded = function() return false end,
+    applies = function(entity) return entity.health ~= nil and entity.health < entity.max_health end,
+    read = function(entity) return {health = string.format("%.9g", entity.health)} end,
+    saved = function(record) return {health = string.format("%.9g", record.health)} end,
+    -- The hub repairs itself, and so does whatever heals.
+    accepts = function(_, wanted, live, entity)
+      return tonumber(live) > tonumber(wanted) and (entity.type == "space-platform-hub" or (entity.prototype.healing_per_tick or 0) > 0)
+    end,
+  },
+  {
+    -- A blueprint leaves these out. A link that leaves the ship belongs to the mod that made it.
+    key = "links", member = "LuaEntity", fields = {"linked_belt_neighbour", "proxy_target_entity"},
+    applies = function(owner) return owner.type == "linked-belt" or owner.type == "proxy-container" end,
+    read = function(entity)
+      local function place(target)
+        if not target or target.surface ~= entity.surface then return false end
+        local at = GameUtils.round_position(target.position, 2)
+        return string.format("%s %.2f %.2f", target.name, at.x, at.y)
+      end
+      if entity.type == "linked-belt" then
+        return {linked_belt_neighbour = place(entity.linked_belt_neighbour), proxy_target_entity = false}
+      end
+      local target = place(entity.proxy_target_entity)
+      return {linked_belt_neighbour = false, proxy_target_entity = target and target .. " " .. tostring(entity.proxy_target_inventory)}
+    end,
+  },
+  {
+    -- A blueprint leaves these out too. On a built inserter core/entity-flags.lua covers them.
+    key = "ghost_lanes", member = "LuaEntity", fields = {"pickup_from_left_lane", "pickup_from_right_lane"},
+    recorded = function() return false end,
+    applies = function(entity) return entity.type == "entity-ghost" and entity.ghost_type == "inserter" end,
+    read = function(entity)
+      return {pickup_from_left_lane = entity.pickup_from_left_lane, pickup_from_right_lane = entity.pickup_from_right_lane}
+    end,
+  },
   {
     key = "order", member = "LuaEntity", fields = {"proxy_target", "insert_plan", "removal_plan"},
     applies = function(owner) return owner.type == "item-request-proxy" end,
@@ -479,11 +357,6 @@ local required = {
     saved = function(record) return packs_text(record.specific_data.started_packs) end,
   },
   {
-    key = "slot_filters", member = "LuaEntity", fields = {"filters"},
-    applies = function(owner) return filtered_types[owner.type] == true end,
-    read = read_filters, saved = saved_filters,
-  },
-  {
     key = "platform", member = "LuaSpacePlatform", fields = {"name", "damaged_tiles", "weight"},
     applies = function(owner) return owner.type == "space-platform-hub" end,
     read = function(entity)
@@ -500,16 +373,6 @@ local required = {
       end
       return false
     end,
-  },
-  {
-    key = "arithmetic", member = "LuaArithmeticCombinatorControlBehavior.parameters",
-    fields = {"operation", "first_signal", "first_constant", "first_signal_networks", "second_signal", "second_constant",
-      "second_signal_networks", "output_signal"},
-    applies = function(owner) return owner.type == "arithmetic-combinator" end,
-    read = function(entity) return read_arithmetic(entity.get_control_behavior()) end,
-    saved = function(record) return read_arithmetic(record.control_behavior) end,
-    -- The game writes this zero whenever it is given the settings.
-    accepts = function(field, value, live) return field == "first_constant" and value == false and live == 0 end,
   },
   {
     key = "burner", member = "LuaBurner", fields = {"currently_burning", "remaining_burning_fuel", "heat"},
@@ -558,6 +421,7 @@ local function check_required(kind, entity, record, source, capture, heat)
     local wanted = type(original) == "table" and original[field]
     if type(original) ~= "table" or wanted == nil then return label .. " missing source reading", true end
     if saved and saved[field] ~= wanted then return label .. " differs from source in payload", false end
+    if live[field] == nil then return label .. " unreadable", true end
     if live[field] ~= wanted and not (kind.accepts and kind.accepts(field, wanted, live[field], entity)) then
       return label .. " differs: source=" .. show(wanted) .. " live=" .. show(live[field]), false
     end
@@ -593,12 +457,10 @@ local function check(entity, record, readings, capture, seen, heat, groups)
   end
   local tagged = tag ~= nil or (not capture and type(readings[key]) == "table" and readings[key].name_tag ~= nil)
   local named = record.backer_name ~= nil or (not capture and type(readings[key]) == "table" and readings[key].backer_name ~= nil)
-  local speaker = record.type == "programmable-speaker" or (entity and entity.valid and entity.type == "programmable-speaker")
-    or (not capture and type(readings[key]) == "table" and readings[key].speaker ~= nil)
   local energy = GameUtils.ENERGY_STORAGE_TYPES[record.type] or (entity and entity.valid and GameUtils.ENERGY_STORAGE_TYPES[entity.type])
     or (not capture and type(readings[key]) == "table" and readings[key].energy ~= nil)
   local kinds = required_kinds(entity, record, not capture and readings[key])
-  if not fields and not chest and not ghost and not tagged and not named and not speaker and not requests and not energy
+  if not fields and not chest and not ghost and not tagged and not named and not requests and not energy
       and #kinds == 0 then return end
   if not record.entity_id then return "Missing entity identity for required settings", true end
   if capture then
@@ -628,14 +490,11 @@ local function check(entity, record, readings, capture, seen, heat, groups)
   if ghost then
     local detail, unknown = check_ghost(entity, record, readings[key], capture)
     if detail then return detail, unknown end
-    detail, unknown = check_ghost_settings(entity, record, readings[key], capture, groups)
-    if detail then return detail, unknown end
   end
   for _, kind in ipairs(kinds) do
     local detail, unknown = check_required(kind, entity, record, readings[key], capture, heat)
     if detail then return detail, unknown end
   end
-  if speaker then return check_speaker(entity, record, readings[key], capture) end
   if chest then
     if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then
       return "Missing or mismatched steel chest", true
@@ -647,9 +506,7 @@ local function check(entity, record, readings, capture, seen, heat, groups)
     if detail then return detail, unknown end
   end
   if record.type == "inserter" or (readings[key] and readings[key].hand) then
-    local detail, unknown = check_hand(entity, record, readings[key], capture)
-    if detail then return detail, unknown end
-    return check_filters(entity, record, readings[key], capture)
+    return check_hand(entity, record, readings[key], capture)
   end
 end
 

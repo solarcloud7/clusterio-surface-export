@@ -261,19 +261,15 @@ function ConnectionScanner.extract_entity_filters(entity)
   if entity.type == "inserter" or entity.type == "loader" or entity.type == "loader-1x1" or entity.type == "asteroid-collector" then
     local success, slot_count = pcall(function() return entity.filter_slot_count end)
     if not success or type(slot_count) ~= "number" then
-      return {}, "filter_slot_count unreadable: " .. tostring(slot_count)
+      log("[ConnectionScanner] " .. entity.name .. " filter_slot_count unreadable: " .. tostring(slot_count))
+      return {}
     end
-    -- Retain successful reads for snapshots, but a transfer must refuse
-    -- even a transient failure on an apparently empty slot.
-    local read_error
     for i = 1, slot_count do
       local ok, filter = pcall(function()
         return entity.get_filter(i)
       end)
       if not ok then
-        local detail = "get_filter(" .. i .. ") unreadable: " .. tostring(filter)
-        log("[ConnectionScanner] " .. entity.name .. " " .. detail)
-        read_error = read_error or detail
+        log("[ConnectionScanner] " .. entity.name .. " get_filter(" .. i .. ") unreadable: " .. tostring(filter))
       elseif filter then
         -- A table with no quality matches every grade. Only the string
         -- shorthand means normal equality. get_filter returns quality IDs.
@@ -288,7 +284,7 @@ function ConnectionScanner.extract_entity_filters(entity)
         })
       end
     end
-    return filters, read_error
+    return filters
   end
 
   if entity.type == "cargo-wagon" then
