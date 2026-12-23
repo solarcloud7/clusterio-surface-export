@@ -1,5 +1,5 @@
 local Deserializer = require("modules/surface_export/core/deserializer")
-local Util = require("modules/surface_export/utils/util")
+local Verification = require("modules/surface_export/validators/verification")
 local EntityCreation = {}
 
 local ORIENTED_BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true }
@@ -59,6 +59,35 @@ end
 -- the machine yet, and a hub with room takes up marked floor at once.
 EntityCreation.CREATED_LAST = { ["item-request-proxy"] = true, ["deconstructible-tile-proxy"] = true }
 
+local function fluid_name(job, segment_id)
+  for _, segment in ipairs(job.platform_data.fluid_segments or {}) do
+    if segment.id == segment_id then return segment.fluid end
+  end
+end
+
+local function add_losses(job, entity_data)
+  local losses = job.failed_entity_losses
+    or { entity_count = 0, total_items = 0, total_fluids = 0.0, items = {}, fluids = {}, entities = {} }
+  job.failed_entity_losses = losses
+  local items, fluids = 0, 0.0
+  for key, count in pairs(Verification.count_all_items({ entity_data })) do
+    losses.items[key] = (losses.items[key] or 0) + count
+    items = items + count
+  end
+  for _, box in ipairs(entity_data.specific_data and entity_data.specific_data.fluidboxes or {}) do
+    local amount = box.local_amount or 0
+    if amount > 0 then
+      local name = fluid_name(job, box.segment_ref) or "unknown"
+      losses.fluids[name] = (losses.fluids[name] or 0.0) + amount
+      fluids = fluids + amount
+    end
+  end
+  losses.entity_count = losses.entity_count + 1
+  losses.total_items = losses.total_items + items
+  losses.total_fluids = losses.total_fluids + fluids
+  return losses, items, fluids
+end
+
 function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
     local batch_size = get_batch_size()
     local start_index = job.current_index + 1
@@ -85,17 +114,9 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
             end
           else
             batch_failed = batch_failed + 1
-            local losses = job.failed_entity_losses
-            if not losses then
-              losses = { entity_count = 0, total_items = 0, total_fluids = 0.0, items = {}, fluids = {}, entities = {} }
-              job.failed_entity_losses = losses
-            end
-            local item_key = Util.make_quality_key(entity_data.name, entity_data.quality or Util.QUALITY_NORMAL)
-            losses.items[item_key] = (losses.items[item_key] or 0) + (entity_data.count or 0)
-            losses.total_items = losses.total_items + (entity_data.count or 0)
-            losses.entity_count = losses.entity_count + 1
+            add_losses(job, entity_data)
             log(string.format("[Entity Creation] FAILED to place ground item '%s' x%d at (%.1f,%.1f) -- tallied as loss",
-              entity_data.name, entity_data.count or 0, entity_data.position.x, entity_data.position.y))
+              entity_data.name, entity_data.count, entity_data.position.x, entity_data.position.y))
           end
         else
           local entity = Deserializer.create_entity(job.target_surface, entity_data)
@@ -123,57 +144,7 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
               batch_skipped = batch_skipped + 1
             else
               batch_failed = batch_failed + 1
-
-              local losses = job.failed_entity_losses
-              if not losses then
-                losses = { entity_count = 0, total_items = 0, total_fluids = 0.0, items = {}, fluids = {}, entities = {} }
-                job.failed_entity_losses = losses
-              end
-
-              local entity_items = 0
-              local entity_fluids = 0.0
-
-              if entity_data.specific_data then
-                if entity_data.specific_data.inventories then
-                  for _, inv_data in ipairs(entity_data.specific_data.inventories) do
-                    for _, item in ipairs(inv_data.items or {}) do
-                      local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
-                      losses.items[item_key] = (losses.items[item_key] or 0) + item.count
-                      entity_items = entity_items + item.count
-                    end
-                  end
-                end
-                if entity_data.specific_data.items then
-                  for _, line_data in ipairs(entity_data.specific_data.items) do
-                    for _, item in ipairs(line_data.items or {}) do
-                      local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
-                      losses.items[item_key] = (losses.items[item_key] or 0) + item.count
-                      entity_items = entity_items + item.count
-                    end
-                  end
-                end
-                if entity_data.specific_data.held_item then
-                  local held = entity_data.specific_data.held_item
-                  local item_key = Util.make_quality_key(held.name, held.quality or Util.QUALITY_NORMAL)
-                  losses.items[item_key] = (losses.items[item_key] or 0) + held.count
-                  entity_items = entity_items + held.count
-                end
-                if entity_data.specific_data.fluidboxes then
-                  for _, box in ipairs(entity_data.specific_data.fluidboxes) do
-                    local amount = box.local_amount or 0
-                    if amount > 0 then
-                      local key = "box" .. tostring(box.box_index)
-                      losses.fluids[key] = (losses.fluids[key] or 0.0) + amount
-                      entity_fluids = entity_fluids + amount
-                    end
-                  end
-                end
-              end
-
-              losses.entity_count = losses.entity_count + 1
-              losses.total_items = losses.total_items + entity_items
-              losses.total_fluids = losses.total_fluids + entity_fluids
-
+              local losses, entity_items, entity_fluids = add_losses(job, entity_data)
               if #losses.entities < 50 then
                 table.insert(losses.entities, {
                   name = entity_data.name or "?",

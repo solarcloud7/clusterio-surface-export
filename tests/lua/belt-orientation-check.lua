@@ -9,6 +9,9 @@ end
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name) return name end }
 end
+package.preload["modules/surface_export/validators/verification"] = function()
+  return dofile(root .. "validators/verification.lua")
+end
 defines = { direction = { north = 0 } }
 storage = {}
 local logs = {}
@@ -91,6 +94,22 @@ test("an underground belt that keeps its direction but swaps entrance and exit f
   arrive(pair[4], 8)
   local success = import(pair)
   assert(success == false)
+end)
+
+test("a machine that cannot be created is counted with its items and named fluids", function()
+  local lost = { entity_id = 9, name = "chemical-plant", type = "assembling-machine", position = { x = 1, y = 2 }, specific_data = {
+    inventories = { { items = { { name = "coal", count = 3 }, { name = "coal", count = 2 } } } },
+    items = { { line = 1, items = { { name = "stone", count = 4 } } } },
+    held_item = { name = "coal", count = 1 },
+    fluidboxes = { { segment_ref = 7, local_amount = 10 }, { segment_ref = 7, local_amount = 2.5 },
+      { segment_ref = 8, local_amount = 0 }, { segment_ref = 99, local_amount = 1 } } } }
+  local job = { job_id = "test", current_index = 0, total_entities = 1, entities_to_create = { lost }, entity_map = {},
+    platform_data = { fluid_segments = { { id = 7, fluid = "water" }, { id = 8, fluid = "steam" } } } }
+  EntityCreation.process_batch(job, function() return 100 end, function() return false end)
+  local losses = job.failed_entity_losses
+  assert(losses.entity_count == 1 and losses.total_items == 10 and losses.items.coal == 6 and losses.items.stone == 4)
+  assert(losses.total_fluids == 13.5 and losses.fluids.water == 12.5 and losses.fluids.unknown == 1 and losses.fluids.steam == nil)
+  assert(losses.entities[1].items == 10 and losses.entities[1].fluids == 13.5)
 end)
 
 print(string.format("%d belt orientation check tests passed", passed))
