@@ -533,6 +533,13 @@ local function prepare_completion(job, staged_belts)
 	job.completion_stage = "serialize"
 end
 
+local function notify(channel, payload, note)
+	if not (clusterio_api and clusterio_api.send_json) then return end
+	GameUtils.pcall_warn("[ExportPipeline] send_json " .. channel .. (note or ""), function()
+		clusterio_api.send_json(channel, payload)
+	end)
+end
+
 local function publish_completion(job)
 	local export_id = job.job_id
 	local json_string = job.completion_json
@@ -669,14 +676,7 @@ local function publish_completion(job)
 		local unlock_success = Timing.scope(job.job_id, "source_unlock", SurfaceLock.unlock_platform, job.platform_index, nil, nil, nil, job.job_id)
 		if unlock_success then
 			log(string.format("[Export] Platform %s unlocked - machines reactivated", job.platform_name))
-			if clusterio_api and clusterio_api.send_json then
-				GameUtils.pcall_warn("[ExportPipeline] send_json surface_platform_state_changed", function()
-					clusterio_api.send_json("surface_platform_state_changed", {
-						platform_name = job.platform_name,
-						force_name = job.force_name,
-					})
-				end)
-			end
+			notify("surface_platform_state_changed", {platform_name = job.platform_name, force_name = job.force_name})
 		end
 	else
 		log(string.format("[Export] Skipping unlock for transfer - platform %s will be deleted", job.platform_name))
@@ -747,24 +747,9 @@ function ExportPipeline.complete(job, batch_size)
 			prepare_completion(job)
 		end
 	elseif job.completion_stage == "belt_capture" then
-		Timing.start(job.job_id, "belt_capture")
-		local ok, done = pcall(SourceBeltCargo.step, job, SourceBeltCargo.budget())
-		if not ok then
-			Timing.stop(job.job_id, "belt_capture")
-			Timing.fail(job.job_id, "belt_capture")
-			error(done, 0)
-		end
-		local stats = nil
-		if done then
-			local finished, result = pcall(SourceBeltCargo.finish, job)
-			if not finished then
-				Timing.stop(job.job_id, "belt_capture")
-				Timing.fail(job.job_id, "belt_capture")
-				error(result, 0)
-			end
-			stats = result
-		end
-		Timing.stop(job.job_id, "belt_capture")
+		local stats = Timing.scope(job.job_id, "belt_capture", function()
+			return SourceBeltCargo.step(job, SourceBeltCargo.budget()) and SourceBeltCargo.finish(job)
+		end)
 		if stats and ((SurfaceLock.get_lock_data(job.platform_index) or {}).hub_belt_tick or -1) >= job.belt_capture.started_tick then
 			job.census.flag_error = "The hub built a belt while the ship's belts were being read. Send the ship again."
 			refuse_unread(job)
@@ -841,28 +826,18 @@ function ExportPipeline.abort_transfer_on_census_mismatch(job)
 		job.platform_name, mismatch_count,
 		unlock_success and "source unlocked and preserved" or ("source remains protected: " .. tostring(unlock_err)),
 		tostring(written)))
-	if unlock_success and clusterio_api and clusterio_api.send_json then
-		GameUtils.pcall_warn("[ExportPipeline] send_json surface_platform_state_changed (census abort)", function()
-			clusterio_api.send_json("surface_platform_state_changed", {
-				platform_name = job.platform_name,
-				force_name = job.force_name,
-			})
-		end)
+	if unlock_success then
+		notify("surface_platform_state_changed", {platform_name = job.platform_name, force_name = job.force_name}, " (census abort)")
 	end
-
-	if clusterio_api and clusterio_api.send_json then
-		GameUtils.pcall_warn("[ExportPipeline] send_json surface_export_complete (census abort)", function()
-			clusterio_api.send_json("surface_export_complete", {
-				export_id = "export_failed_census_" .. safe_name,
-				platform_name = job.platform_name,
-				platform_index = job.platform_index,
-				destination_instance_id = job.destination_instance_id,
-				census_failure = true,
-				census_mismatch_count = mismatch_count,
-				failure_black_box = written,
-			})
-		end)
-	end
+	notify("surface_export_complete", {
+		export_id = "export_failed_census_" .. safe_name,
+		platform_name = job.platform_name,
+		platform_index = job.platform_index,
+		destination_instance_id = job.destination_instance_id,
+		census_failure = true,
+		census_mismatch_count = mismatch_count,
+		failure_black_box = written,
+	}, " (census abort)")
 
 	if job.requester == "RCON" then
 		rcon.print(string.format("EXPORT_FAILED:census_mismatch:%s", job.platform_name))

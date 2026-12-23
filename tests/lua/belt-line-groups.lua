@@ -3,7 +3,7 @@
 local prefix = "modules/surface_export/"
 local function stub(name, value) package.preload[prefix .. name] = function() return value end end
 stub("core/deserializer", {})
-stub("utils/game-utils", {QUALITY_NORMAL = "normal"})
+stub("utils/game-utils", {QUALITY_NORMAL = "normal", BELT_ENTITY_TYPES = {["transport-belt"] = true, ["underground-belt"] = true, ["linked-belt"] = true}})
 stub("export_scanners/inventory-scanner", {
     new_item_state_cache = function() return {} end,
     release_item_state_cache = function() end,

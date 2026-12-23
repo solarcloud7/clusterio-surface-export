@@ -116,27 +116,29 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	Timing.start(job_id, "queue_setup", "inclusive")
 	Timing.start(job_id, "decode")
 	end
+	local function refuse(message, stage)
+		if stage then Timing.fail(job_id, stage) end
+		Timing.finish(job_id, "failed")
+		return nil, message
+	end
 
 	local parsed_data
 	if type(json_data) == "string" then
 		parsed_data = Util.json_to_table_compat(json_data)
 		if not parsed_data then
-			Timing.finish(job_id, "failed")
-		return nil, "Failed to parse JSON data"
+			return refuse("Failed to parse JSON data")
 		end
 	else
 		parsed_data = json_data
 	end
 	if type(parsed_data) ~= "table" then
-		Timing.finish(job_id, "failed")
-		return nil, "Import payload must be a JSON object"
+		return refuse("Import payload must be a JSON object")
 	end
 
 	Timing.stop(job_id, "decode")
 	if receive_timing and receive_timing.operation_id
 		and receive_timing.operation_id ~= (parsed_data._operationId or parsed_data._transferId) then
-		Timing.finish(job_id, "failed")
-		return nil, "Upload operation identity differs from payload"
+		return refuse("Upload operation identity differs from payload")
 	end
 	Timing.bind(job_id, parsed_data._operationId or parsed_data._transferId)
 	if parsed_data.section_codec ~= nil then
@@ -152,8 +154,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			return decoder
 		end)
 		if not envelope_ok then
-			Timing.finish(job_id, "failed")
-			return nil, tostring(decoder)
+			return refuse(tostring(decoder))
 		end
 		storage.async_jobs[job_id] = {
 			type="import", job_id=job_id, platform_name=new_platform_name, force_name=force_name,
@@ -169,15 +170,13 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		log(string.format("[Decompression] Decompressing import data (%d bytes compressed)", #parsed_data.payload))
 		local decompressed_json = Timing.scope(job_id, "decompression", helpers.decode_string, parsed_data.payload)
 		if not decompressed_json then
-			Timing.finish(job_id, "failed")
-		return nil, "Failed to decompress data"
+			return refuse("Failed to decompress data")
 		end
 		log(string.format("[Decompression] Decompressed to %d bytes", #decompressed_json))
 
 		platform_data = Timing.scope(job_id, "decode_payload", Util.json_to_table_compat, decompressed_json)
 		if not platform_data then
-			Timing.finish(job_id, "failed")
-		return nil, "Failed to parse decompressed JSON data"
+			return refuse("Failed to parse decompressed JSON data")
 		end
 		log(string.format("[Import] After decompression: has_verification=%s", tostring(platform_data.verification ~= nil)))
 		if platform_data.verification then
@@ -226,15 +225,13 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	local transfer_id = platform_data._transferId or parsed_data._transferId
 	local carried_lineage, carried_generation, lineage_err = PlatformLineage.transfer_carry(parsed_data)
 	if lineage_err then
-		Timing.finish(job_id, "failed")
-		return nil, lineage_err
+		return refuse(lineage_err)
 	end
 	for _, existing in pairs(storage.async_jobs or {}) do
 		if existing ~= pending_job and existing.setup_cleanup
 			and ((transfer_id and existing.transfer_id == transfer_id)
 				or (operation_id and existing.operation_id == operation_id)) then
-			Timing.finish(job_id, "failed")
-			return nil, "Previous import setup cleanup is pending: " .. existing.job_id
+			return refuse("Previous import setup cleanup is pending: " .. existing.job_id)
 		end
 	end
 	local imported_schedule = platform_data
@@ -243,23 +240,20 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		or nil
 	if is_transfer then
 		if type(platform_data.platform) ~= "table" then
-			Timing.finish(job_id, "failed")
-		return nil, "Transfer payload missing required platform metadata table"
+			return refuse("Transfer payload missing required platform metadata table")
 		end
 		local schedule_ok, schedule_err = PlatformSchedule.validate_transfer_payload(imported_schedule)
 		if not schedule_ok then
-			Timing.finish(job_id, "failed")
-		return nil, "Transfer payload missing/invalid platform schedule: " .. tostring(schedule_err)
+			return refuse("Transfer payload missing/invalid platform schedule: " .. tostring(schedule_err))
 		end
 		local verification = platform_data.verification
 		if type(verification) ~= "table"
 			or type(verification.item_counts) ~= "table"
 			or type(verification.fluid_counts) ~= "table" then
-			Timing.finish(job_id, "failed")
-		return nil, "Transfer payload missing required verification counts: a payload carrying "
+			return refuse("Transfer payload missing required verification counts: a payload carrying "
 				.. "_transferId is gated at the destination by an exact item and fluid verdict, and this "
 				.. "one carries no verification.item_counts/fluid_counts to gate against. Re-export it "
-				.. "from the source instance, or upload it without _transferId to import it as an export."
+				.. "from the source instance, or upload it without _transferId to import it as an export.")
 		end
 	end
 
@@ -269,7 +263,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	Timing.start(job_id, "platform_naming", "execution", "platform_preparation")
 	local force = game.forces[force_name] or game.forces.player
 
-	local original_name = new_platform_name
 	local name_was_missing = false
 	if not new_platform_name or new_platform_name == "" then
 		name_was_missing = true
@@ -310,10 +303,8 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	local target_planet, requested_park, target_err = ImportTarget.resolve(requested_target)
 	Timing.stop(job_id, "target_resolution")
 	if target_err then
-		Timing.fail(job_id, "target_resolution")
 		log(string.format("[Import Queue] REFUSED: %s", target_err))
-		Timing.finish(job_id, "failed")
-		return nil, string.format("Failed to create platform: %s", target_err)
+		return refuse(string.format("Failed to create platform: %s", target_err), "target_resolution")
 	end
 	if requested_park then
 		log(string.format("[Import Queue] Target '%s' is a space location, not a planet — creating on '%s', parking at '%s'",
@@ -330,18 +321,14 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	Timing.stop(job_id, "platform_creation")
 
 	if not ok_create then
-		Timing.fail(job_id, "platform_creation")
 		log(string.format("[Import Queue] FAILED: create_space_platform errored for planet='%s': %s",
 			target_planet, tostring(new_platform)))
-		Timing.finish(job_id, "failed")
-		return nil, string.format("Failed to create platform on planet '%s' (invalid or unavailable on this instance)", target_planet)
+		return refuse(string.format("Failed to create platform on planet '%s' (invalid or unavailable on this instance)", target_planet), "platform_creation")
 	end
 
 	if not new_platform or not new_platform.valid then
-		Timing.fail(job_id, "platform_creation")
 		log(string.format("[Import Queue] FAILED: Could not create platform '%s'", final_name))
-		Timing.finish(job_id, "failed")
-		return nil, "Failed to create platform"
+		return refuse("Failed to create platform", "platform_creation")
 	end
 
 	log(string.format("[Import Queue] Platform created: '%s' (index=%s, planet=%s)", final_name, tostring(new_platform.index), target_planet))
@@ -365,18 +352,14 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		Timing.stop(job_id, "starter_pack")
 
 		if not ok then
-			Timing.fail(job_id, "starter_pack")
 			log(string.format("[Import Queue] FAILED: apply_starter_pack errored for platform '%s': %s",
 				final_name, tostring(err)))
-			Timing.finish(job_id, "failed")
-			return nil, "Failed to apply starter pack: " .. tostring(err)
+			return refuse("Failed to apply starter pack: " .. tostring(err), "starter_pack")
 		end
 
 		if not new_platform.surface or not new_platform.surface.valid then
-			Timing.fail(job_id, "starter_pack")
 			log(string.format("[Import Queue] FAILED: Platform '%s' surface not valid after activation", final_name))
-			Timing.finish(job_id, "failed")
-			return nil, "Platform surface not valid after activation"
+			return refuse("Platform surface not valid after activation", "starter_pack")
 		end
 		if is_transfer then
 			setup_job.preparation_visibility = {
@@ -463,9 +446,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			end
 			local schedule_apply_ok, schedule_apply_err = PlatformSchedule.apply(new_platform, imported_schedule)
 			if not schedule_apply_ok then
-				Timing.fail(job_id, "schedule_restoration")
-				Timing.finish(job_id, "failed")
-			return nil, "Failed to restore platform schedule: " .. tostring(schedule_apply_err)
+				return refuse("Failed to restore platform schedule: " .. tostring(schedule_apply_err), "schedule_restoration")
 			end
 			local imported_schedule_summary = PlatformSchedule.summarize(imported_schedule)
 			log(string.format("[Import] Restored platform schedule: records=%d, interrupts=%d, group=%s",
@@ -473,9 +454,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 				imported_schedule_summary.interrupt_count,
 				tostring(imported_schedule_summary.group)))
 		elseif is_transfer then
-			Timing.fail(job_id, "schedule_restoration")
-			Timing.finish(job_id, "failed")
-			return nil, "Transfer payload missing required platform schedule"
+			return refuse("Transfer payload missing required platform schedule", "schedule_restoration")
 		end
 
 		Timing.stop(job_id, "schedule_restoration")
@@ -543,18 +522,6 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			metrics = {
 				delivery_started_tick = receive_timing and receive_timing.delivery_started_tick or nil,
 				delivery_completed_tick = receive_timing and receive_timing.delivery_completed_tick or nil,
-				tiles_started_tick = nil,
-				tiles_completed_tick = nil,
-				entities_started_tick = nil,
-				entities_completed_tick = nil,
-				fluids_started_tick = nil,
-				fluids_completed_tick = nil,
-				belts_started_tick = nil,
-				belts_completed_tick = nil,
-				state_started_tick = nil,
-				state_completed_tick = nil,
-				validation_started_tick = nil,
-				validation_completed_tick = nil,
 				tiles_placed = 0,
 				entities_created = 0,
 				entities_failed = 0,
