@@ -40,5 +40,5 @@ test("stderr, nonzero exits, missing executables and timeouts remain visible", a
 	assert.ok(missing.error);
 	const timeout = await readCommandLines(process.execPath, ["-e", "setInterval(()=>{},1000)"], { timeout: 250 });
 	assert.notEqual(timeout.status, 0);
-	assert.ok(timeout.signal || timeout.error);
+	assert.equal(timeout.failure, "timed out after 250 ms");
 });

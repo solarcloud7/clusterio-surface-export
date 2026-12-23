@@ -6,8 +6,7 @@
 //           startup recovery, within a bounded time; --capture-world reads once without waiting, --snapshot <file>
 //           saves the reading and --compare <file> fails when surfaces, platforms or players differ from a
 //           saved one; --runtime, which the deploy scripts pass, is the default
-// does not: check which save is loaded, sample tick advance (tools/clusterio/tick-liveness.mjs measures that),
-//           or mutate any cluster state
+// does not: check which save is loaded, sample tick advance, or mutate any cluster state
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
