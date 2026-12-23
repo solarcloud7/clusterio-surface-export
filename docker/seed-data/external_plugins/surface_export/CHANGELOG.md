@@ -17,7 +17,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - Labs, radars and roboports keep their names. They used to arrive with a random one.
 - Foundation under concrete or other floor arrives too. Taking the concrete away after a transfer used to leave a hole.
   The floor beside the hub arrives as it was, and gaps in it are no longer filled.
-- A beacon keeps who built it. A plant that was fully grown long ago no longer starts growing again on a younger server.
+- A beacon keeps who built it, like other machines, if that player has already joined the destination server.
+- A plant that was fully grown long ago no longer starts growing again on a younger server.
 - Filters keep their quality rule ("any quality", "rare or better") on inserters, loaders, splitters and infinity
   chests, and asteroid collectors keep their filters.
 - Machines that are not built yet keep their recipe, filters, signals, priorities, text and description. Nine of ten
@@ -43,6 +44,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - Items arrive complete wherever they lie, including on the floor: damage, wear, rounds, freshness, names and
   contents. A packed spidertron or tank keeps its equipment, name and targeting settings, and a blueprint keeps
   the lock on its label. An item that cannot be restored completely refuses the transfer.
+  The exception is what a machine still holds from an earlier recipe: if no slot of the copy takes it, it is left behind
+  and named in the import log.
 - Circuits keep what they remember. Counters, latches and memory cells used to arrive empty. A ship short of
   power keeps them too, and a refused transfer gives the original's circuits back as they were.
 - An idle machine keeps the recipe its circuit chose, and its ingredients, while the circuit is being restored.
@@ -57,8 +60,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ### Refusals and recovery
 
-- Before the original is deleted, the settings and contents of both ships are read separately and compared. A
-  difference, or a required value that cannot be read, refuses the transfer and keeps the original.
+- Before the original is deleted, the contents and many settings of both ships are read separately and compared. If
+  one of them differs or cannot be read, the transfer is refused and the original stays.
+- Not compared: wires, links, circuit conditions, recipes of built machines, decider and selector combinators, circuit
+  memory and damage on machines. They are restored, but if that fails the transfer still succeeds, and at most the
+  server log says so.
 - A transfer that would take a name tag away from a machine is refused.
 - A failed read or an unfinished write while belts are emptied or refilled no longer counts as success.
 - A platform that left a planet with cancelled construction requests is no longer refused.
@@ -67,10 +73,20 @@ sees; internal refactors are omitted. Pull request numbers refer to
   the part that was not placed yet, or stay without hub deliveries.
 - `/resume-platform` refuses a locked platform. `/unlock-platform` puts back everything a lock stopped.
 
+### Limits
+
+- Both servers need the same mods and the same research.
+- Not covered: creatures, surface settings, rocket silo circuits, and special inventories added by mods.
+- A radar starts its current scan again, and the hub may arrive repaired.
+- A mod that keeps its own list of machines is not told that they arrived. Such a machine may have to be picked up and
+  placed again.
+- An arrival location that is not a planet is unlocked for the destination's force.
+
 ### Dashboard and settings
 
 - Debug mode is off by default, and its tool that copies and pastes machines is only for administrators. With debug mode
-  on, every player could use it to copy items. A server that already has debug mode on keeps it, so switch it off there.
+  on, every player could use it to copy items. It was on by default until now, so an instance created before this version
+  still has it on unless you switched it off. Set `surface_export.debug_mode` to `false` and restart the instance.
 - Only administrators can import a ship from a file with `/plugin-import-file`.
 - Chat Relay can announce a finished platform export. The notice is off until an administrator switches it on.
 - The passenger settings are titled "Transfer player armor" and "Transfer player inventory", and every

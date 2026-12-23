@@ -489,7 +489,7 @@ local required = {
     read = function(entity)
       local platform = entity.surface.platform
       assert(type(platform.name) == "string", "missing name")
-      -- The game weighs only the floor, with every layer of it.
+      -- The game weighs the hub and every layer of the floor, nothing else.
       return {name = platform.name, damaged_tiles = floor_text(platform.damaged_tiles), weight = platform.weight}
     end,
     -- The arrival is numbered only while another platform here has its name.
