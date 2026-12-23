@@ -71,7 +71,7 @@ test("the web tree exposes applied debug state rather than settings awaiting res
 	const { tree } = makeTree([[1, "running", true], [2, "running", false], [3, "stopped", true], [4, "running", true]],
 		new Map([[1, false], [2, true], [3, true]]));
 	const result = await tree.buildPlatformTree("player");
-	assert.deepEqual(result.hosts[0].instances.map(instance => instance.debugMode), [false, true, false, false]);
+	assert.deepEqual(result.hosts[0].instances.map(instance => instance.debugMode), [false, true, false, null], "a running server that does not report it is unknown");
 });
 
 test("the web tree marks auto-pause only for a running server that reports it", async () => {

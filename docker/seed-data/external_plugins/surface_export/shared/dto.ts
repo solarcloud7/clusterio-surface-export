@@ -102,7 +102,7 @@ export interface PlatformModel {
 	transferStatus?: string;
 }
 export interface InstanceNodeModel {
-	debugMode?: boolean;
+	debugMode?: boolean | null;
 	autoPause?: boolean;
 	recovery?: import("./recovery.js").InstanceRecoveryStatus;
 	configuredRecoveryMode?: import("./recovery.js").PlatformSourceOfTruth;

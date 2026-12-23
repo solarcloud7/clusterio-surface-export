@@ -152,7 +152,7 @@ export class InstancePlugin {
 
 	async onStart() {
 		this.forgetAppliedPlanets();
-		this.appliedDebugMode = false;
+		this.appliedDebugMode = undefined;
 		this.appliedAutoPause = await this.readAppliedAutoPause();
 		void this.warnIfFrozen();
 		this.timingEpoch = randomUUID();
@@ -321,7 +321,7 @@ export class InstancePlugin {
 		return { success: true, epoch, lineages: lineages as Array<{ lineage: string; present: boolean; generation?: number; held?: boolean; platformIndex?: number; platformUid?: string; platformName?: string; forceName?: string; passengers?: number }> };
 	}
 
-	private appliedDebugMode = false;
+	private appliedDebugMode?: boolean;
 	private appliedAutoPause: boolean | null = null;
 
 	async readAppliedAutoPause(): Promise<boolean | null> {
@@ -373,7 +373,8 @@ export class InstancePlugin {
 			this.appliedDebugMode = debugMode === true;
 			this.logger.info(`Configuration sent to Lua: batch_size=${batchSize}, show_progress=${showProgress}, debug_mode=${debugMode}`);
 		} catch (err: unknown) {
-			this.logger.warn(`Failed to send configuration to Lua: ${getErrorMessage(err)}`);
+			this.logger.error("The game did not confirm the instance settings. It may still use the settings of its save, including debug mode. "
+				+ `Repair the cause and restart the instance: ${getErrorMessage(err)}`);
 		}
 	}
 
@@ -878,7 +879,7 @@ export class InstancePlugin {
 		}
 		const tickPaused = await this.readTickPaused();
 		return {
-			debugMode: this.appliedDebugMode === true,
+			debugMode: this.appliedDebugMode ?? null,
 			autoPause: this.appliedAutoPause,
 			tickPaused: tickPaused?.paused ?? null,
 			instanceId: this.i.id,

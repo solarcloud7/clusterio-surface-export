@@ -51,7 +51,7 @@ export class PlatformTree {
 			return {
 				platforms: Array.isArray(response?.platforms) ? response.platforms : [],
 				platformError: response?.platformError ?? null,
-				debugMode: response?.debugMode === true,
+				debugMode: response?.debugMode ?? null,
 				autoPause: typeof response?.autoPause === "boolean" ? response.autoPause : null,
 				tickPaused: typeof response?.tickPaused === "boolean" ? response.tickPaused : null,
 				recovery: response?.recovery,
@@ -167,7 +167,7 @@ export class PlatformTree {
 			if (host?.connected && node.status === "running") {
 				platformLoads.push((async () => {
 					const { platforms, platformError, error, recovery, debugMode, autoPause } = await this.requestInstancePlatforms(instanceId, forceName);
-					node.debugMode = debugMode === true;
+					node.debugMode = debugMode ?? null;
 					node.autoPause = autoPause === true;
 					node.recovery = recovery;
 					node.platforms = this.applyActiveTransferState(platforms, instanceId)

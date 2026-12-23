@@ -257,11 +257,15 @@ test("platform status retains applied debug mode until successful reconfiguratio
 	const plugin = Object.create(InstancePlugin.prototype);
 	let configured = true;
 	plugin.cfg = key => key === "surface_export.debug_mode" ? configured : 10;
-	plugin.lua = {configure: async () => {}};
+	plugin.lua = {configure: async () => {throw Error("no reply");}};
 	plugin.instance = {id: 1, config: {get: () => "fact1"}};
 	plugin.listPlatforms = async () => [];
-	plugin.logger = noopLogger;
-	assert.equal((await plugin.handleInstanceListPlatformsRequest({})).debugMode, false);
+	const errors = [];
+	plugin.logger = {...noopLogger, error: message => errors.push(message)};
+	await plugin.sendConfigurationToLua();
+	assert.match(errors[0], /did not confirm the instance settings.*no reply/);
+	assert.equal((await plugin.handleInstanceListPlatformsRequest({})).debugMode, null, "the game may still run with the debug mode of its save");
+	plugin.lua.configure = async () => {};
 	await plugin.sendConfigurationToLua();
 	configured = false;
 	assert.equal((await plugin.handleInstanceListPlatformsRequest({})).debugMode, true);
