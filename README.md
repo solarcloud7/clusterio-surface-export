@@ -43,7 +43,7 @@ units can still stall simulation. Ticks and measured milliseconds are separate.
 
 ## Verification and limits
 
-Use the [property dashboard and generated support report](tests/README.md#transfer-support)
+Use the [property dashboard and generated support report](tests/README.md#reading-the-existing-dashboard-and-targeted-checks)
 to review the intended behavior and the evidence for individual properties.
 
 Each page on the [releases list](https://github.com/solarcloud7/clusterio-surface-export/releases), newest first,
