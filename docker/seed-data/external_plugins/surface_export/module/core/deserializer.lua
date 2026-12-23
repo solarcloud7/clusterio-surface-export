@@ -788,6 +788,19 @@ local function dump_recipes_for(entity, items)
   return order
 end
 
+-- What fit nowhere. Only the first 50 are listed one by one.
+local function record_overflow(losses, entity, item, placed, slot)
+  local quality, lost = item.quality or Util.QUALITY_NORMAL, item.count - placed
+  local key = Util.make_quality_key(item.name, quality)
+  losses.items[key] = (losses.items[key] or 0) + lost
+  losses.total = losses.total + lost
+  if #losses.entities < 50 then
+    table.insert(losses.entities, { name = entity.name, position = entity.position, item = item.name,
+      quality = quality, lost = lost, actual = placed, expected = item.count, slot = slot })
+  end
+  return key
+end
+
 local function restore_dump_items(entity, entity_data, inv_data, overflow_losses, item_state)
   local where = string.format("%s at (%s, %s)", entity.name, tostring(entity.position.x), tostring(entity.position.y))
   local recipe_set
@@ -842,23 +855,9 @@ local function restore_dump_items(entity, entity_data, inv_data, overflow_losses
       log(string.format("[Import] %s: %d of %d %s from its dump slots fit no slot of the machine; "
         .. "left behind as surplus and not counted", where, lost, item.count, item.name))
       if overflow_losses then
-        local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
+        local key = record_overflow(overflow_losses, entity, item, placed, "assembling_machine_dump")
         overflow_losses.dump_items = overflow_losses.dump_items or {}
-        overflow_losses.dump_items[item_key] = (overflow_losses.dump_items[item_key] or 0) + lost
-        overflow_losses.items[item_key] = (overflow_losses.items[item_key] or 0) + lost
-        overflow_losses.total = overflow_losses.total + lost
-        if #overflow_losses.entities < 50 then
-          table.insert(overflow_losses.entities, {
-            name = entity.name,
-            position = entity.position,
-            item = item.name,
-            quality = item.quality or Util.QUALITY_NORMAL,
-            lost = lost,
-            actual = placed,
-            expected = item.count,
-            slot = "assembling_machine_dump",
-          })
-        end
+        overflow_losses.dump_items[key] = (overflow_losses.dump_items[key] or 0) + lost
       end
     end
   end
@@ -956,24 +955,10 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
             end
             if not slot.valid_for_read or slot.count < item.count then
               local actual_count = slot.valid_for_read and slot.count or 0
-              local lost = item.count - actual_count
               log(string.format("[FactorioSurfaceExport] Warning: set_stack partial for slot %d: %d/%d of %s into %s",
                 item.slot, actual_count, item.count, item.name, entity.name))
-              if overflow_losses and lost > 0 then
-                local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
-                overflow_losses.items[item_key] = (overflow_losses.items[item_key] or 0) + lost
-                overflow_losses.total = overflow_losses.total + lost
-                if #overflow_losses.entities < 50 then
-                  table.insert(overflow_losses.entities, {
-                    name = entity.name,
-                    position = entity.position,
-                    item = item.name,
-                    quality = item.quality or Util.QUALITY_NORMAL,
-                    lost = lost,
-                    actual = actual_count,
-                    expected = item.count,
-                  })
-                end
+              if overflow_losses and actual_count < item.count then
+                record_overflow(overflow_losses, entity, item, actual_count)
               end
             end
           else

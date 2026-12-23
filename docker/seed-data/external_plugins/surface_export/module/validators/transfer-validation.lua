@@ -9,21 +9,12 @@ local Timing = require("modules/surface_export/utils/operation-timing")
 
 local EXACT_EPSILON = 1e-6
 
-local function aggregate_fluid_counts_by_name(fluid_counts)
-    local by_name = {}
-    for fluid_key, volume in pairs(fluid_counts or {}) do
-        local name, _ = Util.parse_fluid_temp_key(fluid_key)
-        by_name[name] = (by_name[name] or 0) + (volume or 0)
-    end
-    return by_name
-end
-
 local function validate_fluid_counts(expected_fluid_counts, actual_fluid_counts)
     local fluid_mismatches = {}
     local fluid_match = true
     local recon = LossAnalysis.reconcile_fluids(expected_fluid_counts, actual_fluid_counts)
-    local expected_by_name = aggregate_fluid_counts_by_name(expected_fluid_counts)
-    local actual_by_name = aggregate_fluid_counts_by_name(actual_fluid_counts)
+    local expected_by_name = Verification.fluids_by_name(expected_fluid_counts)
+    local actual_by_name = Verification.fluids_by_name(actual_fluid_counts)
     local all_names = {}
 
     for name, _ in pairs(expected_by_name) do
