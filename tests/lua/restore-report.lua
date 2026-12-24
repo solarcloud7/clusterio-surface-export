@@ -7,7 +7,7 @@ local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end ret
 local logs, modules = {}, {}
 local env = setmetatable({table_size = count, log = function(line) logs[#logs + 1] = line end,
     game = {get_entity_by_tag = noop}, prototypes = {space_location = {nauvis = true}},
-    defines = {wire_connector_id = {circuit_red = 1}, inventory = {chest = 1}, logistic_section_type = {request_missing_materials_controlled = 3}}}, {__index = _G})
+    defines = {direction = {north = 0, east = 4, west = 12}, wire_connector_id = {circuit_red = 1}, inventory = {chest = 1}, logistic_section_type = {request_missing_materials_controlled = 3}}}, {__index = _G})
 env.require = function(path)
     local name = path:gsub("^modules/surface_export/", "")
     if modules[name] == nil then
@@ -54,6 +54,17 @@ local function ship()
     live_settings = {entity_2 = {recipe = "iron-gear-wheel"}}
     flying.current, logs = 1, {}
     return job, {wall = wall, first = first, second = second, section = section}
+end
+-- What the import noted when it placed them. It keeps an example of only the first five.
+local function add_turned_belts(job, number)
+    job.belt_orientation = {checked = number, mismatched = number, samples = {}}
+    for id = 501, 500 + number do
+        local belt = machine("transport-belt", id - 494.5)
+        belt.direction = 12
+        job.entity_map[id], job.entities_to_create[#job.entities_to_create + 1] = belt, record(belt, id)
+        job.entities_to_create[#job.entities_to_create].direction = 4
+        if id <= 505 then table.insert(job.belt_orientation.samples, {name = belt.name, position = belt.position}) end
+    end
 end
 local function cargo(changes)
     local result = {measurementAvailable = true, itemCountMatch = true, fluidCountMatch = true, expectedItemCounts = {["iron-plate"] = 100, ["iron-plate:rare"] = 7},
@@ -103,6 +114,22 @@ check("items that found no slot are listed, because the stored copy holds them",
     assert(report.differences == 1, text(report))
 end)
 
+check("every turned belt is listed once, with and without stored settings", function()
+    local job = ship()
+    add_turned_belts(job, 7)
+    local settings = job.platform_data.verification.settings
+    settings.combinations[2] = {direction = "4"}
+    for id = 501, 507 do settings.machines["entity_" .. id], live_settings["entity_" .. id] = 2, {direction = "12"} end
+    local report = RestoreReport.read(job, cargo())
+    has(report, "transport-belt at (12.5, 0.5) faces another way than in the stored copy")
+    assert(report.differences == 7 and #report.lines == 7, text(report))
+    job = ship()
+    add_turned_belts(job, 7)
+    job.platform_data.verification = {}
+    report = RestoreReport.read(job, cargo())
+    assert(report.differences == 7 and #report.lines == 7, text(report))
+end)
+
 check("each difference is named once, with its machine and both values", function()
     local job, on = ship()
     on.wall.health, on.first.energy, on.second.energy = 100, 499, 0
@@ -112,7 +139,7 @@ check("each difference is named once, with its machine and both values", functio
     job.metrics.inventory_state_failed, job.metrics.inventory_state_declined, job.incomplete_item = 2, 1, "steel-chest at (10.5, 0.5)"
     job.lost_order = "An item on the floor at (3.0, 3.0) lost its removal order"
     job.metrics.belt_anomalies = 1
-    job.belt_orientation = {mismatched = 1, samples = {{name = "transport-belt", position = {x = 6.5, y = 0.5}}}}
+    add_turned_belts(job, 1)
     local report = RestoreReport.read(job, cargo{itemCountMatch = false, actualItemCounts = {["iron-plate"] = 95, coal = 2}, fluidCountMatch = false, actualFluidCounts = {}, tileLossByType = {concrete = 3}})
     has(report, "iron-plate: 100 in the stored copy, 95 on the ship")
     has(report, "iron-plate (rare): 7 in the stored copy, 0 on the ship")

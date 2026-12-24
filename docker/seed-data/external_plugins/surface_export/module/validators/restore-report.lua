@@ -3,6 +3,7 @@
 -- always stays, and the administrator gets this list. It uses the checks of a transfer.
 -- Two differences are expected and not listed: the ship arrives paused, and without its travel history.
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
+local EntityCreation = require("modules/surface_export/import_phases/entity_creation")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local MachineText = require("modules/surface_export/utils/machine-text")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
@@ -48,13 +49,21 @@ local function compare_cargo(add, cargo, stored)
   end
 end
 
-local function compare_belts(add, job)
-  for _, belt in ipairs(job.belt_orientation and job.belt_orientation.samples or {}) do
-    add(MachineText.name(belt) .. " faces another way than in the stored copy")
+-- Returns the belts that are turned. The import kept only its first few, so ask its check again.
+local function compare_belts(add, job, records)
+  local turned = {}
+  for _, record in ipairs(((job.belt_orientation or {}).mismatched or 0) > 0 and records or {}) do
+    local seen = {}
+    EntityCreation.check_belt_orientation(seen, job.entity_map[record.entity_id], record)
+    if (seen.belt_orientation or {}).mismatched == 1 then
+      turned["entity_" .. tostring(record.entity_id)] = true
+      add(MachineText.name(record) .. " faces another way than in the stored copy")
+    end
   end
   if ((job.metrics or {}).belt_anomalies or 0) > 0 then
     add("The items on the belts could not be put back in their exact places. The server log gives the reason.")
   end
+  return turned
 end
 
 local function list_incomplete_items(add, job)
@@ -107,11 +116,16 @@ local function list_unsaved_machines(add, records, readings)
 end
 
 -- A machine that is missing has no settings to compare, but others can have a wire to it.
-local function compare_settings(add, add_uncounted, job, records, packed, missing)
+local function compare_settings(add, add_uncounted, job, records, packed, missing, turned)
   local machines = {}
   for key, number in pairs(packed.machines) do machines[key] = not missing[key] and number or nil end
   packed = {combinations = packed.combinations, machines = machines}
   local live = ShipSettings.read(job.target_surface, records, job.entity_map)
+  -- These are in the list already. A blueprint calls the two ends of an underground belt its type.
+  for key in pairs(turned) do
+    local wanted, found = packed.combinations[machines[key]], live[key]
+    if wanted and found then found.direction, found.type = wanted.direction, wanted.type end
+  end
   local found, unusable = ShipSettings.differences(packed, live, records, job.logistic_groups)
   if unusable then error(found[1], 0) end
   for _, line in ipairs(found) do add(line) end
@@ -181,7 +195,7 @@ function RestoreReport.read(job, cargo)
     end
   end
   list_incomplete_items(add, job)
-  compare_belts(add, job)
+  local turned = compare_belts(add, job, records)
   -- Its last message can be about an order that is already in the list.
   if job.lost_order and not order_missing then add(job.lost_order) end
   if type(readings.entity_flags) == "table" then
@@ -195,7 +209,7 @@ function RestoreReport.read(job, cargo)
   else
     absent[#absent + 1] = "the state of each machine"
   end
-  compare("the settings and wires of the machines", readings.settings ~= nil, compare_settings, add_uncounted, job, all_records, readings.settings, missing)
+  compare("the settings and wires of the machines", readings.settings ~= nil, compare_settings, add_uncounted, job, all_records, readings.settings, missing, turned)
   compare("the hub's automatic requests", saved.construction_requests ~= nil, compare_hub_requests, job)
   compare("the flight schedule", job.imported_schedule ~= nil, compare_schedule, job)
 
