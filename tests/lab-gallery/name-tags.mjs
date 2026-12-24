@@ -40,7 +40,7 @@ export function tagClaims({ tags, start, refusal, attempt, ownership }) {
 		["Occupied name tag refused the transfer", attempt?.validation_success === false &&
 			validation?.failedStage === "entities" && validation.measurementAvailable === true &&
 			refusal?.id === attempt.transfer_id && !!refusal?.id && refusal.reason === validation.mismatchDetails &&
-			/^LuaEntity\.name_tag on (stone-wall #\d+ collision: reference-wall|express-loader #\d+ collision: reference-loader) belongs to another entity$/.test(refusal.reason)],
+			/^The name tag (reference-wall of stone-wall|reference-loader of express-loader) at \(-?\d+\.\d, -?\d+\.\d\) already belongs to something else on this server\. Change one of the two\.$/.test(refusal.reason)],
 		["Original source remained intact and unlocked", retained(start?.a, refusal?.rollback?.[1]) &&
 			owners(refusal.before?.source, fixture.readings) && owners(refusal.after?.source, fixture.readings, refusal.before.source)],
 		["Rejected copy discarded and resident tags intact", retained(start?.b, refusal?.rollback?.[2]) &&
