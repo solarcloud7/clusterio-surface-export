@@ -89,7 +89,7 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 				<Pagination size="small" current={currentPage} pageSize={10} total={filtered.length} showSizeChanger={false} onChange={setPage} />
 			</section>
 			<div className="se-detail-panel">{row ? <TransferDetail row={row} detail={state.logDetails[row.transferId]} loading={state.liveStatus === "live" && (request?.loading ?? true)}
-				 error={request?.error} onRetry={() => load(row.transferId)} plugin={plugin} onRestore={setRestore} /> : <Empty description="Select an operation to inspect its evidence" />}</div>
+				 error={request?.error} queueProblem={state.tree?.fileProblems.find(problem => problem.stopsQueue)} onRetry={() => load(row.transferId)} plugin={plugin} onRestore={setRestore} /> : <Empty description="Select an operation to inspect its evidence" />}</div>
 		</div>
 		{restore && <ImportModal open onClose={() => setRestore(null)} plugin={plugin} state={state} snapshot={restore} />}
 	</div>;

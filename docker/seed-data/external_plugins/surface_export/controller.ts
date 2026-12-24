@@ -29,6 +29,7 @@ import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js
 import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
+import { FailureLog, stackOf } from "./lib/failure-log.js";
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
 import { logUserActions } from "./lib/user-actions.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
@@ -92,6 +93,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	storagePath!: string;
 	storageLoadError!: string | null;
 	unsavedFiles?: Set<ControllerFile>;
+	failures?: FailureLog;
 	auditSkippedLines?: number;
 	savedExports: ReadonlySet<string> = new Set();
 	exportWritesRunning = 0;
@@ -232,8 +234,9 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.recoveryTimer = setInterval(() => {
 			const recover = performance.now() >= nextRecovery;
 			if (recover) nextRecovery = performance.now() + 30_000;
-			void (recover ? this.orchestrator.recoverPendingTransfers() : this.orchestrator.observeJobs()).catch(error => {
-				this.logger.error(`Transfer recovery failed: ${getErrorMessage(error)}`);
+			const failures = this.failures ??= new FailureLog(), what = recover ? "recover" : "observe";
+			void (recover ? this.orchestrator.recoverPendingTransfers() : this.orchestrator.observeJobs()).then(() => failures.worked(what), error => {
+				if (failures.isNew(what, error)) this.logger.error(`Transfer recovery failed: ${stackOf(error)}`);
 			});
 		}, 5_000);
 		this.recoveryTimer.unref();
@@ -328,11 +331,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	private refreshGatewaysAfterRecovery(instanceId: number) {
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
-		void gateways.pushGatewayConfigToAllSources().then(results => {
-			for (const [sourceInstanceId, error] of results) {
-				if (error) this.logger.warn(`Gateway refresh after instance ${instanceId} recovered failed for instance ${sourceInstanceId}: ${error}`);
-			}
-		}, (err: unknown) => this.logger.warn(`Gateway refresh after instance ${instanceId} recovered failed: ${getErrorMessage(err)}`));
+		void gateways.pushGatewayConfigToAllSources().catch((err: unknown) =>
+			this.logger.error(`Gateway refresh after instance ${instanceId} recovered failed: ${stackOf(err)}`));
 	}
 
 	private requireRecoveryReady(instanceId: number) {
@@ -360,12 +360,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 	}
 
-	private async pushGateways(gateways: GatewayConfig, what: string) {
-		for (const [instanceId, error] of await gateways.pushGatewayConfigToAllSources()) {
-			if (error) this.logger.warn(`${what} for instance ${instanceId} failed: ${error}`);
-		}
-	}
-
 	async onInstanceStatusChanged(instance?: InstanceStatusChange) {
 		if (instance) this.trackStarting(instance.id, instance.status);
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
@@ -373,19 +367,19 @@ export class ControllerPlugin implements IControllerPlugin {
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
 		if (instance?.status === "deleted") await gateways.forgetDeletedInstance(instance.id);
-		await this.pushGateways(gateways, "Gateway status refresh");
+		await gateways.pushGatewayConfigToAllSources();
 	}
 
 	async onInstanceConfigFieldChanged(_instance: InstanceRecord, field: string) {
 		if (TREE_INSTANCE_CONFIG_FIELDS.has(field)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		const gateways = this.gatewayConfig;
 		if (!GATEWAY_INSTANCE_CONFIG_FIELDS.has(field) || !gateways) return;
-		await this.pushGateways(gateways, "Gateway refresh");
+		await gateways.pushGatewayConfigToAllSources();
 	}
 
 	async onControllerConfigFieldChanged(field: string) {
 		if (field !== "surface_export.passenger_carry_armor" && field !== "surface_export.passenger_carry_inventory") return;
-		if (this.gatewayConfig) await this.pushGateways(this.gatewayConfig, "Passenger carry refresh");
+		await this.gatewayConfig?.pushGatewayConfigToAllSources();
 	}
 
 	// Payload retention can be as low as one. Keep recent delivery attempts separate
@@ -473,7 +467,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				}).catch(() => this.logger.warn("Surface export announcement unavailable"));
 			}
 		} catch (err: unknown) {
-			this.logger.error(`Error handling platform export: ${getErrorMessage(err)}`);
+			this.logger.error(`Error handling platform export: ${stackOf(err)}`);
 		}
 	}
 
@@ -1121,8 +1115,9 @@ export class ControllerPlugin implements IControllerPlugin {
 			}
 			const payload = JSON.stringify(Array.from(this.pendingTransfers.values()), null, 2);
 			await reportSave(this, "openTransfers", () => enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload)));
+			this.failures?.worked("openTransfers");
 		} catch (err: unknown) {
-			this.logger.error(`Failed to persist pending transfers: ${getErrorMessage(err)}`);
+			if ((this.failures ??= new FailureLog()).isNew("openTransfers", err)) this.logger.error(`Failed to persist pending transfers: ${stackOf(err)}`);
 			if (requiredTransferId) throw this.unsavedFiles?.has("openTransfers") ? new Error(fileProblemText("openTransfers", "unsaved")) : err;
 		}
 	}

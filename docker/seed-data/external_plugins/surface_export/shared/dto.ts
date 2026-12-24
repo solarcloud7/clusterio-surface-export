@@ -69,6 +69,8 @@ export interface FileProblemModel {
 	file: string;
 	title: string;
 	description: string;
+	/** While this lasts, no waiting transfer can start. */
+	stopsQueue?: boolean;
 }
 export interface StoredExportSummaryModel {
 	exportId: string;

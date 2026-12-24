@@ -38,7 +38,8 @@ const FILES = {
 	transferQueue: {
 		file: "surface_export_transfer_queue.json", holds: "the waiting transfers and the exports that were already sent",
 		unreadable: `No transfer can start, and ${BLOCKS_SERVERS}. ${REPAIR}`,
-		unsaved: `No transfer can start until it can be saved. ${CHECK_DISK}. If transfers are still refused after that, restart the controller.`,
+		unsaved: `No transfer can start until it can be saved. ${CHECK_DISK}. The controller tries again within half a minute. `
+			+ "If no transfer starts after that, restart the controller.",
 	},
 	platformHistories: {
 		file: LINEAGE_REGISTRY_FILENAME, holds: "which server has the current copy of each platform",
@@ -70,7 +71,8 @@ export const controllerFileName = (name: ControllerFile): string => FILES[name].
 function fileProblem(name: ControllerFile, failure: FileFailure): FileProblemModel {
 	const entry: { file: string; holds: string } & Partial<Record<FileFailure, string>> = FILES[name];
 	const could = { unreadable: "read", unsaved: "save", incomplete: "read every line of" }[failure];
-	return { file: entry.file, title: `The controller could not ${could} ${entry.file}`, description: `It holds ${entry.holds}. ${entry[failure]}` };
+	return { file: entry.file, title: `The controller could not ${could} ${entry.file}`, description: `It holds ${entry.holds}. ${entry[failure]}`,
+		...(name === "transferQueue" && { stopsQueue: true }) };
 }
 
 /** For the page, for refusals and for clusterioctl. The full path and the raw error belong in the log. */

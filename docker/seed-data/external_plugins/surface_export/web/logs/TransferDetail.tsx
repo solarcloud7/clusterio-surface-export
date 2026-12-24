@@ -11,10 +11,13 @@ import EntityAudit, { entityAuditLabel } from "./EntityAudit.js";
 import type { OperationTiming } from "../../shared/timing.js";
 import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../../messages.js";
+import type { FileProblemModel } from "../../shared/dto.js";
 import type { RestoreSnapshot } from "../ImportModal.js";
 
-export default function TransferDetail({ row, detail, loading, error, onRetry, plugin, onRestore }: {
+export default function TransferDetail({ row, detail, loading, error, queueProblem, onRetry, plugin, onRestore }: {
 	row: TransferSummary; detail?: LogDetail; loading?: boolean; error?: string; onRetry?: () => void;
+	/** Why no waiting transfer can start. */
+	queueProblem?: FileProblemModel;
 	plugin?: SurfaceExportPlugin;
 	onRestore?: (snapshot: RestoreSnapshot) => void;
 }) {
@@ -101,6 +104,9 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 						<strong>{row.jobObservation.message}</strong>
 						{row.jobObservation.phase && <span> · {row.jobObservation.phase}</span>}
 						{row.jobObservation.observedTick != null && <div className="se-muted">Observed at simulation tick {row.jobObservation.observedTick}.</div>}
+					</div>}
+					{row.status === "queued" && queueProblem && <div role="status" data-testid="queue-problem">
+						<strong>This transfer cannot leave the queue. {queueProblem.title}.</strong> {queueProblem.description}
 					</div>}
 					{failure != null && <div className="se-outcome-stage">Failed stage: <strong>{String(failure)}</strong></div>}
 					{reason && <div>{String(reason)}</div>}

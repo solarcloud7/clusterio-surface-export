@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import { snapshotAvailability } from "../shared/snapshot.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { reportSave, unreadableFile } from "./controller-files.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
@@ -18,6 +19,7 @@ export class TransactionLogger {
 	private spans = new Map<string, TimingRecord>();
 	private pendingTiming = new Map<string, { record: TimingRecord; received: number }>();
 	private timingWrites = new Map<string, ReturnType<typeof setTimeout>>();
+	private failures = new FailureLog();
 	private isArtifactTiming(record: TimingRecord, stored: StoredExport): boolean {
 		return (record.owner === "source-lua" && record.instanceId === stored.instanceId && record.exportId === stored.sourceExportId)
 			|| (record.owner === "controller" && record.operationId === stored.exportId && record.stage.startsWith("Artifact "));
@@ -217,16 +219,19 @@ export class TransactionLogger {
 		}
 	}
 
-	private writeDetails() {
-		return reportSave(this.plugin, "transferDetails", () => enqueueWrite(this.plugin.transactionLogPath,
+	private async writeDetails() {
+		await reportSave(this.plugin, "transferDetails", () => enqueueWrite(this.plugin.transactionLogPath,
 			() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2))));
+		this.failures.worked("details");
 	}
 
 	private scheduleTimingWrite(id: string) {
 		if (this.timingWrites.has(id)) return;
 		this.timingWrites.set(id, setTimeout(() => {
 			this.timingWrites.delete(id);
-			void this.flushTiming(id).catch(error => this.plugin.logger.warn(`Timing persistence failed: ${getErrorMessage(error)}`));
+			void this.flushTiming(id).catch(error => {
+				if (this.failures.isNew("details", error)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(error)}`);
+			});
 		}, 250));
 	}
 
@@ -645,10 +650,11 @@ export class TransactionLogger {
 				}));
 			}
 
-			if (this.plugin.transactionLogLoadError) {
-				this.plugin.logger.error(
+			const { transactionLogLoadError } = this.plugin;
+			if (transactionLogLoadError) {
+				if (this.failures.isNew("details", transactionLogLoadError)) this.plugin.logger.error(
 					`Refusing to write ${this.plugin.transactionLogPath}: the startup load failed `
-					+ `(${this.plugin.transactionLogLoadError}) and the file is being preserved as-is. `
+					+ `(${transactionLogLoadError}) and the file is being preserved as-is. `
 					+ "Transfers are still recorded in the audit ledger, so no transfer is being lost — "
 					+ "only its detail. Repair or move the file aside and restart the controller.",
 				);
@@ -660,7 +666,7 @@ export class TransactionLogger {
 			await this.writeDetails();
 		} catch (err: unknown) {
 			failed = true;
-			this.plugin.logger.error(`Failed to persist transaction log: ${getErrorMessage(err)}`);
+			if (this.failures.isNew("details", err)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(err)}`);
 		} finally {
 			if (persistence) this.clock(transferId).stop(persistence, failed ? "failed" : "completed");
 		}

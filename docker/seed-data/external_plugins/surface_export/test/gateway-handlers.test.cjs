@@ -145,14 +145,14 @@ test("a deleted instance's links are removed when the controller reports it dele
 test("passenger carry setting changes re-push gateway config; other fields do not", async t => {
 	const {plugin, warnings} = await fixture(t);
 	let pushes = 0;
-	plugin.gatewayConfig.pushGatewayConfigToAllSources = async () => {
-		pushes++;
-		return new Map([[1, null], [2, "instance 2 unreachable"]]);
+	plugin.controller.sendTo = async ({instanceId}) => {
+		if (instanceId === 1) { pushes++; return {success: true}; }
+		throw new Error("instance 2 unreachable");
 	};
 	await plugin.onControllerConfigFieldChanged("surface_export.passenger_carry_armor", false, true);
 	await plugin.onControllerConfigFieldChanged("surface_export.passenger_carry_inventory", true, false);
 	await plugin.onControllerConfigFieldChanged("surface_export.platform_source_of_truth", "save_game", "plugin_history");
 	assert.equal(pushes, 2);
-	assert.equal(warnings.filter(warning => /instance 2 unreachable/.test(warning)).length, 2);
+	assert.equal(warnings.filter(warning => /instance 2 unreachable/.test(warning)).length, 1, "one line until the reason changes");
 	assert.equal(warnings.some(warning => /instance 1 /.test(warning)), false);
 });
