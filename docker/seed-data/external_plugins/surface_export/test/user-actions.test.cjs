@@ -101,6 +101,21 @@ test("a decision that stopped halfway is not called refused or failed", async t 
 	assert.match(lines()[0], /operation "req-00000001": not finished$/);
 });
 
+test("an abandon says whether the decision was really abandoned", async t => {
+	const { world, controller, lines } = await cluster(t);
+	const abandon = requestId => controller.request(new messages.AbandonPlatformResolutionRequest({ requestId }));
+	world.special = message => { if (message instanceof messages.ApplyLineageResolutionRequest) throw new Error("no answer"); };
+	assert.equal((await controller.request(decide())).status, "in_progress");
+	assert.match(lines()[0], /: decision .*operation "req-00000001": not finished$/, "server 1 has not carried it out");
+	assert.equal((await abandon("req-00000001")).status, "failed");
+	assert.match(lines()[1], /: abandon .*operation "req-00000001": accepted$/);
+
+	world.special = null;
+	assert.equal((await controller.request(decide({ requestId: "req-00000002" }))).status, "completed");
+	await abandon("req-00000002");
+	assert.match(lines()[3], /: abandon .*operation "req-00000002": did not succeed$/, "the ship was already released");
+});
+
 test("the log says under which number a queued transfer continues", async t => {
 	const { controller, lines } = await cluster(t);
 	await sendFromPage(controller, "1:job");

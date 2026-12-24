@@ -31,7 +31,8 @@ export function logUserActions(host: Host) {
 	const operation = (id: string | null | undefined) => id ? `, operation ${quoted(id)}` : "";
 
 	/** `describe` runs after the request, when the answer has given the ship its name and the operation its number. */
-	const logged = <Request, Response extends Answer>(describe: (request: Request, answer?: Response) => string, work: Work<Request, Response>) =>
+	const logged = <Request, Response extends Answer>(describe: (request: Request, answer?: Response) => string, work: Work<Request, Response>,
+		done = (answer: Response) => answer.success) =>
 		async (request: Request, source: lib.Address): Promise<Response> => {
 			if (source.type !== lib.Address.control) return work(request);
 			// Asked before the work: the user can be gone when a long download ends.
@@ -41,8 +42,8 @@ export function logUserActions(host: Host) {
 			let answer: Response;
 			try { answer = await work(request); }
 			catch (error) { write("did not succeed"); throw error; }
-			write(answer.outcomeUnknown ? "the result is unknown" : answer.success ? "accepted"
-				: answer.status === "in_progress" && !answer.refused ? "not finished" : "did not succeed", answer);
+			write(answer.outcomeUnknown ? "the result is unknown" : answer.status === "in_progress" && !answer.refused ? "not finished"
+				: done(answer) ? "accepted" : "did not succeed", answer);
 			return answer;
 		};
 
@@ -82,6 +83,7 @@ export function logUserActions(host: Host) {
 			const record = host.lineageRegistry.resolution(request.requestId);
 			return `abandon of the decision ${record ? `${quoted(record.action)} about the quarantined ship ${ship(record.platformName, record.platformIndex)} on ${server(record.instanceId)}`
 				: "about a quarantined ship"}${operation(request.requestId)}`;
-		}, work),
+			// An abandoned decision ends as failed. A completed one was too late to abandon.
+		}, work, answer => answer.status === "failed"),
 	};
 }
