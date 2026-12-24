@@ -196,7 +196,7 @@ local function build_frame(player, state)
 end
 
 function GatewayTransferGui.open(player, platform, gateway_name)
-	if not (player and player.valid and platform and platform.valid) then
+	if not (player and player.valid and platform and platform.valid) or SurfaceLock.is_releasing(platform) then
 		return false
 	end
 	local cfg = Gateway.get_gateway_config(gateway_name)

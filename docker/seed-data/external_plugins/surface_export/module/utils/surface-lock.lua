@@ -557,6 +557,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         force_name = force.name,
         original_hidden = original_hidden,
         original_platform_hidden = original_platform_hidden,
+        original_paused = platform.paused == true,
         original_schedule = original_schedule,
         locked_tick = game.tick,
         kind = lock_opts and lock_opts.kind or nil,
@@ -569,6 +570,9 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         hub_deliveries = hub_deliveries,
         hub_closed = hub_closed,
     }
+    -- Without its thrusters a ship still leaves its stop when the wait is over, and falls back, every other tick.
+    -- The game reports the pause at once, so this comes when open windows can already see the lock.
+    platform.paused = true
     for _, pod in ipairs(incoming) do
         GameUtils.pcall_warn("[SurfaceLock] turning back a cargo pod", function() SurfaceLock.turn_back(pod) end)
     end
@@ -583,6 +587,19 @@ function SurfaceLock.accept_restored_source(platform_index, old_job_id)
     if storage.source_recovery_ready ~= false or storage.source_recovery_mode ~= "save_game"
         or storage.source_recovery_allow_adoption ~= true then return false, "Save restoration is not authorized" end
     return SurfaceLock.unlock_platform(platform_index, nil, true, old_job_id)
+end
+
+-- The end of the pause is reported at once and looks like an arrival. No route or window may start from it.
+local releasing
+local function restore_pause(platform, original_paused)
+    if original_paused == nil then return end -- a lock of an older version
+    releasing = platform.index
+    GameUtils.pcall_warn("[SurfaceLock] restoring the pause", function() platform.paused = original_paused end)
+    releasing = nil
+end
+
+function SurfaceLock.is_releasing(platform)
+    return releasing == platform.index
 end
 
 local function release_passengers(job_id)
@@ -714,6 +731,7 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
     end
 
     storage.locked_platforms[platform_index] = nil
+    restore_pause(platform, lock_data.original_paused)
     if lock_data.circuits then CircuitMemory.start(surface, lock_data.circuits, platform_name) end
 
     log(string.format("[SurfaceLock] Unlocked platform '%s' (index %s), restored %d entities",
@@ -810,7 +828,8 @@ function SurfaceLock.is_locked(platform_index)
 end
 
 function SurfaceLock.owned_by_transfer(platform)
-    return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
+    return SurfaceLock.is_locked(platform.index) or SurfaceLock.is_releasing(platform)
+        or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
 end
 
 function SurfaceLock.get_lock_data(platform_index)

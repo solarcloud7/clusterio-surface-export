@@ -21,6 +21,10 @@ The game shows the reason at once. For a transfer from the dashboard or `cluster
 open **Transaction Logs**. A flying platform can still be exported as a copy, because the
 original stays where it is.
 
+While a platform is sent or exported it is paused, so it cannot leave its stop. If the
+transfer is refused, or once the export is done, it goes on with the same route. A wait
+at its stop starts again from the beginning.
+
 ## Use the web map
 
 1. Open **Surface Export → Gateways** in the Clusterio web interface.

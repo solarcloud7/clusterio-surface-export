@@ -37,7 +37,7 @@ local function captioned(element, text)
 	end)
 end
 
-local parked, locked = "surfexp_gateway_hub", false
+local parked, locked, releasing = "surfexp_gateway_hub", false, false
 local gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
 local platform = {valid = true, index = 7, name = "Ship", force = {name = "player"}, space_location = {name = "surfexp_gateway_hub"}}
 local transfer_refusal = assert(loadfile(root .. "core/transfer-refusal.lua"))()
@@ -90,7 +90,7 @@ env.require = function(name)
 		}
 	end
 	if name:find("surface-lock", 1, true) then
-		return {is_locked = function() return locked end, get_lock_data = function() return lock_state end,
+		return {is_locked = function() return locked end, is_releasing = function() return releasing end, get_lock_data = function() return lock_state end,
 			unlock_current_lock = function(_, observed)
 				assert(observed == lock_state, "the observed lock should be released")
 				lock_state, released_locks = nil, released_locks + 1
@@ -142,6 +142,12 @@ assert(player.printed[#player.printed] == "No linked server is available; an adm
 print("PASS a departed platform or a Gateway without a linked server offers no transfer and says why")
 
 gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
+releasing = true
+assert(not dialog.open(player, platform, "surfexp_gateway_hub") and not player.gui.screen[FRAME],
+	"unlocking a platform at the Gateway must not look like an arrival and open the window")
+releasing = false
+print("PASS the window does not open by itself when a platform at the Gateway is unlocked")
+
 passenger_calls, start_error = {}, "injected start failure"
 assert(dialog.open(player, platform, "surfexp_gateway_hub"))
 dialog.on_gui_click{player_index = 1, element = named(player.gui.screen[FRAME], "surfexp_gw_transfer")}
