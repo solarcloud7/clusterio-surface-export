@@ -88,18 +88,18 @@ different planet: Delta (Nauvis), Sigma (Vulcanus), Theta (Fulgora) and Omega
 with "Clusterio: PlatformExport". Once you are in, the server's own name, for
 example "Delta", appears at the top right, just left of the research and minimap
 column.
-A platform whose next stop is a planet unavailable on this server flies to the
-Gateway by itself, transfers to the server that has that planet and continues to it
-there. This needs exactly one linked server to have the planet, that server to be
-online, and the planet to be researched on this server. If more than one linked server has
-the planet, add the stop in the **Cluster route** panel beside the hub's window, under the
-server you want, or stop at the Gateway and choose the server there. If the other server has not researched the planet, the platform transfers and then
-waits at that server's Gateway with an alert saying so. Otherwise the platform waits with
-a map alert giving the reason. It is checked again when a Gateway update arrives or a research
-finishes on this server, and leaves then if the reason has cleared, for example when
-that server comes back online or is linked, or the research finishes. If the transfer starts and
-then fails, the platform waits at the Gateway with a map alert; unpause it to
-try again.
+A platform whose next stop is a planet unavailable on this server flies to the Gateway by
+itself, transfers to the server that has that planet and continues to it there. This needs
+exactly one linked server to have the planet, that server to be online, and the planet to
+be researched on this server. If more than one linked server has the planet, add the stop
+in the **Cluster route** panel beside the hub's window, under the server you want, or stop
+at the Gateway and choose the server there. If the other server has not researched the
+planet, the platform transfers and then waits at that server's Gateway with an alert
+saying so. Otherwise the platform waits with a map alert giving the reason. It is checked
+again when a Gateway update arrives or a research finishes on this server, and leaves then
+if the reason has cleared, for example when that server comes back online or is linked, or
+the research finishes. If the transfer starts and then fails, the platform waits at the
+Gateway with a map alert; unpause it to try again.
 
 Send a platform to the gateway and wait until it is parked. Choose the destination
 in the arrival dialog. An administrator can also open the chooser with

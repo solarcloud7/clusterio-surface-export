@@ -27,9 +27,9 @@ after the transfer was completed. See
 
 **Queued**, **Waiting** and **No progress observed** are not terminal failures.
 If a **Queued** transfer waits for a server, it says which one and why: the server is busy
-with another platform, or it has started and still checks its platforms. If it cannot start because the controller cannot save its queue, the
-page says so and names the file. The transfer starts by itself after an administrator has
-solved the problem.
+with another platform, or it has started and still checks its platforms. If it cannot
+start because the controller cannot save its queue, the page says so and names the file.
+The transfer starts by itself after an administrator has solved the problem.
 **Status unavailable** means the controller cannot confirm current work. It does
 not establish that the work stopped or that resubmission is safe. Unresolved
 cleanup may continue to reserve the participating instances.
