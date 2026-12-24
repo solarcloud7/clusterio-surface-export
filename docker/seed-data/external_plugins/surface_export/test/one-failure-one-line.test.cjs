@@ -25,11 +25,11 @@ const entry = (id, source, target) => ({ id, request: { sourceInstanceId: source
 	operation: { transferId: id, status: "queued", sourceInstanceId: source, targetInstanceId: target } });
 
 /** A queue with its own clock. `pump` is one of the ten looks per second. */
-async function queueOnDisk(t) {
+async function queueOnDisk(t, ends = async item => { item.operation.status = "awaiting_validation"; }) {
 	const db = await database(t), started = [], errors = [], busy = new Set();
 	const world = { now: 1000, tries: [], disk: atomicOverwriteFile };
 	t.mock.method(performance, "now", () => world.now);
-	const queue = new TransferRequestQueue({ run: async item => { started.push(item.id); item.operation.status = "awaiting_validation"; }, interrupted: async () => {},
+	const queue = new TransferRequestQueue({ run: item => { started.push(item.id); return ends(item); }, interrupted: async () => {},
 		busyInstances: () => [...busy], capacity: () => 1, error: error => errors.push(String(error?.message ?? error)) });
 	t.after(() => queue.stop());
 	await queue.init(db.file(QUEUE));
@@ -122,6 +122,23 @@ test("a finished transfer leaves the file when the disk works again, also when n
 	for (let i = 0; i < 100 && (await saved()).length; i++) await new Promise(resolve => setTimeout(resolve, 10));
 	assert.deepEqual(await saved(), [], "after a restart the finished transfer would be reported as interrupted");
 	assert.equal(errors.length, 1);
+});
+
+test("transfers that end while the disk is full do not add lines for the same reason", async t => {
+	const arrive = [];
+	// The orchestrator saves the queue at the end of each transfer.
+	const { queue, world, started, errors, pump } = await queueOnDisk(t, item => new Promise(resolve => arrive.push(resolve))
+		.then(() => { item.operation.status = "completed"; return queue.persist(); }));
+	for (const item of [entry("1", 1, 2), entry("2", 3, 4), entry("3", 5, 6)]) await queue.add(item);
+	await queue.pump();
+	assert.equal(started.length, 3);
+	world.disk = failing("ENOSPC");
+	for (const end of arrive) end();
+	await pump(5000);
+	assert.equal(queue.entries.size, 0);
+	assert.equal(errors.length, 1, errors.join("\n"));
+	assert.match(errors[0], /ENOSPC/);
+	assert.doesNotMatch(errors[0], /\n\s+at /, "the text of a full disk says all");
 });
 
 test("an unexpected error in the queue is one line with its stack", async t => {

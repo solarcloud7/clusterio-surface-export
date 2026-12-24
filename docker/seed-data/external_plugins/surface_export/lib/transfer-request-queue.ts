@@ -185,12 +185,15 @@ export class TransferRequestQueue {
 		return this.persist().then(() => true, (error: unknown) => {
 			const ms = Math.min((this.waits.get(key)?.ms ?? FIRST_WAIT_MS / 2) * 2, LONGEST_WAIT_MS);
 			this.waits.set(key, { ms, until: performance.now() + ms });
-			if (this.failures.isNew("save", error)) {
-				this.hooks.error(this.unavailable ? error
-					: `The transfer queue cannot be saved, so no transfer can start. The controller keeps trying. ${getErrorMessage(error)}`);
-			}
+			this.logUnsaved(error);
 			return false;
 		});
+	}
+
+	private logUnsaved(error: unknown) {
+		if (!this.failures.isNew("save", error)) return;
+		this.hooks.error(this.unavailable ? error
+			: `The transfer queue cannot be saved, so no transfer can start. The controller keeps trying. ${getErrorMessage(error)}`);
 	}
 
 	async pump() {
@@ -233,7 +236,10 @@ export class TransferRequestQueue {
 					if (saved) this.unsaved = true;
 					continue;
 				}
-				void this.hooks.run(entry).catch(error => this.hooks.error(stackOf(error))).finally(() => {
+				void this.hooks.run(entry).catch(error => {
+					if (error instanceof QueueFileError) this.logUnsaved(error);
+					else this.hooks.error(stackOf(error));
+				}).finally(() => {
 					this.running.delete(entry.id);
 					this.wake();
 				});
