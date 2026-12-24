@@ -11,11 +11,19 @@ const messages = require("../dist/node/messages.js");
 
 const server = id => new Address(Address.instance, id);
 
+// The work of a controller can go on after its test. A late write would create the folder again.
+const inUse = new Set();
+const writeWhileInUse = async (target, data) => { if (inUse.has(path.dirname(target))) await atomicOverwriteFile(target, data); };
+
 async function database(t) {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-controller-"));
+	inUse.add(dir);
 	t.after(async () => {
-		setOutputFileWriterForTest(null);
-		// The controller stops after this hook and can still write a file.
+		inUse.delete(dir);
+		setOutputFileWriterForTest(writeWhileInUse);
+		// Writes that have begun. A test can hold one for good.
+		await Promise.race([Promise.all((await fs.readdir(dir)).map(name => enqueueWrite(path.join(dir, name), async () => {}))),
+			new Promise(resolve => setTimeout(resolve, 500).unref())]);
 		await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
 	});
 	const file = name => path.join(dir, name);
@@ -27,7 +35,7 @@ async function database(t) {
 		// Every write queued so far has ended, also those that nobody waits for.
 		written: name => enqueueWrite(file(name), async () => {}),
 		// Fails or holds the writes of one file. Every other file is written as usual, or by `others`.
-		onWrite: (name, writer, others = atomicOverwriteFile) => setOutputFileWriterForTest((target, data) =>
+		onWrite: (name, writer, others = writeWhileInUse) => setOutputFileWriterForTest((target, data) =>
 			(target === file(name) ? writer : others)(target, data)),
 	};
 }
