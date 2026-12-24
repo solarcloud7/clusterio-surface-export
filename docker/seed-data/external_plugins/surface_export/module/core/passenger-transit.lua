@@ -169,7 +169,7 @@ local function reattach(player, record)
 			return player.character == associated
 		end
 	end
-	log(string.format("[Passenger] no character exists for '%s' (parked unit %s); creating one",
+	GameUtils.log_change(record, "body_missing", string.format("[Passenger] no character exists for '%s' (parked unit %s); creating one",
 		tostring(player.name), tostring(record.body_unit_number)))
 	if player.controller_type ~= defines.controllers.god then player.set_controller{type = defines.controllers.god} end
 	return player.create_character() and player.character ~= nil
@@ -181,7 +181,7 @@ local function place(player, record, where)
 		if platform and not is_locked(platform.index) then
 			player.enter_space_platform(platform)
 			if player.physical_surface_index == platform.surface.index then return end
-			log(string.format("[Passenger] '%s' could not board '%s'; returning to the landing position",
+			GameUtils.log_change(record, "boarding_error", string.format("[Passenger] '%s' could not board '%s'; returning to the landing position",
 				tostring(player.name), tostring(platform.name)))
 		end
 	end
@@ -198,7 +198,7 @@ function Transit.restore(player, record, where)
 		place(player, record, where)
 	end)
 	if not ok then
-		log(string.format("[Passenger] restore '%s' (%s, %s) failed: %s",
+		GameUtils.log_change(record, "restore_error", string.format("[Passenger] restore '%s' (%s, %s) failed: %s",
 			tostring(player.name), tostring(record.state), where, tostring(err)))
 		return false
 	end

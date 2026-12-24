@@ -309,6 +309,12 @@ function GameUtils.pcall_warn(context, fn)
   end
 end
 
+-- For work that is tried again and again. Logs a message when it differs from the last one. Nil after a success.
+function GameUtils.log_change(owner, key, message)
+  if message and owner[key] ~= message then log(message) end
+  owner[key] = message
+end
+
 local LIMITED_WARN_EVERY_FAILURES = 1000
 local LIMITED_WARN_CHANGED_MESSAGE_EVERY_FAILURES = 100
 local limited_warnings = {}

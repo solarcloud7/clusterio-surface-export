@@ -119,6 +119,8 @@ local env = setmetatable({
 	game = {tick = 5000, forces = {player = force}, print = noop, connected_players = connected},
 }, {__index = _G})
 
+local game_utils = assert(loadfile(root .. "utils/game-utils.lua", "t", setmetatable({
+	require = function() return {} end, log = function(message) env.log(message) end}, {__index = _G})))()
 local scanner
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return {QUALITY_NORMAL = "normal", pcall_warn = function(_, fn) fn() end} end
@@ -137,7 +139,7 @@ env.require = function(name)
 	if name:find("planet-policy", 1, true) then return {default_surface = function() return nauvis end} end
 	if name:find("transfer-receipts", 1, true) then return assert(loadfile(root .. "utils/transfer-receipts.lua", "t", env))() end
 	if name:find("arrival-warnings", 1, true) then return {} end
-	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, write_temperature = function() return true end, write_energy = function() return true end} end
+	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, log_change = game_utils.log_change, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, write_temperature = function() return true end, write_energy = function() return true end} end
 	if name:find("core/gateway", 1, true) or name:find("machine-text", 1, true) then return {} end
 	if name:find("route-alerts", 1, true) then return {raise = function() end} end
 	if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
@@ -396,3 +398,41 @@ local pending = env.storage.surface_export_arrivals.rae["returned:job-x"]
 assert(rae_body.inventories[inventory_ids.character_armor][1].name == "power-armor" and #pending.items == 1
 	and pending.items[1].name == "stone" and rae.boarded == 0, "given-back gear is inserted and the rest waits without boarding")
 print("PASS gear given back is inserted without boarding, and what does not fit waits")
+
+local lines = {}
+env.log = function(message) lines[#lines + 1] = message end
+local function tries(player, count, text)
+	lines = {}
+	for _ = 1, count do arrival.process(player) end
+	for _, line in ipairs(lines) do assert(line:find(text, 1, true), line) end
+	return #lines
+end
+local broken
+local sam_body = character_entity()
+local sam = new_player(15, "sam", sam_body)
+local sam_inventory = sam_body.get_inventory
+sam_body.get_inventory = function(id) if broken then error(broken) end return sam_inventory(id) end
+env.storage.surface_export_passengers = {}
+env.storage.surface_export_arrivals.sam = late_record("tx-40", {{name = "stone", count = 1, quality = "normal", inventory = "main"},
+	{name = "missing-mod-item", count = 1, quality = "normal", inventory = "main"}})
+broken = "first reason"
+assert(tries(sam, 60, "first reason") == 1, "the same failure of a gear delivery is logged at every try")
+broken = "second reason"
+assert(tries(sam, 60, "second reason") == 1, "a new reason is not logged once")
+broken = nil
+tries(sam, 1, "missing-mod-item")
+broken = "second reason"
+assert(tries(sam, 2, "second reason") == 1, "a failure that returns after a success is not logged")
+
+local tom = new_player(16, "tom", nil)
+env.storage.surface_export_arrivals.tom = late_record("tx-41", {{name = "stone", count = 1, quality = "normal", inventory = "main"}})
+tom.teleport_refused = true
+assert(tries(tom, 60, "teleport to the default planet was refused") == 1, "the same failure of a landing is logged at every try")
+tom.teleport_refused = false
+local create = tom.create_character
+tom.create_character = function() return false end
+assert(tries(tom, 60, "no character could be created") == 1, "a refused character is logged at every try")
+tom.create_character = create
+arrival.process(tom)
+assert(count_named(tom.character, "stone") == 1, "the gear must still arrive when the landing works")
+print("PASS a landing or delivery that keeps failing is logged once per reason")

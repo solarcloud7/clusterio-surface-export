@@ -1,6 +1,7 @@
 local Deserializer = require("modules/surface_export/core/deserializer")
 local platform_identity = require("modules/surface_export/utils/platform-identity")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
+local GameUtils = require("modules/surface_export/utils/game-utils")
 
 local Arrival = {}
 
@@ -109,8 +110,11 @@ local function ensure_body(player)
 	if pads[1] and pads[1].valid then anchor = pads[1].position end
 	local position = surface.find_non_colliding_position("character", anchor, 64, 0.5) or anchor
 	if not player.teleport(position, surface) then error("player teleport to the default planet was refused") end
-	log(string.format("[Passenger] '%s' arrived without a character; creating one", tostring(player.name)))
-	return player.create_character() and player.character ~= nil and player.character.valid
+	if not (player.create_character() and player.character ~= nil and player.character.valid) then
+		error("no character could be created")
+	end
+	log(string.format("[Passenger] '%s' arrived without a character and got a new one", tostring(player.name)))
+	return true
 end
 
 local function place_into(inventory, item)
@@ -237,24 +241,18 @@ function Arrival.process(player, joined)
 			for _, item in ipairs(record.items) do item.unrestorable = nil end
 		end
 	end
+	local ordered = ordered_records(by_player)
 	local ok, ready = pcall(ensure_body, player)
-	if not ok then
-		log(string.format("[Passenger] arrival body for '%s' failed: %s", tostring(player.name), tostring(ready)))
-		return true
-	end
-	if not ready then return true end
-	for _, record in ipairs(ordered_records(by_player)) do
+	GameUtils.log_change(ordered[1], "body_error",
+		not ok and string.format("[Passenger] arrival body for '%s' failed: %s", tostring(player.name), tostring(ready)) or nil)
+	if not (ok and ready) then return true end
+	for _, record in ipairs(ordered) do
 		local delivered, deliver_error = pcall(deliver, player, record)
-		if not delivered then
-			log(string.format("[Passenger] gear delivery for '%s' (%s) failed: %s",
-				tostring(player.name), tostring(record.transfer_id), tostring(deliver_error)))
-		end
+		GameUtils.log_change(record, "delivery_error", not delivered and string.format("[Passenger] gear delivery for '%s' (%s) failed: %s",
+			tostring(player.name), tostring(record.transfer_id), tostring(deliver_error)) or nil)
 		local boarded, board_error = pcall(board, player, record)
-		if not boarded and not record.boarding_error_logged then
-			record.boarding_error_logged = true
-			log(string.format("[Passenger] boarding for '%s' (%s) failed: %s",
-				tostring(player.name), tostring(record.transfer_id), tostring(board_error)))
-		end
+		GameUtils.log_change(record, "boarding_error", not boarded and string.format("[Passenger] boarding for '%s' (%s) failed: %s",
+			tostring(player.name), tostring(record.transfer_id), tostring(board_error)) or nil)
 		if #record.items == 0 and record.boarding_done then by_player[record.transfer_id] = nil end
 	end
 	if next(by_player) == nil then list[player.name] = nil end
