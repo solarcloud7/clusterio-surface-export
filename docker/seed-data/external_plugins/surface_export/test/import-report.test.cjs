@@ -151,9 +151,11 @@ test("an upload is not settled by the report of a transfer", async t => {
 	const { world, start } = await transferCluster(t);
 	const controller = await start();
 	const id = await upload(controller);
-	world.result = report({ operation_id: id, transfer_id: "1:job", success: undefined });
-	await askForResult(controller, id);
-	assert.equal(controller.plugin.activeTransfers.get(id).status, "awaiting_completion");
+	for (const fields of [{ success: undefined }, { success: true, validation: { ...COUNTS, success: true } }]) {
+		world.result = report({ operation_id: id, transfer_id: "1:job", ...fields });
+		await askForResult(controller, id);
+		assert.equal(controller.plugin.activeTransfers.get(id).status, "awaiting_completion");
+	}
 });
 
 const listed = async (controller, id) => (await controller.request(new messages.ListTransactionLogsRequest({ limit: 50 }))).filter(row => row.transferId === id);
