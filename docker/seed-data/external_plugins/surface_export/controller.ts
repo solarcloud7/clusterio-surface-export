@@ -301,15 +301,17 @@ export class ControllerPlugin implements IControllerPlugin {
 	private async admitPlatformResolution(request: messages.ResolvePlatformLineageRequest) {
 		const known = this.lineageRegistry?.listResolutions().some(record => record.requestId === request.requestId);
 		const clusterPaused = known ? null : this.clusterPauseRefusal([request.instanceId]);
-		if (clusterPaused) return { success: false, error: `${clusterPaused} Nothing was resolved.` };
+		if (clusterPaused) return { success: false, refused: true, error: `${clusterPaused} Nothing was resolved.` };
 		const unreadable = known ? null : unreadableFile(this, "openTransfers") ?? unreadableFile(this, "platformHistories");
-		if (unreadable) return { success: false, error: `${unreadable} Nothing was resolved.` };
+		if (unreadable) return { success: false, refused: true, error: `${unreadable} Nothing was resolved.` };
 		const result = await this.resolver.resolve(request);
 		this.subscriptions?.queueTreeBroadcast(this.lastTreeForceName || "player");
 		return result;
 	}
 
 	async handleAbandonPlatformResolutionRequest(request: messages.AbandonPlatformResolutionRequest) {
+		const unreadable = unreadableFile(this, "platformHistories");
+		if (unreadable) return { success: false, refused: true, error: `${unreadable} Nothing was abandoned.` };
 		const result = await this.resolver.abandon(request.requestId);
 		this.subscriptions?.queueTreeBroadcast(this.lastTreeForceName || "player");
 		return result;

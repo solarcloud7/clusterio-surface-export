@@ -100,6 +100,9 @@ Safeguards apply to every choice:
   refused while any server is offline or has the plugin turned off.
 - **A lost reply is safe to retry.** Retrying continues where the action stopped and
   never repeats a deletion.
+- **"Refused" means that nothing was done.** If the controller had a problem of its own,
+  the page says that instead. The details are in the controller's log, and **Retry**
+  continues the same step.
 - **A stuck action can be abandoned** before it deletes anything or changes the
   record. The platform then stays protected. An abandoned **Keep both** may
   already have given the quarantined copy a new platform history.

@@ -4,34 +4,13 @@
 
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const os = require("node:os");
-const path = require("node:path");
+const { startPage } = require("./page-harness.cjs");
 
 const PROBLEM = { file: "surface_export_transaction_logs.json", title: "The controller could not read surface_export_transaction_logs.json",
 	description: "It holds the details of transfers. Repair the file." };
-let vite, cacheDir, render;
-
-before(async () => {
-	const { createServer } = await import("vite");
-	cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "se-page-"));
-	vite = await createServer({ root: path.join(__dirname, ".."), configFile: false, logLevel: "error", appType: "custom", cacheDir,
-		server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, ssr: { noExternal: ["@clusterio/web_ui"] },
-		// The account is the only thing these components take from Clusterio's web interface.
-		plugins: [{ name: "account", enforce: "pre", resolveId: id => id === "@clusterio/web_ui" ? "\0account" : null,
-			load: id => id === "\0account" ? "export const useAccount = () => ({ hasPermission: () => true });" : null }] });
-	const { createElement } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
-	render = async (file, props) => {
-		const html = renderToStaticMarkup(createElement((await vite.ssrLoadModule(file)).default, props));
-		assert.ok(html.length > 50, "nothing was rendered");
-		return html.replaceAll(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replaceAll(/\s+/g, " ");
-	};
-});
-after(async () => {
-	await vite?.close();
-	await fs.rm(cacheDir, { recursive: true, force: true });
-});
+let page, render;
+before(async () => { page = await startPage({ libraries: true }); render = page.render; });
+after(() => page?.close());
 
 const instance = { instanceId: 1, instanceName: "Nauvis", connected: true, status: "running", platforms: [] };
 const tree = extra => ({ tree: { forceName: "player", hosts: [], unassignedInstances: [instance], fileProblems: [], revision: 1, generatedAt: 1, ...extra } });
@@ -59,7 +38,7 @@ test("a detail that could not be read is not shown as expired", async () => {
 });
 
 test("the downloaded report says that the detail could not be read", async () => {
-	const { diagnosticReport } = await vite.ssrLoadModule("/web/logs/evidence.ts");
+	const { diagnosticReport } = await page.load("/web/logs/evidence.ts");
 	assert.equal(diagnosticReport(row, { ...detail, detailUnreadable: PROBLEM.title }).detailRetention, "unreadable");
 	assert.equal(diagnosticReport(row, detail).detailRetention, "summary-only");
 });

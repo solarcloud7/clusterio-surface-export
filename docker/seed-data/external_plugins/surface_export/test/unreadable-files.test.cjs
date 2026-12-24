@@ -271,8 +271,11 @@ test("quarantined copies are not listed or resolved while the platform histories
 	await assert.rejects(controller.request(new messages.ListLineageConflictsRequest({})), error => { assertNames(error.message, REGISTRY, db.dir); return true; });
 	const result = await controller.request(new messages.ResolvePlatformLineageRequest({ instanceId: 2, platformIndex: 7,
 		platformUid: "boot:7", action: "release", requestId: "req-00000001" }));
-	assert.equal(result.success, false);
+	assert.deepEqual([result.success, result.refused], [false, true]);
 	assertNames(result.error, REGISTRY, db.dir);
+	const abandoned = await controller.request(new messages.AbandonPlatformResolutionRequest({ requestId: "req-00000001" }));
+	assert.deepEqual([abandoned.success, abandoned.refused], [false, true]);
+	assertNames(abandoned.error, REGISTRY, db.dir);
 });
 
 test("clusterioctl surface-export list ends with an error instead of an empty list", async t => {

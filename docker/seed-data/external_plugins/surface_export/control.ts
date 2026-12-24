@@ -31,7 +31,7 @@ surfaceExportCommands.add(new Command({
 			targetInstanceId: args.targetInstanceId, exportData: {}, restoreExportId: args.exportId,
 			restoreRequestId: args.requestId, platformName: args.platformName,
 		})) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "Snapshot restoration refused");
+		if (!response.success) throw new Error(response.error || "The snapshot was not restored, and the controller gave no reason");
 		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
@@ -63,7 +63,7 @@ surfaceExportCommands.add(new Command({
 			instanceId: args.instanceId, platformIndex: args.platformIndex, platformUid: args.platformUid,
 			action: args.action as messages.ResolvePlatformLineageRequest["action"], requestId: args.requestId,
 		})) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "Platform resolution refused");
+		if (!response.success) throw new Error(response.error || "The resolution did not finish, and the controller gave no reason");
 		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
@@ -303,7 +303,7 @@ surfaceExportCommands.add(new Command({
 		const pair: [number, number] = [a, b];
 		const response = await control.sendTo("controller", new messages.SetGatewayLinkRequest(
 			args.action === "link" ? { link: [pair], unlink: [] } : { link: [], unlink: [pair] })) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "The gateway link change was refused");
+		if (!response.success) throw new Error(response.error || "The links were not changed, and the controller gave no reason");
 		const result = { action: args.action, instances: pair, warning: response.error };
 		control.output.result(result, () => console.log(JSON.stringify(result)));
 	},

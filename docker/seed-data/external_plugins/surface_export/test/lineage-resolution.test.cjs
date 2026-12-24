@@ -26,7 +26,7 @@ function entry(overrides = {}) {
 
 function cluster({ registry = new LineageRegistry(), candidates = { [I]: [candidate()] },
 	holder = { present: true, platformIndex: 9, platformUid: "h:9", forceName: "enemy", passengers: 4 }, presence = {} } = {}) {
-	const sent = [];
+	const sent = [], errors = [];
 	const storage = new Map();
 	const behaviour = { lose: new Set(), jobIds: {}, jobState: {}, applyError: {}, deleteError: null, presenceError: null, reserved: new Set(), offline: new Set() };
 	const counters = { prepare: 0, delete: 0, release: 0, mint: 0, restore: 0, authorize: 0, retarget: 0 };
@@ -34,7 +34,7 @@ function cluster({ registry = new LineageRegistry(), candidates = { [I]: [candid
 		lineageRegistry: registry, pendingTransfers: new Map(), activeTransfers: new Map(), platformStorage: storage,
 		storageLoadError: null, snapshotState: exportId => (storage.has(exportId) ? "saved" : "missing"),
 		get recoveryReservations() { return new Map([...behaviour.reserved].map(id => [id, {}])); },
-		logger: { warn() {}, info() {} },
+		logger: { warn() {}, info() {}, error: line => errors.push(line) },
 		isInstanceOnline: id => !behaviour.offline.has(id) && !behaviour.reserved.has(id),
 		instanceIds: () => [I, H],
 		knownInstanceIds: () => [I, H, ...(behaviour.extraInstances ?? [])],
@@ -96,7 +96,7 @@ function cluster({ registry = new LineageRegistry(), candidates = { [I]: [candid
 		},
 	};
 	const resolver = new LineageResolver(host, messages, { snapshotWaitMs: 20, pollMs: 5 });
-	return { host, resolver, sent, storage, behaviour, counters, registry };
+	return { host, resolver, sent, errors, storage, behaviour, counters, registry };
 }
 
 const request = (overrides = {}) => ({ instanceId: I, platformIndex: 3, platformUid: "boot-old:15", action: "keep_other", requestId: "req-00000001", ...overrides });
@@ -378,6 +378,8 @@ test("every action re-checks at action time and refuses on any uncertainty", asy
 		const result = await c.resolver.resolve(request(overrides));
 		assert.equal(result.success, false, label);
 		assert.match(result.error, expected, label);
+		assert.equal(result.refused, true, `${label} was not called a refusal`);
+		assert.deepEqual(c.errors, [], `${label} was logged as an error of the controller`);
 		assert.equal(c.counters.prepare + c.counters.delete + c.counters.release, 0, `${label} still acted`);
 		assert.equal(c.registry.resolution("req-00000001"), undefined, `${label} was recorded`);
 	}
@@ -502,4 +504,62 @@ test("a snapshot that failed, was interrupted or is unknown abandons the resolut
 	const retried = await c.resolver.resolve(request());
 	assert.deepEqual([retried.status, retried.step], ["failed", "failed"]);
 	assert.equal(c.counters.delete, 0);
+});
+
+test("an unexpected error is logged with its stack, is not called a refusal, and the same request continues the same step", async () => {
+	const c = cluster();
+	await c.registry.update(draft => draft.set(L, entry()));
+	const { snapshotState } = c.host;
+	c.host.snapshotState = () => { throw new TypeError("Cannot read properties of undefined"); };
+	const stopped = await c.resolver.resolve(request());
+	assert.deepEqual([stopped.success, stopped.refused, stopped.status, stopped.step], [false, undefined, "in_progress", "snapshot"]);
+	assert.match(stopped.error, /controller had a problem.*log.*Retry continues the same step/);
+	assert.doesNotMatch(stopped.error, /Cannot read/, "the raw error belongs in the log");
+	assert.equal(c.errors.length, 1);
+	assert.match(c.errors[0], /req-00000001[^]*TypeError: Cannot read properties of undefined\n\s+at /);
+
+	c.host.snapshotState = snapshotState;
+	assert.equal((await c.resolver.resolve(request())).status, "completed");
+	assert.deepEqual([c.counters.prepare, c.counters.delete], [1, 1], "the copy was locked or deleted a second time");
+});
+
+test("an unexpected error before anything was saved says that nothing changed, because there is no step to continue", async () => {
+	const c = cluster({ candidates: { [I]: [null] } });
+	const stopped = await c.resolver.resolve(request());
+	assert.deepEqual([stopped.success, stopped.refused, stopped.status], [false, undefined, undefined]);
+	assert.match(stopped.error, /controller had a problem.*Nothing was changed/);
+	assert.doesNotMatch(stopped.error, /Retry continues/);
+	assert.equal(c.errors.length, 1);
+	assert.equal(c.registry.resolution("req-00000001"), undefined);
+});
+
+test("an unexpected error while a resolution is abandoned does not advise a retry, which would go on with the deletion", async () => {
+	const c = cluster();
+	await c.registry.update(draft => draft.set(L, entry()));
+	c.behaviour.lose.add("1:DeleteSourcePlatformRequest:");
+	assert.equal((await c.resolver.resolve(request())).step, "delete");
+	const { isInstanceOnline } = c.host;
+	c.host.isInstanceOnline = () => { throw new TypeError("broken"); };
+	const stopped = await c.resolver.abandon("req-00000001");
+	assert.deepEqual([stopped.success, stopped.refused, stopped.status], [false, undefined, "in_progress"]);
+	assert.match(stopped.error, /controller had a problem.*Abandon it again/);
+	assert.doesNotMatch(stopped.error, /Retry continues/);
+	c.host.isInstanceOnline = isInstanceOnline;
+	assert.equal((await c.resolver.abandon("req-00000001")).status, "failed");
+	assert.equal(c.counters.delete, 0);
+});
+
+test("a resolution that failed or could not be saved is not called a refusal", async () => {
+	const failed = cluster();
+	await failed.registry.update(draft => draft.set(L, entry()));
+	failed.behaviour.storeSnapshot = false;
+	failed.behaviour.jobState["job-1"] = "failed";
+	assert.equal((await failed.resolver.resolve(request())).refused, undefined);
+	const unsaved = cluster();
+	await unsaved.registry.update(draft => draft.set(L, entry()));
+	unsaved.registry.write = async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); };
+	const stopped = await unsaved.resolver.resolve(request());
+	assert.deepEqual([stopped.success, stopped.refused], [false, undefined]);
+	assert.match(stopped.error, /free space/);
+	assert.deepEqual(unsaved.errors, [], "a full disk has its own text and its own log line");
 });

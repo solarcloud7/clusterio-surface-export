@@ -8,6 +8,7 @@ import { quarantineRow, tripsLabel, type QuarantineCopy, type QuarantineRow } fr
 import { formatUptime, uptimeMs } from "../shared/uptime.js";
 import type { InstanceNodeModel, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import type { LineageConflictsView } from "./lineage-conflicts.js";
+import { CONTROLLER_PROBLEM, requestFailure } from "./request-failure.js";
 import { getErrorMessage } from "./utils.js";
 
 const VERDICT_TEXT: Record<string, string> = {
@@ -55,6 +56,14 @@ function CopyCard({ copy, instance, serverName, side, aboard, reason }: {
 	</div>;
 }
 
+/** The controller did not answer the request with a result. `nextStep` is right for a request that may have been carried out. */
+function sayWhyThereIsNoAnswer(label: string, error: unknown, nextStep: string) {
+	const failure = requestFailure(error);
+	if (failure === "refused") message.error(`${label}: refused. ${getErrorMessage(error)}`, 10);
+	else if (failure === "controller") message.warning(`${label}: not finished. ${CONTROLLER_PROBLEM} ${nextStep}`, 10);
+	else message.warning(`${label}: no reply (${getErrorMessage(error, "no reply")}). ${nextStep}`, 10);
+}
+
 export default function QuarantinedPlatforms({ plugin, state, view }: {
 	plugin: SurfaceExportPlugin; state: SurfaceExportState; view: LineageConflictsView;
 }) {
@@ -72,12 +81,14 @@ export default function QuarantinedPlatforms({ plugin, state, view }: {
 		try {
 			const result = await plugin.resolvePlatformLineage({ instanceId: target.instanceId, platformIndex: target.platformIndex,
 				platformUid: target.platformUid, action, requestId });
-			if (!result.success) message.error(`${label}: refused. ${result.error}`, 10);
+			if (result.refused) message.error(`${label}: refused. ${result.error}`, 10);
+			else if (!result.success && result.status === "in_progress") message.warning(`${label}: not finished. ${result.error}`, 10);
+			else if (!result.success) message.error(`${label}: failed. ${result.error}`, 10);
 			else if (result.status === "completed") message.success(`${label}: done`, 6);
 			else message.warning(`${label}: still in progress (${result.error || result.step}). Retry it from the list.`, 10);
-		} catch (failure) {
-			console.warn("Platform resolution reply was lost", failure);
-			message.warning(`${label}: no reply (${getErrorMessage(failure, "no reply")}). Retry it from the list; don't start a new one. Request ${requestId}.`, 10);
+		} catch (error) {
+			console.warn("The platform resolution has no result", error);
+			sayWhyThereIsNoAnswer(label, error, `Retry it from the list; don't start a new one. Request ${requestId}.`);
 		} finally {
 			setBusy(false);
 			await refresh();
@@ -91,9 +102,9 @@ export default function QuarantinedPlatforms({ plugin, state, view }: {
 			const result = await plugin.abandonPlatformResolution(requestId);
 			if (result.status === "failed") message.success("Resolution abandoned", 6);
 			else message.warning(`Not abandoned: ${result.error || result.step}`, 10);
-		} catch (failure) {
-			console.warn("Platform resolution abandon reply was lost", failure);
-			message.warning(`Abandon: no reply (${getErrorMessage(failure, "no reply")}). Retry the abandon.`, 10);
+		} catch (error) {
+			console.warn("The abandon of a platform resolution has no result", error);
+			sayWhyThereIsNoAnswer("Abandon", error, "Abandon it again.");
 		} finally {
 			setBusy(false);
 			await refresh();

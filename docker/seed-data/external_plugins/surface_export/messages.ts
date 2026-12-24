@@ -289,11 +289,11 @@ export class ResolvePlatformLineageRequest {
 		return new ResolvePlatformLineageRequest(json);
 	}
 	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, requestId: { type: "string" },
+		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, refused: { type: "boolean" }, requestId: { type: "string" },
 			status: { type: "string" }, step: { type: "string" }, snapshotExportId: { type: ["string", "null"] }, passengers: { type: ["integer", "null"] } },
 		required: ["success"] } as JsonSchema,
 		fromJSON(json: unknown) {
-			return json as SimpleResponse & { requestId?: string; status?: string; step?: string; snapshotExportId?: string | null; passengers?: number | null };
+			return json as SimpleResponse & { refused?: boolean; requestId?: string; status?: string; step?: string; snapshotExportId?: string | null; passengers?: number | null };
 		},
 	};
 }
