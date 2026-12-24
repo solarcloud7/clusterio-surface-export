@@ -1,5 +1,6 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
+package.preload["modules/surface_export/utils/machine-text"] = function() return dofile(root .. "utils/machine-text.lua") end
 package.preload["modules/surface_export/utils/util"] = function() return { QUALITY_NORMAL = "normal" } end
 package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return { has_state = function() return false end } end
 package.preload["modules/surface_export/import_phases/connection_restoration"] = function()
@@ -29,6 +30,17 @@ end
 local function entity(kind, id)
   return { valid = true, type = kind, name = kind, unit_number = id, position = { x = id or 0, y = 0 } }
 end
+
+test("a machine keeps its builder, and one whose builder is not here writes no line of its own", function()
+  local player = { name = "present" }
+  game = { get_player = function(name) return name == "present" and player or nil end }
+  local wall = entity("wall", 1)
+  Deserializer.restore_entity_state(wall, { last_user = "present" })
+  assert(wall.last_user == player)
+  wall = entity("wall", 2)
+  Deserializer.restore_entity_state(wall, { last_user = "gone" })
+  assert(wall.last_user == nil and #logs == 0, table.concat(logs, "\n"))
+end)
 
 test("inventory lookup failure is logged and later fields still restore", function()
   local chest = entity("container", 1)
@@ -123,6 +135,30 @@ test("circuit replay uses both connector IDs and continues after a failed connec
   end
   local wire = { source_circuit_id = 4, target_circuit_id = 9, target_entity_id = 2 }
   assert(Deserializer.restore_circuit_connections(source, { circuit_connections = { wire, wire } }, { [2] = target }) == 1)
+  assert(logged("wire from constant-combinator at (1.0, 0.0) to arithmetic-combinator at (2.0, 0.0): ") and logged("wire refused"))
+end)
+
+test("a lost held item, heat or charge names its machine and where it is", function()
+  local GameUtils = assert(loadfile(root .. "utils/game-utils.lua", "t",
+    setmetatable({ require = function() return {} end }, { __index = _G })))()
+  local place = function() return nil, "no room in the hand" end
+  local States = assert(loadfile(root .. "import_phases/active_state_restoration.lua", "t", setmetatable({ require = function(name)
+    if name:find("machine-text", 1, true) then return require(name) end
+    return name:find("core/deserializer", 1, true) and { place_stack = place } or GameUtils
+  end }, { __index = _G })))()
+  local arm = entity("inserter", 3)
+  arm.held_stack = { valid_for_read = false }
+  arm.get_control_behavior = function() end
+  States.restore_held_items_only({ { entity_id = 3, specific_data = { held_item = { name = "coal", count = 2 } } } }, { [3] = arm })
+  assert(logged("held item 'coal' x2 of inserter at (3.0, 0.0): no room in the hand"))
+  local boiler, cold = entity("boiler", 4), entity("boiler", 5)
+  boiler.burner = setmetatable({}, { __newindex = function() error("heat refused") end })
+  cold.burner = setmetatable({}, { __newindex = function() end, __index = function() return 1 end })
+  local complete, first = GameUtils.write_burner_heat({ { entity = boiler, heat = 9 }, { entity = cold, heat = 9 } })
+  assert(not complete and first == "boiler at (4.0, 0.0)" and logged("heat write failed for boiler at (4.0, 0.0): "))
+  complete, first = GameUtils.write_burner_heat({ { entity = { valid = false }, heat = 9 }, { entity = cold, heat = 9 } })
+  assert(not complete and first == "boiler at (5.0, 0.0)", "a machine that cut its heat was reported as complete")
+  assert(GameUtils.write_burner_heat({ { entity = cold, heat = 1 } }))
 end)
 
 test("position fallback resolves an unnumbered target and missing targets are skipped", function()
@@ -135,6 +171,7 @@ test("position fallback resolves an unnumbered target and missing targets are sk
     { target_entity_id = "pos_-2.5_7.25" }, { target_entity_id = "missing" },
   } }
   assert(Deserializer.restore_circuit_connections(source, data, { target }) == 1)
+  assert(logged("wire from constant-combinator at (1.0, 0.0): the copy has no machine missing"))
 end)
 
 local function pole(id, ghost)
@@ -244,7 +281,7 @@ test("hand-set requests keep every setting, and any loss refuses the transfer", 
   original.add_section("shared").set_slot(2, {value = item("stone"), min = 7, request_from = "all"})
   -- The section the game builds has its own order and is checked elsewhere.
   table.insert(original.sections, 1, {is_manual = false, filters_count = 1, get_slot = function() error("not a hand-set request") end})
-  local record = {entity_id = 1, name = source.name, logistic_sections = Scanner.extract_logistic_sections(source)}
+  local record = {entity_id = 1, name = source.name, position = source.position, logistic_sections = Scanner.extract_logistic_sections(source)}
   local reading = assert(Requests.read(source, record))
   local lists
   local function arrive(groups)
@@ -267,24 +304,27 @@ test("hand-set requests keep every setting, and any loss refuses the transfer", 
     local reason, missing = Requests.check(damaged, record, reading, lists.joined)
     assert(reason and reason:find(text, 1, true) and missing == unknown, text .. ": " .. tostring(reason))
   end
+  local words = {request_from = "source", minimum_delivery_count = "minimum delivery", min = "minimum", max = "maximum"}
   for field, value in pairs({request_from = "planet", minimum_delivery_count = 49, min = 99, max = 201}) do
-    refuses("slot 1 " .. field, false, function(p) p.sections[2].slots[1][field] = value end)
-    if field ~= "min" then refuses("slot 1 " .. field, false, function(p) p.sections[2].slots[1][field] = nil end) end
+    refuses("differs in its section 2 slot 1 " .. words[field] .. ": original ", false, function(p) p.sections[2].slots[1][field] = value end)
+    if field ~= "min" then refuses("slot 1 " .. words[field], false, function(p) p.sections[2].slots[1][field] = nil end) end
   end
-  refuses("slot 1 import_from", false, function(p) p.sections[2].slots[1].import_from = nil end)
-  refuses("slot 3 quality", false, function(p) p.sections[2].slots[3].value = item("copper-plate") end)
-  refuses("slot 3 name", false, function(p) p.sections[2].slots[3].value = item("iron-ore", "rare") end)
-  refuses("slot index", false, function(p) local s = p.sections[2] s.slots[2], s.slots[3] = s.slots[3], nil end)
-  refuses("size", false, function(p) p.sections[2].slots[3] = nil end)
+  refuses("slot 1 planet: original nauvis, copy none", false, function(p) p.sections[2].slots[1].import_from = nil end)
+  refuses("slot 3 quality: original rare, copy normal", false, function(p) p.sections[2].slots[3].value = item("copper-plate") end)
+  refuses("slot 3 item: original copper-plate, copy iron-ore", false, function(p) p.sections[2].slots[3].value = item("iron-ore", "rare") end)
+  refuses("section 2 next used slot: original 3, copy 2", false, function(p) local s = p.sections[2] s.slots[2], s.slots[3] = s.slots[3], nil end)
+  refuses("section 2 number of used slots: original 2, copy 1", false, function(p) p.sections[2].slots[3] = nil end)
   refuses("multiplier", false, function(p) p.sections[2].multiplier = 1 end)
-  refuses("active", false, function(p) p.sections[2].active = true end)
-  refuses("group", false, function(p) p.sections[3].group = "other" end)
-  refuses("section 3 slot 2 min", false, function(p) p.sections[3].slots[2].min = 8 end)
-  refuses("section 3 size", false, function(p) p.sections[3].slots[2] = nil end)
-  refuses("section count", false, function(p) table.remove(p.sections) end)
-  refuses("incomplete slot", true, function(p) p.sections[2].slots[1] = {min = 100} end)
-  refuses("lost read", true, function(p) p.sections[2].get_slot = function() error("lost read") end end)
-  refuses("no matching live entity", true, function(_, entity) entity.valid = false end)
+  refuses("section 2 on switch: original no, copy yes", false, function(p) p.sections[2].active = true end)
+  refuses("section 3 list name: original shared, copy other", false, function(p) p.sections[3].group = "other" end)
+  refuses("section 3 slot 2 minimum: original 7, copy 8", false, function(p) p.sections[3].slots[2].min = 8 end)
+  refuses("section 3 number of used slots", false, function(p) p.sections[3].slots[2] = nil end)
+  refuses("number of sections: original 3, copy 2", false, function(p) table.remove(p.sections) end)
+  refuses("could not be read", true, function(p) p.sections[2].slots[1] = {min = 100} end)
+  assert(logged("incomplete slot"))
+  refuses("could not be read", true, function(p) p.sections[2].get_slot = function() error("lost read") end end)
+  assert(logged("lost read"))
+  refuses("space-platform-hub at (1.0, 0.0) is missing from the copy", true, function(_, entity) entity.valid = false end)
   detail, slot = Requests.check(copy, record, nil)
   assert(detail and slot == true, "missing source reading accepted")
   -- The ship joins a list the destination already has and leaves it as it was.
@@ -300,16 +340,16 @@ test("hand-set requests keep every setting, and any loss refuses the transfer", 
   assert(detail and detail:find("section 3", 1, true), "a different list passed without proof that the destination had it")
   point.sections[3].multiplier = 9
   detail = Requests.check(copy, record, reading, lists.joined)
-  assert(detail and detail:find("section 3 multiplier", 1, true), "the ship's own multiplier was not checked")
+  assert(detail and detail:find("differs in its section 3 multiplier", 1, true), "the ship's own multiplier was not checked")
   -- Without an answer about the name the section is left out, and the check refuses.
   copy, point = hub({}, {})
   copy.force.get_logistic_group = function() error("lost lookup") end
   Deserializer.restore_logistic_sections(copy, record, {})
   detail = Requests.check(copy, record, reading, {})
-  assert(#point.sections == 2 and detail:find("section count", 1, true), tostring(detail))
+  assert(#point.sections == 2 and detail:find("differs in its number of sections: original 3, copy 2", 1, true), tostring(detail))
   source.get_logistic_point = function() error("lost point") end
   reading, detail = Requests.read(source, record)
-  assert(not reading and detail:find("lost point", 1, true), "failed source read accepted as no requests")
+  assert(not reading and detail:find("could not be read", 1, true) and logged("lost point"), "failed source read accepted as no requests")
 end)
 
 test("constant combinators share a new list, join an existing one and never write it", function()
@@ -347,7 +387,7 @@ test("constant combinators share a new list, join an existing one and never writ
   end
   local records = {}
   for id, made in ipairs(ships) do
-    records[id] = {entity_id = id, name = made.name, control_behavior = Scanner.extract_control_behavior(made)}
+    records[id] = {entity_id = id, name = made.name, position = made.position, control_behavior = Scanner.extract_control_behavior(made)}
   end
   local function arrive(groups)
     local found, copies = {}, {}
@@ -367,7 +407,7 @@ test("constant combinators share a new list, join an existing one and never writ
   assert(copies[1].control.writes == 2 and copies[2].control.writes == 1, "the second combinator wrote the list again")
   copies[1].control.sections[1].set_slot(1, signal("iron-plate", 5))
   local detail = Requests.check(copies[1].entity, records[1], assert(Requests.read(ships[1], records[1])), lists.joined)
-  assert(detail and detail:find("constant-combinator #1 section 1 slot 1 min differs: source=1 live=5", 1, true), tostring(detail))
+  assert(detail and detail:find("constant-combinator at (1.0, 0.0) differs in its section 1 slot 1 minimum: original 1, copy 5", 1, true), tostring(detail))
   away = {fuel = {signal("coal", 200)}}
   lists, copies = arrive(away)
   assert(lists.joined.fuel and not next(lists.created) and away.fuel[1].min == 200, "the destination's list was overwritten")

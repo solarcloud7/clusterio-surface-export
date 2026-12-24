@@ -3,6 +3,7 @@
 local root='docker/seed-data/external_plugins/surface_export/module/'
 local cache, logs = {}, {}
 local function noop() end
+local function logged(pattern) for _,line in ipairs(logs) do if line:find(pattern) then return true end end end
 local function none() return 0 end
 local function count(t)local n=0 for _ in pairs(t or {})do n=n+1 end return n end
 local function sum(t)local n=0 for _,v in pairs(t or {})do n=n+v end return n end
@@ -33,28 +34,29 @@ do
   get_max_inventory_index=function()return 0 end,pickup_from_left_lane=false,pickup_from_right_lane=true}
  local function census(value)
   local state=accumulator.new({segments={}})
-  accumulator.record(state,inserter,{entity_id=7,name=inserter.name,type=inserter.type,
+  accumulator.record(state,inserter,{entity_id=7,name=inserter.name,type=inserter.type,position=inserter.position,
    specific_data={pickup_from_left_lane=value,pickup_from_right_lane=true,use_filters=false}})
   return accumulator.verdict(state),state.entity_flags
  end
  local verified,readings=census(false)
  assert(verified.ok and readings.entity_7.pickup_from_left_lane==false)
  local flags=loadmod('validators/entity-flags')
- local record={entity_id=7,name=inserter.name,type='inserter',specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true,use_filters=false}}
+ local record={entity_id=7,name=inserter.name,type='inserter',position=inserter.position,specific_data={pickup_from_left_lane=false,pickup_from_right_lane=true,use_filters=false}}
  assert(not flags.check_destination({record},{[7]=inserter},readings))
  inserter.pickup_from_right_lane=false
- assert(flags.check_destination({record},{[7]=inserter},readings):find("pickup_from_right_lane"))
+ assert(flags.check_destination({record},{[7]=inserter},readings):find("burner-inserter at (1.5, 0.5) differs in its pickup from the right lane: original yes, copy no",1,true))
  inserter.pickup_from_right_lane=true
  assert(flags.check_destination({},{},readings), 'missing destination record passed')
  assert(flags.check_destination({record,record},{[7]=inserter},readings), 'duplicate destination passed')
  local omitted=census(nil)
- assert(not omitted.ok and not omitted.measurementAvailable and omitted.flagError:find('pickup_from_left_lane'))
+ assert(not omitted.ok and not omitted.measurementAvailable and omitted.flagError:find('The pickup from the left lane of burner-inserter at (1.5, 0.5) is missing',1,true))
  local flipped=census(true)
- assert(not flipped.ok and flipped.measurementAvailable and flipped.flagError:find('differs'))
+ assert(not flipped.ok and flipped.measurementAvailable and flipped.flagError:find('was not saved',1,true))
  inserter.pickup_from_left_lane=nil
  setmetatable(inserter,{__index=function(_,key)if key=='pickup_from_left_lane'then error('injected read error')end end})
  local unreadable=census(false)
- assert(not unreadable.ok and not unreadable.measurementAvailable and unreadable.flagError:find('injected read error'))
+ assert(not unreadable.ok and not unreadable.measurementAvailable and unreadable.flagError:find('The pickup from the left lane of burner-inserter at (1.5, 0.5) could not be read',1,true)
+  and not unreadable.flagError:find('injected',1,true) and logged('burner%-inserter at %(1%.5, 0%.5%) could not be read: .*injected read error'))
  print('PASS source refuses omitted, flipped or unreadable inserter state even with no cargo')
 end
 do
@@ -65,7 +67,7 @@ do
   use_filters=false,filter_slot_count=0,
   pickup_from_left_lane=true,pickup_from_right_lane=false}
  local data={pickup_from_left_lane=true,pickup_from_right_lane=false,use_filters=false,held_item=scanner.extract_inserter_held_item(arm)}
- local record={entity_id=9,type="inserter",name="inserter",specific_data=data}
+ local record={entity_id=9,type="inserter",name="inserter",position={x=1.5,y=2.5},specific_data=data}
  local readings={}
  assert(not flags.capture_source(arm,record,readings))
  local function check(field,unknown)
@@ -75,40 +77,41 @@ do
  end
  check()
  stack.ammo=10
- check("live.ammo",false)
+ check("inserter at (1.5, 2.5) differs in its held item (ammo): original 7, copy 10",false)
  data.held_item.ammo=10
- check("payload.ammo",false) -- a matching payload and destination still disagree with the original
+ check("The held item (ammo) of inserter at (1.5, 2.5) was not saved",false) -- a matching payload and destination still disagree with the original
  data.held_item.ammo=nil
- check("payload.ammo",true)
+ check("The held item (ammo) of inserter at (1.5, 2.5) is missing from the saved ship",true)
  local detail,unknown=flags.capture_source(arm,record,{})
  assert(detail and unknown)
  data.held_item.ammo=7
  stack.ammo=nil
  setmetatable(stack,{__index=function(_,k) if k=="ammo" then error("unavailable ammunition") end end})
- check("unavailable ammunition",true)
+ check("The held item of inserter at (1.5, 2.5) could not be read",true)
+ assert(logged("unavailable ammunition"))
  detail,unknown=flags.capture_source(arm,record,{})
  assert(detail and unknown)
  stack.ammo=7
  for _,field in ipairs({"health","spoil_percent","quality","valid_for_read"}) do
-  local saved=stack[field];stack[field]=nil;check("unreadable",true);stack[field]=saved
+  local saved=stack[field];stack[field]=nil;check("could not be read",true);stack[field]=saved
  end
  stack.valid_for_read=false
- check("occupancy",false)
+ check("differs in its held item: original firearm-magazine, copy none",false)
  stack.valid_for_read=true
  arm.position={x=2.5,y=2.5}
- check("owner",false)
+ check("inserter at (1.5, 2.5) stands elsewhere on the copy, or is another machine there",false)
  arm.position={x=1.5,y=2.5}
  readings.entity_9.hand=nil
- check("source hand",true)
+ check("held item of inserter at (1.5, 2.5) is missing from the original's readings",true)
  print("PASS independent held stack, metadata, owner, unknown reads and transfer schema")
 end
 do
  local flags=loadmod('validators/entity-flags')
- local wall={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,name='stone-wall',type='wall',name_tag='original'}
- local record={entity_id=9,type=wall.type,name=wall.name}
+ local wall={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,name='stone-wall',type='wall',position={x=4.5,y=-1.5},name_tag='original'}
+ local record={entity_id=9,type=wall.type,name=wall.name,position=wall.position}
  local readings={}
  local detail,unknown=flags.capture_source(wall,record,readings)
- assert(detail and unknown, 'source omitted a live name tag')
+ assert(detail:find('The name tag of stone-wall at (4.5, -1.5) was not saved',1,true) and unknown, 'source omitted a live name tag')
  record.name_tag=wall.name_tag
  assert(not flags.capture_source(wall,record,readings))
  local function check() return flags.check_destination({record},{[9]=wall},readings) end
@@ -116,10 +119,10 @@ do
  assert(not check())
  env.game.get_entity_by_tag=function()return {} end
  detail,unknown=check()
- assert(detail:find('collision') and not unknown, 'tag owned by another entity passed')
+ assert(detail:find('The name tag original of stone-wall at (4.5, -1.5) already belongs to something else on this server',1,true) and not unknown, 'tag owned by another entity passed')
  env.game.get_entity_by_tag=function()error('lookup failed')end
  detail,unknown=check()
- assert(detail:find('lookup failed') and unknown)
+ assert(detail:find('could not be read',1,true) and logged('lookup failed') and unknown)
  env.game.get_entity_by_tag=nil
  record.name_tag=nil
  detail,unknown=check()
@@ -127,7 +130,7 @@ do
  wall.name_tag=nil
  setmetatable(wall,{__index=function(_,key)if key=='name_tag'then error('read failed')end end})
  detail,unknown=flags.capture_source(wall,record,{})
- assert(detail:find('read failed') and unknown)
+ assert(detail:find('The name tag of stone-wall at (4.5, -1.5) could not be read',1,true) and logged('read failed') and unknown)
  record.name_tag='original'
  readings.entity_9.name_tag=nil
  detail,unknown=check()
@@ -139,38 +142,38 @@ do
  local filter={value={type='item',name='iron-plate',quality='normal',comparator='='},min=100,request_from='all'}
  local trash=true
  local section={is_manual=true,group='',multiplier=1,active=true,filters_count=1,get_slot=function()return filter end}
- local chest={valid=true,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='logistic-container',name='requester-chest',
+ local chest={valid=true,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='logistic-container',name='requester-chest',position={x=0,y=7},
   get_logistic_point=function()return {{logistic_member_index=0,sections={section},trash_not_requested=trash}} end}
  -- The scanner leaves out a point it could not read, so the record alone proves nothing.
- local record={entity_id=5,type=chest.type,name=chest.name}
+ local record={entity_id=5,type=chest.type,name=chest.name,position=chest.position}
  local readings={}
  assert(not flags.capture_source(chest,record,readings) and #readings.entity_5.requests==1)
  local function check() return flags.check_destination({record},{[5]=chest},readings) end
  assert(not check())
  filter.request_from=nil
  local detail,unknown=check()
- assert(detail:find('slot 1 request_from differs: source=all live=false',1,true) and not unknown,detail)
+ assert(detail:find('requester-chest at (0.0, 7.0) differs in its section 1 slot 1 source: original all, copy none',1,true) and not unknown,detail)
  filter.request_from='all'
  trash=false
  detail=check()
- assert(detail:find('trash unrequested differs: source=true live=false',1,true),detail)
+ assert(detail:find('requester-chest at (0.0, 7.0) differs in its setting to trash what is not requested: original yes, copy no',1,true),detail)
  trash=true
  record.logistic_sections={}
  readings.entity_5.requests=nil
  detail,unknown=check()
- assert(detail:find('missing source reading',1,true) and unknown,'requests without a source reading passed')
+ assert(detail:find("requests of requester-chest at (0.0, 7.0) is missing from the original's readings",1,true) and unknown,'requests without a source reading passed')
  chest.get_logistic_point=function()error('lost point')end
  detail,unknown=flags.capture_source(chest,record,{})
- assert(detail:find('lost point',1,true) and unknown,'failed source read passed')
+ assert(detail:find('could not be read',1,true) and logged('requester%-chest at %(0%.0, 7%.0%) could not be read: .*lost point') and unknown,'failed source read passed')
  print('PASS hand-set requests are measured on every entity')
 end
 do
  local flags=loadmod('validators/entity-flags')
  for _,kind in ipairs({'lab','radar','roboport','locomotive','train-stop'}) do
-  local machine={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,prototype={lab_inputs={}},type=kind,name=kind,backer_name='Hellberg',energy=5}
-  local record={entity_id=8,type=kind,name=kind,specific_data={energy=5,started_packs={}}}
+  local machine={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,prototype={lab_inputs={}},type=kind,name=kind,position={x=2,y=3},backer_name='Hellberg',energy=5}
+  local record={entity_id=8,type=kind,name=kind,position={x=2,y=3},specific_data={energy=5,started_packs={}}}
   local detail,unknown=flags.capture_source(machine,record,{})
-  assert(detail=='LuaEntity.backer_name on '..kind..' #8 differs from source' and unknown,'a name left out of the export passed')
+  assert(detail=='The name of '..kind..' at (2.0, 3.0) was not saved as it is on the original. Send the ship again.' and unknown,'a name left out of the export passed')
   record.backer_name=machine.backer_name
   local readings={}
   assert(not flags.capture_source(machine,record,readings) and readings.entity_8.backer_name=='Hellberg')
@@ -180,21 +183,21 @@ do
    assert(detail and detail:find(text,1,true) and unknown==expected,text..': '..tostring(detail))
   end
   check()
-  machine.backer_name='MrMakeIt';check('differs: source=Hellberg live=MrMakeIt',false)
-  machine.backer_name='';check('differs: source=Hellberg live=',false)
-  machine.backer_name=nil;check('unreadable',true)
+  machine.backer_name='MrMakeIt';check(kind..' at (2.0, 3.0) differs in its name: original Hellberg, copy MrMakeIt',false)
+  machine.backer_name='';check('differs in its name: original Hellberg, copy none',false)
+  machine.backer_name=nil;check('could not be read',true)
   machine.backer_name='Hellberg'
-  record.backer_name='other';check('differs from source in payload',false)
-  record.backer_name=nil;check('missing from the payload',true)
+  record.backer_name='other';check('was not saved',false)
+  record.backer_name=nil;check('missing from the saved ship',true)
   record.backer_name='Hellberg'
   readings.entity_8.backer_name=nil
-  check('missing source reading',true)
+  check("missing from the original's readings",true)
   machine.valid=false
   readings.entity_8.backer_name='Hellberg'
-  check('no matching live entity',true)
+  check(kind..' at (2.0, 3.0) is missing from the copy',true)
   machine=setmetatable({valid=true,type=kind,name=kind,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none},{__index=function(_,key)if key=='backer_name' then error('read failed') end end})
   detail,unknown=flags.capture_source(machine,record,{})
-  assert(detail:find('read failed',1,true) and unknown,'failed source read passed')
+  assert(detail:find('could not be read',1,true) and logged('read failed') and unknown,'failed source read passed')
  end
  print('PASS labs, radars, roboports, locomotives and train stops keep their names or refuse the transfer')
 end
@@ -223,7 +226,7 @@ do
  local function copy(t) if type(t)~='table' then return t end local c={} for k,v in pairs(t) do c[k]=copy(v) end return c end
  local function setup(entity,record)
   entity.valid,entity.get_logistic_point,entity.get_upgrade_target,entity.to_be_deconstructed,entity.get_max_inventory_index,entity.name=true,noop,noop,noop,none,entity.type
-  record.entity_id,record.type,record.name=4,entity.type,entity.type
+  record.entity_id,record.type,record.name,record.position=4,entity.type,entity.type,{x=8.5,y=-3}
   local readings={}
   local detail=flags.capture_source(entity,record,readings)
   assert(not detail,detail)
@@ -241,84 +244,85 @@ do
  local record={}
  local check,reading=setup(hub,record)
  for _,name in ipairs({'Alpha #1','Beta',''}) do
-  platform.name=name;check('LuaSpacePlatform.name on space-platform-hub #4 differs: source=Alpha live='..name,false)
+  platform.name=name;check('space-platform-hub at (8.5, -3.0) differs in its platform name: original Alpha, copy '..(name=='' and 'none' or name),false)
  end
  resident.name='Alpha'
  platform.name='Alpha #12';check()
  for _,name in ipairs({'Alpha two','Alpha #','Alpha #1x','Alpha#1'}) do
-  platform.name=name;check('differs: source=Alpha live='..name,false)
+  platform.name=name;check('original Alpha, copy '..name,false)
  end
  local floor=platform.damaged_tiles
  platform.name='Alpha';platform.damaged_tiles={floor[2],floor[1]};check()
  platform.damaged_tiles={floor[1]}
- check('LuaSpacePlatform.damaged_tiles on space-platform-hub #4 differs: source=3,9:7 4,-2:19.9999981 live=4,-2:19.9999981',false)
- platform.damaged_tiles=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
+ check('space-platform-hub at (8.5, -3.0) differs in its floor damage: original 3,9:7 4,-2:19.9999981, copy 4,-2:19.9999981',false)
+ platform.damaged_tiles=nil;check('of space-platform-hub at (8.5, -3.0) could not be read',true)
  platform.damaged_tiles=floor
- platform.weight=60000;check('LuaSpacePlatform.weight on space-platform-hub #4 differs: source=60200 live=60000',false)
+ platform.weight=60000;check('space-platform-hub at (8.5, -3.0) differs in its floor weight: original 60200, copy 60000',false)
  platform.weight=60200
- platform.name=nil;check('LuaSpacePlatform on space-platform-hub #4 unreadable',true)
- reading.platform.name='';platform.name='Imported Platform #1';check('differs: source= live=Imported Platform #1',false)
+ platform.name=nil;check('could not be read',true)
+ reading.platform.name='';platform.name='Imported Platform #1';check('original none, copy Imported Platform #1',false)
  platform.name='';check()
  reading.platform.name='A.*%d';platform.name='Abc1 #1';resident.name='A.*%d';check('differs',false)
- reading.platform=nil;platform.name='Alpha';check('missing source reading',true)
+ reading.platform=nil;platform.name='Alpha';check("missing from the original's readings",true)
 
  local wall={type='wall',health=123.45600128173828,max_health=350,prototype={}}
  check=setup(wall,{health=wall.health})
- wall.health=350;check('LuaEntity.health on wall #4 differs: source=123.456001 live=350',false)
- wall.health=100;check('differs: source=123.456001 live=100',false)
- wall.prototype.healing_per_tick=0.01;check('live=100',false);wall.health=200;check()
- wall.health=nil;check('unreadable',true)
+ wall.health=350;check('wall at (8.5, -3.0) differs in its health: original 123.456001, copy 350',false)
+ wall.health=100;check('original 123.456001, copy 100',false)
+ wall.prototype.healing_per_tick=0.01;check('copy 100',false);wall.health=200;check()
+ wall.health=nil;check('The health of wall at (8.5, -3.0) could not be read',true)
  wall={type='wall',health=350,max_health=350,prototype={}}
  check,reading=setup(wall,{health=350})
  assert(reading==nil,'an undamaged machine was recorded')
- wall.health=349;check('LuaEntity.health on wall #4 missing source reading',true)
+ wall.health=349;check("The health of wall at (8.5, -3.0) is missing from the original's readings",true)
 
  local ship,other={},{}
  local function target(x,surface) return {name='chest',position={x=x,y=1.5},surface=surface or ship} end
  local belt={type='linked-belt',surface=ship,linked_belt_neighbour=target(3)}
  check=setup(belt,{})
- belt.linked_belt_neighbour=target(4);check('linked_belt_neighbour on linked-belt #4 differs: source=chest 3.00 1.50 live=chest 4.00 1.50',false)
- belt.linked_belt_neighbour=nil;check('live=false',false)
- belt.linked_belt_neighbour=target(3,other);check('live=false',false)
+ belt.linked_belt_neighbour=target(4);check('linked-belt at (8.5, -3.0) differs in its linked belt: original chest 3.00 1.50, copy chest 4.00 1.50',false)
+ belt.linked_belt_neighbour=nil;check('copy none',false)
+ belt.linked_belt_neighbour=target(3,other);check('copy none',false)
  check=setup(belt,{});belt.linked_belt_neighbour=nil;check() -- a link that leaves the ship belongs to its mod
  local proxy={type='proxy-container',surface=ship,proxy_target_entity=target(3),proxy_target_inventory=1}
  check=setup(proxy,{})
- proxy.proxy_target_inventory=2;check('proxy_target_inventory on proxy-container #4 differs: source=1 live=2',false)
- proxy.proxy_target_entity=nil;check('proxy_target_entity on proxy-container #4 differs: source=chest 3.00 1.50 live=false',false)
- check=setup(proxy,{});proxy.proxy_target_inventory=0;check('proxy_target_inventory on proxy-container #4 differs: source=2 live=0',false)
+ proxy.proxy_target_inventory=2;check('proxy-container at (8.5, -3.0) differs in its target inventory: original 1, copy 2',false)
+ proxy.proxy_target_entity=nil;check('proxy-container at (8.5, -3.0) differs in its target: original chest 3.00 1.50, copy none',false)
+ check=setup(proxy,{});proxy.proxy_target_inventory=0;check('differs in its target inventory: original 2, copy 0',false)
 
  local function prototype(name) return {name=name} end
  local burner={currently_burning={name=prototype('coal'),quality=prototype('normal')},remaining_burning_fuel=483440.5,heat=640}
  local boiler={type='boiler',burner=burner}
  record={specific_data={burner={currently_burning={name='coal',quality='normal'},remaining_burning_fuel=483440.5,heat=640}}}
  check,reading=setup(boiler,record)
- burner.remaining_burning_fuel=469440.5;check('LuaBurner.remaining_burning_fuel on boiler #4 differs: source=483440.5 live=469440.5',false)
- burner.remaining_burning_fuel=nil;check('unreadable',true)
- burner.remaining_burning_fuel=483440.5;burner.heat=0;check('LuaBurner.heat on boiler #4 differs: source=640 live=0',false)
- burner.heat=640;burner.currently_burning.quality=prototype('rare');check('currently_burning on boiler #4 differs: source=coal/normal live=coal/rare',false)
- burner.currently_burning=nil;check('currently_burning on boiler #4 differs: source=coal/normal live=false',false)
+ burner.remaining_burning_fuel=469440.5;check('boiler at (8.5, -3.0) differs in its remaining fuel: original 483440.5, copy 469440.5',false)
+ burner.remaining_burning_fuel=nil;check('could not be read',true)
+ burner.remaining_burning_fuel=483440.5;burner.heat=0;check('boiler at (8.5, -3.0) differs in its stored heat: original 640, copy 0',false)
+ burner.heat=640;burner.currently_burning.quality=prototype('rare');check('differs in its burning fuel: original coal/normal, copy coal/rare',false)
+ burner.currently_burning=nil;check('differs in its burning fuel: original coal/normal, copy none',false)
  burner.currently_burning={name=prototype('coal'),quality=prototype('normal')}
- record.specific_data.burner.heat=nil;check('missing from the payload',true)
- record.specific_data.burner.heat=1;check('LuaBurner.heat on boiler #4 differs from source in payload',false)
- record.specific_data.burner=nil;check('missing from the payload',true)
+ record.specific_data.burner.heat=nil;check('missing from the saved ship',true)
+ record.specific_data.burner.heat=1;check('The stored heat of boiler at (8.5, -3.0) was not saved',false)
+ record.specific_data.burner=nil;check('missing from the saved ship',true)
  record.specific_data.burner={currently_burning={name='coal',quality='normal'},remaining_burning_fuel=483440.5,heat=640}
- reading.burner=nil;check('missing source reading',true)
+ reading.burner=nil;check("missing from the original's readings",true)
  burner.currently_burning=nil;burner.remaining_burning_fuel=0;record.specific_data.burner={remaining_burning_fuel=0,heat=640}
  check=setup(boiler,record)
- burner.currently_burning={name=prototype('wood'),quality=prototype('normal')};check('currently_burning on boiler #4 differs: source=false live=wood/normal',false)
- boiler.valid=false;check('no matching live entity',true)
+ burner.currently_burning={name=prototype('wood'),quality=prototype('normal')};check('differs in its burning fuel: original none, copy wood/normal',false)
+ boiler.valid=false;check('boiler at (8.5, -3.0) is missing from the copy',true)
  -- The lock stopped the beacons, which cut the heat. The heat from before it counts.
  local hot={heat=1778,remaining_burning_fuel=0}
  local lock_heat={before=46000,locked=1778}
- local chamber={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='assembling-machine',name='biochamber',unit_number=9,burner=hot}
- local saved={entity_id=9,type=chamber.type,name=chamber.name,specific_data={burner={remaining_burning_fuel=0,heat=46000}}}
+ local chamber={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='assembling-machine',name='biochamber',unit_number=9,burner=hot,crafting_progress=0,bonus_progress=0}
+ local saved={entity_id=9,type=chamber.type,name=chamber.name,position={x=11.5,y=0.5},
+  specific_data={burner={remaining_burning_fuel=0,heat=46000},crafting_progress='0x0p+0',bonus_progress='0x0p+0'}}
  local taken={}
  assert(not flags.capture_source(chamber,saved,taken,lock_heat) and taken.entity_9.burner.heat==46000)
  hot.heat=46000;assert(not flags.check_destination({saved},{[9]=chamber},taken))
- hot.heat=8889;assert(flags.check_destination({saved},{[9]=chamber},taken):find('LuaBurner.heat on biochamber #9 differs: source=46000 live=8889',1,true))
+ hot.heat=8889;assert(flags.check_destination({saved},{[9]=chamber},taken):find('biochamber at (11.5, 0.5) differs in its stored heat: original 46000, copy 8889',1,true))
  for _,heat in ipairs({0,1777,1779,46000})do
   hot.heat=heat;local detail,unknown=flags.capture_source(chamber,saved,{},lock_heat)
-  assert(detail:find('heat changed on the locked platform',1,true) and unknown,heat)
+  assert(detail:find('of biochamber at (11.5, 0.5) could not be read',1,true) and logged('heat changed on the locked platform') and unknown,heat)
  end
  print('PASS platform names, floors, damage, links and burners match the original or refuse the transfer')
 end
@@ -343,13 +347,13 @@ do
  local copy=order()
  copy.insert_plan[1],copy.insert_plan[2]=copy.insert_plan[2],copy.insert_plan[1]
  check(copy)
- copy.removal_plan={};check(copy,'LuaEntity.removal_plan')
- copy=order();copy.insert_plan[2]=nil;check(copy,'LuaEntity.insert_plan')
- copy=order();copy.insert_plan[1].items.in_inventory[1].count=2;check(copy,'LuaEntity.insert_plan')
- copy=order();copy.proxy_target.position.x=4.5;check(copy,'LuaEntity.proxy_target')
- assert(check(nil,'no matching live entity')==true)
+ copy.removal_plan={};check(copy,'differs in its items to take out: original speed-module/rare 4:0 x1, copy none')
+ copy=order();copy.insert_plan[2]=nil;check(copy,'differs in its items to put in')
+ copy=order();copy.insert_plan[1].items.in_inventory[1].count=2;check(copy,'differs in its items to put in')
+ copy=order();copy.proxy_target.position.x=4.5;check(copy,'item order for assembling-machine-3 at (1.5, 2.5) differs in its target: original assembling-machine-3 1.50 2.50, copy assembling-machine-3 4.50 2.50')
+ assert(check(nil,'item order for assembling-machine-3 at (1.5, 2.5) is missing from the copy')==true)
  record.specific_data.removal_plan=nil
- assert(flags.capture_source(original,record,{}):find('differs from source in payload',1,true),'a half the payload lacks was approved')
+ assert(flags.capture_source(original,record,{}):find('was not saved',1,true),'a half the payload lacks was approved')
  print('PASS an item order keeps its machine and what goes in and out, or refuses the transfer')
 end
 do
@@ -365,7 +369,7 @@ do
   return e
  end
  assert(utils.read_orders(belt())==nil)
- for _,case in ipairs({{target={name='fast-transport-belt',quality='rare'},lost='LuaEntity.upgrade_target'},{removal=true,lost='LuaEntity.to_be_deconstructed'}}) do
+ for _,case in ipairs({{target={name='fast-transport-belt',quality='rare'},lost='differs in its upgrade order: original fast-transport-belt/rare, copy none'},{removal=true,lost='differs in its removal order: original yes, copy no'}}) do
   local original,copy=belt(),belt()
   original.target,original.removal=case.target,case.removal
   local record={entity_id=2,type=original.type,name=original.name,orders=utils.read_orders(original)}
@@ -375,7 +379,7 @@ do
   utils.write_orders(copy,record.orders,'ours');utils.write_orders(copy,{removal=record.orders.removal},'ours')
   assert(#copy.calls==1 and copy.calls[1]=='ours' and not flags.check_destination({record},{[2]=copy},readings))
   record.orders=nil
-  assert(flags.capture_source(original,record,{}):find('differs from source in payload',1,true),'an order the payload lacks was approved')
+  assert(flags.capture_source(original,record,{}):find('was not saved',1,true),'an order the payload lacks was approved')
   readings={};assert(not flags.capture_source(belt(),record,readings))
   assert(not flags.check_destination({record},{[2]=belt()},readings))
   assert(flags.check_destination({record},{[2]=original},readings),'an order the original never had was approved')
@@ -388,20 +392,21 @@ do
  local left={red={durability=0.375,quality={name='rare'}},green={durability=0}}
  local lab={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='lab',name='lab',
   prototype={lab_inputs={'red','green'}},get_stored_durability=function(name)return left[name] end}
- local record={entity_id=2,type='lab',name='lab',specific_data={started_packs=utils.read_started_packs(lab)}}
+ local record={entity_id=2,type='lab',name='lab',position={x=33.5,y=14.5},specific_data={started_packs=utils.read_started_packs(lab)}}
  assert(#record.specific_data.started_packs==1 and record.specific_data.started_packs[1].quality=='rare')
  local readings={}
  assert(not flags.capture_source(lab,record,readings) and not flags.check_destination({record},{[2]=lab},readings))
  left.red.durability=59/60
  record.specific_data.started_packs=utils.read_started_packs(lab)
- assert(type(record.specific_data.started_packs[1].durability)=='string','a fraction the game would round travelled as a number')
+ -- The game reads some decimal texts back as another number, whatever their length.
+ assert(record.specific_data.started_packs[1].durability==string.format('%a',59/60),'a fraction travelled as a text that the game may read as another number')
  readings={};assert(not flags.capture_source(lab,record,readings) and not flags.check_destination({record},{[2]=lab},readings))
  left.red.durability=0.375
  record.specific_data.started_packs=utils.read_started_packs(lab)
  readings={};assert(not flags.capture_source(lab,record,readings))
  for _,lost in ipairs({{durability=0},{durability=0.375,quality={name='normal'}},{durability=0.37,quality={name='rare'}}}) do
   left.red=lost
-  assert(flags.check_destination({record},{[2]=lab},readings):find('LuaEntity.get_stored_durability.packs on lab #2 differs: source=red/rare:0.375',1,true))
+  assert(flags.check_destination({record},{[2]=lab},readings):find('lab at (33.5, 14.5) differs in its started science packs: original red/rare:0.375, copy',1,true))
  end
  record.specific_data.started_packs=nil
  local _,unknown=flags.capture_source(lab,record,{})
@@ -410,8 +415,57 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
+ local utils=loadmod('utils/game-utils')
+ for _,kind in ipairs({'assembling-machine','rocket-silo'}) do
+  local function machine(progress,bonus)
+   return {valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type=kind,name='maker',
+    crafting_progress=progress,bonus_progress=bonus}
+  end
+  -- A fraction the game's own JSON changes, and one that %.17g changes.
+  local original=machine(59/60,0.1+0.2)
+  local record={entity_id=2,type=kind,name='maker',position={x=33.5,y=14.5},specific_data=utils.read_craft(original)}
+  assert(type(record.specific_data.crafting_progress)=='string','a fraction the game would round travelled as a number')
+  local readings={}
+  assert(not flags.capture_source(original,record,readings))
+  local function check(copy) return flags.check_destination({record},{[2]=copy},readings) end
+  assert(not check(machine(59/60,0.1+0.2)),'a healthy craft was refused')
+  local detail,unknown=check(machine(0,0.1+0.2))
+  assert(detail:find('maker at (33.5, 14.5) differs in its craft progress: original 0.98333333333333328, copy 0',1,true) and not unknown,detail)
+  assert(check(machine(59/60,0)):find('differs in its productivity bonus: original 0.30000000000000004, copy 0',1,true))
+  assert(check(machine(59/60,0.3)),'a bonus that differs in its last digit was approved')
+  detail,unknown=check(machine(nil,0))
+  assert(detail:find('could not be read',1,true) and unknown,'an unread craft was approved')
+  readings.entity_2.craft.bonus_progress=nil
+  detail,unknown=check(machine(59/60,0.1+0.2))
+  assert(detail:find("The productivity bonus of maker at (33.5, 14.5) is missing from the original's readings",1,true) and unknown,detail)
+  readings.entity_2.craft=nil
+  detail,unknown=check(machine(59/60,0.1+0.2))
+  assert(detail and unknown,'a craft nobody measured on the original was approved')
+  for _,saved in ipairs({{},{crafting_progress=59/60,bonus_progress=0.3},{crafting_progress=record.specific_data.crafting_progress}}) do
+   record.specific_data=saved
+   assert(flags.capture_source(original,record,{}):find('was not saved',1,true),'a craft the saved ship lacks was approved')
+  end
+  -- An idle machine has a reading too.
+  record.specific_data=utils.read_craft(machine(0,0))
+  readings={};assert(not flags.capture_source(machine(0,0),record,readings) and not check(machine(0,0)))
+  assert(check(machine(0.5,0)),'a craft the original never had was approved')
+  -- Measured: a running machine can read a bonus a hair below zero, and the game refuses to write that.
+  original=machine(0.5,-2.54e-13)
+  record.specific_data=utils.read_craft(original)
+  assert(tonumber(record.specific_data.bonus_progress)==0)
+  readings={};assert(not flags.capture_source(original,record,readings) and not check(machine(0.5,0)) and not check(machine(0.5,-0.0)),
+   'a healthy ship was refused for a bonus just below zero')
+ end
+ local furnace={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='furnace',name='furnace',crafting_progress=0.5,bonus_progress=0.5}
+ local readings={}
+ assert(not flags.capture_source(furnace,{entity_id=2,type='furnace',name='furnace',specific_data={crafting_progress=0.5}},readings) and not next(readings),
+  'a furnace starts its craft again after the release, so its progress cannot be compared')
+ print('PASS a running craft and its bonus arrive exactly, or refuse the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
  local store={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='accumulator',name='accumulator',energy=3998050.0000001662}
- local record={entity_id=6,type=store.type,name=store.name,specific_data={energy=store.energy}}
+ local record={entity_id=6,type=store.type,name=store.name,position={x=10,y=12},specific_data={energy=store.energy}}
  local readings={}
  assert(not flags.capture_source(store,record,readings) and readings.entity_6.energy==store.energy)
  local function check(text,expected)
@@ -422,22 +476,22 @@ do
  check()
  for _,energy in ipairs({3998050,3998050.5,0,5000000}) do
   store.energy=energy
-  check('LuaEntity.energy on accumulator #6 differs: source=3998050.00000016',false)
+  check('accumulator at (10.0, 12.0) differs in its stored energy: original 3998050.00000016',false)
  end
  store.energy=readings.entity_6.energy
  record.specific_data.energy=1
- check('differs from source in payload',false)
+ check('was not saved',false)
  record.specific_data.energy=nil
- check('missing from the payload',true)
+ check('missing from the saved ship',true)
  record.specific_data.energy=store.energy
  readings.entity_6.energy=nil
- check('missing source reading',true)
+ check("missing from the original's readings",true)
  store.energy=nil
- check('unreadable',true)
+ check('could not be read',true)
  local detail,unknown=flags.capture_source(store,record,{})
- assert(detail:find('unreadable',1,true) and unknown,'failed source read passed')
+ assert(detail:find('The stored energy of accumulator at (10.0, 12.0) could not be read',1,true) and unknown,'failed source read passed')
  store.valid=false
- check('no matching live entity',true)
+ check('missing from the copy',true)
  -- An empty store is a reading, not a missing one.
  local empty={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='roboport',name='roboport',energy=0}
  readings={}
@@ -455,7 +509,7 @@ do
  local current,measured=compat.PAYLOAD_SCHEMA_VERSION,{construction_requests={}}
  assert(accepts(current,{},measured)=='transfer' and accepts(current,nil,measured)=='file' and accepts(current,{},{})=='file')
  assert(accepts(current,{},measured,true)=='file','a ship without a reading of its settings may be deleted')
- for _,older in ipairs({'2.0.0','3.0.0'}) do
+ for _,older in ipairs({'2.0.0','3.0.0','3.1.0'}) do
   assert(accepts(older,{},measured)=='file','an older export can be imported but cannot authorize source deletion')
  end
  assert(accepts('2.15.0',{},measured)=='neither' and accepts(nil,{},measured)=='neither')
@@ -558,12 +612,12 @@ do
  state.offset=9;local ok,failure=pcall(settings.read,ghost)
  assert(not ok and failure:find('no blueprint entry was found for this ghost',1,true))
  state.offset=nil
- local record={entity_id=8,type='entity-ghost',name='entity-ghost',specific_data={ghost_name=ghost.ghost_name,insert_plan={},ghost_settings=deep(saved)}}
+ local record={entity_id=8,type='entity-ghost',name='entity-ghost',position=ghost.position,specific_data={ghost_name=ghost.ghost_name,insert_plan={},ghost_settings=deep(saved)}}
  local readings={}
  assert(not flags.capture_source(ghost,record,readings) and not flags.check_destination({record},{[8]=ghost},readings))
  ghost.pickup_from_left_lane=true
  local detail,unknown=flags.check_destination({record},{[8]=ghost},readings)
- assert(detail:find('pickup_from_left_lane on entity-ghost #8 differs: source=false live=true',1,true) and not unknown,detail)
+ assert(detail:find('planned assembling-machine-3 at (9.5, 7.5) differs in its pickup from the left lane: original no, copy yes',1,true) and not unknown,detail)
  ghost.pickup_from_left_lane=nil
  detail,unknown=flags.check_destination({record},{[8]=ghost},readings)
  assert(detail and unknown,'an unread lane was approved')
@@ -653,6 +707,7 @@ assert(gate({['iron-plate']=10})==true)
 -- Required engine read errors must remain unavailable, even with empty expectations.
 entity.get_max_inventory_index=function()error('injected engine read failure')end
 logs={};local ok,r=gate({});assert(not ok and r.measurementAvailable==false and r.actualItemCounts==nil and #logs>0)
+assert(r.mismatchDetails:find('The inventories of steel-chest at (0.0, 0.0) could not be read',1,true) and logged('injected engine read failure'),r.mismatchDetails)
 print('PASS read error + empty expectation: success='..tostring(ok)..' unavailable='..tostring(r.measurementAvailable==false))
 -- A serializer helper omission must not also hide quantities from the independent counter.
 entity.get_max_inventory_index=function()return 1 end
@@ -690,16 +745,16 @@ do
  local flags=loadmod("validators/entity-flags")
  local function magazine(n) return {valid_for_read=true,name="firearm-magazine",quality={name="rare"},count=1,ammo=n} end
  local inv={magazine(7),magazine(3),valid=true}
- local chest={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="container",name="steel-chest",get_inventory=function()return inv end}
+ local chest={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type="container",name="steel-chest",position={x=6,y=-4},get_inventory=function()return inv end}
  local items={}
  for i,stack in ipairs(inv) do items[i]={slot=i,name=stack.name,count=1,quality="rare",ammo=stack.ammo} end
- local rec={entity_id=12,type=chest.type,name=chest.name,specific_data={inventories={{items=items}}}}
+ local rec={entity_id=12,type=chest.type,name=chest.name,position=chest.position,specific_data={inventories={{items=items}}}}
  local readings={}
  assert(not flags.capture_source(chest,rec,readings))
  local function check() return flags.check_destination({rec},{[12]=chest},readings) end
  assert(not check())
  inv[1].ammo,inv[2].ammo=3,7
- assert(check():find("ammo"),"equal totals hid swapped rounds")
+ assert(check():find("steel%-chest at %(6%.0, %-4%.0%) differs in its magazine in slot %d %(rounds%): original %d, copy %d"),"equal totals hid swapped rounds")
  inv[1].ammo,inv[2].ammo=7,3
  items[1].ammo=3
  assert(check() and flags.capture_source(chest,rec,{}),"payload change escaped comparison")
@@ -752,15 +807,16 @@ do
 end
 local original=scanner.extract_all_inventories
 scanner.extract_all_inventories=function()return {}end
-local data={entity_id=1,name=entity.name,type=entity.type,specific_data={inventories=scanner.extract_all_inventories(entity)}}
+local data={entity_id=1,name=entity.name,type=entity.type,position=entity.position,specific_data={inventories=scanner.extract_all_inventories(entity)}}
 local acc=accumulator.new({segments={}});accumulator.record(acc,entity,data)
-assert(not accumulator.verdict(acc).ok)
+assert(not accumulator.verdict(acc).ok and accumulator.verdict(acc).flagError:find('The cargo of steel-chest at (0.0, 0.0) was not saved',1,true))
 assert(not gate(verification.count_all_items({data})))
 print('PASS injected shared extractor omission: 10 physical items, source and destination both reject')
 scanner.extract_all_inventories=original
 -- Physical count read failure in accumulator, with empty serialized record.
 entity.get_max_inventory_index=function()error('injected engine read failure')end
 acc=accumulator.new({segments={}});accumulator.record(acc,entity,data);assert(not accumulator.verdict(acc).ok)
+assert(accumulator.verdict(acc).flagError:find('of steel-chest at (0.0, 0.0) could not be read',1,true),accumulator.verdict(acc).flagError)
 print('PASS source read error + empty serialized quantity: cargo integrity rejects')
 entity.get_max_inventory_index=function()return 1 end
 entity.name_tag,data.name_tag='belt-sweep','belt-sweep'
@@ -773,7 +829,8 @@ print('PASS a repeat read of the same entity adds its cargo')
 -- Drive actual run_phase2 through expected-count adjustments and actual validator.
 -- Stop at the first step after a passed or failed verdict, to exclude activation and other mocked boundaries.
 local stub=setmetatable({},{__index=function()return noop end})
-for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','utils/platform-schedule','export_scanners/entity-scanner','core/gateway','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
+cache['utils/platform-schedule']=setmetatable({},{__index=stub})
+for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','export_scanners/entity-scanner','core/gateway','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
 cache['import_phases/active_state_restoration']=setmetatable({with_full_room=function(_,fill)return fill()end},{__index=stub})
 cache['core/deserializer']={new_item_state_session=function()return {applied=0,declined=0,failed=0}end,release_item_state_session=noop}
 local fluid_result={count=0}
@@ -795,7 +852,7 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success)
   entity.get_fluid=function()return {name='water',temperature=15,amount=5}end
  end
  fluid_result={count=0,write_rejected=rejected}
- local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,inventory_overflow_losses=iol}
+ local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,imported_schedule={current=2},platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,first_loss=fel and 'lab at (1.5, 2.5)',inventory_overflow_losses=iol}
  job.platform_data.platform={construction_requests={enabled=false,size=0,zeros={}}}
  job.target_platform={valid=true,hub={request_missing_construction_materials=false,get_requester_point=function()return {sections={}}end}}
  captured,boundary=nil,nil
@@ -810,6 +867,7 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success)
  end
  assert(not good and tostring(err):find('REVIEW_BOUNDARY',1,true),tostring(err))
  assert(captured and captured.success==expected_success and boundary==expected_success,label)
+ assert(not fel or captured.mismatchDetails:find('lab at (1.5, 2.5) could not be placed on the copy',1,true),captured.mismatchDetails)
  print('PASS '..label..': success='..tostring(captured.success)..' expectedItems='..captured.totalExpectedItems..' actualItems='..captured.totalActualItems..' expectedFluids='..captured.totalExpectedFluids..' actualFluids='..captured.totalActualFluids)
 end
 run('unadjusted item shortage rejects',{['iron-plate']=10},nil,nil,nil,nil,false)
@@ -820,5 +878,11 @@ run('dump slot surplus does not cover another shortage',{['iron-plate']=12},nil,
 run('unadjusted fluid shortage rejects',nil,{['water@15.0C']=10},nil,nil,nil,false)
 run('rejected fluid write rejected',nil,{['water@15.0C']=10},nil,nil,{water=5},false)
 run('failed empty entity rejects',nil,nil,{entity_count=1,items={},total_items=0},nil,nil,false)
+cache['utils/platform-schedule'].check=function(platform,expected)
+ assert(platform.valid and expected.current==2,'the schedule was not compared with what the import meant to write')
+ return 'The flight schedule of the copy differs',true
+end
+run('a schedule that did not arrive rejects',nil,nil,nil,nil,nil,false)
+assert(captured.mismatchDetails=='The flight schedule of the copy differs' and captured.measurementAvailable==false)
 print('All cargo-integrity regressions passed; no live state was changed.')
 

@@ -2,6 +2,7 @@ local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local SourceRecovery = require("modules/surface_export/core/source-recovery")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
+local transfer_refusal = require("modules/surface_export/core/transfer-refusal")
 
 local function list_platforms(force_name)
   local force = game.forces[force_name or "player"]
@@ -83,6 +84,7 @@ local function list_platforms(force_name)
         current_target = current_target_name,
         speed = platform.speed or 0,
         state = platform_state,
+        transfer_refusal = transfer_refusal(platform),
       })
     end
   end

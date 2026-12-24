@@ -2,9 +2,12 @@ import { randomBytes } from "node:crypto";
 import { classifyPlatform, lineageKey, type ClassifyContext, type ControllerHints, type Presence } from "./lineage-classifier.js";
 import type { LineageRegistry } from "./lineage-registry.js";
 import { protectedSourceIndexes } from "../shared/recovery.js";
+import { fileProblemText } from "./controller-files.js";
+import type { SnapshotState } from "./export-storage.js";
+import { stackOf } from "./failure-log.js";
 import { getErrorMessage } from "../helpers.js";
 import type { LineageEntry, LineageVerdict, PlatformFacts, ResolutionCandidate } from "../shared/lineage.js";
-import { resolutionActions, type ConflictEntry, type PublicResolutionRecord, type ResolutionAction, type ResolutionRecord } from "../shared/lineage-resolution.js";
+import { RELEASING_RESOLUTIONS, resolutionActions, type ConflictEntry, type PublicResolutionRecord, type ResolutionAction, type ResolutionRecord } from "../shared/lineage-resolution.js";
 import type { ActiveTransfer, PendingTransferIntent, StoredExport } from "./controller-types.js";
 
 export interface ResolverHost {
@@ -12,8 +15,10 @@ export interface ResolverHost {
 	pendingTransfers: Map<string, PendingTransferIntent>;
 	activeTransfers: Map<string, ActiveTransfer>;
 	platformStorage: Map<string, StoredExport>;
+	storageLoadError: string | null;
+	snapshotState(exportId: string): SnapshotState;
 	recoveryReservations: Map<number, unknown>;
-	logger: { warn(message: string): void; info(message: string): void };
+	logger: { error(message: string): void; warn(message: string): void; info(message: string): void };
 	isInstanceOnline(instanceId: number): boolean;
 	instanceIds(): number[];
 	knownInstanceIds(): number[];
@@ -39,9 +44,18 @@ export interface ResolveResult {
 	status?: string;
 	step?: string;
 	error?: string;
+	/** Nothing was done, on purpose. Not set when something failed. */
+	refused?: boolean;
 	snapshotExportId?: string | null;
 	passengers?: number | null;
 }
+
+/** Its text goes to people as it is. Every other error is unexpected. */
+class ResolutionStop extends Error {
+	constructor(message: string, readonly refused: boolean) { super(message); }
+}
+const refused = (message: string) => new ResolutionStop(message, true);
+const failed = (message: string) => new ResolutionStop(message, false);
 
 interface Evaluated {
 	candidate: ResolutionCandidate;
@@ -54,8 +68,10 @@ type Messages = typeof import("../messages.js");
 type ApplyStep = "prepare_delete" | "retarget" | "authorize" | "mint" | "release" | "restore";
 
 const DELETE_ACTIONS: readonly ResolutionAction[] = ["stale_copy", "keep_other", "keep_this"];
-const RELEASE_ACTIONS: readonly ResolutionAction[] = ["keep_this", "adopt", "new_platform", "release"];
+const STEPS_BEFORE_DELETION = new Set(["admitted", "snapshot", "delete"]);
 const ABANDONABLE_STEPS = new Set(["admitted", "snapshot", "delete", "abandon", "minted"]);
+
+const UNFINISHED = "This resolution is not finished; after that, retry it with the same request ID.";
 
 function factsOf(candidate: ResolutionCandidate): PlatformFacts {
 	return {
@@ -80,12 +96,18 @@ export class LineageResolver {
 
 	private get registry() { return this.host.lineageRegistry; }
 
+	/** Asks without changing anything. A server that does not answer is not a problem of the controller. */
+	private async ask<Req, Res>(instanceId: number, question: import("@clusterio/lib").Request<Req, Res>): Promise<Res> {
+		try { return await this.host.send(instanceId, question); }
+		catch (error: unknown) { throw failed(`Instance ${instanceId} did not answer (${getErrorMessage(error)})`); }
+	}
+
 	async candidates(instanceId: number): Promise<{ epoch: string; platforms: ResolutionCandidate[] }> {
-		if (!this.host.isInstanceOnline(instanceId)) throw new Error(`Instance ${instanceId} is offline or reconciling`);
+		if (!this.host.isInstanceOnline(instanceId)) throw refused(`Instance ${instanceId} is offline or reconciling`);
 		const indexes = protectedSourceIndexes(instanceId, this.host.pendingTransfers.values(), this.host.activeTransfers.values());
-		const reply = await this.host.send(instanceId, new this.messages.LineageCandidatesRequest({ protectedSourceIndexes: indexes }));
+		const reply = await this.ask(instanceId, new this.messages.LineageCandidatesRequest({ protectedSourceIndexes: indexes }));
 		if (!reply?.success || typeof reply.epoch !== "string" || !Array.isArray(reply.platforms)) {
-			throw new Error(reply?.error || `Instance ${instanceId} did not list its quarantined copies`);
+			throw failed(reply?.error || `Instance ${instanceId} did not list its quarantined copies`);
 		}
 		return { epoch: reply.epoch, platforms: reply.platforms };
 	}
@@ -168,39 +190,59 @@ export class LineageResolver {
 		const signature = JSON.stringify([request.instanceId, request.platformIndex, request.platformUid, request.action]);
 		const existing = this.registry.resolution(request.requestId);
 		if (existing && existing.signature !== signature) {
-			return Promise.resolve({ success: false, requestId: request.requestId, error: "This request ID already belongs to another resolution" });
+			return Promise.resolve(this.refuse(request.requestId, "This request ID already belongs to another resolution"));
 		}
-		return this.run(request.requestId, () => existing ? this.resume(existing) : this.admit(request, signature));
+		return this.run(request.requestId, () => existing ? this.resume(existing) : this.admit(request, signature),
+			saved => saved ? "Retry continues the same step. In clusterioctl, use the same request ID." : "Nothing was changed. Check again, then choose again.");
 	}
 
 	abandon(requestId: string): Promise<ResolveResult> {
 		const record = this.registry.resolution(requestId);
-		if (!record) return Promise.resolve({ success: false, requestId, error: "No resolution has this request ID" });
+		if (!record) return Promise.resolve(this.refuse(requestId, "No resolution has this request ID"));
 		return this.run(requestId, async () => {
 			const current = this.registry.resolution(requestId)!;
 			if (current.status !== "in_progress") return this.result(current);
 			if (!ABANDONABLE_STEPS.has(current.step)) {
-				return { success: false, requestId, status: current.status, step: current.step,
-					error: "This resolution has already deleted or committed a copy; retry it with the same request ID to finish" };
+				return { ...this.refuse(requestId, "This resolution has already deleted or committed a copy; retry it with the same request ID to finish"),
+					status: current.status, step: current.step };
 			}
 			const reason = current.error ? `Abandoned by an administrator after: ${current.error}` : "Abandoned by an administrator";
 			const next = DELETE_ACTIONS.includes(current.action)
 				? await this.abandonRecord(current, reason)
 				: await this.fail(current, `${reason}; ${current.action === "new_platform" ? "the copy stays quarantined and may already carry a new platform history" : "no copy was changed"}`);
 			return this.resume(next);
-		});
+			// A retry would go on with the resolution instead of abandoning it.
+		}, () => "Abandon it again.");
 	}
 
-	private run(requestId: string, work: () => Promise<ResolveResult>): Promise<ResolveResult> {
+	private run(requestId: string, work: () => Promise<ResolveResult>, nextStep: (saved: boolean) => string): Promise<ResolveResult> {
 		const inFlight = this.running.get(requestId);
 		if (inFlight) return inFlight;
-		const run = work().catch((error: unknown) => ({ success: false, requestId, error: getErrorMessage(error) }));
+		const run = work().catch((error: unknown): ResolveResult => {
+			const record = this.registry.resolution(requestId);
+			const stopped = { success: false, requestId, ...(record && { status: record.status, step: record.step }) };
+			if (error instanceof ResolutionStop) return { ...stopped, error: error.message, ...(error.refused && { refused: true }) };
+			this.host.logger.error(`Platform resolution ${requestId} stopped unexpectedly:\n${stackOf(error)}`);
+			return { ...stopped, error: `The controller had a problem, and its log has the details. ${nextStep(Boolean(record))}` };
+		});
 		this.running.set(requestId, run);
 		return run.finally(() => this.running.delete(requestId));
 	}
 
-	private refuse(request: ResolveRequest, error: string): ResolveResult {
-		return { success: false, requestId: request.requestId, error };
+	private async update(mutate: Parameters<LineageRegistry["update"]>[0], next: string): Promise<void> {
+		try { await this.registry.update(mutate); }
+		catch (error: unknown) {
+			// Only a failed write has a code. The other errors are refusals, or unexpected.
+			if (typeof (error as NodeJS.ErrnoException).code !== "string") throw error;
+			this.host.logger.warn(`Platform resolution could not be saved: ${getErrorMessage(error)}`);
+			throw failed(`${fileProblemText("platformHistories", "unsaved")} ${next}`);
+		}
+	}
+
+	private get storedExportsUnreadable() { return this.host.storageLoadError !== null; }
+
+	private refuse(requestId: string, error: string): ResolveResult {
+		return { success: false, refused: true, requestId, error };
 	}
 
 	private async presenceAbsent(lineage: string, instanceIds: number[]): Promise<string | null> {
@@ -217,23 +259,26 @@ export class LineageResolver {
 
 	private async admit(request: ResolveRequest, signature: string): Promise<ResolveResult> {
 		const { instanceId, platformIndex, platformUid, action, requestId } = request;
-		if (this.host.recoveryReservations.has(instanceId)) return this.refuse(request, "The instance is reconciling its loaded save; retry after recovery completes");
+		if (DELETE_ACTIONS.includes(action) && this.storedExportsUnreadable) {
+			return this.refuse(requestId, `${fileProblemText("exports", "unreadable")} Nothing was deleted.`);
+		}
+		if (this.host.recoveryReservations.has(instanceId)) return this.refuse(requestId, "The instance is reconciling its loaded save; retry after recovery completes");
 		const listing = await this.candidates(instanceId);
 		const evaluated = await this.evaluate(instanceId, listing.epoch, listing.platforms);
 		const target = evaluated.find(item => item.candidate.platformIndex === platformIndex);
 		if (!target || target.candidate.platformUid !== platformUid) {
-			return this.refuse(request, "This copy changed or is no longer quarantined; refresh and choose again");
+			return this.refuse(requestId, "This copy changed or is no longer quarantined; refresh and choose again");
 		}
 		const { candidate, verdict, entry } = target;
 		const gate = resolutionActions(verdict.verdict, candidate.state, { journalUidMatch: candidate.journalUidMatch, historyMatch: verdict.hints.historyMatch });
 		if (!gate.actions.includes(action)) {
-			return this.refuse(request, `Action ${action} is not available for a ${verdict.verdict} copy${gate.blocked ? `: ${gate.blocked}` : ""}`);
+			return this.refuse(requestId, `Action ${action} is not available for a ${verdict.verdict} copy${gate.blocked ? `: ${gate.blocked}` : ""}`);
 		}
 		const lineage = candidate.lineage ?? (action === "release" && verdict.mint ? verdict.lineage ?? null : null);
 		if (action === "adopt" && lineage) {
 			const others = this.host.knownInstanceIds().filter(id => id !== instanceId);
 			const refusal = await this.presenceAbsent(lineage, others);
-			if (refusal) return this.refuse(request, `${refusal}; adoption refused`);
+			if (refusal) return this.refuse(requestId, `${refusal}; adoption refused`);
 		}
 		let deleteTarget: { instanceId: number; platformIndex: number; platformUid: string; platformName: string; forceName: string;
 			exportId: string | null; passengers: number | null } | null = null;
@@ -241,20 +286,20 @@ export class LineageResolver {
 		if (action === "stale_copy" || action === "keep_other") {
 			deleteTarget = { instanceId, platformIndex, platformUid, platformName: candidate.platformName ?? "", forceName: candidate.forceName ?? "player",
 				exportId: journalMatched ? candidate.retiredExportId ?? null : null, passengers: candidate.passengers ?? null };
-			if (journalMatched && !deleteTarget.exportId) return this.refuse(request, "The retired copy's original transfer is unknown; it cannot be deleted safely");
+			if (journalMatched && !deleteTarget.exportId) return this.refuse(requestId, "The retired copy's original transfer is unknown; it cannot be deleted safely");
 		}
 		if (action === "keep_this") {
 			const holder = verdict.holderInstanceId;
 			if (holder === undefined || !lineage || !this.host.isInstanceOnline(holder) || this.host.recoveryReservations.has(holder)) {
-				return this.refuse(request, "The server holding the other copy is offline or reconciling");
+				return this.refuse(requestId, "The server holding the other copy is offline or reconciling");
 			}
-			const reply = await this.host.send(holder, new this.messages.LineagePresenceRequest({ lineages: [lineage] }));
+			const reply = await this.ask(holder, new this.messages.LineagePresenceRequest({ lineages: [lineage] }));
 			const answer = reply?.success === true && Array.isArray(reply.lineages)
 				? reply.lineages.find((item: { lineage?: string }) => item?.lineage === lineage) : undefined;
 			if (!answer || answer.present !== true || answer.held === true
 				|| typeof answer.platformIndex !== "number" || !Number.isSafeInteger(answer.platformIndex)
 				|| typeof answer.platformUid !== "string" || typeof answer.forceName !== "string") {
-				return this.refuse(request, "The other copy could not be identified as a live platform; refresh and choose again");
+				return this.refuse(requestId, "The other copy could not be identified as a live platform; refresh and choose again");
 			}
 			deleteTarget = { instanceId: holder, platformIndex: answer.platformIndex, platformUid: answer.platformUid,
 				platformName: String(answer.platformName ?? ""), forceName: answer.forceName, exportId: null,
@@ -279,31 +324,31 @@ export class LineageResolver {
 			step: "admitted", status: "in_progress", error: null, createdAt: now, updatedAt: now,
 		};
 		const protectedIndexes = protectedSourceIndexes(instanceId, this.host.pendingTransfers.values(), this.host.activeTransfers.values());
-		await this.registry.update((draft, resolutions) => {
-			if (resolutions.has(requestId)) throw new Error("This request ID already belongs to another resolution");
+		await this.update((draft, resolutions) => {
+			if (resolutions.has(requestId)) throw refused("This request ID already belongs to another resolution");
 			const current = lineage ? draft.get(lineage) ?? null : null;
-			if (JSON.stringify(current) !== record.registrySnapshot) throw new Error("The lineage registry changed; refresh and choose again");
+			if (JSON.stringify(current) !== record.registrySnapshot) throw refused("The lineage registry changed; refresh and choose again");
 			for (const other of resolutions.values()) {
 				if (other.status !== "in_progress") continue;
 				if ((other.instanceId === instanceId && other.platformIndex === platformIndex) || (lineage && other.lineage === lineage)) {
-					throw new Error(`Resolution ${other.requestId} is already in progress for this platform`);
+					throw refused(`Resolution ${other.requestId} is already in progress for this platform`);
 				}
 			}
-			if (lineage && this.host.lineageInTransit(lineage)) throw new Error("A transfer of this platform is in flight");
-			if (protectedIndexes.includes(-1) || protectedIndexes.includes(platformIndex)) throw new Error("An unresolved transfer owns this copy");
+			if (lineage && this.host.lineageInTransit(lineage)) throw refused("A transfer of this platform is in flight");
+			if (protectedIndexes.includes(-1) || protectedIndexes.includes(platformIndex)) throw refused("An unresolved transfer owns this copy");
 			if (deleteTarget && deleteTarget.instanceId !== instanceId) {
 				const other = protectedSourceIndexes(deleteTarget.instanceId, this.host.pendingTransfers.values(), this.host.activeTransfers.values());
-				if (other.includes(-1) || other.includes(deleteTarget.platformIndex)) throw new Error("An unresolved transfer owns the other copy");
+				if (other.includes(-1) || other.includes(deleteTarget.platformIndex)) throw refused("An unresolved transfer owns the other copy");
 			}
 			resolutions.set(requestId, record);
-		});
+		}, "Nothing was changed; choose again after that.");
 		this.host.logger.info(`Platform resolution ${requestId} admitted: ${action} for instance ${instanceId} platform ${platformIndex}`);
 		return this.resume(record);
 	}
 
 	private async save(record: ResolutionRecord, changes: Partial<ResolutionRecord>): Promise<ResolutionRecord> {
 		const next = { ...record, ...changes, updatedAt: Date.now() };
-		await this.registry.update((_draft, resolutions) => { resolutions.set(record.requestId, next); });
+		await this.update((_draft, resolutions) => { resolutions.set(record.requestId, next); }, UNFINISHED);
 		return next;
 	}
 
@@ -328,7 +373,7 @@ export class LineageResolver {
 	private async commitRegistry(record: ResolutionRecord, instanceId: number, generation: number, lineage: string): Promise<string | null> {
 		const marker = `resolution:${record.requestId}`;
 		let refusal: string | null = null;
-		await this.registry.update((draft, resolutions) => {
+		await this.update((draft, resolutions) => {
 			const current = draft.get(lineage);
 			const done = current && current.lastExportId === marker && current.instanceId === instanceId && current.generation === generation;
 			if (!done && JSON.stringify(current ?? null) !== record.registrySnapshot) {
@@ -340,7 +385,7 @@ export class LineageResolver {
 					lastExportId: marker, updatedAt: Date.now(), source: "resolution" });
 			}
 			resolutions.set(record.requestId, { ...record, lineage, step: "committed", updatedAt: Date.now() });
-		});
+		}, UNFINISHED);
 		return refusal;
 	}
 
@@ -365,17 +410,22 @@ export class LineageResolver {
 
 	private async advance(record: ResolutionRecord): Promise<ResolutionRecord | string> {
 		const deleting = DELETE_ACTIONS.includes(record.action);
+		if (deleting && STEPS_BEFORE_DELETION.has(record.step) && !record.deletionCommitted && this.storedExportsUnreadable) {
+			const error = `${fileProblemText("exports", "unreadable")} The copy is not deleted before its snapshot can be read; retry after the repair, or abandon.`;
+			await this.save(record, { error });
+			return error;
+		}
 		if (record.step === "abandon") {
 			const outcome = await this.apply(record.deleteInstanceId!, record, "restore", record.deletePlatformIndex!, record.deletePlatformUid!);
 			if ("pending" in outcome) return `${record.error}; restoring the copy's protection is pending: ${outcome.pending}`;
 			if (outcome.reply?.committed === true && record.snapshotExportId) {
-				return this.save(record, { step: "delete", error: `Abandon refused: ${outcome.reply.error || "the deletion is already committed"}; retry to finish it` });
+				return this.save(record, { step: "delete", deletionCommitted: true, error: `Abandon refused: ${outcome.reply.error || "the deletion is already committed"}; retry to finish it` });
 			}
 			if (!outcome.reply?.success) return `${record.error}; restoring the copy's protection was refused: ${outcome.reply?.error || "no reason"}`;
 			this.host.logger.warn(`Platform resolution ${record.requestId} abandoned: ${record.error}`);
 			return this.save(record, { status: "failed", step: "failed" });
 		}
-		if (record.step === "admitted" && RELEASE_ACTIONS.includes(record.action) && !record.authorized) {
+		if (record.step === "admitted" && RELEASING_RESOLUTIONS.has(record.action) && !record.authorized) {
 			const outcome = await this.apply(record.instanceId, record, "authorize", record.platformIndex, record.platformUid);
 			if ("pending" in outcome) return outcome.pending!;
 			if (!outcome.reply?.success) return this.fail(record, outcome.reply?.error || "The copy could not be authorized for release");
@@ -390,6 +440,9 @@ export class LineageResolver {
 		if (record.step === "snapshot") return this.awaitSnapshot(record);
 		if (record.step === "delete") {
 			const instanceId = record.deleteInstanceId!;
+			if (!record.deletionCommitted && this.host.snapshotState(record.snapshotExportId!) !== "saved") {
+				return this.abandonRecord(record, "The snapshot of this copy is no longer among the stored exports, so the copy is kept; delete it again to take a new snapshot");
+			}
 			if (!this.host.isInstanceOnline(instanceId)) return `Instance ${instanceId} is offline or reconciling`;
 			const exportId = record.deleteExportId ?? record.jobId;
 			if (record.deleteExportId && record.deleteExportId !== record.jobId) {
@@ -439,12 +492,16 @@ export class LineageResolver {
 		const instanceId = record.deleteInstanceId!;
 		const exportId = `${instanceId}:${record.jobId}`;
 		const deadline = Date.now() + this.options.snapshotWaitMs;
+		let exported = false;
 		for (;;) {
-			if (this.host.platformStorage.has(exportId)) return this.save(record, { snapshotExportId: exportId, step: "delete" });
-			if (this.host.isInstanceOnline(instanceId)) {
+			const snapshot = this.host.snapshotState(exportId);
+			if (snapshot === "saved") return this.save(record, { snapshotExportId: exportId, step: "delete", error: null });
+			if (snapshot === "unsaved") return this.abandonRecord(record, `${fileProblemText("exports", "unsaved")} Nothing was deleted; delete the copy again after that`);
+			if (snapshot === "missing" && this.host.isInstanceOnline(instanceId)) {
 				try {
 					const batch = await this.host.send(instanceId, new this.messages.JobsStatusRequest([{ jobId: record.jobId! }]));
 					const status = Array.isArray(batch?.jobs) ? batch.jobs.find((job: { jobId?: string }) => job.jobId === record.jobId) : undefined;
+					exported = status?.state === "completed";
 					if (status?.state === "failed" || status?.state === "interrupted") {
 						return this.abandonRecord(record, `The snapshot ${status.state} (${status.error || "export failed"}); nothing was deleted`);
 					}
@@ -455,7 +512,11 @@ export class LineageResolver {
 					this.host.logger.warn(`Resolution ${record.requestId} snapshot status unavailable: ${getErrorMessage(error)}`);
 				}
 			}
-			if (Date.now() >= deadline) return "Waiting for the snapshot to be stored; retry with the same request ID";
+			if (Date.now() >= deadline) {
+				return exported && snapshot === "missing"
+					? "The server has made the snapshot, but the controller did not receive it. Retry with the same request ID; if that does not help, abandon this request and delete the copy again"
+					: "Waiting for the snapshot to be stored; retry with the same request ID";
+			}
 			await new Promise(resolve => setTimeout(resolve, this.options.pollMs));
 		}
 	}

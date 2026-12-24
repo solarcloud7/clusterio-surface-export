@@ -15,7 +15,7 @@ local function scenario(side, fault)
     local entities = {hub, hub, hub}
     local surface = {valid = true, find_entities_filtered = function() called("collect"); return entities end,
         find_tiles_filtered = function() return {} end, set_tiles = function() end}
-    local platform = {valid = true, index = 3, name = "fixture", surface = surface, hub = hub}
+    local platform = {valid = true, index = 3, name = "fixture", force = force, space_location = {name = "nauvis"}, surface = surface, hub = hub}
     force.platforms[3] = platform
     force.create_space_platform = function(opts)
         called("create"); assert(opts.name == "destination" and opts.starter_pack == "space-platform-starter-pack")
@@ -26,6 +26,7 @@ local function scenario(side, fault)
     local schedule = {records = {}}
     local modules = {
         ["core/construction-requests"] = dofile(root .. "core/construction-requests.lua"),
+        ["core/transfer-refusal"] = assert(loadfile(root .. "core/transfer-refusal.lua", "t", setmetatable({storage = {source_recovery_ready = true}}, {__index = _G})))(),
         ["utils/operation-timing"] = timing,
 		["core/source-recovery"] = {platform_uid = function() return "fixture:3" end, export_job_id = function(counter, name) return string.format("%03d_%s_test-epoch", counter, name) end},
         ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return fault == "crossing" and 1 or 0 end,
@@ -74,6 +75,8 @@ local function scenario(side, fault)
                 assert(not export and #calls == 0, "exported a platform whose cargo was held elsewhere")
             else
                 assert(export and env.storage.async_jobs[export], "a linked belt blocked a non-destructive export")
+                assert(env.storage.async_jobs[export].export_data.platform.construction_requests,
+                    "a stored copy lacks what the hub no longer asks for, so a restored ship cannot get it back")
             end
             return
         end

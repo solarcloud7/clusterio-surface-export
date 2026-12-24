@@ -44,6 +44,27 @@ reporting.publish(job, validation, 9)
 check(published.success == false and published.validation == validation and published.cleanup_failed, "failure verdict changed")
 check(published.failed_stage == "belts" and published.cleanup_error == "evacuation refused", "recovery evidence lost")
 check(published.transfer_id == job.transfer_id and published.operation_id == job.operation_id, "identity lost")
+local said = {}
+env.game.get_player = function(index) return index == 4 and {print = function(text) said[#said + 1] = text end} or nil end
+local function told(verdict, paused)
+    said, job.requested_by, job.target_platform.paused = {}, 4, paused
+    reporting.publish(job, verdict, 9)
+    check(#said == 1 and job.requested_by == nil, "the player who asked got " .. #said .. " answers")
+    return said[1]
+end
+check(told(nil) == "The platform 'test' was imported.", said[1])
+check(told({success = true}, true) == "The platform 'test' was imported. It is paused.", said[1])
+check(told({success = true, restoreReport = {differences = 2}}, true)
+    == "The platform 'test' was imported. It is paused. Differences from the file: 2. The server log lists them.", said[1])
+check(told({success = true, restoreReport = {differences = 0, notes = {"Not in the file"}}}, true)
+    == "The platform 'test' was imported. It is paused. Not everything could be compared with the file. The server log says what.", said[1])
+check(told({success = true, restoreReport = {differences = 0}}, true) == "The platform 'test' was imported. It is paused.", said[1])
+check(told({success = false, mismatchDetails = "4 iron plates are missing"}) == "The import of 'test' failed: 4 iron plates are missing", said[1])
+check(told(validation) == "The import of 'test' stopped halfway. Anything that was built is kept, hidden and paused. The server log gives the reason.", said[1])
+said, env.game.get_player = {}, function() error("the player is gone") end
+job.requested_by = 4
+reporting.publish(job, nil, 9)
+check(#said == 0, "nobody else is told")
 publish_error = true
 check(not pcall(reporting.publish, job, validation, 9), "publication failure swallowed instead of reaching quarantine")
 check(env.storage.async_job_results.job.completion.validation == validation, "publication failure lost retained verdict")

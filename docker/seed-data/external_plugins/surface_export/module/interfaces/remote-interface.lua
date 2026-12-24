@@ -5,6 +5,7 @@ local SourceRecovery = require("modules/surface_export/core/source-recovery")
 local Resolution = require("modules/surface_export/interfaces/remote/resolution")
 local Upload = require("modules/surface_export/interfaces/remote/upload-session")
 local PlanetPolicy = require("modules/surface_export/core/planet-policy")
+local PlanetDirectory = require("modules/surface_export/core/planet-directory")
 local InstancePanel = require("modules/surface_export/interfaces/gui/instance-panel")
 
 local module_version = require("modules/surface_export/version")
@@ -57,6 +58,7 @@ function RemoteInterface.register()
     get_export_json = Base.json_wrap(get_export),
     list_platforms = list_platforms,
     list_platforms_json = Base.json_wrap(list_platforms),
+    space_locations = Base.json_wrap(function() return PlanetDirectory.locations(game.forces.player) end),
     
     import_platform_chunk = import_platform_chunk,
     

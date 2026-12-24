@@ -1,6 +1,7 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
 package.preload["modules/surface_export/utils/ghost-settings"] = function() return {} end
+package.preload["modules/surface_export/utils/machine-text"] = function() return dofile(root .. "utils/machine-text.lua") end
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name, quality) return name .. "@" .. quality end }
 end
@@ -92,6 +93,19 @@ test("a rocket silo still gets its recipe and crafting progress", function()
   data.specific_data.recipe = "rocket-part"
   Deserializer.restore_entity_state(silo, data)
   assert(silo.recipe == "rocket-part" and calls.writes.crafting_progress == 0.75)
+end)
+
+test("a craft that was saved as text arrives as the same number", function()
+  for _, kind in ipairs({ "assembling-machine", "rocket-silo" }) do
+    local copy, calls = machine(kind)
+    local data = record(kind)
+    data.specific_data.crafting_progress = string.format("%a", 59 / 60)
+    data.specific_data.bonus_progress = string.format("%a", 0.1 + 0.2)
+    copy.bonus_progress = 0
+    Deserializer.restore_entity_state(copy, data)
+    assert(calls.writes.crafting_progress == 59 / 60, "the progress changed on the way")
+    assert(calls.writes.bonus_progress == 0.1 + 0.2, "the bonus changed on the way")
+  end
 end)
 
 -- Dump slots: the game refuses script writes to them, so their contents go back into the recipe's slots.
@@ -203,6 +217,11 @@ end)
 
 package.preload["modules/surface_export/utils/game-utils"] = function() return { ACTIVATABLE_ENTITY_TYPES = {} } end
 package.preload["modules/surface_export/core/deserializer"] = function() return Deserializer end
+local sent = {}
+package.preload["modules/clusterio/api"] = function()
+  return { send_json = function(channel, message) sent[#sent + 1] = { channel = channel, message = message } end }
+end
+package.preload["modules/surface_export/core/arrival-warnings"] = function() return dofile(root .. "core/arrival-warnings.lua") end
 package.preload["modules/surface_export/import_phases/furnace_progress"] = function()
   return dofile(root .. "import_phases/furnace_progress.lua")
 end
@@ -210,8 +229,29 @@ local Active = dofile(root .. "import_phases/active_state_restoration.lua")
 local scanner = require("modules/surface_export/export_scanners/inventory-scanner")
 scanner.extract_all_inventories = function() return {} end
 scanner.extract_fluidboxes = function() return {} end
-require("modules/surface_export/utils/game-utils").QUALITY_NORMAL = "normal"
+do
+  local utils = require("modules/surface_export/utils/game-utils")
+  local real = assert(loadfile(root .. "utils/game-utils.lua", "t", setmetatable({ require = function() return {} end }, { __index = _G })))()
+  utils.QUALITY_NORMAL, utils.ENERGY_STORAGE_TYPES = "normal", {}
+  utils.CRAFT_TYPES, utils.read_craft, utils.safe_get = real.CRAFT_TYPES, real.read_craft, function(entity, key) return entity[key] end
+  utils.read_temperature = real.read_temperature
+end
 local handlers = dofile(root .. "export_scanners/entity-handlers.lua")
+storage = {}
+
+test("an assembling machine and a rocket silo save their craft as text, and a furnace as a number", function()
+  local source = { crafting_progress = 59 / 60, bonus_progress = 0, position = { x = 1, y = 2 }, get_recipe = function() end }
+  for _, kind in ipairs({ "assembling-machine", "rocket-silo", "furnace" }) do
+    source.type, source.name = kind, kind
+    local saved = handlers.handle_entity(source, kind)
+    if kind == "furnace" then
+      assert(saved.crafting_progress == 59 / 60 and saved.bonus_progress == nil)
+    else
+      assert(type(saved.crafting_progress) == "string" and tonumber(saved.crafting_progress) == 59 / 60, kind)
+      assert(tonumber(saved.bonus_progress) == 0, "an empty bonus must be saved too")
+    end
+  end
+end)
 
 local function furnace(quality)
   storage, game = {}, { tick = 100 }
@@ -221,7 +261,7 @@ local function furnace(quality)
   end }
   local data = { entity_id = 1, specific_data = handlers.furnace(source) }
   local f = { valid = true, type = "furnace", name = "electric-furnace", position = { x = 3, y = 7 },
-    active = false, crafting_progress = 0, count = 5, capacity = 100 }
+    active = false, crafting_progress = 0, count = 5, capacity = 100, unit_number = 31, surface = { platform = { index = 7 } } }
   local input = {}
   function input.insert(stack)
     assert(stack.name == "iron-plate")
@@ -232,7 +272,7 @@ local function furnace(quality)
   function input.remove(stack) f.count = f.count - stack.count return stack.count end
   function f.get_inventory(id) assert(id == defines.inventory.crafter_input) return input end
   function f.is_crafting() return f.started ~= nil end
-  function f.get_recipe() return { name = f.started }, { name = f.started_quality or "normal" } end
+  function f.get_recipe() if f.started then return { name = f.started }, { name = f.started_quality or "normal" } end end
   f.saved = data.specific_data
   function f.restore(active, standalone)
     local id = "transfer"
@@ -240,6 +280,14 @@ local function furnace(quality)
     Active.restore({ data }, { f }, { active }, id)
   end
   return f
+end
+
+-- Lets the game run. The service looks at every tick, unless the server recovers.
+local function run(ticks)
+  for _ = 1, ticks do
+    game.tick = game.tick + 1
+    Active.service_pending_progress()
+  end
 end
 
 test("a same-name recipe with different ingredients cannot create cargo after validation", function()
@@ -316,9 +364,7 @@ test("inactive and timed-out furnaces keep the items, and a faster craft never l
   for _, active in ipairs({false, true}) do
     local f = furnace()
     f.restore(active)
-    Active.service_pending_progress()
-    game.tick = 401
-    Active.service_pending_progress()
+    run(301)
     f.started = "steel"
     Active.service_pending_progress()
     assert(f.count == 10 and f.crafting_progress == 0)
@@ -328,6 +374,262 @@ test("inactive and timed-out furnaces keep the items, and a faster craft never l
   f.started, f.crafting_progress = "steel", 0.9
   Active.service_pending_progress()
   assert(f.crafting_progress == 0.9)
+end)
+
+test("a furnace gets its collected bonus back together with its progress", function()
+  local function run(progress, bonus, started)
+    local f = furnace("rare")
+    f.saved.bonus_progress, f.bonus_progress = 0.4, 0
+    f.restore(true)
+    storage.destination_holds = { transfer = {} }
+    f.started, f.started_quality = started or "steel", "rare"
+    f.crafting_progress, f.bonus_progress = progress, bonus
+    Active.service_pending_progress()
+    assert(f.crafting_progress == progress and f.bonus_progress == bonus, "a held furnace was changed")
+    storage.destination_holds.transfer = nil
+    Active.service_pending_progress()
+    assert(not storage.pending_furnace_progress)
+    return f
+  end
+  local f = run(0.01, 0.005)
+  assert(f.crafting_progress == 0.75 and f.bonus_progress == 0.4, "the work the copy did in place of the original's counted twice")
+  -- The copy got further than the original was. Only what it collected after that point is added.
+  f = run(0.8, 0.4)
+  assert(f.crafting_progress == 0.8 and math.abs(f.bonus_progress - 0.425) < 1e-12, "the bonus is " .. f.bonus_progress)
+  f = run(0.01, 0.005, "copper-plate")
+  assert(f.crafting_progress == 0.01 and f.bonus_progress == 0.005, "another recipe got the bonus")
+end)
+
+test("an idle furnace gets its collected bonus back when it starts the same recipe again", function()
+  local function idle(recipe)
+    local f = furnace()
+    local source = { type = "furnace", name = "electric-furnace", crafting_progress = 0, bonus_progress = 0.4, position = { x = 1, y = 2 },
+      get_recipe = function() return recipe and { name = "steel" }, recipe and { name = "rare" } end,
+      previous_recipe = not recipe and { name = { name = "steel" }, quality = { name = "rare" } } or nil }
+    for key in pairs(f.saved) do f.saved[key] = nil end
+    for key, value in pairs(handlers.handle_entity(source, "furnace")) do f.saved[key] = value end
+    f.bonus_progress = 0
+    f.restore(true)
+    assert(f.count == 5, "an idle furnace got ingredients it never had")
+    return f
+  end
+  for _, recipe in ipairs({ false, true }) do
+    local f = idle(recipe)
+    Active.service_pending_progress()
+    assert(f.bonus_progress == 0)
+    f.started, f.started_quality, f.crafting_progress, f.bonus_progress = "steel", "rare", 0.01, 0.005
+    run(60)
+    assert(f.crafting_progress == 0.01 and math.abs(f.bonus_progress - 0.405) < 1e-12, "the bonus is " .. f.bonus_progress)
+  end
+  local f = idle()
+  f.started, f.crafting_progress, f.bonus_progress = "copper-plate", 0.01, 0
+  logs = {}
+  run(60)
+  assert(f.bonus_progress == 0 and #logs == 0, "another recipe ends a bonus on the original too")
+  f.started, f.started_quality = "steel", "rare"
+  run(60)
+  assert(f.bonus_progress == 0, "the bonus came back although another recipe had ended it")
+end)
+
+-- An idle furnace of a ship that just arrived. Its original had made rare steel before.
+local function idle_furnace(bonus)
+  local f = furnace()
+  for key in pairs(f.saved) do f.saved[key] = nil end
+  f.saved.bonus_progress, f.saved.bonus_recipe, f.bonus_progress = bonus, { name = "steel", quality = "rare" }, 0
+  f.restore(true)
+  logs, sent = {}, {}
+  return f
+end
+
+test("an idle furnace keeps its bonus until ore arrives, however long that takes, and is asked once per second", function()
+  local f, asked = idle_furnace(0.4), 0
+  function f.is_crafting() asked = asked + 1 return f.started ~= nil end
+  run(36000)
+  assert(asked >= 600 and asked <= 1200, "the furnace was asked " .. asked .. " times in 600 seconds")
+  f.started, f.started_quality, f.crafting_progress, f.bonus_progress = "steel", "rare", 0.01, 0.005
+  run(60)
+  assert(math.abs(f.bonus_progress - 0.405) < 1e-12, "the bonus is " .. f.bonus_progress)
+  assert(#logs == 0 and #sent == 0, "waiting for ore was reported as a loss: " .. table.concat(logs, "\n"))
+  f.bonus_progress = 0.5
+  run(60)
+  assert(f.bonus_progress == 0.5, "the bonus came back twice")
+end)
+
+test("a waiting bonus ends with the machine or with another recipe, also when that craft was short", function()
+  local function ends(change)
+    local f = idle_furnace(0.4)
+    run(60)
+    change(f)
+    run(60)
+    f.valid, f.started, f.started_quality, f.crafting_progress, f.bonus_progress = true, "steel", "rare", 0.01, 0
+    f.is_crafting = function() return true end
+    run(60)
+    assert(f.bonus_progress == 0 and #logs == 0 and #sent == 0, table.concat(logs, "\n"))
+  end
+  ends(function(f) f.valid = false end)
+  ends(function(f) f.previous_recipe = { name = { name = "copper-plate" }, quality = { name = "rare" } } end)
+  ends(function(f) f.previous_recipe = { name = { name = "steel" }, quality = { name = "normal" } } end)
+  -- Without power, copper ore already changes the recipe, and the craft waits.
+  ends(function(f) f.started, f.is_crafting = "copper-plate", function() return false end end)
+end)
+
+test("a waiting bonus adds to what the furnace collects itself, and a full one is paid without losing the rest", function()
+  local f = idle_furnace(0.4)
+  f.previous_recipe, f.bonus_progress = { name = { name = "steel" }, quality = { name = "rare" } }, 0.1
+  run(60)
+  assert(f.bonus_progress == 0.1, "the game ignores a bonus while the furnace is idle")
+  f.started, f.started_quality, f.crafting_progress, f.bonus_progress = "steel", "rare", 0.01, 0.11
+  run(60)
+  assert(math.abs(f.bonus_progress - 0.51) < 1e-12, "the bonus is " .. f.bonus_progress)
+  f = idle_furnace(0.9)
+  f.started, f.started_quality, f.crafting_progress, f.bonus_progress = "steel", "rare", 0.5, 0.3
+  run(60)
+  assert(f.bonus_progress == 1, "the bonus is " .. f.bonus_progress)
+  f.bonus_progress = 0.05
+  run(60)
+  assert(math.abs(f.bonus_progress - 0.25) < 1e-12, "the bonus after the free item is " .. f.bonus_progress)
+end)
+
+test("the time to start does not run while the ship is locked or the server recovers", function()
+  local f = furnace()
+  f.restore(true)
+  logs = {}
+  run(200)
+  storage.locked_platforms = { [7] = { kind = "export" } }
+  run(1000)
+  storage.locked_platforms[7] = nil
+  run(50)
+  game.tick = game.tick + 5000
+  run(40)
+  assert(#storage.pending_furnace_progress == 1 and #logs == 0, "the progress was given up: " .. table.concat(logs, "\n"))
+  f.started, f.crafting_progress = "steel", 0.01
+  run(1)
+  assert(f.crafting_progress == 0.75)
+end)
+
+test("a second transfer takes along the bonus that still waits", function()
+  local function read(f)
+    storage.locked_platforms = { [7] = { kind = "transfer" } }
+    run(120)
+    f.recipe = f.started and { name = f.started, ingredients = prototypes.recipe.steel.ingredients }
+    function f.get_recipe() return f.recipe, f.recipe and { name = f.started_quality or "normal" } end
+    return handlers.handle_entity(f, "furnace")
+  end
+  local f = idle_furnace(0.4)
+  local saved = read(f)
+  assert(saved.bonus_progress == 0.4 and saved.bonus_recipe.name == "steel" and saved.bonus_recipe.quality == "rare", "the bonus is " .. tostring(saved.bonus_progress))
+  local second = furnace()
+  for key in pairs(second.saved) do second.saved[key] = nil end
+  for key, value in pairs(saved) do second.saved[key] = value end
+  second.restore(true)
+  second.started, second.started_quality, second.crafting_progress, second.bonus_progress = "steel", "rare", 0.01, 0
+  run(60)
+  assert(second.bonus_progress == 0.4, "the bonus on the third server is " .. second.bonus_progress)
+
+  -- Locked in the second between its start and the next look.
+  f = idle_furnace(0.4)
+  f.started, f.started_quality, f.crafting_progress, f.bonus_progress = "steel", "rare", 0.5, 0.1
+  saved = read(f)
+  assert(saved.crafting_progress == 0.5 and math.abs(saved.bonus_progress - 0.5) < 1e-12 and not saved.bonus_recipe, "the bonus is " .. tostring(saved.bonus_progress))
+  f = idle_furnace(0.4)
+  f.previous_recipe = { name = { name = "copper-plate" }, quality = { name = "normal" } }
+  assert(read(f).bonus_progress == nil, "another recipe had ended this bonus")
+
+  -- Locked before it could start again. Its ingredients are back in its input, so only the bonus travels.
+  f = furnace()
+  f.saved.bonus_progress, f.bonus_progress = 0.4, 0
+  f.restore(true)
+  saved = read(f)
+  assert(saved.bonus_progress == 0.4 and saved.bonus_recipe.name == "steel" and saved.crafting_progress == 0 and not saved.furnace_ingredients)
+  f = furnace()
+  f.saved.bonus_progress, f.bonus_progress = 0.4, 0
+  f.restore(true)
+  f.started, f.crafting_progress, f.bonus_progress = "steel", 0, 0
+  saved = read(f)
+  assert(saved.crafting_progress == 0.75 and saved.bonus_progress == 0.4 and #saved.furnace_ingredients == 1, "the progress is " .. saved.crafting_progress)
+end)
+
+test("a furnace whose progress or bonus is lost is named in the log with its position", function()
+  local function lost(what, change, active)
+    local f = furnace()
+    f.saved.bonus_progress, f.bonus_progress, logs, sent = 0.4, 0, {}, {}
+    f.restore(active ~= false)
+    storage.pending_furnace_progress[2] = { entity = f, recipe = "steel", quality = "normal", progress = 0.75, bonus = 0.4, stopped = active == false }
+    Active.service_pending_progress()
+    f = change(f) or f
+    Active.service_pending_progress()
+    assert(not storage.pending_furnace_progress and table.concat(logs, "\n"):find("electric-furnace at (3.0, 7.0)", 1, true), what .. ": " .. table.concat(logs, "\n"))
+    assert(#sent == 1 and sent[1].channel == "surface_export_arrival_warnings" and sent[1].message.transfer_id == "transfer", what .. ": " .. #sent .. " messages")
+    local list = sent[1].message.warnings
+    assert(#list == 1 and list[1].code == "furnace_progress" and list[1].count == 1, "an upload has no original, so only the transfer's furnace counts")
+    assert(list[1].text == "The progress of the craft or the productivity bonus of electric-furnace at (3.0, 7.0) could not be put back. No items are missing.", list[1].text)
+  end
+  lost("it never started", function() run(300) end)
+  lost("it started something else", function(f) f.started = "copper-plate" end)
+  lost("a script keeps it stopped", function() end, false)
+  lost("the game cut the bonus", function(f)
+    f.started, f.crafting_progress, f.bonus_progress = "steel", 0.01, nil
+    setmetatable(f, { __index = function(_, key) if key == "bonus_progress" then return 0 end end, __newindex = function() end })
+  end)
+end)
+
+test("a machine or drill that cannot be read is named in the log, once", function()
+  storage, game = {}, { tick = 100 }
+  local function broken(name, field, more)
+    local fields = { valid = true, name = name, type = name, position = { x = 4.5, y = -2 } }
+    for key, value in pairs(more or {}) do fields[key] = value end
+    return setmetatable({}, { __index = function(_, key)
+      if key == field then error(field .. " refused") end
+      return fields[key]
+    end })
+  end
+  local function count(text)
+    local found = 0
+    for _, message in ipairs(logs) do if message:find(text, 1, true) then found = found + 1 end end
+    return found
+  end
+  Active.restore({ { entity_id = 1, specific_data = {} } }, { broken("lab", "active") }, {})
+  assert(count("lab at (4.5, -2.0)") == 1 and count("active refused") == 1, "a machine stayed switched off without a word")
+  for _, field in ipairs({ "mining_target", "active" }) do
+    logs, storage.pending_mining_progress = {}, nil
+    Active.queue_mining_progress(broken("mining-drill", field), { mining_progress = 0.5 })
+    for _ = 1, 3 do Active.service_pending_progress() end
+    assert(#storage.pending_mining_progress == 1, "the saved progress was given up after one failed read")
+    assert(count("mining-drill at (4.5, -2.0)") == 1 and count(field .. " refused") == 1, table.concat(logs, "\n"))
+  end
+end)
+
+test("a machine that ran on the original and stays switched off stops the transfer", function()
+  storage, game = {}, { tick = 100 }
+  local function lab(write, read)
+    local off = true
+    return setmetatable({}, { __index = function(_, key)
+      if key == "active" then
+        if read then error("active refused") end
+        return not off
+      end
+      if key == "disabled_by_script" then return off end
+      return ({ valid = true, name = "lab", type = "lab", position = { x = 4.5, y = -2 } })[key]
+    end, __newindex = function(_, _, value)
+      if write == "refused" then error("write refused") end
+      if write ~= "ignored" then off = value end
+    end })
+  end
+  local function restore(entity, ran, transfer)
+    logs = {}
+    return pcall(Active.restore, { { entity_id = 1, specific_data = {} } }, { entity }, { ran }, transfer)
+  end
+  local healthy = lab()
+  assert(restore(healthy, true, "transfer") and healthy.active)
+  for _, off in ipairs({ lab("ignored"), lab(nil, "unread") }) do
+    assert(restore(off, false, "transfer"), "a machine that was off on the original stopped the transfer")
+  end
+  for _, broken in ipairs({ lab("refused"), lab("ignored"), lab(nil, "unread") }) do
+    local ok, err = restore(broken, true, "transfer")
+    assert(not ok and err == "lab at (4.5, -2.0) ran on the original and could not be switched on again on the copy. The server log gives the reason.", tostring(err))
+    assert(table.concat(logs, "\n"):find("lab at (4.5, -2.0)", 1, true), "the log does not name the machine")
+    assert(restore(broken, true), "an uploaded ship was refused after it was built")
+  end
 end)
 
 print(string.format("%d recipe, dump slot and furnace progress restore tests passed", passed))

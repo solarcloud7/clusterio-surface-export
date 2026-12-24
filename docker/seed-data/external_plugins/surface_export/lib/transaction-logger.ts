@@ -1,10 +1,14 @@
 import fs from "fs/promises";
 import { snapshotAvailability } from "../shared/snapshot.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
+import { reportSave, unreadableFile } from "./controller-files.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
 import { TimingClock } from "./timing.js";
+import { MAX_ARRIVAL_WARNINGS, newArrivalWarnings } from "./arrival-warnings.js";
+import { restoreIssue, type ArrivalWarning } from "../shared/dto.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../shared/recovery.js";
@@ -17,6 +21,7 @@ export class TransactionLogger {
 	private spans = new Map<string, TimingRecord>();
 	private pendingTiming = new Map<string, { record: TimingRecord; received: number }>();
 	private timingWrites = new Map<string, ReturnType<typeof setTimeout>>();
+	private failures = new FailureLog();
 	private isArtifactTiming(record: TimingRecord, stored: StoredExport): boolean {
 		return (record.owner === "source-lua" && record.instanceId === stored.instanceId && record.exportId === stored.sourceExportId)
 			|| (record.owner === "controller" && record.operationId === stored.exportId && record.stage.startsWith("Artifact "));
@@ -90,8 +95,7 @@ export class TransactionLogger {
 		this.plugin.persistedTransactionLogs = this.applyDetailRetention([...this.plugin.persistedTransactionLogs, entry]);
 		await this.plugin.recordAuditRow(buildAuditRow({ transferId: id, rowKind: "terminal", savedAt: entry.savedAt,
 			eventCount: 0, lastEventAt: info.failedAt, info }));
-		if (!this.plugin.transactionLogLoadError) await enqueueWrite(this.plugin.transactionLogPath,
-			() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
+		if (!this.plugin.transactionLogLoadError) await this.writeDetails();
 	}
 
 	getObservedDuration(transfer: ActiveTransfer): number | null {
@@ -217,11 +221,19 @@ export class TransactionLogger {
 		}
 	}
 
+	private async writeDetails() {
+		await reportSave(this.plugin, "transferDetails", () => enqueueWrite(this.plugin.transactionLogPath,
+			() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2))));
+		this.failures.worked("details");
+	}
+
 	private scheduleTimingWrite(id: string) {
 		if (this.timingWrites.has(id)) return;
 		this.timingWrites.set(id, setTimeout(() => {
 			this.timingWrites.delete(id);
-			void this.flushTiming(id).catch(error => this.plugin.logger.warn(`Timing persistence failed: ${getErrorMessage(error)}`));
+			void this.flushTiming(id).catch(error => {
+				if (this.failures.isNew("details", error)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(error)}`);
+			});
 		}, 250));
 	}
 
@@ -230,8 +242,7 @@ export class TransactionLogger {
 		const active = this.plugin.activeTransfers.get(id);
 		if (active) await this.persistTransactionLog(id, false);
 		else if (!this.plugin.transactionLogLoadError) {
-			await enqueueWrite(this.plugin.transactionLogPath,
-				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
+			await this.writeDetails();
 		}
 		const summary = active ? this.buildDetailedTransferSummary(id, active)
 			: this.plugin.persistedTransactionLogs.find(entry => entry.transferId === id)?.summary;
@@ -289,6 +300,8 @@ export class TransactionLogger {
 			completedAt: transfer.completedAt || null,
 			failedAt: transfer.failedAt || null,
 			error: transfer.error || null,
+			arrivalWarnings: transfer.arrivalWarnings,
+			restoreIssue: restoreIssue(transfer.validationResult?.restoreReport),
 		};
 	}
 
@@ -312,17 +325,21 @@ export class TransactionLogger {
 		const downloadable = Boolean(storedExport?.exportData);
 		return {
 			queuedRequestId: info.queuedRequestId,
+			// The page keeps a field that an update leaves out, so null takes an old reason back.
+			queueReason: info.status === "queued" ? transfer.queueReason ?? null : undefined,
 			timingPendingRecovery: info.timingPendingRecovery,
 			sourceRestored: info.sourceRestored,
 			sourceRollback: info.sourceRollback,
 			lateDestinationCleanup: info.lateDestinationCleanup,
 			jobObservation: transfer.jobObservation,
+			arrivalWarnings: info.arrivalWarnings,
+			restoreIssue: info.restoreIssue,
 			transferId,
 			operationType: info.operationType,
 			exportId: info.exportId || null,
 			artifactSizeBytes,
 			downloadable,
-			...snapshotAvailability(storedExport?.exportData),
+			...snapshotAvailability(storedExport?.exportData, unreadableFile(this.plugin, "exports")),
 			snapshotTimestamp: storedExport?.timestamp ?? null,
 			platformName: info.platformName,
 			sourceInstanceId: info.sourceInstanceId,
@@ -356,6 +373,7 @@ export class TransactionLogger {
 		if (["failed", "error", "cleanup_failed"].includes(status)) {
 			return "FAILED";
 		}
+		if (status === "unknown") return "UNKNOWN";
 		return "IN_PROGRESS";
 	}
 
@@ -415,6 +433,7 @@ export class TransactionLogger {
 			failedAt: info.failedAt,
 			lastEventAt,
 			error: info.error || null,
+			arrivalWarnings: info.arrivalWarnings,
 		};
 	}
 
@@ -435,6 +454,8 @@ export class TransactionLogger {
 			sourceRestored: info.sourceRestored,
 			sourceRollback: info.sourceRollback,
 			lateDestinationCleanup: info.lateDestinationCleanup,
+			arrivalWarnings: info.arrivalWarnings ?? undefined,
+			restoreIssue: info.restoreIssue,
 			...(info.observedDurationMs !== undefined ? { observedDurationMs: info.observedDurationMs } : {}),
 			startedAt: info.startedAt || null,
 			completedAt: info.completedAt || null,
@@ -485,6 +506,8 @@ export class TransactionLogger {
 					}
 					if (existing.sourceRestored === undefined) existing.sourceRestored = transferInfo.sourceRestored;
 					if (existing.sourceRollback === undefined) existing.sourceRollback = transferInfo.sourceRollback;
+					existing.arrivalWarnings ??= transferInfo.arrivalWarnings ?? undefined;
+					existing.restoreIssue ??= transferInfo.restoreIssue;
 					if (existing.lateDestinationCleanup === undefined) {
 						existing.lateDestinationCleanup = transferInfo.lateDestinationCleanup;
 					}
@@ -504,7 +527,7 @@ export class TransactionLogger {
 					queuedRequestId: summary.queuedRequestId ?? this.plugin.persistedTransactionLogs.find(log => log.transferId === summary.transferId)?.transferInfo.queuedRequestId,
 					artifactSizeBytes: summary.artifactSizeBytes ?? storedExport?.size ?? null,
 					downloadable: Boolean(storedExport?.exportData),
-					...snapshotAvailability(storedExport?.exportData),
+					...snapshotAvailability(storedExport?.exportData, unreadableFile(this.plugin, "exports")),
 					snapshotTimestamp: storedExport?.timestamp ?? null,
 				};
 			})
@@ -540,6 +563,67 @@ export class TransactionLogger {
 		events.push(event);
 		this.plugin.logger.info(`[Transaction ${transferId}] +${elapsedMs}ms ${eventType}: ${message}`);
 		this.plugin.subscriptions.emitLogUpdate(transferId, event);
+	}
+
+	/** Adds the warnings to the transfer and to its events. The same warning counts once. */
+	addArrivalWarnings(transfer: ActiveTransfer, reported: ArrivalWarning[]): boolean {
+		const known = transfer.arrivalWarnings ?? [];
+		const added = this.acceptableWarnings(transfer.transferId, known, reported);
+		if (!added.length) return false;
+		transfer.arrivalWarnings = [...known, ...added];
+		this.logArrivalWarnings(transfer.transferId, added);
+		return true;
+	}
+
+	private acceptableWarnings(transferId: string, known: ArrivalWarning[], reported: ArrivalWarning[]) {
+		const added = newArrivalWarnings(known, reported), room = MAX_ARRIVAL_WARNINGS - known.length;
+		if (added.length > room && this.failures.isNew(`warnings of ${transferId}`, "full")) {
+			this.plugin.logger.warn(`Transfer ${transferId} has more than ${MAX_ARRIVAL_WARNINGS} warnings. Its history keeps the first ${MAX_ARRIVAL_WARNINGS}, the log of its server names all.`);
+		}
+		return added.slice(0, Math.max(0, room));
+	}
+
+	private logArrivalWarnings(transferId: string, warnings: ArrivalWarning[]) {
+		for (const { code, count, text } of warnings) this.logTransactionEvent(transferId, "arrival_warning", text, { code, count });
+	}
+
+	/**
+	 * Some ticks after the release a server reports more that it could not put back. The transfer can still wait for the answer
+	 * to its release, be finished, or have only its line in the list left. False when a history that cannot be read may hold it.
+	 */
+	async recordArrivalWarnings(transferId: string, instanceId: number, reported: ArrivalWarning[]): Promise<boolean> {
+		const { activeTransfers, persistedTransactionLogs, auditIndex, transactionLogs } = this.plugin;
+		const active = activeTransfers.get(transferId);
+		const detail = persistedTransactionLogs.find(log => log.transferId === transferId), row = auditIndex.get(transferId);
+		const known = active ?? detail?.transferInfo ?? row;
+		if (!known) return !unreadableFile(this.plugin, "transferDetails") && !unreadableFile(this.plugin, "transferHistory");
+		if (known.targetInstanceId !== instanceId) {
+			this.plugin.logger.warn(`Ignoring warnings about transfer ${transferId} from another server (${instanceId})`);
+			return true;
+		}
+		if (active) {
+			if (!this.addArrivalWarnings(active, reported)) return true;
+			await this.persistTransactionLog(transferId, hasRecordedOutcome(active.status));
+			this.plugin.subscriptions.emitTransferUpdate(active);
+			return true;
+		}
+		const previous = known.arrivalWarnings ?? row?.arrivalWarnings ?? [];
+		const added = this.acceptableWarnings(transferId, previous, reported);
+		if (!added.length) return true;
+		const arrivalWarnings = [...previous, ...added], savedAt = Date.now();
+		if (detail) {
+			Object.assign(detail, { savedAt, transferInfo: { ...detail.transferInfo, arrivalWarnings }, summary: { ...detail.summary, arrivalWarnings } });
+			if (!transactionLogs.has(transferId)) transactionLogs.set(transferId, [...detail.events ?? []]);
+			this.logArrivalWarnings(transferId, added);
+			detail.events = [...transactionLogs.get(transferId)!];
+		}
+		if (row) await this.plugin.recordAuditRow({ ...row, savedAt, arrivalWarnings });
+		if (detail && !this.plugin.transactionLogLoadError) {
+			await this.writeDetails().catch(error => {
+				if (this.failures.isNew("details", error)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(error)}`);
+			});
+		}
+		return true;
 	}
 
 	startPhase(transferId: string, phaseName: string) {
@@ -641,10 +725,11 @@ export class TransactionLogger {
 				}));
 			}
 
-			if (this.plugin.transactionLogLoadError) {
-				this.plugin.logger.error(
+			const { transactionLogLoadError } = this.plugin;
+			if (transactionLogLoadError) {
+				if (this.failures.isNew("details", transactionLogLoadError)) this.plugin.logger.error(
 					`Refusing to write ${this.plugin.transactionLogPath}: the startup load failed `
-					+ `(${this.plugin.transactionLogLoadError}) and the file is being preserved as-is. `
+					+ `(${transactionLogLoadError}) and the file is being preserved as-is. `
 					+ "Transfers are still recorded in the audit ledger, so no transfer is being lost — "
 					+ "only its detail. Repair or move the file aside and restart the controller.",
 				);
@@ -653,11 +738,10 @@ export class TransactionLogger {
 
 			// The audit append can yield to a newer checkpoint. Serialize the current
 			// window when this write runs, so an older snapshot cannot undo it.
-			await enqueueWrite(this.plugin.transactionLogPath,
-				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
+			await this.writeDetails();
 		} catch (err: unknown) {
 			failed = true;
-			this.plugin.logger.error(`Failed to persist transaction log: ${getErrorMessage(err)}`);
+			if (this.failures.isNew("details", err)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(err)}`);
 		} finally {
 			if (persistence) this.clock(transferId).stop(persistence, failed ? "failed" : "completed");
 		}
@@ -723,6 +807,10 @@ export class TransactionLogger {
 			}
 			this.plugin.persistedTransactionLogs = logs;
    for (const entry of logs) {
+    // Logs written before history carried the finding still have it in retained detail.
+    if (entry.transferInfo && entry.summary?.validation?.restoreReport) {
+     entry.transferInfo.restoreIssue ??= restoreIssue(entry.summary.validation.restoreReport);
+    }
     if (entry.summary?.timing?.v !== 1) continue;
     entry.summary.timing.records = entry.summary.timing.records.map((record: TimingRecord) => record.status === "running"
      ? { ...record, status: "interrupted", endMs: null, executionMs: null, error: "Controller restarted before a finish was recorded" }

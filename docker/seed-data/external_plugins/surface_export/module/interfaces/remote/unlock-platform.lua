@@ -5,7 +5,12 @@ local function unlock_platform(platform_index_or_name, expected_name, expected_j
   local index = tonumber(platform_index_or_name)
   if not index then return false, "Platform index is required" end
   if type(expected_job_id) ~= "string" or expected_job_id == "" then return false, "Source job identity is required" end
-  return SurfaceLock.unlock_platform(index, nil, nil, nil, expected_job_id)
+  -- Before the startup check is done, a ship without a lock is not free: nobody has looked at it yet.
+  local free = storage.source_recovery_ready ~= false and (storage.locked_platforms or {})[index] == nil
+  local unlocked, err = SurfaceLock.unlock_platform(index, nil, nil, nil, expected_job_id)
+  -- The plugin looks for this code, not for the sentence behind it.
+  if not unlocked and free then return false, "platform_not_locked: " .. tostring(err) end
+  return unlocked, err
 end
 
 return function(platform_index_or_name, expected_name, expected_job_id)

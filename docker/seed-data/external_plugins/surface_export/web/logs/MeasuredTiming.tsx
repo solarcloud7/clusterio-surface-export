@@ -12,7 +12,7 @@ const cargoLabels: Record<string, string> = {
 };
 
 function ClockTable({ records, totalMs }: { records: TimingRecord[]; totalMs: number }) {
-	return <Table size="small" pagination={false} rowKey={row => `${row.clockId}:${row.id}`} dataSource={records}
+	return <Table size="small" pagination={records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} rowKey={row => `${row.clockId}:${row.id}`} dataSource={records}
 		scroll={{ x: 900 }} columns={[
 			{ title: "Stage / step", key: "stage", render: (_, row: TimingRecord) => <Tooltip title={row.error || row.kind}><span>{cargoLabels[row.stage] || row.stage.replaceAll("_", " ")}{row.batch ? ` · batch ${row.batch}` : ""}</span></Tooltip> },
 			{ title: "Status", key: "status", render: (_, row: TimingRecord) => <Tag>{row.status}</Tag> },
@@ -36,8 +36,8 @@ export default function MeasuredTiming({ timing, compact }: { timing: OperationT
 		<p className="se-muted">{group.records[0].jobId} · Local start: 0 ms · {group.owner.includes("lua") ? "Factorio LuaProfiler" : "Node monotonic clock"}</p>
 		{group.records[0].operationId && <p className="se-muted">Related operation: {group.records[0].operationId}</p>}
 		<ClockTable records={group.records.filter(row => !row.batch)} totalMs={group.totalMs} />
-		{!compact && <Collapse items={[
-			{ key: "ticks", label: "Tick boundaries and batch counts", children: <Table size="small" pagination={false} rowKey="id"
+		{!compact && group.owner.endsWith("-lua") && <Collapse items={[
+			{ key: "ticks", label: "Tick boundaries and batch counts", children: <Table size="small" pagination={false} scroll={{ x: 650 }} rowKey="id"
 				dataSource={group.records.filter(row => !row.batch && row.startTick !== undefined)} columns={[
 					{ title: "Step", dataIndex: "stage" }, { title: "Start tick", dataIndex: "startTick" },
 					{ title: "End tick", dataIndex: "endTick", render: value => value ?? "Not recorded" },
@@ -45,7 +45,7 @@ export default function MeasuredTiming({ timing, compact }: { timing: OperationT
 					{ title: "Batches", dataIndex: "batchCount" }, { title: "Ticks containing work", dataIndex: "workTicks" },
 				]} /> },
 			{ key: "batches", label: `Individual batches (${group.records.filter(row => row.batch).length}${group.records.some(row => row.truncated) ? "; truncated at 2000" : ""})`,
-				children: group.records.some(row => row.batch) ? <ClockTable records={group.records.filter(row => row.batch)} totalMs={group.totalMs} /> : <p>Individual batch recording was not enabled.</p> },
+				children: group.records.some(row => row.batch) ? <ClockTable records={group.records.filter(row => row.batch)} totalMs={group.totalMs} /> : <p>No individual batch samples were recorded for this clock.</p> },
 		]} />}
 	</section>;
 		return group.owner === "instance" || compact

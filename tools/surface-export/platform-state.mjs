@@ -216,7 +216,7 @@ export function alertStaleness(alert, platform, states) {
 	if (alert.platform_name !== platform.name) reasons.push(`recorded for ${alert.platform_name ?? "an unnamed platform"}`);
 	if ((platform.scheduled_for_deletion ?? 0) !== 0) reasons.push("platform scheduled for deletion");
 	if (alert.kind === "no_path") {
-		if (stateName(platform.state, states) !== "no_path") reasons.push("platform no longer has no path");
+		if (!platform.lock && stateName(platform.state, states) !== "no_path") reasons.push("platform no longer has no path");
 	} else if (platform.paused !== true) {
 		reasons.push("platform no longer paused");
 	}

@@ -22,6 +22,8 @@ type RowInput = {
 	eventCount: number;
 	lastEventAt: number | null;
 	info: {
+		arrivalWarnings?: AuditRow["arrivalWarnings"] | null;
+		restoreIssue?: AuditRow["restoreIssue"];
 		lateDestinationCleanup?: boolean | null;
 		timingPendingRecovery?: boolean | null;
 		sourceRestored?: boolean;
@@ -84,7 +86,32 @@ export function buildAuditRow(input: RowInput): AuditRow {
 	if (typeof info.sourceRestored === "boolean") row.sourceRestored = info.sourceRestored;
 	if (info.sourceRollback) row.sourceRollback = info.sourceRollback;
 	if (typeof info.lateDestinationCleanup === "boolean") row.lateDestinationCleanup = info.lateDestinationCleanup;
+	if (info.arrivalWarnings?.length) row.arrivalWarnings = info.arrivalWarnings;
+	if (info.restoreIssue) row.restoreIssue = info.restoreIssue;
 	return row;
+}
+
+/** Whether the last line was cut off, for example by a full disk or a power cut. It would swallow the next one. */
+async function endsInsideLine(ledgerPath: string): Promise<boolean> {
+	let file: fs.FileHandle;
+	try {
+		file = await fs.open(ledgerPath, "r");
+	} catch (err: unknown) {
+		if ((err as { code?: string }).code === "ENOENT") {
+			return false;
+		}
+		throw err;
+	}
+	try {
+		const { size } = await file.stat();
+		if (size === 0) {
+			return false;
+		}
+		const { buffer } = await file.read(Buffer.alloc(1), 0, 1, size - 1);
+		return buffer.toString() !== "\n";
+	} finally {
+		await file.close();
+	}
 }
 
 export async function appendAuditRow(
@@ -95,7 +122,7 @@ export async function appendAuditRow(
 	const line = `${JSON.stringify(row)}\n`;
 	await enqueueWrite(ledgerPath, async () => {
 		await rotateIfNeeded(ledgerPath, rotation);
-		await fs.appendFile(ledgerPath, line, "utf8");
+		await fs.appendFile(ledgerPath, await endsInsideLine(ledgerPath) ? `\n${line}` : line, "utf8");
 	});
 }
 

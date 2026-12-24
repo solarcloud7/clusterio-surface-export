@@ -3,6 +3,7 @@
 -- combinators supply the saved outputs. The rules then return and the circuits continue from there.
 -- A machine that lets a circuit choose its recipe listens again after that. Without its signal an idle
 -- machine drops the recipe and moves its ingredients to the trash slots, even while a script stops it.
+local ArrivalWarnings = require("modules/surface_export/core/arrival-warnings")
 local CircuitMemory = {}
 
 -- The wires need two ticks to show what was just put back on the belts.
@@ -131,6 +132,11 @@ function STAGES.finish(record)
   if record.retries == 1 then
     log("[CircuitMemory] " .. record.unwritten .. " combinator(s) on " .. tostring(record.platform_name)
       .. " refused their rules, trying again: " .. record.last_error)
+    local refusing = {}
+    for _, item in pairs(record.items) do
+      if item.rules and item.entity.valid then refusing[#refusing + 1] = item.entity end
+    end
+    if refusing[1] then ArrivalWarnings.send(record.transfer_id, "circuit_rules", refusing) end
   end
   record.stage, record.at_tick = "resume", game.tick + RULE_RETRY_TICKS
 end
@@ -154,10 +160,12 @@ function CircuitMemory.process_tick(recovering)
     end
     local held = record.transfer_id and (storage.destination_holds or {})[record.transfer_id]
     if not held and not (recovering and record.stage == "supply") and game.tick >= (record.at_tick or 0) then
-      local ok, err = pcall(STAGES[record.stage], record)
+      local stage = record.stage
+      local ok, err = pcall(STAGES[stage], record)
       if not ok then
-        log("[CircuitMemory] " .. tostring(record.platform_name) .. " " .. record.stage .. " failed: " .. tostring(err))
+        log("[CircuitMemory] " .. tostring(record.platform_name) .. " " .. stage .. " failed: " .. tostring(err))
         put_rules_back(record)
+        if stage == "supply" then ArrivalWarnings.send(record.transfer_id, "circuit_memory") end
       end
       if record.stage == "done" then storage.latch_rearm_jobs[key] = nil end
     end

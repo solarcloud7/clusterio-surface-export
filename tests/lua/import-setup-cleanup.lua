@@ -1,8 +1,9 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function fixture(fault, deletion, real_gateway)
-    local platforms, created, deletes = {}, 0, 0
+    local platforms, created, deletes, unlocked = {}, 0, 0, {nauvis = true}
     local force = {valid = true, name = "player", platforms = platforms,
+        is_space_location_unlocked = function(name) return unlocked[name] == true end,
         get_surface_hidden = function() return false end, set_surface_hidden = noop}
     local modules, platform = {}, nil
     local stub = setmetatable({}, {__index = function() return noop end})
@@ -28,8 +29,8 @@ local function fixture(fault, deletion, real_gateway)
         return platform
     end
     if real_gateway then
-        env.prototypes = {space_location = {surfexp_gateway_hub = {}, nauvis = {}}}
-        force.unlock_space_location = noop
+        env.prototypes = {space_location = {surfexp_gateway_hub = {}, nauvis = {}, ['solar-system-edge'] = {}}}
+        force.unlock_space_location = function(name) unlocked[name] = true end
     else
         modules['core/gateway'] = {evacuate_passengers = function() return {success=true,failures=0} end, arrival_park = function() return nil end}
     end
@@ -60,7 +61,7 @@ local function fixture(fault, deletion, real_gateway)
     modules['utils/util'] = {sum_items = function()
         if fault == "totals" then error("injected totals error") end; return 0
     end, sum_fluids = function() return 0 end}
-    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['core/import-completion']=true,
+    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['core/import-completion']=true,['core/import-reporting']=true,
         ['utils/transfer-receipts']=true,['core/async-processor']=true,['core/job-results']=true,['core/job-status']=true,['core/gateway']=true}
     env.require = function(path)
         if path == 'modules/clusterio/api' then return {events={on_server_startup='startup',on_instance_updated='updated'},send_json=noop} end
@@ -69,7 +70,7 @@ local function fixture(fault, deletion, real_gateway)
         return modules[key] or stub
     end
     local function load(key) return env.require('modules/surface_export/' .. key) end
-    return {env=env, load=load, modules=modules, stats=function() return created,deletes,platform end,
+    return {env=env, load=load, modules=modules, unlocked=unlocked, stats=function() return created,deletes,platform end,
         allow=function() deletion="success" end, reload=function() modules['core/async-processor']=nil;modules['core/import-pipeline']=nil end}
 end
 local function payload(transfer)
@@ -141,6 +142,7 @@ for _, deletion in ipairs({'false','success'}) do
         local result=pending_fixture.env.storage.async_job_results[pending.job_id]
         assert(result.completion.success==false and result.completion.validation==result.validation,
             'completed cleanup lost the original failed verdict needed by status reconciliation')
+        assert(result.completion.force_name=='player','the page refreshes the ships of the wrong force')
     end
 end
 print('PASS sectional preparation retains its job ID and exposes failed cleanup status')
@@ -233,12 +235,13 @@ local function routed_job(platform_meta, records, config, policy)
     assert(id, tostring(err))
     local _,job=next(routed.env.storage.async_jobs)
     local _,_,platform=routed.stats()
-    return job, platform
+    return job, platform, routed.unlocked
 end
 local function stops(...) local list={} for i,station in ipairs({...}) do list[i]={station=station} end return list end
-local job,routed_platform=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops('nauvis','surfexp_gateway_hub'))
+local job,routed_platform,unlocked=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops('nauvis','surfexp_gateway_hub'))
 assert(job.park_target=='surfexp_gateway_hub' and routed_platform.space_location=='surfexp_gateway_hub',
     'a route arrival parks at the Gateway')
+assert(not unlocked.surfexp_gateway_hub, 'an arrival at the Gateway unlocked it for everybody')
 assert(job.resume_route==true and job.route_hold==false and job.route_hold_planet==nil, 'a planet arrival this server has resumes at release')
 job=routed_job({gateway_target='surfexp_gateway_hub'},stops('surfexp_gateway_hub','nauvis'))
 assert(#job.imported_schedule.records==1 and job.imported_schedule.records[1].station=='nauvis', 'a transfer that names no route stop drops its Gateway stops')
@@ -247,6 +250,78 @@ job=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops(
 assert(job.resume_route==false and job.route_hold==true and job.route_hold_planet=='nauvis',
     'a planet arrival this server does not have holds at release and names the planet')
 print('PASS a route arrival reaches the import job with its park target and resume flags')
+
+-- The import of a ship that shall arrive at the edge of the solar system. sectional: the upload was accepted before.
+local function import_to_edge(sectional, open, target_error)
+    local f=fixture(nil,'success',true)
+    f.unlocked['solar-system-edge']=open
+    f.modules['core/import-target']={resolve=function()
+        if target_error then return nil,nil,target_error end
+        return 'nauvis','solar-system-edge'
+    end}
+    local pipeline=f.load('core/import-pipeline')
+    local input=payload('edge')
+    if not sectional then return f,pipeline.queue(input,'fixture','player','RCON') end
+    local pending={type='import',job_id='import_7',started_tick=1,platform_name='fixture',force_name='player',
+        setup_pending=true,decoded_data=input,transfer_id='edge',source_instance_id=1}
+    f.env.storage.async_jobs.import_7=pending
+    pipeline.process_setup(pending)
+    return f,f.env.storage.async_jobs.import_7~=nil,(f.env.storage.async_job_results.import_7 or {}).error
+end
+for _,sectional in ipairs({false,true}) do
+    local f,accepted,reason=import_to_edge(sectional,false)
+    assert(not accepted and f.stats()==0 and next(f.env.storage.async_jobs)==nil,'a ship was created for a locked place')
+    assert(reason=="The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.",tostring(reason))
+    assert(not f.unlocked['solar-system-edge'],'a refused import unlocked its place')
+    if sectional then
+        local result=f.env.storage.async_job_results.import_7
+        assert(result.status=='failed' and result.completion.success==false and result.completion.transfer_id=='edge'
+            and result.completion.source_instance_id==1,'the sender got no verdict, so the original would stay locked')
+    end
+    f,accepted=import_to_edge(sectional,true)
+    local _,_,platform=f.stats()
+    assert(accepted and platform.space_location=='solar-system-edge' and platform.paused,'an unlocked place was refused')
+    f,accepted,reason=import_to_edge(sectional,true,'Planet is unavailable on this instance: gleba')
+    assert(not accepted and f.stats()==0 and next(f.env.storage.async_jobs)==nil and reason:find('gleba',1,true),
+        'an unavailable planet left the import without a verdict')
+end
+print('PASS a locked place refuses the import before a ship is created, and no import unlocks a place')
+
+for _,sectional in ipairs({false,true}) do
+    local f=fixture(nil,'success')
+    local pipeline,reason=f.load('core/import-pipeline'),nil
+    if sectional then
+        local pending={type='import',job_id='import_7',started_tick=1,platform_name='fixture',force_name='plaer',setup_pending=true,decoded_data=payload()}
+        f.env.storage.async_jobs.import_7=pending
+        pipeline.process_setup(pending)
+        reason=(f.env.storage.async_job_results.import_7 or {}).error
+    else
+        reason=select(2,pipeline.queue(payload(),'fixture','plaer','RCON'))
+    end
+    assert(f.stats()==0 and next(f.env.storage.async_jobs)==nil,'the ship went to another force')
+    assert(reason=="There is no force 'plaer' on the destination server. Check the name of the force and import again.",tostring(reason))
+end
+print('PASS a force that does not exist refuses the import')
+
+-- The player who typed the command. Every import gets one answer, also when the leftover is removed later.
+local function ask_in_game(fault,deletion)
+    local f,said=fixture(fault,deletion),{}
+    f.env.game.get_player=function(index) return index==4 and {print=function(text) said[#said+1]=text end} or nil end
+    local input=payload()
+    input._requestedBy=4
+    f.load('core/import-pipeline').queue(input,'fixture','player','RCON')
+    return f,said
+end
+local _,said=ask_in_game('starter','success')
+assert(#said==1 and said[1]:find("The import of 'fixture' failed: Failed to apply starter pack: ",1,true)==1,tostring(said[1]))
+f,said=ask_in_game('starter','false')
+assert(#said==1 and said[1]=="The import of 'fixture' stopped halfway. Anything that was built is kept, hidden and paused. The server log gives the reason.",tostring(said[1]))
+f.allow();_,job=next(f.env.storage.async_jobs);f.env.game.tick=job.setup_cleanup.next_tick;f.load('core/async-processor').process_tick()
+assert(not f.env.storage.async_jobs[job.job_id] and #said==1,'the player got two answers')
+f,said=ask_in_game(nil,'success')
+_,job=next(f.env.storage.async_jobs)
+assert(#said==0 and job.requested_by==4,'the import forgot who asked for it')
+print('PASS a player who started an import in the game is told once when it fails or stops')
 
 local relay=fixture(nil,'success')
 local exported

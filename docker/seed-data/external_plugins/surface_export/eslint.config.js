@@ -18,6 +18,7 @@ export default tseslint.config(
 		plugins: { "@typescript-eslint": tseslint.plugin },
 		rules: {
 			"@typescript-eslint/unbound-method": ["error", { ignoreStatic: true }],
+			"@typescript-eslint/no-explicit-any": "error",
 
 			"no-empty": ["error", { allowEmptyCatch: false }],
 

@@ -7,7 +7,7 @@ const path = require("node:path");
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
 const messages = require(path.join(distNode, "messages.js"));
-const { LineageRegistry, withLineage, presenceOf } = require("./lineage-harness.cjs");
+const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 
 function makeHarness() {
 	const noop = () => {};
@@ -48,7 +48,11 @@ function makeHarness() {
 		},
 		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
 		controller: {
-			sendTo: async () => { throw new Error("stop before import — anchors are logged earlier"); },
+			sendTo: async (_dst, msg) => {
+				const locked = lockedForStart(activeTransfers, msg);
+				if (locked) return locked;
+				throw new Error("stop before import — anchors are logged earlier");
+			},
 		},
 	};
 	const orch = new TransferOrchestrator(plugin, messages);

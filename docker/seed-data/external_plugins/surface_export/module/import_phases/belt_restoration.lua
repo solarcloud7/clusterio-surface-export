@@ -35,8 +35,8 @@ end
 
 local function neighbour_units(entity)
     local result = { inputs = {}, outputs = {} }
-    local ok, neighbours = pcall(function() return entity.belt_neighbours end)
-    if not ok or not neighbours then return result end
+    local neighbours = GameUtils.safe_get(entity, "belt_neighbours")
+    if not neighbours then return { unread = true } end
     for _, neighbour in pairs(neighbours.inputs or {}) do result.inputs[#result.inputs + 1] = neighbour.unit_number end
     for _, neighbour in pairs(neighbours.outputs or {}) do result.outputs[#result.outputs + 1] = neighbour.unit_number end
     table.sort(result.inputs); table.sort(result.outputs)

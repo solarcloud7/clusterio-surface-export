@@ -56,10 +56,37 @@ function GameUtils.read_started_packs(lab)
   for _, name in pairs(lab.prototype.lab_inputs) do
     local left = lab.get_stored_durability(name)
     if left.durability > 0 then
-      packs[#packs + 1] = { name = name, durability = string.format("%.17g", left.durability), quality = left.quality and (left.quality.name or left.quality) }
+      packs[#packs + 1] = { name = name, durability = string.format("%a", left.durability), quality = left.quality and (left.quality.name or left.quality) }
     end
   end
   return packs
+end
+
+GameUtils.CRAFT_TYPES = { ["assembling-machine"] = true, ["rocket-silo"] = true }
+
+-- The craft that is running travels as text too. %a names every number exactly. The digits of %.17g do not
+-- always lead back to the same number in the game. A bonus that was just paid out can be a hair below zero,
+-- and the game refuses to write that.
+function GameUtils.read_craft(machine)
+  return {
+    crafting_progress = string.format("%a", math.max(0, machine.crafting_progress)),
+    bonus_progress = string.format("%a", math.max(0, machine.bonus_progress)),
+  }
+end
+
+-- Nil for a machine that holds no heat. The ghost of one reads 15 degrees and is always built cold. As text, for
+-- the same reason as a craft.
+function GameUtils.read_temperature(machine)
+  local degrees = machine.type ~= "entity-ghost" and machine.temperature
+  return degrees and string.format("%a", degrees) or nil
+end
+
+-- The game keeps the heat, not the degrees, so writing a temperature can change its last digit. Measured in
+-- 290,880 trials: never by more than that digit, and a second write changes nothing.
+local LAST_DIGIT = 2 ^ -52
+
+function GameUtils.same_temperature(wanted, live)
+  return math.abs(live - wanted) <= wanted * LAST_DIGIT
 end
 
 function GameUtils.round_position(position, precision)
@@ -183,22 +210,41 @@ function GameUtils.run_beacons(beacons, running)
   end
 end
 
--- Returns whether every machine could hold its heat.
-function GameUtils.write_burner_heat(stored)
-  local complete = true
-  for _, row in ipairs(stored) do
-    local ok, err = pcall(function()
-      if not row.entity.valid then return end
-      local burner = row.entity.burner
-      burner.heat = row.heat
-      complete = complete and burner.heat == row.heat
-    end)
-    if not ok then
-      complete = false
-      log("[Heat] Burner heat write failed: " .. tostring(err))
+-- Writes what each machine had and reads it back, because the game can cut a value without an error. A machine that
+-- the hub removed meanwhile is no loss. Returns whether all took it, the first that did not, and all of them.
+local function put_back(what, rows, write)
+  local refused, first = {}, nil
+  local function place(entity) return string.format("%s at (%.1f, %.1f)", entity.name, entity.position.x, entity.position.y) end
+  for _, row in ipairs(rows) do
+    if row.entity.valid then
+      local ok, took = pcall(write, row.entity, row)
+      if not ok then log(string.format("[Restore] %s write failed for %s: %s", what, place(row.entity), tostring(took))) end
+      if not (ok and took) then refused[#refused + 1] = row.entity end
     end
   end
-  return complete
+  if refused[1] then first = place(refused[1]) end
+  return first == nil, first, refused
+end
+
+function GameUtils.write_energy(rows)
+  return put_back("Stored energy", rows, function(entity, row)
+    entity.energy = row.energy
+    return entity.energy == row.energy
+  end)
+end
+
+function GameUtils.write_temperature(rows)
+  return put_back("Temperature", rows, function(entity, row)
+    entity.temperature = row.temperature
+    return GameUtils.same_temperature(row.temperature, entity.temperature)
+  end)
+end
+
+function GameUtils.write_burner_heat(rows)
+  return put_back("Burner heat", rows, function(entity, row)
+    entity.burner.heat = row.heat
+    return entity.burner.heat == row.heat
+  end)
 end
 
 GameUtils.BELT_ENTITY_TYPES = {
@@ -261,6 +307,12 @@ function GameUtils.pcall_warn(context, fn)
   if not ok then
     log(string.format("%s: %s", context, tostring(err)))
   end
+end
+
+-- For work that is tried again and again. Logs a message when it differs from the last one. Nil after a success.
+function GameUtils.log_change(owner, key, message)
+  if message and owner[key] ~= message then log(message) end
+  owner[key] = message
 end
 
 local LIMITED_WARN_EVERY_FAILURES = 1000

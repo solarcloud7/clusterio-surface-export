@@ -98,9 +98,9 @@ SurfaceExportModule.events = {
 				else storage.surface_export_pending_arrivals[player_index] = nil end
 			end
 			GameUtils.pcall_warn_limited("[Teleport] arrival announcements", TeleportGui.flush_announcements)
-			GameUtils.pcall_warn("[Passenger] transit tick", PassengerTransit.on_tick)
-			GameUtils.pcall_warn("[Passenger] arrival tick", PassengerArrival.process_connected)
-			GameUtils.pcall_warn("[Gateway] planet route transfer watch", PlanetRoute.watch_transfers)
+			GameUtils.pcall_warn_limited("[Passenger] transit tick", PassengerTransit.on_tick)
+			GameUtils.pcall_warn_limited("[Passenger] arrival tick", PassengerArrival.process_connected)
+			GameUtils.pcall_warn_limited("[Gateway] planet route transfer watch", PlanetRoute.watch_transfers)
 			for _, player in pairs(game.connected_players) do
 				GameUtils.pcall_warn_limited("[Gateway] portal buttons refresh", function() GatewayPortal.refresh(player) end)
 				ClusterRoute.refresh(player)
@@ -213,7 +213,7 @@ SurfaceExportModule.events = {
 				if cfg and cfg.targets and #cfg.targets > 0 then
 					local surf_idx = platform.surface.index
 					for _, player in pairs(game.connected_players) do
-						-- intentional probe; a surface_index read failure just means this player doesn't get
+						-- intentional probe; if this fails, the player's physical surface below decides alone.
 						local ok, si = pcall(function() return player.surface_index end)
 						if (ok and si == surf_idx) or player.physical_surface_index == surf_idx then
 							GameUtils.pcall_warn("[Gateway] open arrival chooser", function()

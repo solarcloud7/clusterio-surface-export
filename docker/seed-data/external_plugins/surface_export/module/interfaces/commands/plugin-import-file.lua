@@ -19,10 +19,11 @@ Base.admin_command("plugin-import-file",
       clusterio_api.send_json("surface_import_file_request", {
         filename = filename,
         platform_name = new_name,
-        force_name = "player"
+        force_name = "player",
+        requested_by = cmd.player_index
       })
       ctx.print("✓ Request sent to plugin")
-      ctx.print("Check logs for import status")
+      ctx.print(ctx.player and "You will be told here how it ended." or "The server log says how it ended.")
     else
       ctx.print("✗ Clusterio not available")
     end

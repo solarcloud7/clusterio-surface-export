@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { getErrorMessage } from "../helpers.js";
-import { isGeneration, isLineage, type LineageEntry, type TransferCommit } from "../shared/lineage.js";
+import { isGeneration, isLineage, type LineageAdoption, type LineageEntry, type TransferCommit } from "../shared/lineage.js";
 import { RESOLUTION_ACTIONS, type ResolutionRecord } from "../shared/lineage-resolution.js";
 
 export { isGeneration, isLineage, type LineageEntry, type LineageSource, type TransferCommit } from "../shared/lineage.js";
@@ -13,13 +13,20 @@ export type LineageCommitPlan =
 	| { kind: "lineage"; lineage: string; fromGeneration: number; toGeneration: number }
 	| { kind: "refused"; error: string };
 
+function validAdoption(value: unknown): value is LineageAdoption {
+	const adoption = value as Partial<LineageAdoption> | null;
+	return Boolean(adoption) && typeof adoption!.epoch === "string" && adoption!.epoch !== "" && typeof adoption!.platformUid === "string"
+		&& adoption!.platformUid !== "" && isGeneration(adoption!.generation) && Number.isSafeInteger(adoption!.holderInstanceId);
+}
+
 function validEntry(value: unknown): value is LineageEntry {
 	const entry = value as Partial<LineageEntry> | null;
 	return Boolean(entry) && Number.isSafeInteger(entry!.instanceId) && isGeneration(entry!.generation)
 		&& typeof entry!.platformName === "string" && typeof entry!.forceName === "string"
 		&& (entry!.lastExportId === null || (typeof entry!.lastExportId === "string" && entry!.lastExportId !== ""))
 		&& typeof entry!.updatedAt === "number" && Number.isFinite(entry!.updatedAt)
-		&& (entry!.source === "claim" || entry!.source === "transfer" || entry!.source === "resolution");
+		&& (entry!.source === "claim" || entry!.source === "transfer" || entry!.source === "resolution")
+		&& (entry!.adoption === undefined || validAdoption(entry!.adoption));
 }
 
 function validResolution(id: unknown, value: unknown): value is ResolutionRecord {
@@ -69,6 +76,8 @@ export class LineageRegistry {
 	private queue: Promise<void> = Promise.resolve();
 	loadError: string | null = null;
 	fileMissing = false;
+	/** Runs each write of the file. The controller shows on the page when one fails. */
+	save = (write: () => Promise<void>): Promise<void> => write();
 
 	constructor(private readonly now: () => number = Date.now) {}
 
@@ -188,6 +197,6 @@ export class LineageRegistry {
 		const file = this.file;
 		if (!file) return;
 		const payload = JSON.stringify(resolutions.size ? { version: 1, entries: [...next], resolutions: [...resolutions] } : { version: 1, entries: [...next] });
-		await enqueueWrite(file, () => writeOutputFile(file, payload));
+		await this.save(() => enqueueWrite(file, () => writeOutputFile(file, payload)));
 	}
 }

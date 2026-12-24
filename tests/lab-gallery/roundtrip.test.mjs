@@ -89,7 +89,7 @@ function stateSample(engine) {
 
 function beaconSample(gone, live) {
 	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
-	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work });
+	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work, degrees: 9300.0000000001, reactor: 640, bonus: 0.251 });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
@@ -148,6 +148,8 @@ function control(file) {
 	assert.deepEqual(world.hosts, [1, 2, 2, 1]);
 }
 
+const lockedPlaces = () => [{ name: "nauvis", unlocked: true, planet: true }, { name: "solar-system-edge", unlocked: false, planet: false }];
+
 function fault(file) {
 	const world = measuredSource(file, true);
 	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
@@ -163,7 +165,7 @@ function fault(file) {
 		fault: { id, x, before, after: 0, count: 1, peer, peerPlan: peer.length },
 		ownership: { ...ownership, index: 8, transfer: field, from: { ...ownership.from, platform: 8 } },
 		stage: "entities", available: true,
-		mismatch: `LuaEntity.item_requests on entity-ghost #${id} differs: source=${before.length} live=0`,
+		mismatch: `planned assembling-machine-3 at (${x}, 7.5) differs in its number of requested items: original ${before.length}, copy 0`,
 	});
 	const modulesA = [{ name: "speed-module", quality: "normal", count: 1 },
 		{ name: "efficiency-module", quality: "uncommon", count: 1 }];
@@ -173,53 +175,62 @@ function fault(file) {
 		ownership: { ...ownership, index: 8, transfer, from: { ...ownership.from, platform: 8 } } });
 	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
 		sourceRefusal: { unit: 25, source: 1, index: 8, stage: "export", present: true, locked: false,
-			reason: "LuaEntity.name_tag on turbo-loader #25 differs from source", after: { n: 1, unit: 25 } },
+			reason: "The name tag of turbo-loader at (9.5, 2.0) was not saved as it is on the original. Send the ship again.", after: { n: 1, unit: 25 } },
 		residents: { before: { list: "1 wood 8765", requests: false, signals: false }, after: { list: "1 wood 8765", requests: false, signals: false } },
-		requestRefusal: lost("request", 5, 7, 8, "LuaLogisticSection.filters on space-platform-hub #30 section 3 slot 1 min differs: source=7 live=8"),
-		signalRefusal: lost("signal", 5, 42, 43, "LuaLogisticSection.filters on constant-combinator #38 section 1 slot 1 min differs: source=42 live=43"),
+		placeRefusal: { original: { ...sample, tick: sample.tick + 25 }, count: 1,
+			reason: "The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.",
+			places: { before: lockedPlaces(), after: lockedPlaces() },
+			ownership: { ...ownership, index: 8, transfer: "place", from: { ...ownership.from, platform: 8 } } },
+		requestRefusal: lost("request", 5, 7, 8, "space-platform-hub at (0.0, 0.0) differs in its section 3 slot 1 minimum: original 7, copy 8"),
+		signalRefusal: lost("signal", 5, 42, 43, "constant-combinator at (20.5, 12.5) differs in its section 1 slot 1 minimum: original 42, copy 43"),
 		energyRefusal: { original: { ...sample, tick: sample.tick + 6 }, stage: "entities", available: true,
 			fault: { count: 1, before: storedCharge, after: storedCharge - 1, left: 0 },
 			ownership: { ...ownership, index: 8, transfer: "energy", from: { ...ownership.from, platform: 8 } },
-			mismatch: "LuaEntity.energy on accumulator #31 differs: source=1234567.890625 live=1234566.890625" },
+			mismatch: "accumulator at (30.0, 10.0) differs in its stored energy: original 1234567.890625, copy 1234566.890625" },
 		nameRefusal: { original: { ...sample, tick: sample.tick + 7 }, stage: "entities", available: true,
 			fault: { count: 1, before: "Gallery lab", after: "Someone else", left: 0 },
 			ownership: { ...ownership, index: 8, transfer: "name", from: { ...ownership.from, platform: 8 } },
-			mismatch: "LuaEntity.backer_name on lab #32 differs: source=Gallery lab live=Someone else" },
+			mismatch: "lab at (33.5, 14.5) differs in its name: original Gallery lab, copy Someone else" },
 		platformRefusal: lost("platform", 8, "gallery-preservation", "gallery-preservation #7",
-			"LuaSpacePlatform.name on space-platform-hub #30 differs: source=gallery-preservation live=gallery-preservation #7"),
+			"space-platform-hub at (0.0, 0.0) differs in its platform name: original gallery-preservation, copy gallery-preservation #7"),
 		combinatorRefusal: lost("combinator", 9, -7, -6,
-			"Setting circuit arithmetic_conditions on arithmetic-combinator #33 differs: source={second_constant=-7} live={second_constant=-6}"),
+			"arithmetic-combinator at (16.5, 12.0) differs in its circuit setting arithmetic_conditions: original {second_constant=-7}, copy {second_constant=-6}"),
 		filterRefusal: lost("filter", 10, "rare", "normal",
-			"Setting filters on turbo-loader #35 differs: source={2={quality=rare}} live={2={quality=normal}}"),
-		armRefusal: lost("arm", 10, "rare", "normal", "Setting filters on bulk-inserter #36 differs: source={3={quality=rare}} live={3={quality=normal}}"),
-		handRefusal: lost("hand", 10, 7, 10, "LuaEntity.held_stack on bulk-inserter #36 live.ammo differs"),
+			"turbo-loader at (9.5, 2.0) differs in its filters: original {2={quality=rare}}, copy {2={quality=normal}}"),
+		armRefusal: lost("arm", 10, "rare", "normal", "bulk-inserter at (12.5, 2.5) differs in its filters: original {3={quality=rare}}, copy {3={quality=normal}}"),
+		handRefusal: lost("hand", 10, 7, 10, "bulk-inserter at (12.5, 2.5) differs in its held item (ammo): original 7, copy 10"),
 		recipeRefusal: lost("recipe", 10, "electronic-circuit", "iron-gear-wheel",
-			"Setting recipe on entity-ghost #37 differs: source=electronic-circuit live=iron-gear-wheel"),
-		wireRefusal: lost("wire", 10, 1, 0, "Setting wires on decider-combinator #38 differs: source=entity_38 3 to entity_40 1 live=nothing"),
-		damageRefusal: lost("damage", 10, 175, 350, "LuaEntity.health on stone-wall #41 differs: source=175 live=350"),
+			"planned assembling-machine-3 at (8.5, -4.5) differs in its recipe: original electronic-circuit, copy iron-gear-wheel"),
+		wireRefusal: lost("wire", 10, 1, 0, "decider-combinator at (18.5, 12.0) differs in its wires: original red wire to express-loader at (27.5, 23.0), copy none"),
+		damageRefusal: lost("damage", 10, 175, 350, "stone-wall at (24.5, 1.5) differs in its health: original 175, copy 350"),
 		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
-			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
+			"burner-inserter at (16.5, 14.5) differs in its remaining fuel: original 1234567.890625, copy 1234566.890625"),
 		upgradeRefusal: lost("upgrade", 10, true, false,
-			"LuaEntity.upgrade_target on burner-inserter #34 differs: source=fast-inserter/rare live=false"),
+			"burner-inserter at (20.5, 14.5) differs in its upgrade order: original fast-inserter/rare, copy none"),
 		removalRefusal: lost("removal", 10, true, false,
-			"LuaEntity.to_be_deconstructed on stone-wall #39 differs: source=true live=false"),
+			"stone-wall at (25.5, -8.5) differs in its removal order: original yes, copy no"),
 		packRefusal: lost("pack", 10, 0.375, 0,
-			"LuaEntity.get_stored_durability.packs on lab #32 differs: source=logistic-science-pack/rare:0.375 live="),
+			"lab at (33.5, 14.5) differs in its started science packs: original logistic-science-pack/rare:0.375, copy none"),
 		floorRefusal: lost("floor", 10, 1, 0,
-			"LuaSpacePlatform.damaged_tiles on space-platform-hub #30 differs: source=34,-9:12.5 live="),
+			"space-platform-hub at (0.0, 0.0) differs in its floor damage: original 34,-9:12.5, copy none"),
 		pavedRefusal: lost("paved", 10, "space-platform-foundation", "empty-space",
-			"LuaSpacePlatform.weight on space-platform-hub #30 differs: source=300000 live=299800"),
+			"space-platform-hub at (0.0, 0.0) differs in its floor weight: original 300000, copy 299800"),
+		craftRefusal: lost("craft", 10, 1, 0.5, "assembling-machine-3 at (29.5, 17.5) differs in its craft progress: original 1, copy 0.5"),
+		bonusRefusal: lost("bonus", 10, 0.25, 0, "assembling-machine-3 at (29.5, 17.5) differs in its productivity bonus: original 0.25, copy 0"),
+		heatRefusal: lost("heat", 10, 612.34375, 611.34375, "heat-pipe at (15.5, -8.5) differs in its temperature: original 612.34375, copy 611.34375"),
+		stopRefusal: lost("stop", 10, 1, 2, "The flight schedule of the copy differs in its current stop: original 1, copy 2"),
+		stopsRefusal: lost("stops", 10, 2, 1, "The flight schedule of the copy differs in its list of stops. The server log shows both."),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
 			refusal("ghost_b_requests", 12, 14.5, modulesB, modulesA)] });
 	world.check("refusal", ownership, {
 		mode: "left", stage: "entities", available: true,
 		attempts: [
-			attempt("right", "LuaEntity.pickup_from_right_lane on burner-inserter #5 differs: payload=true live=false"),
-			{ ...attempt("swap", "LuaItemStack.ammo slot_47 differs: payload=7 live=3"), rounds: [3, 7] },
-			attempt("missing", "LuaItemStack.ammo unreadable: injected magazine read failure"),
+			attempt("right", "burner-inserter at (2.5, 0.5) differs in its pickup from the right lane: original yes, copy no"),
+			{ ...attempt("swap", "steel-chest at (4.5, 0.5) differs in its magazine in slot 47 (rounds): original 7, copy 3"), rounds: [3, 7] },
+			attempt("missing", "The magazines of steel-chest at (4.5, 0.5) could not be read. The server log gives the reason."),
 		],
 		recovery: { overflow: true, readRefused: true, recoveryRounds: 3 },
-		sourceCount: 0, count: 1, mismatch: "LuaEntity.pickup_from_left_lane on burner-inserter #5 differs: payload=false live=true",
+		sourceCount: 0, count: 1, mismatch: "burner-inserter at (2.5, 0.5) differs in its pickup from the left lane: original no, copy yes",
 	});
 	world.complete();
 }
@@ -271,6 +282,13 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { delete d.state.after.values.burner_fuel; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.refused.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on the original after a refusal/, "failed");
 	await run(d => { d.state.beacons.moved.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on arrival/, "failed");
+	// Read one machine per tick, the heat that flowed meanwhile was saved twice.
+	await run(d => { d.state.beacons.moved.after.degrees = 9520; }, /temperature changed from 9300 to 9520 on arrival/, "failed");
+	await run(d => { d.state.beacons.refused.after.degrees = 9299; }, /temperature changed from 9300 to 9299 on the original after a refusal/, "failed");
+	// It started its next craft with nothing collected.
+	await run(d => { d.state.beacons.moved.after.bonus = 0.004; }, /bonus_progress changed from 0.25 to 0.004 on arrival/, "failed");
+	await run(d => { delete d.state.beacons.moved.after.bonus; }, /state cases/, "unknown");
+	await run(d => { d.state.beacons.moved.after.reactor = 900; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.memory[2] = ""; }, /circuit_memory changed from .* on arrival/, "failed");
 	await run(d => { d.state.beacons.refused.after.memory[3] = "signal-S normal 1"; }, /circuit_memory changed from .* on the original after a refusal/, "failed");
@@ -374,6 +392,12 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.sourceRefusal.locked = true; }, d => { d.state.sourceRefusal.reason = "unrelated"; },
 		d => { delete d.state.residents; }, d => { d.state.residents.after.list = "1 wood 4321"; },
 		d => { d.state.residents.after.requests = true; }, d => { d.state.residents.after.signals = true; },
+		d => { delete d.state.placeRefusal; }, d => { d.state.placeRefusal.count = 0; },
+		d => { d.state.placeRefusal.reason = "Startup recovery is not ready"; }, d => { d.state.placeRefusal.ownership.from.locked = true; },
+		d => { d.state.placeRefusal.ownership.to.platform = 5; }, d => { delete d.state.placeRefusal.places.after; },
+		d => { d.state.placeRefusal.places.after[1].unlocked = true; },
+		d => { for (const list of Object.values(d.state.placeRefusal.places)) list[1].unlocked = true; },
+		d => { d.state.placeRefusal.places = { before: [], after: [] }; },
 		d => { d.state.requestRefusal.original.values.hub_requests = ""; },
 		d => { d.state.requestRefusal.ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { delete d.state.energyRefusal; }, d => { d.state.energyRefusal.fault.count = 0; },

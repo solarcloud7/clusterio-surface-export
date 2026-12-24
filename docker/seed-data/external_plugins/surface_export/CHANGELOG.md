@@ -4,6 +4,11 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- Requires Clusterio 2.1.2 or later, also for the Cluster Pause plugin. On 2.1.0, `clusterioctl surface-export` commands
+  ended with an error after the request was already sent.
+
 ## 0.13.0-beta.5
 
 - Update both servers together. This version and the earlier betas refuse each other's transfers, because the older one

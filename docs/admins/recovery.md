@@ -121,11 +121,24 @@ The list shows how many players are aboard each copy. They are moved to the
 default planet by the normal source-deletion path when their copy is deleted; the
 count does not block the action.
 
-Deletion first stores a snapshot of the copy with the other exports. **Snapshots are
-not pinned**: the normal export limit can remove one later, like any stored export.
-Download or restore it promptly if you may need it. A snapshot cannot be sent as a
-transfer. If the snapshot fails, the copy returns to its previous protection. The
-deletion itself uses the transfer source-deletion path, which records the source
+Deletion first stores a snapshot of the copy with the other exports. The copy is
+deleted only after `surface_export_storage.json` has been written with that snapshot.
+**Snapshots are not pinned**: the normal export limit can remove one later, like any
+stored export. Download or restore it promptly if you may need it. A snapshot cannot
+be sent as a transfer.
+
+If the snapshot fails or its file cannot be written, nothing is deleted, the copy
+returns to its previous protection and the page says why. Correct the cause, then
+delete the copy again. If the controller could not read the file when it started, new
+deletions are refused. A deletion that had begun waits: repair the file and restart
+the controller, then submit the same request ID again, or abandon it. A deletion that
+continues later checks again that its snapshot is stored.
+
+If the disk is so full that the controller cannot save the progress of the deletion
+either, the copy stays protected. Free some space, then submit the same request ID
+again.
+
+The deletion itself uses the transfer source-deletion path, which records the source
 retirement and a deletion receipt. A copy that was already retired by a transfer is
 deleted under that transfer's retirement.
 
@@ -133,6 +146,10 @@ Each resolution has a request ID. Progress is saved in the registry file after e
 confirmed step. If a reply is lost or a server is offline, submit the same request
 ID again: the resolution continues from its last confirmed step and never starts a
 second action. A different action needs a new request ID.
+
+**Refused** means that nothing was done. When the controller had a problem of its own,
+the page says so instead and the controller's log has the details. **Retry**, or the same
+request ID, then continues the same step.
 
 **Abandon** ends a resolution that has not yet deleted a copy or changed the
 registry, for example a deletion that keeps being refused. The copy returns to its
@@ -165,18 +182,103 @@ copy that save game mode accepted is not listed. An offline instance is unverifi
 not empty, and a server whose startup recovery is blocked shows its error above the
 list.
 
+## When a server starts without the controller
+
+A server asks the controller at each start which of its platforms already moved to
+another server. Until it has the answer, every platform it has not confirmed stays
+locked. No platform can be exported, transferred or unlocked.
+
+If the controller stops or restarts during this check, the server waits. It repeats
+the whole check as soon as the controller is back, and otherwise after growing pauses
+of 10 seconds up to 5 minutes. No restart is needed. A platform that the controller
+confirmed before it went away can already be in use. In Save game mode, a restored
+platform that the controller accepted just before the connection broke is accepted again,
+as long as it is the same start of the server.
+
+The log of the server names the wait once:
+
+```text
+The startup check waits for the controller and starts again by itself.
+```
+
+A server that is **blocked** is different. The controller or the game refused the
+check, for example because a file is damaged. Repair the cause, then restart the
+server. The log says `Source recovery startup refused` and names the cause.
+
+## When the controller cannot read or save a file
+
+The page names each file that the controller could not read or save, what does not
+work because of it, and what to do. A refused transfer, a server whose startup is
+blocked and `clusterioctl surface-export list` name the file too. The controller's
+log has the full path and the original error. The files are in the controller's
+database directory. A file that could not be read is never written, so it stays as it
+was found.
+
+| File | Holds | While it cannot be read |
+|---|---|---|
+| `surface_export_storage.json` | Stored exports and snapshots | Older downloads and snapshots are not available. No quarantined copy can be deleted. |
+| `surface_export_transaction_logs.json` | Details of transfers, exports and imports | Earlier details are shown as unreadable. Servers that start stay blocked. |
+| `surface_export_transaction_audit.jsonl` | List of all transfers | Earlier transfers can be missing from the list. Servers that start stay blocked. |
+| `surface_export_pending_transfers.json` | Transfers that are not finished | See the next section. |
+| `surface_export_transfer_queue.json` | Waiting transfers and exports that were already sent | No transfer can start. Servers that start stay blocked. A platform that was sent from the game stays locked. |
+| `surface_export_lineage_registry.json` | Which server has the current copy of each platform | No transfer can start and no quarantined copy can be resolved. Servers that start stay blocked. |
+| `surface_export_player_locations.json` | The server on which each player was last | After each start of the controller, the first change of server of a player is not announced. Servers can start. |
+
+Stop the controller, repair the file or restore it from a backup, then start the
+controller. Restart any server that stays blocked. If a file could not be saved, check
+the free space and the permissions of the directory. Waiting transfers are tried again
+within half a minute after the disk has space, without a restart.
+
+Single damaged lines in `surface_export_transaction_audit.jsonl` are skipped. The page
+says so, the log names the lines, and servers can start.
+
+## When the list of open transfers cannot be read
+
+`surface_export_pending_transfers.json` lists the transfers that are not finished. It
+says which server owns their platforms. If the controller cannot read it at startup:
+
+- A missing file is not damage. It means that no transfer has run yet.
+- New transfers are refused, and the message names the file. A platform that was sent
+  from the game is released again on its server, and the reason is printed there.
+- Unfinished transfers wait. Neither copy is deleted or released.
+- Quarantined copies cannot be resolved, and a server that starts stays blocked.
+- Downloads, uploads and snapshot restores still work.
+
+Stop the controller, repair the file or restore it from a backup, then start the
+controller. The unfinished transfers continue. Restart any server whose startup was
+blocked. Do not delete the file: the controller would then forget the open transfers.
+
+## When a transfer completed with a warning
+
+Some things can only be put back after the original is gone, for example heat, stored
+charge or the memory of circuits. When that fails, the transfer is still completed: the
+ship and its cargo have arrived. **Transaction Logs** keeps a warning with the transfer
+that names what is missing and the first machine it concerns.
+
+Circuits and furnaces finish some ticks after the arrival, so a warning can appear on a
+transfer that was already completed. If the controller is away at that moment, the server
+sends the warning when the connection returns. A server that stops before that has the
+warning only in its own log. A transfer keeps at most 20 warnings, and the server's log
+names all of them.
+
 ## Restore an available snapshot
 
 1. Preserve the failed operation and inspect the source and destination worlds.
 2. Open its transaction details and choose **Restore from snapshot** if available.
 3. Review the snapshot date, platform name, destination and warning about an
    existing copy. Confirm once.
-4. Follow the new import operation and inspect its validation and recovery result.
+4. Follow the new import operation. When it is finished, it lists what differs between
+   the restored platform and its stored copy. The server's log has the same list.
 
-An expired or missing payload disables the action with an explanation. Diagnostic
-files without a supported replay payload cannot be imported. The controller reads
-the stored snapshot and replaces old transfer-routing metadata. The new import
-does not delete a source or change the original operation's outcome.
+The platform stays in any case, because the stored copy can be the last one. If it could
+not be prepared, the operation says so, and the platform is kept, hidden and paused. The
+server's log has the reason. A file of an older version holds fewer readings. What it
+lacks is named once and is not a loss.
+
+An expired, missing or unreadable payload disables the action with an explanation.
+Diagnostic files without a supported replay payload cannot be imported. The
+controller reads the stored snapshot and replaces old transfer-routing metadata. The
+new import does not delete a source or change the original operation's outcome.
 
 For an authenticated Clusterio CLI installation with the plugin registered:
 
@@ -188,6 +290,29 @@ Choose a new request ID for a new recovery action. Retain it when checking an
 uncertain submission; do not invent another ID merely because the reply was lost.
 Restore requires transfer permission. The surrounding web history and snapshot
 listing require their respective read permissions.
+
+## Close an upload without a result
+
+An uploaded or restored ship can stay on "Finishing" although its server no longer has
+the result, for example because the upload never reached it, or because many later jobs
+pushed the result out. Until then the server counts as busy: its waiting transfers do not
+start, and the cluster pause waits for it.
+
+Look on the destination server first whether the ship arrived. Then close the upload on
+its operation page, or with the operation ID that `list-transfers` shows:
+
+```text
+clusterioctl surface-export close-upload <operationId>
+```
+
+This needs the `surface_export.recovery.resolve` permission. The controller asks the
+server once more. It closes the upload only when the server answers that it neither works
+on the upload nor has a result, or when the server was deleted. If the server cannot
+answer, start it and try again. A result that is still there is recorded instead.
+
+The history then shows the upload as unknown, not as completed or failed. Nothing on the
+server is changed. If the result arrives later after all, it is recorded. A transfer
+cannot be closed this way, because its ships stay protected until the result is known.
 
 ## Investigate unresolved cleanup
 

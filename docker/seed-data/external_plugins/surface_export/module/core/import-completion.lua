@@ -20,6 +20,9 @@ local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local JobResults = require("modules/surface_export/core/job-results")
 local PlatformIdentity = require("modules/surface_export/utils/platform-identity")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
+local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local MachineText = require("modules/surface_export/utils/machine-text")
+local RestoreReport = require("modules/surface_export/validators/restore-report")
 
 local ImportReporting = require("modules/surface_export/core/import-reporting")
 
@@ -57,6 +60,7 @@ function ImportCompletion.interrupt(job, err)
 		result.status, result.complete, result.error = "interrupted", false, tostring(err)
 	end
 	Timing.finish(job.job_id, "interrupted")
+	ImportReporting.tell_stopped(job)
 end
 
 local function copy_counts(counts)
@@ -104,12 +108,31 @@ local function log_item_state(job)
 	end
 end
 
+-- One line for each builder. A ship can have thousands of machines from somebody who never played here.
+local function log_missing_builders(records)
+	local names, machines = {}, {}
+	for _, record in ipairs(records) do
+		local name = record.last_user
+		if type(name) == "string" then
+			if not machines[name] then names[#names + 1] = name end
+			machines[name] = (machines[name] or 0) + 1
+		end
+	end
+	for _, name in ipairs(names) do
+		if not game.get_player(name) then
+			log(string.format("[Import] Builder '%s' is not a player on this server. %d machine%s without a builder.",
+				name, machines[name], machines[name] == 1 and " arrives" or "s arrive"))
+		end
+	end
+end
+
 function ImportCompletion.run_phase1(job)
 	local entity_map = job.entity_map or {}
 	local entities_to_create = job.entities_to_create or {}
 
 	if not job.phase1_started then
 		PlatformHubMapping.restore_hub(job)
+		log_missing_builders(entities_to_create)
 		job.phase1_started = true
 		return
 	end
@@ -213,7 +236,11 @@ local function restore_inventories(job, budget)
 						GameUtils.run_beacons(job.running_beacons, true)
 						beacons_on = true
 					end
+					local lost = inv_item_state.declined + inv_item_state.failed
 					Deserializer.restore_inventories(entity, entity_data, job.inventory_overflow_losses, inv_item_state)
+					if inv_item_state.declined + inv_item_state.failed > lost then
+						job.incomplete_item = job.incomplete_item or MachineText.name(entity_data)
+					end
 					if cursor.beacons and ran_on_original(job, entity_data.entity_id) then
 						table.insert(job.running_beacons, entity)
 					end
@@ -260,10 +287,22 @@ local function restore_stored_energy(records, entity_map)
 		local entity = energy and entity_map[record.entity_id]
 		if entity and entity.valid then
 			local ok, err = pcall(function() entity.energy = energy end)
-			if not ok then log(string.format("[Import] Stored energy write failed for %s: %s", record.name, tostring(err))) end
+			if not ok then log(string.format("[Import] Stored energy write failed for %s: %s", MachineText.name(record), tostring(err))) end
 			stored[#stored + 1] = { entity = entity, energy = energy }
 		end
 	end
+	return stored
+end
+
+-- Heat flowed between the copy's reactors and pipes while it was built. The hold repeats this on release.
+local function restore_temperatures(records, entity_map)
+	local stored = {}
+	for _, record in ipairs(records) do
+		local degrees = tonumber((record.specific_data or {}).temperature)
+		local entity = degrees and entity_map[record.entity_id]
+		if entity and entity.valid then stored[#stored + 1] = {entity = entity, temperature = degrees} end
+	end
+	GameUtils.write_temperature(stored)
 	return stored
 end
 
@@ -273,6 +312,9 @@ local function restore_hub_cargo(job)
 	local ok, err = pcall(PlatformHubMapping.restore_hub, job, item_state)
 	Deserializer.release_item_state_session(item_state)
 	record_item_state(job, item_state)
+	if item_state.declined + item_state.failed > 0 then
+		job.incomplete_item = job.incomplete_item or MachineText.name(job.hub_entity_data or {name = "space-platform-hub"})
+	end
 	PhaseRecorder.stop(job, "hub")
 	if not ok then error(err, 0) end
 end
@@ -288,7 +330,7 @@ local function restore_orders(job, records, entity_map)
 	for _, record in ipairs(records) do
 		local entity = record.orders and entity_map[record.entity_id]
 		if entity and entity.valid then
-			restore("An order on " .. entity.name, GameUtils.write_orders, entity, record.orders, platform.force)
+			restore("An order on " .. MachineText.name(entity), GameUtils.write_orders, entity, record.orders, platform.force)
 		end
 		for _, tile in ipairs(record.type == "space-platform-hub" and record.specific_data.damaged_tiles or {}) do
 			restore("Floor damage", platform.damage_tile, {position = tile.position, damage = tile.damage})
@@ -296,7 +338,8 @@ local function restore_orders(job, records, entity_map)
 	end
 	for _, item in ipairs(job.marked_items or {}) do
 		if not (item.valid and item.order_deconstruction(platform.force)) then
-			job.lost_order = "An item on the floor lost its removal order"
+			job.lost_order = MachineText.name({name = "An item on the floor", position = item.valid and item.position})
+				.. " lost its removal order"
 		end
 	end
 end
@@ -310,8 +353,8 @@ local function restore_item_orders(job, records, entity_map)
 			local made = ok and order and order.valid
 			if made then entity_map[record.entity_id] = order
 			else
-				job.lost_order = record.type .. " was not restored: " .. tostring(ok and "nothing to attach it to" or order)
-				log("[Import] " .. job.lost_order)
+				job.lost_order = MachineText.name(record) .. " could not be placed on the copy"
+				log("[Import] " .. job.lost_order .. ": " .. tostring(ok and "nothing to attach it to" or order))
 			end
 			local count = made and "entities_created" or "entities_failed"
 			job.metrics[count] = (job.metrics[count] or 0) + 1
@@ -373,6 +416,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics.fluids_restored = fluids_result and fluids_result.count or 0
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
 	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
+	local temperatures = restore_temperatures(entities_to_create, entity_map)
 	local burner_heat = restore_burner_heat(entities_to_create, entity_map, job.running_beacons or {})
 	restore_hub_cargo(job)
 	restore_orders(job, entities_to_create, entity_map)
@@ -408,6 +452,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	local is_transfer = job.transfer_id ~= nil
 	local has_platform_data = job.platform_data ~= nil
 	local has_verification = has_platform_data and job.platform_data.verification ~= nil
+	local is_restore = has_platform_data and job.platform_data._standaloneImport == true
 
 	if is_transfer and has_verification then
 		Timing.start(job.job_id, "verification_preparation")
@@ -442,7 +487,9 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.success = false
 			result.failedStage = result.failedStage or "entities"
 			result.mismatchDetails = (result.mismatchDetails and (result.mismatchDetails .. "; ") or "")
-				.. string.format("%d entities failed to restore", job.failed_entity_losses.entity_count)
+				.. (job.first_loss or "Something") .. " could not be placed on the copy"
+				.. (job.failed_entity_losses.entity_count > 1
+					and string.format(", and %d more", job.failed_entity_losses.entity_count - 1) or "")
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
 		if job.platform_data._standaloneImport ~= true and job.metrics then
@@ -450,7 +497,8 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.exportStringWrites = writes
 			if success and ((writes.failed or 0) > 0 or (writes.declined or 0) > 0) then
 				success, result.success, result.failedStage = false, false, "items"
-				result.mismatchDetails = "An item could not be restored completely"
+				result.mismatchDetails = "An item in " .. (job.incomplete_item or "the ship")
+					.. " could not be restored completely. The server log gives the reason."
 			end
 		end
 		if success and job.platform_data._standaloneImport ~= true then
@@ -458,6 +506,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				job.platform_data.verification.entity_flags, job.logistic_groups)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			detail = detail or job.lost_order
+			if not detail then detail, unknown = PlatformSchedule.check(job.target_platform, job.imported_schedule) end
 			if not detail then
 				local read, found, unread = pcall(function()
 					return ShipSettings.differences(job.platform_data.verification.settings,
@@ -490,6 +539,11 @@ function ImportCompletion.run_phase2(job, batch_size)
 				job.metrics.belt_shape_error and (" — payload refused: " .. job.metrics.belt_shape_error)
 					or (job.metrics.belt_restore_error and (" — restore error: " .. job.metrics.belt_restore_error) or ""))
 			log("[Import] Verdict REFUSED on belt structural anomalies: " .. tostring(job.metrics.belt_anomalies))
+		end
+		if is_restore then
+			-- The stored copy can be the last one. The ship stays, and the administrator is told what differs.
+			result.restoreReport = RestoreReport.read(job, result)
+			success, result.success, result.failedStage, result.mismatchDetails = true, true, nil, nil
 		end
 
 		Timing.stop(job.job_id, "exact_verification")
@@ -582,7 +636,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				end
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
-				hold_or_error.stored_energy, hold_or_error.burner_heat = stored_energy, burner_heat
+				hold_or_error.stored_energy, hold_or_error.burner_heat, hold_or_error.temperatures = stored_energy, burner_heat, temperatures
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end
@@ -622,7 +676,10 @@ function ImportCompletion.run_phase2(job, batch_size)
 			end
 
 			local surface_index = job.target_surface and job.target_surface.valid and job.target_surface.index
-			if not job.target_platform or not job.target_platform.valid then
+			if is_restore then
+				-- Kept, hidden and held, for the administrator. The end of this function sees to that.
+				result.cleanup_failed, result.cleanup_error = true, result.mismatchDetails
+			elseif not job.target_platform or not job.target_platform.valid then
 				log("[Validation] Failed destination already invalid — nothing to discard")
 				sweep_created_logistic_groups(job, surface_index)
 			else
@@ -663,7 +720,9 @@ function ImportCompletion.run_phase2(job, batch_size)
 
 	end
 
-	if not (is_transfer and has_verification) and (job.metrics and job.metrics.belt_anomalies or 0) > 0 then
+	if is_restore and not (is_transfer and has_verification) then
+		validation_result = {success = true, restoreReport = RestoreReport.read(job)}
+	elseif not (is_transfer and has_verification) and (job.metrics and job.metrics.belt_anomalies or 0) > 0 then
 		validation_result = {
 			success = false,
 			failedStage = "belts",

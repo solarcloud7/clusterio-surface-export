@@ -105,6 +105,31 @@ and starter inventories remain the administrator's to prepare.
 The in-game **Instance** panel shows the applied instance name and unavailable
 planets. A configuration edit does not change that panel until restart applies it.
 
+## Announce exports in Discord
+
+[Chat Relay](https://github.com/PHIDIAS0303/chat_relay) is a separate Clusterio
+plugin that connects the servers to Discord. From version 2.2.0 it can post
+"Surface export finished" when the controller has saved an export of a platform.
+The notice is off until an administrator turns it on:
+
+1. Install Chat Relay and give it a bot and a channel, as its own guide describes.
+2. Open the **Chat Relay** page and find **Surface export finished** among its
+   notifications. It is listed only while Surface Export is enabled on the controller.
+3. Turn it on and save. This needs `core.controller.update_config`.
+
+The notice goes to the channel that Chat Relay uses for the server the platform was
+exported from. Its text names that server when the message template of Chat Relay
+does. It never names the platform or a player.
+
+Every transfer makes an export as well, so a transfer is announced when its export is
+saved. That does not mean that the platform has arrived. The
+[transaction log](../users/transaction-logs.md) shows the outcome. When many exports
+finish within a few seconds, Chat Relay leaves some of the notices out.
+
+A failed notice never stops an export or a transfer. The controller log then says
+`Surface export announcement unavailable`, or that Chat Relay cannot use the
+notifications.
+
 ## Mod map setting
 
 `surfexp-platform-boarding` is a runtime-global boolean in the companion mod,

@@ -314,7 +314,7 @@ end
 function TransferValidation.validate_import(surface, expected_verification, options)
     local ok, success, result = pcall(validate_import, surface, expected_verification, options)
     if ok then return success, result end
-    local detail = "Cargo integrity measurement unavailable: " .. tostring(success)
+    local detail = "The cargo of the copy could not be checked. " .. tostring(success)
     local job_id = options and options.timing_job_id
     for _, stage in ipairs({"item_census", "fluid_census", "tile_census", "item_comparison", "fluid_comparison", "tile_comparison"}) do
         Timing.stop(job_id, stage)

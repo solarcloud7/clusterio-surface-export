@@ -56,6 +56,9 @@ function prepareState(cluster, pin, record) {
 // with its part, and a landing pad that wants all the tungsten, turn up just after the lock. The parts go straight
 // into slots, because an insert obeys the closed storage. The hub may only place the inserter, which then has to
 // arrive. The arrived ship does the rest. Cargo needs about 500 ticks to reach the planet.
+// The reactor without fuel is hot and its pipes are cold when a transfer starts. The heat flows from machine to
+// machine while the ship is read one entity per tick, and none may be gained or lost. The furnace is in the middle
+// of a craft and has collected a quarter of a free item. Its input has room for the plates that the craft has taken.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
@@ -63,6 +66,7 @@ const beaconProbe = `
 		p=game.forces.player.create_space_platform{name="${generatorShip}",planet="nauvis",starter_pack="space-platform-starter-pack"}
 		p.apply_starter_pack()
 		local tiles={} for x=4,30 do for y=-10,10 do tiles[#tiles+1]={name="space-platform-foundation",position={x,y}} end end
+		for x=31,58 do for y=-3,3 do tiles[#tiles+1]={name="space-platform-foundation",position={x,y}} end end
 		p.surface.set_tiles(tiles)
 	end
 	local s=p.surface
@@ -75,6 +79,9 @@ const beaconProbe = `
 		at("decider-combinator",14.5,8),at("selector-combinator",16.5,8),at("arithmetic-combinator",18.5,8)}
 	local belt,chooser,maker=at("transport-belt",12.5,8.5),at("decider-combinator",9.5,4),at("assembling-machine-1",8.5,-4.5)
 	local swapped,switch=at("assembling-machine-3",5.5,-4.5),at("power-switch",12,5)
+	local reactor=at("nuclear-reactor",35.5,0.5) local degrees=10*reactor.temperature
+	for x=38.5,57.5 do degrees=degrees+at("heat-pipe",x,0.5).temperature end
+	local furnace=at("stone-furnace",41,-2) if create then furnace.insert{name="coal",count=50} furnace.insert{name="iron-plate",count=60} end
 	if create then
 		s.create_entity{name="entity-ghost",inner_name="stone-wall",position={11.5,-4.5},force="player"} switch.power_switch_state=false
 		swapped.disabled_by_script=true
@@ -129,7 +136,15 @@ const beaconProbe = `
 	held[7]="belt "..memory[4].get_signal({type="item",name="iron-plate"},defines.wire_connector_id.combinator_input_red).." health "..belt.health
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
 		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
-	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work}`.replace(/\s+/g, " ");
+	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature,bonus=furnace.bonus_progress}`.replace(/\s+/g, " ");
+
+// A reactor holds ten times the heat of a pipe for each degree.
+const reactorHeat = 10 * 900 + 20 * 15;
+const heatUp = `for _,p in pairs(game.forces.player.platforms) do if p.name=="${generatorShip}" then
+	for _,e in pairs(p.surface.find_entities_filtered{name={"nuclear-reactor","heat-pipe"}}) do e.temperature=e.name=="nuclear-reactor" and 900 or 15 end
+	local f=p.surface.find_entity("stone-furnace",{41,-2}) f.insert{name="iron-plate",count=100}
+	f.get_inventory(defines.inventory.crafter_input)[1].count=60 f.bonus_progress=0.25
+	return {ok=f.is_crafting() and f.bonus_progress==0.25} end end`.replace(/\s+/g, " ");
 
 const busyHub = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then p=x end end
@@ -171,6 +186,7 @@ async function exerciseBeacons(cluster, destinationId, save) {
 	proof.before = read(1);
 	const { index } = proof.before;
 	const transfer = async (name, rollback) => {
+		assert.equal(cluster.lua(1, heatUp).ok, true);
 		const result = await cluster.transfer(1, index, destinationId, name);
 		const row = { mismatch: result.validation_result?.mismatchDetails };
 		proof[rollback ? "refused" : "moved"] = row;
@@ -220,6 +236,31 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 	record(proof);
 	checkState(proof, pin);
 	return proof;
+}
+
+// The destination locks the place and is told to park the next arrival there (see recovery.lua). It refuses before a copy
+// exists, so there is no import report to wait for. The refused upload keeps the reason.
+const lockedPlace = "solar-system-edge";
+async function refuseLockedPlace(cluster, destinationId, index) {
+	const name = "gallery-preservation";
+	const places = () => cluster.lua(2, 'return helpers.json_to_table(remote.call("surface_export","space_locations"))').locations;
+	const armed = cluster.lua(2, `game.forces.player.lock_space_location("${lockedPlace}") storage.sx_gallery_place={name="${lockedPlace}",count=0} return {ok=true}`);
+	assert.equal(armed.ok, true, armed.error);
+	const before = places();
+	const job = cluster.rcon(1, `/transfer-platform ${index} ${destinationId}`).match(/Export queued: ([\w.-]+)\s*$/m)?.[1];
+	assert.ok(job, "The export was not accepted");
+	const deadline = Date.now() + 120000;
+	let refused;
+	while (!(refused = cluster.lua(2, `for _,r in pairs(storage.import_sessions.records) do
+		if r.state=="rejected" and r.operation_id:sub(-${job.length + 1})==":${job}" then return {transfer=r.operation_id,reason=r.error} end end
+		return {}`.replace(/\s+/g, " "))).transfer) {
+		if (Date.now() >= deadline) throw new Error(`The destination did not refuse ${job}. ${refused.error ?? ""}`);
+		await cluster.sleep(500);
+	}
+	const ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index, name,
+		result: { platform_name: name, transfer_id: refused.transfer, validation_success: false }, rollback: true });
+	const { count } = cluster.lua(2, "local f=storage.sx_gallery_place storage.sx_gallery_place=nil return f");
+	return { reason: refused.reason, count, ownership, places: { before, after: places() } };
 }
 
 const ghosts = [{ field: "ghost_a_requests", x: 9.5 }, { field: "ghost_b_requests", x: 14.5 }];
@@ -275,6 +316,11 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 		checkGhostRefusal(proof, proof.refusals.length - 1, pin, used);
 		step("refusal." + field, true, row.mismatch + ", source unchanged and unlocked, copy discarded");
 	}
+	proof.placeRefusal = await refuseLockedPlace(cluster, destinationId, index);
+	proof.placeRefusal.original = read(1);
+	record(proof);
+	checkPlaceRefusal(proof, pin, used);
+	step("refusal.lockedPlace", true, proof.placeRefusal.reason + " Source unchanged and unlocked, the same places unlocked");
 	proof.residents.after = resident(cluster);
 	record(proof);
 	checkResidents(proof, false);
@@ -307,7 +353,7 @@ function checkGhostRefusal(proof, index, pin, used) {
 	checkRequests(fault.peer, peer[2]);
 	assert.equal(row.stage, "entities");
 	assert.equal(row.available, true);
-	assert.equal(row.mismatch, `LuaEntity.item_requests on entity-ghost #${fault.id} differs: source=${fault.before.length} live=0`);
+	assert.equal(row.mismatch, `planned assembling-machine-3 at (${x}, 7.5) differs in its number of requested items: original ${fault.before.length}, copy 0`);
 	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
 		settled(ownership, true), "Ghost refusal did not restore ownership");
 	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
@@ -336,10 +382,24 @@ function checkLossRefusal(proof, field, pin, used) {
 	checkProtected(proof, proof[field], pin, used);
 }
 
+// A transfer never unlocks a place on the destination, also when it is refused.
+function checkPlaceRefusal(proof, pin, used) {
+	const { reason, count, places } = proof.placeRefusal ?? {};
+	assert.equal(count, 1, "The arrival place was not asked for once");
+	assert.equal(reason, `The place '${lockedPlace}' is not unlocked on the destination server. Choose another place to arrive at.`);
+	assert.deepEqual(places.before.find(p => p.name === lockedPlace), { name: lockedPlace, unlocked: false, planet: false });
+	assert.deepEqual(places.after, places.before, "The refused transfer changed the unlocked places");
+	checkReturned(proof, proof.placeRefusal, pin, used);
+}
+
+function checkProtected(proof, row, pin, used) {
+	assert.equal(row.stage, "entities");
+	assert.equal(row.available, true);
+	checkReturned(proof, row, pin, used);
+}
+
 // The refused transfer left the original as it was, unlocked, with no copy.
-function checkProtected(proof, { ownership, original, available, stage }, pin, used) {
-	assert.equal(stage, "entities");
-	assert.equal(available, true);
+function checkReturned(proof, { ownership, original }, pin, used) {
 	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
 		settled(ownership, true), "The refusal did not restore ownership");
 	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
@@ -356,7 +416,7 @@ function checkSourceRefusal(proof) {
 	assert.equal(row.source, 1);
 	assert.equal(row.present, true);
 	assert.equal(row.locked, false);
-	assert.equal(row.reason, "LuaEntity.name_tag on turbo-loader #" + row.unit + " differs from source");
+	assert.match(row.reason, /^The name tag of turbo-loader at \(-?\d+\.\d, -?\d+\.\d\) was not saved as it is on the original\. Send the ship again\.$/);
 	assert.deepEqual(row.after, { n: 1, unit: row.unit });
 }
 
@@ -365,6 +425,7 @@ export function checkStateRefusals(proof, pin, used) {
 	checkSourceRefusal(proof);
 	checkResidents(proof, false);
 	for (const { field } of losses) checkLossRefusal(proof, field, pin, used);
+	checkPlaceRefusal(proof, pin, used);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }
@@ -399,6 +460,7 @@ export const expectedState = {
 	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
+	temperature: 612.34375, craft: [1, 0.25], schedule: [1, "nauvis 1 1000000, vulcanus 0 0"],
 	started_pack: [0.375, "rare"], work_orders: [["fast-inserter rare", false], ["none", true], ["none", true], true, ["express-transport-belt normal", false], ["none", true]],
 	limits: [40, 12], damaged_tiles: ["34,-9 12.500"], covered_floor: ["concrete", "space-platform-foundation", "empty-space", "empty-space"],
 	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
@@ -428,58 +490,73 @@ export const storedCharge = 1234567.890625;
 const losses = [
 	{ field: "energyRefusal", key: "sx_gallery_energy", name: "storedEnergy", transfer: "lost-charge",
 		before: storedCharge, after: storedCharge - 1,
-		refusal: /^LuaEntity\.energy on accumulator #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
+		refusal: /^accumulator at \(-?\d+\.\d, -?\d+\.\d\) differs in its stored energy: original 1234567\.890625, copy 1234566\.890625$/ },
 	{ field: "nameRefusal", key: "sx_gallery_name", name: "backerName", transfer: "lost-name",
 		before: "Gallery lab", after: "Someone else",
-		refusal: /^LuaEntity\.backer_name on lab #\d+ differs: source=Gallery lab live=Someone else$/ },
+		refusal: /^lab at \(33\.5, 14\.5\) differs in its name: original Gallery lab, copy Someone else$/ },
 	{ field: "platformRefusal", key: "sx_gallery_platform", name: "platformName", transfer: "lost-platform-name",
 		before: "gallery-preservation", after: "gallery-preservation #7",
-		refusal: /^LuaSpacePlatform\.name on space-platform-hub #\d+ differs: source=gallery-preservation live=gallery-preservation #7$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its platform name: original gallery-preservation, copy gallery-preservation #7$/ },
 	{ field: "combinatorRefusal", key: "sx_gallery_combinator", name: "combinatorSettings", transfer: "lost-constant",
 		before: -7, after: -6,
-		refusal: /^Setting circuit arithmetic_conditions on arithmetic-combinator #\d+ differs: source=.*second_constant=-7.* live=.*second_constant=-6/ },
+		refusal: /^arithmetic-combinator at \(16\.5, 12\.0\) differs in its circuit setting arithmetic_conditions: original .*second_constant=-7.*, copy .*second_constant=-6/ },
 	{ field: "requestRefusal", key: "sx_gallery_request", name: "hubRequest", transfer: "lost-request",
 		before: 7, after: 8,
-		refusal: /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 slot 1 min differs: source=7 live=8$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its section 3 slot 1 minimum: original 7, copy 8$/ },
 	{ field: "signalRefusal", key: "sx_gallery_signal", name: "combinatorSignal", transfer: "lost-signal",
 		before: 42, after: 43,
-		refusal: /^LuaLogisticSection\.filters on constant-combinator #\d+ section 1 slot 1 min differs: source=42 live=43$/ },
+		refusal: /^constant-combinator at \(-?\d+\.\d, -?\d+\.\d\) differs in its section 1 slot 1 minimum: original 42, copy 43$/ },
 	{ field: "filterRefusal", key: "sx_gallery_filter", name: "loaderFilter", transfer: "lost-filter",
 		before: "rare", after: "normal",
-		refusal: /^Setting filters on turbo-loader #\d+ differs: source=.*quality=rare.* live=.*quality=normal/ },
+		refusal: /^turbo-loader at \(-?\d+\.\d, -?\d+\.\d\) differs in its filters: original .*quality=rare.*, copy .*quality=normal/ },
 	{ field: "armRefusal", key: "sx_gallery_arm", name: "inserterFilter", transfer: "lost-arm-filter",
 		before: "rare", after: "normal",
-		refusal: /^Setting filters on bulk-inserter #\d+ differs: source=.*quality=rare.* live=.*quality=normal/ },
+		refusal: /^bulk-inserter at \(-?\d+\.\d, -?\d+\.\d\) differs in its filters: original .*quality=rare.*, copy .*quality=normal/ },
 	{ field: "handRefusal", key: "sx_gallery_hand", name: "heldMagazine", transfer: "lost-rounds",
 		before: 7, after: 10,
-		refusal: /^LuaEntity\.held_stack on bulk-inserter #\d+ live\.ammo differs$/ },
+		refusal: /^bulk-inserter at \(-?\d+\.\d, -?\d+\.\d\) differs in its held item \(ammo\): original 7, copy 10$/ },
 	{ field: "recipeRefusal", key: "sx_gallery_ghost_recipe", name: "ghostRecipe", transfer: "lost-ghost-recipe",
 		before: "electronic-circuit", after: "iron-gear-wheel",
-		refusal: /^Setting recipe on entity-ghost #\d+ differs: source=electronic-circuit live=iron-gear-wheel$/ },
+		refusal: /^planned assembling-machine-3 at \(8\.5, -4\.5\) differs in its recipe: original electronic-circuit, copy iron-gear-wheel$/ },
 	{ field: "fuelRefusal", key: "sx_gallery_fuel", name: "burnerFuel", transfer: "lost-fuel",
 		before: 1234567.890625, after: 1234566.890625,
-		refusal: /^LuaBurner\.remaining_burning_fuel on burner-inserter #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
+		refusal: /^burner-inserter at \(16\.5, 14\.5\) differs in its remaining fuel: original 1234567\.890625, copy 1234566\.890625$/ },
 	{ field: "upgradeRefusal", key: "sx_gallery_upgrade", name: "upgradeOrder", transfer: "lost-upgrade",
 		before: true, after: false,
-		refusal: /^LuaEntity\.upgrade_target on burner-inserter #\d+ differs: source=fast-inserter\/rare live=false$/ },
+		refusal: /^burner-inserter at \(20\.5, 14\.5\) differs in its upgrade order: original fast-inserter\/rare, copy none$/ },
 	{ field: "removalRefusal", key: "sx_gallery_removal", name: "removalOrder", transfer: "lost-removal",
 		before: true, after: false,
-		refusal: /^LuaEntity\.to_be_deconstructed on stone-wall #\d+ differs: source=true live=false$/ },
+		refusal: /^stone-wall at \(25\.5, -8\.5\) differs in its removal order: original yes, copy no$/ },
 	{ field: "packRefusal", key: "sx_gallery_pack", name: "startedPack", transfer: "lost-started-pack",
 		before: 0.375, after: 0,
-		refusal: /^LuaEntity\.get_stored_durability\.packs on lab #\d+ differs: source=logistic-science-pack\/rare:0\.375 live=$/ },
+		refusal: /^lab at \(33\.5, 14\.5\) differs in its started science packs: original logistic-science-pack\/rare:0\.375, copy none$/ },
 	{ field: "wireRefusal", key: "sx_gallery_wire", name: "circuitWire", transfer: "lost-wire",
 		before: 1, after: 0,
-		refusal: /^Setting wires on [\w-]+ #\d+ differs: source=.* to entity_\d+ \d+.* live=/ },
+		refusal: /^[\w-]+ at \(-?\d+\.\d, -?\d+\.\d\) differs in its wires: original red wire to [\w-]+ at \(-?\d+\.\d, -?\d+\.\d\), copy none$/ },
 	{ field: "damageRefusal", key: "sx_gallery_damage", name: "machineDamage", transfer: "lost-damage",
 		before: 175, after: 350,
-		refusal: /^LuaEntity\.health on stone-wall #\d+ differs: source=175 live=350$/ },
+		refusal: /^stone-wall at \(24\.5, 1\.5\) differs in its health: original 175, copy 350$/ },
 	{ field: "floorRefusal", key: "sx_gallery_floor", name: "floorDamage", transfer: "lost-floor-damage",
 		before: 1, after: 0,
-		refusal: /^LuaSpacePlatform\.damaged_tiles on space-platform-hub #\d+ differs: source=34,-9:12\.5 live=$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its floor damage: original 34,-9:12\.5, copy none$/ },
 	{ field: "pavedRefusal", key: "sx_gallery_paved", name: "coveredFoundation", transfer: "lost-covered-foundation",
 		before: "space-platform-foundation", after: "empty-space",
-		refusal: /^LuaSpacePlatform\.weight on space-platform-hub #\d+ differs: source=\d+ live=\d+$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its floor weight: original \d+, copy \d+$/ },
+	{ field: "craftRefusal", key: "sx_gallery_craft", name: "craftProgress", transfer: "lost-craft",
+		before: 1, after: 0.5,
+		refusal: /^assembling-machine-3 at \(29\.5, 17\.5\) differs in its craft progress: original 1, copy 0\.5$/ },
+	{ field: "bonusRefusal", key: "sx_gallery_bonus", name: "craftBonus", transfer: "lost-bonus",
+		before: 0.25, after: 0,
+		refusal: /^assembling-machine-3 at \(29\.5, 17\.5\) differs in its productivity bonus: original 0\.25, copy 0$/ },
+	{ field: "heatRefusal", key: "sx_gallery_heat", name: "temperature", transfer: "lost-heat",
+		before: 612.34375, after: 611.34375,
+		refusal: /^heat-pipe at \(15\.5, -8\.5\) differs in its temperature: original 612\.34375, copy 611\.34375$/ },
+	{ field: "stopRefusal", key: "sx_gallery_stop", name: "currentStop", transfer: "lost-current-stop",
+		before: 1, after: 2,
+		refusal: /^The flight schedule of the copy differs in its current stop: original 1, copy 2$/ },
+	{ field: "stopsRefusal", key: "sx_gallery_stops", name: "scheduleStops", transfer: "lost-stop",
+		before: 2, after: 1,
+		refusal: /^The flight schedule of the copy differs in its list of stops\. The server log shows both\.$/ },
 ];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.
@@ -505,7 +582,8 @@ export class StateMismatch extends Error {
 export const openWork = ["assembling-machine-1 1", "returned 0", "modules 0", "unused 0", "tungsten 100", "placed 0", "planned 1"];
 export const finishedWork = ["assembling-machine-2 1", "returned 1", "modules 1", "unused 0", "tungsten 100", "placed 1", "planned 1"];
 
-// Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one.
+// Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one. So does
+// the heat of a reactor and its pipes, which only spreads, and the bonus of a furnace.
 function checkBeacons(beacons) {
 	assert.ok(beacons, "Missing beacon cases");
 	const { armed, before, refused, moved } = beacons;
@@ -524,6 +602,11 @@ function checkBeacons(beacons) {
 			after.index === (rollback ? before.index : ownership.to.platform) && Number.isSafeInteger(after.tick), "Missing beacon transfer");
 		const where = rollback ? "on the original after a refusal" : "on arrival";
 		if (after.heat !== 46000) throw new StateMismatch("burner_fuel", 46000, after.heat, where);
+		assert.ok(Number.isFinite(after.degrees) && after.reactor < 890, "The reactor did not cool");
+		if (Math.abs(after.degrees - reactorHeat) > 0.001) throw new StateMismatch("temperature", reactorHeat, after.degrees, where);
+		// It only grows, by the research of the world the furnace is in.
+		assert.ok(Number.isFinite(after.bonus), "Missing furnace bonus");
+		if (after.bonus < 0.25) throw new StateMismatch("bonus_progress", 0.25, after.bonus, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
 		assert.equal(after.memory?.length, 9, "Missing circuit memory");
 		if (!isDeepStrictEqual(after.memory, before.memory)) throw new StateMismatch("circuit_memory", before.memory, after.memory, where);

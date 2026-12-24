@@ -22,11 +22,16 @@ import { TransactionLogger } from "./lib/transaction-logger.js";
 import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
+import {
+	controllerFileName, fileProblemText, reportSave, serverStartRefusal, unreadableFile, type ControllerFile,
+} from "./lib/controller-files.js";
 import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
 import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
+import { FailureLog, stackOf } from "./lib/failure-log.js";
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
+import { logUserActions } from "./lib/user-actions.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
 import { hasRecordedOutcome } from "./shared/operation-lifecycle.js";
@@ -87,6 +92,11 @@ export class ControllerPlugin implements IControllerPlugin {
 	lastTreeForceName!: string;
 	storagePath!: string;
 	storageLoadError!: string | null;
+	unsavedFiles?: Set<ControllerFile>;
+	failures?: FailureLog;
+	auditSkippedLines?: number;
+	savedExports: ReadonlySet<string> = new Set();
+	exportWritesRunning = 0;
 	gatewayConfig?: GatewayConfig;
 	routeAlerts?: RouteAlertRelay;
 	clusterPause?: ClusterPauseParticipant;
@@ -112,7 +122,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	resolver!: LineageResolver;
 	private snapshotRequests = new Map<string, {signature: string; result: Promise<messages.SimpleResponse>}>();
 	private importCompletions = new Map<string, Promise<void>>();
-	private playerTravel!: PlayerTravel;
+	playerTravel!: PlayerTravel;
 
 	async init() {
 		this.logger.info("Surface Export controller plugin initializing...");
@@ -132,15 +142,16 @@ export class ControllerPlugin implements IControllerPlugin {
 		const database = String(this.c.config.get("controller.database_directory"));
 		const file = (name: string) => path.resolve(database, name);
 		this.storagePath = file(STORAGE_FILENAME);
-		this.transactionLogPath = file("surface_export_transaction_logs.json");
-		this.auditLedgerPath = file("surface_export_transaction_audit.jsonl");
+		this.transactionLogPath = file(controllerFileName("transferDetails"));
+		this.auditLedgerPath = file(controllerFileName("transferHistory"));
 		this.auditIndex = new Map();
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
 		this.pendingTransfers = new Map();
-		this.pendingTransfersPath = file("surface_export_pending_transfers.json");
+		this.pendingTransfersPath = file(controllerFileName("openTransfers"));
 		this.playerTravel = new PlayerTravel(this.c, this.logger);
-		await this.playerTravel.load(file("surface_export_player_locations.json"));
+		this.playerTravel.save = write => reportSave(this, "playerLocations", write);
+		await this.playerTravel.load(file(controllerFileName("playerLocations")));
 
 		this.platformTree = new PlatformTree(this, messages);
 		this.txLogger = new TransactionLogger(this);
@@ -163,49 +174,53 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.RouteAlertEvent, async (event: messages.RouteAlertEvent, src: { id: number }) => routeAlerts.accept(src.id, event.alert));
 		await this.loadPendingTransfers();
 		this.lineageRegistry = new LineageRegistry();
+		this.lineageRegistry.save = write => reportSave(this, "platformHistories", write);
 		await this.lineageRegistry.load(file(LINEAGE_REGISTRY_FILENAME));
 		if (this.lineageRegistry.fileMissing && this.hasLineageHistory()) {
 			this.lineageRegistry.markUnreadable("the file is missing although completed transfers or stored exports show it was written");
 		}
 		if (this.lineageRegistry.loadError) this.logger.error(this.lineageRegistry.loadError);
-		await this.orchestrator.requestQueue.init(file("surface_export_transfer_queue.json"),
+		await this.orchestrator.requestQueue.init(file(controllerFileName("transferQueue")),
 			[...this.platformStorage.keys(), ...this.auditIndex.keys(), ...this.pendingTransfers.keys(),
 				...this.persistedTransactionLogs.map(log => log.transferId)]);
 		this.orchestrator.restoreImportObservations();
 
+		const byUser = logUserActions(this);
 		this.c.handle(messages.OperationTimingEvent, async (event: messages.OperationTimingEvent) => {
 			this.txLogger.acceptTiming(event.record);
 		});
 		this.c.handle(messages.PlatformExportEvent, this.receivePlatformExport.bind(this));
 		this.c.handle(messages.ListExportsRequest, this.handleListExportsRequest.bind(this));
-		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
-		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
-		this.c.handle(messages.ImportBlueprintRequest, this.handleImportBlueprintRequest.bind(this));
-		this.c.handle(messages.ExportPlatformForDownloadRequest, this.handleExportPlatformForDownloadRequest.bind(this));
-		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest) =>
-			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request)));
-		this.c.handle(messages.StartPlatformTransferRequest, (request: messages.StartPlatformTransferRequest) =>
-			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request)));
+		this.c.handle(messages.GetStoredExportRequest, byUser.downloadExport(this.handleGetStoredExportRequest.bind(this)));
+		this.c.handle(messages.ImportUploadedExportRequest, byUser.importOrRestore(this.handleImportUploadedExportRequest.bind(this)));
+		this.c.handle(messages.ImportBlueprintRequest, byUser.buildBlueprint(this.handleImportBlueprintRequest.bind(this)));
+		this.c.handle(messages.ExportPlatformForDownloadRequest, byUser.downloadShip(this.handleExportPlatformForDownloadRequest.bind(this)));
+		this.c.handle(messages.TransferPlatformRequest, byUser.transferExport(request =>
+			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request))));
+		this.c.handle(messages.StartPlatformTransferRequest, byUser.startTransfer(request =>
+			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request))));
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
 		this.c.handle(messages.ImportOperationCompleteEvent, this.handleImportOperationCompleteEvent.bind(this));
+		this.c.handle(messages.ArrivalWarningsRequest, this.handleArrivalWarningsRequest.bind(this));
 		this.c.handle(messages.GetPlatformTreeRequest, this.handleGetPlatformTreeRequest.bind(this));
 		this.c.handle(messages.ListTransactionLogsRequest, this.handleListTransactionLogsRequest.bind(this));
 		this.c.handle(messages.GetTransactionLogRequest, this.handleGetTransactionLog.bind(this));
 		this.c.handle(messages.SetSurfaceExportSubscriptionRequest, this.subscriptions.handleSetSurfaceExportSubscriptionRequest.bind(this.subscriptions));
 		this.c.handle(messages.PlatformStateChangedEvent, this.handlePlatformStateChanged.bind(this));
 		this.c.handle(messages.GetGatewaysRequest, gateways.handleGetGatewaysRequest.bind(gateways));
-		this.c.handle(messages.SetGatewayLinkRequest, async (request: messages.SetGatewayLinkRequest) => {
+		this.c.handle(messages.SetGatewayLinkRequest, byUser.changeLinks(async request => {
 			const result = await gateways.handleSetGatewayLinkRequest(request);
 			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 			return result;
-		});
+		}));
 		this.c.handle(messages.GetGatewayConfigRequest, gateways.handleGetGatewayConfigRequest.bind(gateways));
 		this.c.handle(messages.RecoveryPolicyRequest, this.handleRecoveryPolicyRequest.bind(this));
 		this.c.handle(messages.LineageClassifyRequest, this.handleLineageClassifyRequest.bind(this));
 		this.resolver = this.createResolver();
 		this.c.handle(messages.ListLineageConflictsRequest, this.handleListLineageConflictsRequest.bind(this));
-		this.c.handle(messages.ResolvePlatformLineageRequest, this.handleResolvePlatformLineageRequest.bind(this));
-		this.c.handle(messages.AbandonPlatformResolutionRequest, this.handleAbandonPlatformResolutionRequest.bind(this));
+		this.c.handle(messages.ResolvePlatformLineageRequest, byUser.decide(this.handleResolvePlatformLineageRequest.bind(this)));
+		this.c.handle(messages.AbandonPlatformResolutionRequest, byUser.abandonDecision(this.handleAbandonPlatformResolutionRequest.bind(this)));
+		this.c.handle(messages.CloseUnknownUploadRequest, byUser.closeUpload(request => this.orchestrator.closeUnknownUpload(request.operationId)));
 		this.c.handle(messages.GetInstanceRosterRequest, this.handleGetInstanceRosterRequest.bind(this));
 
 		this.clusterPause = new ClusterPauseParticipant(this, this.logger);
@@ -223,8 +238,9 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.recoveryTimer = setInterval(() => {
 			const recover = performance.now() >= nextRecovery;
 			if (recover) nextRecovery = performance.now() + 30_000;
-			void (recover ? this.orchestrator.recoverPendingTransfers() : this.orchestrator.observeJobs()).catch(error => {
-				this.logger.error(`Transfer recovery failed: ${getErrorMessage(error)}`);
+			const failures = this.failures ??= new FailureLog(), what = recover ? "recover" : "observe";
+			void (recover ? this.orchestrator.recoverPendingTransfers() : this.orchestrator.observeJobs()).then(() => failures.worked(what), error => {
+				if (failures.isNew(what, error)) this.logger.error(`Transfer recovery failed: ${stackOf(error)}`);
 			});
 		}, 5_000);
 		this.recoveryTimer.unref();
@@ -235,10 +251,9 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (!Number.isInteger(request.instanceId) || !this.c.instances.get(request.instanceId) || !request.epoch) {
 			throw new Error("Invalid recovery instance or epoch");
 		}
-		if (this.pendingTransfersLoadError || this.transactionLogLoadError || this.orchestrator.requestQueue.admissionError
-			|| this.lineageRegistry.loadError || this.auditLoadError) {
-			throw new Error("Controller recovery state is unavailable");
-		}
+		const refusal = serverStartRefusal(this);
+		// Not UnavailableError: that one means a controller that is away, and a damaged file does not come back by itself.
+		if (refusal) throw new Error(refusal);
 		if (request.action === "begin") {
 			const existing = this.recoveryReservations.get(request.instanceId);
 			if (existing?.epoch === request.epoch) return existing;
@@ -283,7 +298,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async handleListLineageConflictsRequest(request: messages.ListLineageConflictsRequest) {
-		if (this.lineageRegistry.loadError) throw new Error(this.lineageRegistry.loadError);
+		const unreadable = unreadableFile(this, "platformHistories");
+		if (unreadable) throw new lib.UnavailableError(unreadable);
 		return this.resolver.list(request.instanceId ?? null);
 	}
 
@@ -294,13 +310,17 @@ export class ControllerPlugin implements IControllerPlugin {
 	private async admitPlatformResolution(request: messages.ResolvePlatformLineageRequest) {
 		const known = this.lineageRegistry?.listResolutions().some(record => record.requestId === request.requestId);
 		const clusterPaused = known ? null : this.clusterPauseRefusal([request.instanceId]);
-		if (clusterPaused) return { success: false, error: `${clusterPaused} Nothing was resolved.` };
+		if (clusterPaused) return { success: false, refused: true, error: `${clusterPaused} Nothing was resolved.` };
+		const unreadable = known ? null : unreadableFile(this, "openTransfers") ?? unreadableFile(this, "platformHistories");
+		if (unreadable) return { success: false, refused: true, error: `${unreadable} Nothing was resolved.` };
 		const result = await this.resolver.resolve(request);
 		this.subscriptions?.queueTreeBroadcast(this.lastTreeForceName || "player");
 		return result;
 	}
 
 	async handleAbandonPlatformResolutionRequest(request: messages.AbandonPlatformResolutionRequest) {
+		const unreadable = unreadableFile(this, "platformHistories");
+		if (unreadable) return { success: false, refused: true, error: `${unreadable} Nothing was abandoned.` };
 		const result = await this.resolver.abandon(request.requestId);
 		this.subscriptions?.queueTreeBroadcast(this.lastTreeForceName || "player");
 		return result;
@@ -315,11 +335,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	private refreshGatewaysAfterRecovery(instanceId: number) {
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
-		void gateways.pushGatewayConfigToAllSources().then(results => {
-			for (const [sourceInstanceId, error] of results) {
-				if (error) this.logger.warn(`Gateway refresh after instance ${instanceId} recovered failed for instance ${sourceInstanceId}: ${error}`);
-			}
-		}, (err: unknown) => this.logger.warn(`Gateway refresh after instance ${instanceId} recovered failed: ${getErrorMessage(err)}`));
+		void gateways.pushGatewayConfigToAllSources().catch((err: unknown) =>
+			this.logger.error(`Gateway refresh after instance ${instanceId} recovered failed: ${stackOf(err)}`));
 	}
 
 	private requireRecoveryReady(instanceId: number) {
@@ -347,12 +364,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 	}
 
-	private async pushGateways(gateways: GatewayConfig, what: string) {
-		for (const [instanceId, error] of await gateways.pushGatewayConfigToAllSources()) {
-			if (error) this.logger.warn(`${what} for instance ${instanceId} failed: ${error}`);
-		}
-	}
-
 	async onInstanceStatusChanged(instance?: InstanceStatusChange) {
 		if (instance) this.trackStarting(instance.id, instance.status);
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
@@ -360,19 +371,19 @@ export class ControllerPlugin implements IControllerPlugin {
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
 		if (instance?.status === "deleted") await gateways.forgetDeletedInstance(instance.id);
-		await this.pushGateways(gateways, "Gateway status refresh");
+		await gateways.pushGatewayConfigToAllSources();
 	}
 
 	async onInstanceConfigFieldChanged(_instance: InstanceRecord, field: string) {
 		if (TREE_INSTANCE_CONFIG_FIELDS.has(field)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		const gateways = this.gatewayConfig;
 		if (!GATEWAY_INSTANCE_CONFIG_FIELDS.has(field) || !gateways) return;
-		await this.pushGateways(gateways, "Gateway refresh");
+		await gateways.pushGatewayConfigToAllSources();
 	}
 
 	async onControllerConfigFieldChanged(field: string) {
 		if (field !== "surface_export.passenger_carry_armor" && field !== "surface_export.passenger_carry_inventory") return;
-		if (this.gatewayConfig) await this.pushGateways(this.gatewayConfig, "Passenger carry refresh");
+		await this.gatewayConfig?.pushGatewayConfigToAllSources();
 	}
 
 	// Payload retention can be as low as one. Keep recent delivery attempts separate
@@ -460,7 +471,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				}).catch(() => this.logger.warn("Surface export announcement unavailable"));
 			}
 		} catch (err: unknown) {
-			this.logger.error(`Error handling platform export: ${getErrorMessage(err)}`);
+			this.logger.error(`Error handling platform export: ${stackOf(err)}`);
 		}
 	}
 
@@ -508,6 +519,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async handleListExportsRequest() {
+		const unreadable = unreadableFile(this, "exports");
+		if (unreadable) throw new lib.UnavailableError(unreadable);
 		return this.listStoredExports();
 	}
 
@@ -515,7 +528,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		const { exportId } = request;
 		const stored = this.platformStorage.get(exportId);
 		if (!stored) {
-			return { success: false, error: `Export not found: ${exportId}` };
+			return { success: false, error: unreadableFile(this, "exports") ?? `Export not found: ${exportId}` };
 		}
 
 		return {
@@ -561,7 +574,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			}
 			return { success: !["failed", "error", "cleanup_failed"].includes(String(prior.status)), operationId: id,
 				platformName: prior.platformName, targetInstanceId: prior.targetInstanceId,
-				error: prior.error || undefined };
+				error: prior.error || undefined, ...(prior.status === "unknown" && { outcomeUnknown: true }) };
 		}
 		if (this.snapshotRequests.size >= 100) return { success: false, error: "Too many pending restorations" };
 		const result = this.observeUploadedImport(request);
@@ -605,8 +618,11 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (!response.success) this.logger.warn(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${response.error}`);
 			return { ...response, platformName, targetInstanceId: resolved.id };
 		} catch (error) {
-			this.logger.error(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${getErrorMessage(error)}`);
-			return { success: false, error: getErrorMessage(error), platformName, targetInstanceId: resolved.id };
+			this.logger.error(`Blueprint import of "${platformName}" on instance ${resolved.id} has no result: ${stackOf(error)}`);
+			const answer = { success: false, platformName, targetInstanceId: resolved.id };
+			if (isInstanceRouteRejection(error)) return { ...answer, error: `${getErrorMessage(error)} No platform was built.` };
+			return { ...answer, outcomeUnknown: true, error: "The server sent no result, so it is unknown whether the platform was built. "
+				+ "Look at the platforms of that server before you try again." };
 		}
 	}
 
@@ -629,7 +645,9 @@ export class ControllerPlugin implements IControllerPlugin {
 		try { this.requireRecoveryReady(targetInstanceId); }
 		catch (error) { return {success: false, error: getErrorMessage(error)}; }
 		const snapshot = restoreExportId ? this.platformStorage.get(restoreExportId) : undefined;
-		if (restoreExportId && !snapshot) return { success: false, error: "This snapshot is no longer available. No platform was imported." };
+		if (restoreExportId && !snapshot) {
+			return { success: false, error: `${unreadableFile(this, "exports") ?? "This snapshot is no longer available."} No platform was imported.` };
+		}
 		const suppliedData = snapshot ? snapshot.exportData : request.exportData;
 		let extracted;
 		try { extracted = importableSnapshot(suppliedData); }
@@ -730,6 +748,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				operationId: operation.transferId,
 				platformName: response.platformName || importData.platform_name || "Unknown",
 				targetInstanceId: resolved.id,
+				...(response.admissionUncertain && { outcomeUnknown: true }),
 			};
 		} catch (err: unknown) {
 			const terminalReply = completedReply();
@@ -744,7 +763,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: errMsg};
 			this.subscriptions.emitTransferUpdate(operation);
 			await this.txLogger.persistTransactionLog(operation.transferId);
-			return {success: true, operationId: operation.transferId, message: "Import status unavailable; awaiting confirmation"};
+			return {success: true, outcomeUnknown: true, operationId: operation.transferId, message: "Import status unavailable; awaiting confirmation"};
 		}
 	}
 
@@ -814,7 +833,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				const error = exportResponse?.error || "Export failed";
 				operation.error = error;
 				await this.failOperation(operation, "export_failed", `Export request failed: ${error}`, { error, exportRequestMs });
-				return { success: false, error };
+				return { success: false, operationId: operation.transferId, error };
 			}
 			const waitForStoreStartMs = performance.now();
 
@@ -848,7 +867,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			}
 			operation.error = errMsg;
 			await this.failOperation(operation, "export_failed", `Export failed: ${errMsg}`, { error: errMsg });
-			return { success: false, error: errMsg };
+			return { success: false, operationId: operation.transferId, error: errMsg };
 		}
 	}
 
@@ -878,7 +897,12 @@ export class ControllerPlugin implements IControllerPlugin {
 				sourceInstanceId: -1,
 				sourceInstanceName: "Uploaded JSON",
 				targetInstanceId: Number.isInteger(Number(event.instanceId)) ? Number(event.instanceId) : -1,
+				startedAt: retained?.transferInfo.startedAt,
 			});
+			if (retained) {
+				operation.arrivalWarnings = retained.transferInfo.arrivalWarnings ?? undefined;
+				if (retained.events && !this.transactionLogs.has(operationId)) this.transactionLogs.set(operationId, [...retained.events]);
+			}
 			this.txLogger.logTransactionEvent(operation.transferId, "import_recovered",
 				"Recovered import operation record from completion callback", {});
 		}
@@ -900,6 +924,8 @@ export class ControllerPlugin implements IControllerPlugin {
 
 		if (event.success) {
 			operation.status = "completed";
+			// An administrator can have closed the upload as unknown just before.
+			operation.error = null;
 			operation.completedAt = Date.now();
 			const durationMs = this.txLogger.getObservedDuration(operation);
 			this.txLogger.logTransactionEvent(operation.transferId, "import_completed",
@@ -926,6 +952,11 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.orchestrator.pruneOldTransfers();
 	}
 
+	async handleArrivalWarningsRequest(request: messages.ArrivalWarningsRequest, source: { id: number }): Promise<messages.SimpleResponse> {
+		if (await this.txLogger.recordArrivalWarnings(request.transferId, source.id, request.warnings)) return { success: true };
+		return { success: false, error: unreadableFile(this, "transferDetails") ?? unreadableFile(this, "transferHistory") ?? "The history cannot be read." };
+	}
+
 	async handleGetPlatformTreeRequest(request: { forceName?: string }) {
 		const forceName = request.forceName || "player";
 		this.lastTreeForceName = forceName;
@@ -937,6 +968,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			forceName,
 			hosts: tree.hosts,
 			unassignedInstances: tree.unassignedInstances,
+			fileProblems: tree.fileProblems,
 		};
 	}
 
@@ -969,10 +1001,11 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	async readTransactionLog(request: { transferId?: string }) {
 		const { transferId } = request;
+		const detailUnreadable = unreadableFile(this, "transferDetails");
 
 		if (!transferId || transferId === "latest") {
 			if (this.persistedTransactionLogs.length === 0) {
-				return { success: false, error: "No transaction logs available" };
+				return { success: false, error: detailUnreadable ?? "No transaction logs available" };
 			}
 			const latestLog = this.persistedTransactionLogs[this.persistedTransactionLogs.length - 1];
 			return {
@@ -984,9 +1017,10 @@ export class ControllerPlugin implements IControllerPlugin {
 			};
 		}
 
-		if (this.transactionLogs.has(transferId)) {
+		const transfer = this.activeTransfers.get(transferId);
+		const persistedLog = this.persistedTransactionLogs.find(log => log.transferId === transferId);
+		if (this.transactionLogs.has(transferId) && (transfer || !persistedLog)) {
 			const events = this.transactionLogs.get(transferId);
-			const transfer = this.activeTransfers.get(transferId);
 
 			return {
 				success: true,
@@ -999,7 +1033,6 @@ export class ControllerPlugin implements IControllerPlugin {
 			};
 		}
 
-		const persistedLog = this.persistedTransactionLogs.find(log => log.transferId === transferId);
 		if (persistedLog) {
 			return {
 				success: true,
@@ -1017,6 +1050,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				transferId,
 				events: [],
 				detailRetained: false,
+				...(detailUnreadable ? { detailUnreadable } : {}),
 				transferInfo: {
 					transferId: auditRow.transferId,
 					operationType: auditRow.operationType,
@@ -1033,12 +1067,14 @@ export class ControllerPlugin implements IControllerPlugin {
 					completedAt: auditRow.completedAt,
 					failedAt: auditRow.failedAt,
 					error: auditRow.error,
+					arrivalWarnings: auditRow.arrivalWarnings,
+					restoreIssue: auditRow.restoreIssue,
 				},
 				summary: null,
 			};
 		}
 
-		return { success: false, error: `Transaction log not found for transfer: ${transferId}` };
+		return { success: false, error: detailUnreadable ?? unreadableFile(this, "transferHistory") ?? `Transaction log not found for transfer: ${transferId}` };
 	}
 
 	async loadStorage() {
@@ -1087,21 +1123,24 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (code === "ENOENT") {
 				return;
 			}
-			this.logger.error(`Failed to load pending transfers: ${getErrorMessage(err)}`);
+			this.logger.error(`Failed to load pending transfers from ${this.pendingTransfersPath}: ${getErrorMessage(err)}. `
+				+ "The file is kept as it is and never written; new transfers are refused until it is repaired and the controller restarted.");
 			this.pendingTransfersLoadError = getErrorMessage(err);
 		}
 	}
 
 	async persistPendingTransfers(requiredTransferId?: string) {
 		try {
+			if (this.pendingTransfersLoadError) throw new Error(fileProblemText("openTransfers", "unreadable"));
 			if (requiredTransferId && !this.pendingTransfers.has(requiredTransferId)) {
 				throw new Error(`Recovery intent unavailable for ${requiredTransferId}`);
 			}
 			const payload = JSON.stringify(Array.from(this.pendingTransfers.values()), null, 2);
-			await enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload));
+			await reportSave(this, "openTransfers", () => enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload)));
+			this.failures?.worked("openTransfers");
 		} catch (err: unknown) {
-			this.logger.error(`Failed to persist pending transfers: ${getErrorMessage(err)}`);
-			if (requiredTransferId) throw err;
+			if ((this.failures ??= new FailureLog()).isNew("openTransfers", err)) this.logger.error(`Failed to persist pending transfers: ${stackOf(err)}`);
+			if (requiredTransferId) throw this.unsavedFiles?.has("openTransfers") ? new Error(fileProblemText("openTransfers", "unsaved")) : err;
 		}
 	}
 

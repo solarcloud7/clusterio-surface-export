@@ -3,11 +3,17 @@ import {
 	appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, isQueueRetirement, loadAuditLedger, retiredQueueMarkers,
 } from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
+import { reportSave, type ControllerFileState } from "./controller-files.js";
 import { getErrorMessage } from "../helpers.js";
 import type { IControllerPlugin } from "./controller-types.js";
 
 type ControllerAuditState = Pick<IControllerPlugin,
-	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs"> & { auditLoadError: string | null };
+	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs"> & ControllerFileState & { auditLoadError: string | null };
+
+async function append(state: ControllerAuditState, row: AuditRow) {
+	if (state.auditLoadError) throw new Error("the startup load failed, so the file is being preserved as-is");
+	await reportSave(state, "transferHistory", () => appendAuditRow(state.auditLedgerPath, row));
+}
 
 export async function loadControllerAudit(state: ControllerAuditState) {
 	let retired = new Set<string>();
@@ -16,6 +22,12 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 			state.auditLoadError = getErrorMessage(err);
 			throw err;
 		});
+		if (!rows.length && skipped.length) {
+			// Without this a file full of zeros would count as an empty one, and the migration below would replace it.
+			state.auditLoadError = `none of its ${skipped.length} line(s) can be read, first line: ${skipped[0].reason}`;
+			throw new Error(state.auditLoadError);
+		}
+		state.auditSkippedLines = skipped.length;
 		if (!rows.length && state.persistedTransactionLogs.length) {
 			rows = await migrateControllerAudit(state);
 		}
@@ -73,8 +85,9 @@ export async function retireQueueAuditRow(state: ControllerAuditState, queueId: 
 	if (!marker) return;
 	state.auditIndex.delete(queueId);
 	state.auditRevisions.delete(queueId);
+	state.logger.info(`Queued transfer ${queueId} continues as transfer ${canonicalId}`);
 	try {
-		await appendAuditRow(state.auditLedgerPath, { ...marker, savedAt: Date.now(), supersededBy: canonicalId });
+		await append(state, { ...marker, savedAt: Date.now(), supersededBy: canonicalId });
 	} catch (err: unknown) {
 		state.logger.error(
 			`Audit ledger: failed to record that queued request ${queueId} continued as ${canonicalId} `
@@ -102,7 +115,7 @@ async function migrateControllerAudit(state: ControllerAuditState): Promise<Audi
 		});
 	const payload = rows.map(row => `${JSON.stringify(row)}
 `).join("");
-	await enqueueWrite(state.auditLedgerPath, () => writeOutputFile(state.auditLedgerPath, payload));
+	await reportSave(state, "transferHistory", () => enqueueWrite(state.auditLedgerPath, () => writeOutputFile(state.auditLedgerPath, payload)));
 	state.logger.info(
 		`Audit ledger: migrated ${rows.length} transfer(s) from the detail store into `
 		+ `${state.auditLedgerPath}. The detail store was not modified. NOTE: that store is a BOUNDED `
@@ -115,7 +128,7 @@ async function migrateControllerAudit(state: ControllerAuditState): Promise<Audi
 
 export async function recordControllerAuditRow(state: ControllerAuditState, row: AuditRow) {
 	try {
-		await appendAuditRow(state.auditLedgerPath, row);
+		await append(state, row);
 		const existing = state.auditIndex.get(row.transferId);
 		if (!(existing && existing.rowKind === "terminal" && row.rowKind === "start")) {
 			state.auditIndex.set(row.transferId, row);

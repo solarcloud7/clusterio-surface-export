@@ -1,9 +1,11 @@
 -- The real Gateway guard, Gateway settings upload, circuit memory and ship settings modules.
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local env = setmetatable({storage = {}, game = {tick = 100}, log = function() end,
-	defines = {entity_status = {working = 1, no_power = 2, low_power = 3}}}, {__index = _G})
+	defines = {entity_status = {working = 1, no_power = 2, low_power = 3}, wire_connector_id = {circuit_red = 1, circuit_green = 2, pole_copper = 5}}}, {__index = _G})
 local loaded = {["core/async-processor"] = {}, ["interfaces/gui/debug-controls"] = {},
 	["interfaces/gui/gateway-transfer"] = {refresh_open = function() end}, ["core/planet-route"] = {recheck = function() end}}
+local sent = {}
+loaded["modules/clusterio/api"] = {send_json = function(channel, message) sent[#sent + 1] = {channel = channel, message = message} end}
 env.require = function(name)
 	local key = name:gsub("^modules/surface_export/", "")
 	if not loaded[key] then loaded[key] = assert(loadfile(root .. key .. ".lua", "t", env))() end
@@ -184,6 +186,41 @@ do
 	a.surface.create_entity = function() error("no room") end
 	tick() tick() tick()
 	assert(ab.parameters == ar and bb.parameters == br and finished(), "a failed step left cleared rules")
+	assert(#sent == 0, "an upload has no original, so nothing is reported")
+
+	-- The answer to the release was sent before. What a circuit loses after it needs a message of its own.
+	local function transfer()
+		sent = {}
+		a, ab, ar, bb, br = start()
+		env.storage.latch_rearm_jobs[5].transfer_id = "1:7"
+		a.name = "arithmetic-combinator"
+	end
+	local function report(code, count, text)
+		assert(#sent == 1 and sent[1].channel == "surface_export_arrival_warnings" and sent[1].message.transfer_id == "1:7", "expected one message, got " .. #sent)
+		local list = sent[1].message.warnings
+		assert(#list == 1 and list[1].code == code and list[1].count == count and list[1].text:find(text, 1, true) == 1, list[1].text)
+	end
+	transfer()
+	local refusing, stored = true, nil
+	setmetatable(ab, {__index = function(_, key) if key == "parameters" then return stored end end,
+		__newindex = function(_, _, value) if value and refusing then error("engine words") end stored = value end})
+	stored, ab.parameters = ar, nil
+	stored = ar
+	tick() tick() tick()
+	report("circuit_rules", 1, "arithmetic-combinator at (1.0, 0.0) cannot get its settings back, so its circuit stays empty. The ship cannot be sent again")
+	tick(60) tick() tick(60) tick()
+	assert(#sent == 1 and not finished() and memory.pending_on_surface(5), "every try was reported, or the ship may leave without its rules")
+	refusing = false
+	tick(60) tick()
+	assert(ab.parameters == ar and finished() and #sent == 1)
+	transfer()
+	a.surface.create_entity = function() error("no room") end
+	tick() tick() tick()
+	report("circuit_memory", 1, "The circuits of the ship could not get back everything they remembered.")
+	transfer()
+	tick() tick() tick()
+	assert(finished() and #sent == 0, "a healthy arrival was reported")
+	print("PASS a circuit that stays empty after the release is reported once, with its position")
 	print("PASS circuits continue from the saved outputs and every combinator gets its rules back")
 end
 
@@ -205,7 +242,7 @@ do
 				control_behavior = {arithmetic_conditions = {operation = "*"}, sections = {{group = "Shared", filters = {{index = 1, count = 5}}}}},
 				wires = {{2, 1, 1, 1}}},
 			{entity_number = 3, name = "stone-wall", position = {x = 4, y = 0}}}}
-		for i, blueprint in ipairs(plan.entities) do plan.owners[i] = {valid = true, unit_number = first + i, name = blueprint.name} end
+		for i, blueprint in ipairs(plan.entities) do plan.owners[i] = {valid = true, unit_number = first + i, name = blueprint.name, position = blueprint.position} end
 		return plan.entities, plan.owners
 	end
 	local records = {
@@ -227,22 +264,22 @@ do
 	check()
 	check(nil, function(e) e[1].wires, e[2].wires = {{1, 1, 2, 1}}, {{2, 1, 1, 1}} end)
 	check(nil, function(e) e[1].control_behavior.set_recipe = nil e[2].control_behavior.arithmetic_conditions.first_constant = 0 end)
-	check("Setting recipe on assembling-machine-3 #11 differs: source=gear live=pipe", function(e) e[1].recipe = "pipe" end)
-	check("Setting recipe on assembling-machine-3 #11 differs: source=gear live=nothing", function(e) e[1].recipe = nil end)
-	check("Setting circuit limit on assembling-machine-3 #11 differs", function(e) e[1].control_behavior.limit = 0.2 end)
-	check("Setting circuit arithmetic_conditions on inserter #12 differs", function(e) e[2].control_behavior.arithmetic_conditions.first_constant = 1 end)
-	check("Setting anything_new on stone-wall #13 differs: source=nothing live=true", function(e) e[3].anything_new = true end)
-	check("Setting wires on assembling-machine-3 #11 differs", function(e) e[2].wires = nil end)
-	check("Setting wires on assembling-machine-3 #11 differs", function(e) e[2].wires = {{2, 2, 1, 1}} end)
-	check("Setting wires on inserter #12 differs", function(e) e[3].wires = {{3, 1, 2, 1}} end)
+	check("assembling-machine-3 at (0.0, 0.0) differs in its recipe: original gear, copy pipe", function(e) e[1].recipe = "pipe" end)
+	check("assembling-machine-3 at (0.0, 0.0) differs in its recipe: original gear, copy none", function(e) e[1].recipe = nil end)
+	check("assembling-machine-3 at (0.0, 0.0) differs in its circuit setting limit: original 0.1, copy 0.2", function(e) e[1].control_behavior.limit = 0.2 end)
+	check("inserter at (2.0, 0.0) differs in its circuit setting arithmetic_conditions: original ", function(e) e[2].control_behavior.arithmetic_conditions.first_constant = 1 end)
+	check("stone-wall at (4.0, 0.0) differs in its setting anything_new: original none, copy true", function(e) e[3].anything_new = true end)
+	check("assembling-machine-3 at (0.0, 0.0) differs in its wires: original red wire to inserter at (2.0, 0.0), copy none", function(e) e[2].wires = nil end)
+	check("assembling-machine-3 at (0.0, 0.0) differs in its wires: original red wire to inserter at (2.0, 0.0), copy red wire to inserter at (2.0, 0.0) at another connector", function(e) e[2].wires = {{2, 2, 1, 1}} end)
+	check("inserter at (2.0, 0.0) differs in its wires: original none, copy red wire to stone-wall at (4.0, 0.0)", function(e) e[3].wires = {{3, 1, 2, 1}} end)
 	local function restocked(e) e[2].control_behavior.sections[1].filters[1].count = 9 end
-	check("Setting list Shared on inserter #12 differs", restocked)
+	check("inserter at (2.0, 0.0) differs in its request list Shared: original ", restocked)
 	check(nil, restocked, {player = {joined = {Shared = true}}})
-	check("Setting list Shared on inserter #12 differs", restocked, {enemy = {joined = {Shared = true}}})
+	check("inserter at (2.0, 0.0) differs in its request list Shared: original ", restocked, {enemy = {joined = {Shared = true}}})
 	local function filtered(e) e[2].filters[1].name = "coal" end
-	check("Setting filters on inserter #12 differs", filtered)
+	check("inserter at (2.0, 0.0) differs in its filters: original ", filtered)
 	records[2].control_behavior = {circuit_set_filters = true}
-	check("Setting filters on inserter #12 differs", filtered)
+	check("inserter at (2.0, 0.0) differs in its filters: original ", filtered)
 	records[2].circuit_connections = {{}}
 	ship(10)
 	original = settings.pack(settings.read(world, records))
@@ -251,8 +288,8 @@ do
 	records[1].type, records[2].type = "entity-ghost", "entity-ghost"
 	ship(10)
 	original = settings.pack(settings.read(world, records))
-	check("Setting filters on inserter #12 differs", filtered)
-	check("Setting circuit set_recipe on assembling-machine-3 #11 differs", function(e) e[1].control_behavior.set_recipe = nil end)
+	check("inserter at (2.0, 0.0) differs in its filters: original ", filtered)
+	check("planned assembling-machine-3 at (0.0, 0.0) differs in its circuit setting set_recipe: original true, copy none", function(e) e[1].control_behavior.set_recipe = nil end)
 	records[1].type, records[2].type = "assembling-machine", "inserter"
 	records[2].control_behavior, records[2].circuit_connections = nil, nil
 
@@ -277,10 +314,10 @@ do
 		assert(#found == (text and 1 or 0) and (not text or found[1]:find(text, 1, true)), (text or "no difference") .. ": " .. table.concat(found, " | "))
 	end
 	records[2].type = "entity-ghost"
-	refuses("no settings for a planned machine", settings.read, world, records)
+	refuses("no settings for planned inserter at (2.0, 0.0)", settings.read, world, records)
 	records[2].type = "inserter"
 	check_marked(nil, function(_, parameters) parameters.first_constant = 0 end)
-	check_marked("Setting filters on inserter #12 differs", function(e) e.get_filter = function() end end)
+	check_marked("inserter at (2.0, 0.0) differs in its filters: original ", function(e) e.get_filter = function() end end)
 	-- A circuit already sees other cargo on the copy.
 	check_marked(nil, function(_, parameters) parameters.fulfilled = false end)
 	local function collector(chunk)
@@ -291,20 +328,20 @@ do
 		records[2].control_behavior, records[2].circuit_connections = {set_filter = true}, held and {{}} or nil
 		mark(10, collector("ice-chunk"))
 		original = settings.pack(settings.read(world, records))
-		check_marked(not held and "Setting chunk-filter on inserter #12 differs" or nil, collector("metal-chunk"))
+		check_marked(not held and "inserter at (2.0, 0.0) differs in its filters: original " or nil, collector("metal-chunk"))
 	end
 	original, records[2].control_behavior = before, nil
-	check_marked("Setting spoil_priority on inserter #12 differs", function(e) e.inserter_spoil_priority = "fresh-first" end)
+	check_marked("inserter at (2.0, 0.0) differs in its setting spoil_priority: original none, copy fresh-first", function(e) e.inserter_spoil_priority = "fresh-first" end)
 	refuses("no answer", check_marked, nil, function(e) e.get_filter = function() error("no answer") end end)
-	check_marked("Setting circuit parameters on inserter #12 differs", function(_, parameters) parameters.second_constant = 4 end)
-	check_marked("Setting wires on assembling-machine-3 #11 differs", function(e) e.get_wire_connectors = function() return {} end end)
+	check_marked("inserter at (2.0, 0.0) differs in its circuit setting parameters: original ", function(_, parameters) parameters.second_constant = 4 end)
+	check_marked("assembling-machine-3 at (0.0, 0.0) differs in its wires: original red wire to inserter at (2.0, 0.0), copy none", function(e) e.get_wire_connectors = function() return {} end end)
 
 	local lost, unknown = settings.differences(nil, {}, records)
 	assert(#lost == 1 and unknown, "a ship without a reading was approved")
 	marked = nil
 	ship(10)
 	plan.owners[3].unit_number = 99
-	refuses("stone-wall was not saved", settings.read, world, records)
+	refuses("stone-wall at (4.0, 0.0) was not saved", settings.read, world, records)
 	broken = true
 	refuses("returned no blueprint", settings.read, world, records)
 	print("PASS every setting and wire in the game's own blueprint must reach the copy")

@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { getErrorMessage, makeCanonicalTransferId, parseCanonicalTransferId } from "../helpers.js";
 import type { IControllerPlugin, StoredExport } from "./controller-types.js";
@@ -7,7 +8,19 @@ type ExportStorageState = Pick<IControllerPlugin, "logger" | "platformStorage"> 
 	storagePath: string;
 	storageLoadError: string | null;
 	consecutiveStorageWriteFailures: number;
+	savedExports?: ReadonlySet<string>;
+	exportWritesRunning?: number;
+	failures?: FailureLog;
 };
+
+/** "unsaved": only in memory, and nothing is writing it. */
+export type SnapshotState = "saved" | "writing" | "unsaved" | "missing";
+
+export function snapshotState(state: Pick<ExportStorageState, "platformStorage" | "savedExports" | "exportWritesRunning">, exportId: string): SnapshotState {
+	if (!state.platformStorage.has(exportId)) return "missing";
+	if (state.savedExports?.has(exportId)) return "saved";
+	return state.exportWritesRunning ? "writing" : "unsaved";
+}
 
 function canonicalizeStoredExport(state: Pick<ExportStorageState, "logger">, entry: StoredExport): StoredExport {
 	const parsed = parseCanonicalTransferId(entry.exportId);
@@ -34,6 +47,7 @@ export async function loadStoredExports(state: ExportStorageState) {
 			const stored = canonicalizeStoredExport(state, entry);
 			state.platformStorage.set(stored.exportId, stored);
 		}
+		state.savedExports = new Set(state.platformStorage.keys());
 		state.storageLoadError = null;
 		state.logger.info(`Loaded ${state.platformStorage.size} stored platforms from disk`);
 	} catch (err: unknown) {
@@ -45,8 +59,9 @@ export async function loadStoredExports(state: ExportStorageState) {
 		}
 		state.storageLoadError = getErrorMessage(err);
 		state.logger.error(
-			`Stored exports could not be loaded from ${state.storagePath}: ${state.storageLoadError}. `
-			+ "Persistence is DISABLED for this session to protect the existing file. To recover: stop the controller, "
+			`Stored exports could not be loaded from ${state.storagePath}: the startup load failed (${state.storageLoadError}). `
+			+ "Persistence is DISABLED for this session to protect the existing file. This session's changes will not survive restart. "
+			+ "This is logged once. To recover: stop the controller, "
 			+ `back up ${state.storagePath}, repair or move the file aside, then restart. Stored exports from before this `
 			+ "error will reappear after a successful load; exports created while degraded will NOT survive a restart.",
 		);
@@ -54,28 +69,28 @@ export async function loadStoredExports(state: ExportStorageState) {
 }
 
 export async function persistStoredExports(state: ExportStorageState) {
-	if (state.storageLoadError !== null) {
-		state.logger.error(
-			`Refusing to persist stored exports to ${state.storagePath}: the startup load failed (${state.storageLoadError}) `
-			+ "and the file is being preserved as-is. This session's changes will not survive restart. "
-			+ "Repair or move the file and restart the controller to re-enable persistence.",
-		);
-		return false;
-	}
+	// The load has logged this and what to do. The file stays as it is.
+	if (state.storageLoadError !== null) return false;
+	const failures = state.failures ??= new FailureLog();
+	state.exportWritesRunning = (state.exportWritesRunning ?? 0) + 1;
 	try {
+		const exportIds = new Set(state.platformStorage.keys());
 		const payload = JSON.stringify(Array.from(state.platformStorage.values()), null, 2);
-		await enqueueWrite(state.storagePath, () => writeOutputFile(state.storagePath, payload));
+		await enqueueWrite(state.storagePath, async () => {
+			await writeOutputFile(state.storagePath, payload);
+			state.savedExports = exportIds;
+		});
 		state.consecutiveStorageWriteFailures = 0;
+		failures.worked("exports");
 		return true;
 	} catch (err: unknown) {
 		state.consecutiveStorageWriteFailures = (state.consecutiveStorageWriteFailures ?? 0) + 1;
-		const run = state.consecutiveStorageWriteFailures;
-		const suffix = run > 1
-			? ` This is failure #${run} in a row — stored exports have not reached disk since the last `
-				+ "success, so nothing created in that window will survive a controller restart. "
-				+ "Check free space and permissions on the database directory."
-			: "";
-		state.logger.error(`Failed to persist Surface Export storage: ${getErrorMessage(err)}.${suffix}`);
+		if (failures.isNew("exports", err)) {
+			state.logger.error("Stored exports could not be saved. Exports since the last success are lost when the controller restarts. "
+				+ `Check the free space and the permissions of the database directory. ${stackOf(err)}`);
+		}
 		return false;
+	} finally {
+		state.exportWritesRunning -= 1;
 	}
 }

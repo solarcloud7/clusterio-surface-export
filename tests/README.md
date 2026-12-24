@@ -140,9 +140,18 @@ compared with their first committed version on the branch.
 
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
-The full run includes the Node/Lua and POSIX checks in Linux. The native Node
-runner reports unavailable platform-specific tests as skipped. The command stops
-at the first failing group, except that the same-save comparison and the other Gallery checks run side by side and both finish.
+The command stops at the first failing group, except that the same-save comparison
+and the other Gallery checks run side by side and both finish.
+
+Some repository tests start Lua or a POSIX shell and skip themselves without it, as
+on Windows. The Lua group runs these in a Linux container.
+[skipped-tests.mjs](../tools/tests/skipped-tests.mjs) finds them by their content, so a
+new one needs no entry in a list. A change to one of them, or to a file in
+`tools/clusterio/`, `tools/shared/` or `tools/surface-export/`, selects the Lua group.
+
+The same file lists every accepted reason to skip a repository test, and what runs that
+test instead. Any other skipped test fails the run, also when PowerShell is missing.
+CI accepts no skipped test in the repository or in the two plugins.
 
 Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine

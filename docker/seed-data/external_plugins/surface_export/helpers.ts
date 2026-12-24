@@ -1,4 +1,4 @@
-import type { ExportData, ExportVerification, ImportMetrics, PhaseSpan } from "./messages.js";
+import type { ExportData, ExportVerification, ImportMetrics } from "./messages.js";
 
 export const PLUGIN_NAME = "surface_export";
 
@@ -40,8 +40,11 @@ export function isSessionLostError(err: unknown): boolean {
 		&& (err as { code?: unknown }).code === "SessionLost";
 }
 
+/** Whether the game refused an unlock only because the ship has no lock. A ship's name in the text must not look like it. */
 export function isBenignUnlockError(text: string): boolean {
-	return /platform not locked|no locked platforms/i.test(text);
+	const error = text.trim().replace(/^ERROR:/, "");
+	// Servers up to 0.13.0-beta.5 send only the sentences. They can go in the second release after it.
+	return error.startsWith("platform_not_locked:") || /^(Platform not locked: index|No locked platforms)/.test(error);
 }
 
 export function toFiniteNumber(value: unknown): number | null {
@@ -142,19 +145,5 @@ export function buildImportMetrics(raw: Record<string, unknown> | null | undefin
 	for (const f of countFields) result[f] = Number(input[f] || 0);
 	const metrics = result as unknown as ImportMetrics;
 	if (Array.isArray(input.phase_ticks)) metrics.phaseTicks = input.phase_ticks.filter(entry => entry && typeof entry.name === "string" && Number.isSafeInteger(entry.start_tick) && Number.isSafeInteger(entry.end_tick));
-	if (Array.isArray(input.phase_spans)) {
-		const spans: PhaseSpan[] = [];
-		for (const entry of input.phase_spans) {
-			if (!entry || typeof entry !== "object") continue;
-			const s = entry as Record<string, unknown>;
-			const startOffsetMs = Number(s.start_offset_ms);
-			const durationMs = Number(s.duration_ms);
-			if (typeof s.name !== "string" || !Number.isFinite(startOffsetMs) || !Number.isFinite(durationMs)) continue;
-			const span: PhaseSpan = { name: s.name, startOffsetMs, durationMs };
-			if (typeof s.parent === "string") span.parent = s.parent;
-			spans.push(span);
-		}
-		if (spans.length) metrics.phaseSpans = spans;
-	}
 	return metrics;
 }

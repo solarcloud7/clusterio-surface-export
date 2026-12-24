@@ -446,7 +446,7 @@ function LifecycleEngine.reset_mutable(surface, fixture, dx)
 			if entity then
 				local inv = main_inventory(entity)
 				if inv then inv.clear() end
-				-- intentional probe: errors only on fluidbox-less entities, where there is
+				-- intentional probe: errors only on entities without fluid boxes, where there is nothing to clear.
 				pcall(function() entity.clear_fluid_inside() end)
 			end
 		end

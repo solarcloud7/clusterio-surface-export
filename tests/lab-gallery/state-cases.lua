@@ -92,6 +92,8 @@ local doomed,loose = at("stone-wall",17.5,-8.5),at("item-on-ground",20.5,-8.5,{s
 local idle = at("turbo-transport-belt",-2.5,-8.5)
 local floor = p.surface.get_tile(31,-9)
 local lane = at("fast-transport-belt",10.5,-8.5)
+-- Without a neighbour a heat pipe keeps its heat.
+local pipe = at("heat-pipe",7.5,-8.5)
 -- Unbuilt machines with settings. The platform has none of the items, so none gets built.
 local function ghost(proto,x,y,params)
     params=params or {}
@@ -121,6 +123,8 @@ local function filter(item,n,m,trash)
     return {sections={{index=1,filters={{index=1,value={type="item",name=item,quality="normal",comparator="="},min=n}},multiplier=m}},trash_not_requested=trash}
 end
 if create then
+-- The ship is at its first stop and stays there for hours.
+    p.schedule={current=1,records={{station="nauvis",wait_conditions={{type="time",compare_type="and",ticks=1000000}}},{station="vulcanus"}}}
     p.surface.solar_power_multiplier=0
     p.surface.destroy_global_electric_network()
     accumulator.energy=1234567.890625
@@ -219,6 +223,7 @@ if create then
     p.hub.get_inventory(defines.inventory.hub_main).set_bar(40)
     collector.get_inventory(defines.inventory.asteroid_collector_output).set_bar(12)
     p.damage_tile{position={34,-9},damage=12.5}
+    pipe.temperature=612.34375
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.health=175
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
@@ -238,6 +243,7 @@ if create then
     machine.set_recipe("iron-gear-wheel")
     machine.get_inventory(defines.inventory.crafter_output).insert{name="iron-gear-wheel",count=100000}
     machine.crafting_progress=1
+    machine.bonus_progress=0.25
     machine.result_quality="rare"
     corpse.character_corpse_death_cause={"","fixture-death"}
     corpse.character_corpse_tick_of_death=game.tick-deathAge
@@ -393,6 +399,8 @@ local function orders(entity)
     return {target and target.name.." "..quality.name or "none",entity.to_be_deconstructed()}
 end
 local started=lab.get_stored_durability("logistic-science-pack")
+local flight,stops=p.get_schedule(),{}
+for _,stop in pairs(flight.get_records()) do stops[#stops+1]=stop.station.." "..#stop.wait_conditions.." "..(stop.wait_conditions[1] and stop.wait_conditions[1].ticks or 0) end
 local damaged,paved={},p.surface.get_tile(36,24)
 for _,tile in pairs(p.damaged_tiles) do damaged[#damaged+1]=string.format("%d,%d %.3f",tile.position.x,tile.position.y,tile.damage) end
 return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,met=idle.get_control_behavior().circuit_condition.fulfilled,
@@ -425,6 +433,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     linked_belt_type=belt.linked_belt_type,direction=belt.direction==defines.direction.east,link_id=linked.link_id,last_user=id(chest.last_user),
     corpse_loot={#loot,loot.get_item_count("iron-plate")},book_label=book.label,page_count=pages.get_item_count(),
     proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
+    temperature=pipe.temperature,craft={machine.crafting_progress,machine.bonus_progress},schedule={flight.current,table.concat(stops,", ")},
     started_pack={started.durability,id(started.quality)},work_orders={orders(burners[2]),orders(doomed),orders(loose),floor.to_be_deconstructed(p.force),orders(lane),orders(splitter)},
     limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,covered_floor={paved.name,paved.hidden_tile,paved.double_hidden_tile,p.surface.get_tile(-5,-5).name},
     proxy_target_inventory={proxy.proxy_target_inventory==defines.inventory.chest,empty.proxy_target_inventory},

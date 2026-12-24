@@ -35,4 +35,23 @@ assert(#opened == 0, "console-run /transaction-dashboard opened a dashboard")
 assert(#console == 1 and console[1]:find('must be run by a player', 1, true), "console caller got: " .. joined(console))
 assert(not console[1]:find('Command error', 1, true), "console caller hit a handler error: " .. console[1])
 
+local requests = {}
+modules['interfaces/commands/base'] = env.require('modules/surface_export/interfaces/commands/base')
+local plain = env.require
+env.require = function(path)
+    if path == 'modules/clusterio/api' then return {send_json = function(channel, data) requests[#requests+1] = {channel = channel, data = data} end} end
+    return plain(path)
+end
+assert(loadfile(root .. 'interfaces/commands/plugin-import-file.lua', 't', env))()
+reset()
+commands['plugin-import-file']({player_index = 1, parameter = 'ship.json Beta'})
+local request = requests[1]
+assert(request.channel == 'surface_import_file_request' and request.data.filename == 'ship.json' and request.data.platform_name == 'Beta'
+    and request.data.requested_by == 1, 'the server does not learn which player asked')
+assert(joined(player_messages):find('You will be told here how it ended.', 1, true), joined(player_messages))
+reset()
+commands['plugin-import-file']({parameter = 'ship.json'})
+assert(requests[2].data.requested_by == nil and joined(console):find('The server log says how it ended.', 1, true), joined(console))
+print("PASS an import from a file names the player who asked and says where its result appears")
+
 print("PASS player-run commands resolve ctx.player: dashboard opens with its limit, an invalid limit and console callers are told why")

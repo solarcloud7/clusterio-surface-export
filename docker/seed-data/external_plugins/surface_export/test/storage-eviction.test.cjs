@@ -10,8 +10,9 @@ const path = require("node:path");
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
 
-function makePlugin() {
+function makePlugin(t) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-evict-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	const plugin = Object.create(ControllerPlugin.prototype);
 	plugin.storagePath = path.join(dir, "surface_export_storage.json");
 	plugin.storageLoadError = null;
@@ -39,8 +40,8 @@ function seed(plugin, count) {
 	}
 }
 
-test("eviction drops the OLDEST exports and keeps the cap exactly", () => {
-	const plugin = makePlugin();
+test("eviction drops the OLDEST exports and keeps the cap exactly", t => {
+	const plugin = makePlugin(t);
 	seed(plugin, 5);
 
 	plugin.cleanupOldExports(3);
@@ -51,8 +52,8 @@ test("eviction drops the OLDEST exports and keeps the cap exactly", () => {
 	assert.ok(!plugin.platformStorage.has("1:002"));
 });
 
-test("eviction is a no-op when the store is at or under the cap", () => {
-	const plugin = makePlugin();
+test("eviction is a no-op when the store is at or under the cap", t => {
+	const plugin = makePlugin(t);
 	seed(plugin, 3);
 
 	plugin.cleanupOldExports(3);

@@ -177,9 +177,12 @@ test("malformed handoff metadata is preserved and blocks admission", async t => 
 	}
 });
 
+// A transfer that has to wait tells the page why.
+const page = { platformTree: { resolveInstanceName: () => null }, subscriptions: { emitTransferUpdate() {}, queueTreeBroadcast() {} } };
+
 test("bounded overlapping transfers retain ownership and stop admission during recovery", async t => {
 	const started = [];
-	const plugin = { controller: { config: { get: () => 2 } }, activeTransfers: new Map(), pendingTransfers: new Map() };
+	const plugin = { ...page, controller: { config: { get: () => 2 } }, activeTransfers: new Map(), pendingTransfers: new Map() };
 	const orchestrator = new TransferOrchestrator(plugin, messages);
 	t.after(() => orchestrator.requestQueue.stop());
 	orchestrator.runQueuedRequest = async item => { started.push(item.id); item.operation.status = "awaiting_validation"; };
@@ -212,7 +215,7 @@ test("pipeline capacity never bypasses an orphan recovery or an invalid limit", 
 });
 
 test("orphan recovery authority reserves both instances even without an active timing record", async t => {
-	const plugin = { activeTransfers: new Map(), pendingTransfers: new Map([["1:old", {
+	const plugin = { ...page, activeTransfers: new Map(), pendingTransfers: new Map([["1:old", {
 		sourceInstanceId: 1, targetInstanceId: 2,
 	}]]) };
 	const orchestrator = new TransferOrchestrator(plugin, messages);
@@ -285,6 +288,7 @@ function admission(t) {
 		isInstanceOnline: () => route.online,
 		autoPauseRefusal: async (id, role) => paused.has(id) ? `${role} instance-${id} has auto-pause on` : null,
 		platformTree: {
+			requestInstancePlatforms: async () => ({ platforms: [] }),
 			resolvePlatformUid: async (_id, index) => `fixture:${index}`,
 			resolveInstanceName: id => `instance-${id}`,
 			resolveTargetInstance: id => ({ id, instance: {} }),

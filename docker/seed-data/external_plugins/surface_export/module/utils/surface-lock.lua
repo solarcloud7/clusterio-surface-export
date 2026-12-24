@@ -24,11 +24,12 @@ local COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS = DEFAULT_TRANSFER_LOCK_TTL_TIC
 SurfaceLock.COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS = COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS
 local EXPIRABLE_LOCK_KINDS = { transfer = true, export = true }
 
-local function freeze_entities(surface, remove_asteroids)
-    local original_states = {}
+-- Notes in the lock what each machine was before it changes it.
+local function freeze_entities(surface, lock, remove_asteroids)
+    local original_states, burner_heat = lock.frozen_states, lock.burner_heat
     local frozen_count = 0
     -- Beacons stop last, after every machine's heat was read with its beacons running.
-    local burner_heat, burners, beacons = {}, {}, {}
+    local burners, beacons = {}, {}
 
     local captured_count = 0
     local removed_count = 0
@@ -77,7 +78,7 @@ local function freeze_entities(surface, remove_asteroids)
 
     log(string.format("[SurfaceLock] Froze %d entities, captured %d original states, removed %d asteroids",
         frozen_count, captured_count, removed_count))
-    return original_states, frozen_count, burner_heat
+    lock.frozen_count = frozen_count
 end
 
 -- Only once the beacons run again and before anything has burned.
@@ -87,8 +88,9 @@ local function restore_heat(entities, burner_heat)
         local heat = entity.valid and entity.unit_number and (burner_heat or {})[entity.unit_number]
         if heat then stored[#stored + 1] = {entity = entity, heat = heat.before} end
     end
-    if not GameUtils.write_burner_heat(stored) then
-        log("[SurfaceLock] Some heat the lock cut could not be put back")
+    local kept, first, refused = GameUtils.write_burner_heat(stored)
+    if not kept then
+        log(string.format("[SurfaceLock] %d machines did not get the heat back that the lock cut, first %s", #refused, first))
     end
 end
 
@@ -452,6 +454,25 @@ function SurfaceLock.destination_hold_owns_surface(surface, platform)
     return false, nil
 end
 
+-- The lock is saved before this starts, so what stops halfway can be undone, now or by a later unlock.
+local function stop_ship(platform, force, lock)
+    local surface, hub, startup = platform.surface, platform.hub, lock.kind == "startup"
+    if hub then
+        local ok, err = pcall(GameUtils.stop_hub_deliveries, hub)
+        if not ok then
+            if not startup then error("Hub deliveries could not be stopped: " .. tostring(err), 0) end
+            log("[SurfaceLock] Hub deliveries could not be stopped: " .. tostring(err))
+        end
+        lock.hub_closed = GameUtils.close_hub(hub)
+    end
+    force.set_surface_hidden(surface, true)
+    platform.hidden = true
+    freeze_entities(surface, lock, lock.kind == "transfer")
+    -- Without its thrusters a ship still leaves its stop when the wait is over, and falls back, every other tick.
+    -- The game reports the pause at once, so this comes when open windows can already see the lock.
+    platform.paused = true
+end
+
 function SurfaceLock.lock_platform(platform, force, lock_opts)
     if not platform or not platform.valid then
         return false, "Platform not valid"
@@ -512,7 +533,8 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
     local original_platform_hidden = platform.hidden
     local original_schedule, schedule_err = PlatformSchedule.capture(platform, platform.hub)
     if not original_schedule then
-        return false, "Failed to capture original platform schedule: " .. tostring(schedule_err)
+        if not startup then return false, "Failed to capture original platform schedule: " .. tostring(schedule_err) end
+        log(string.format("[SurfaceLock] The schedule of '%s' could not be read, so the lock does not keep a copy of it: %s", platform.name, tostring(schedule_err)))
     end
 
     local hub = platform.hub
@@ -528,28 +550,12 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         ok, descending, ascending, items = pcall(complete_cargo_pods, surface, hub)
         if not ok then return false, "Cargo pod preparation refused: " .. tostring(descending) end
     end
-    local hub_deliveries, hub_closed
-    if hub then
-        local ok
-        ok, hub_deliveries = pcall(GameUtils.stop_hub_deliveries, hub)
-        if not ok then
-            if not startup then return false, "Hub deliveries could not be stopped: " .. tostring(hub_deliveries) end
-            log("[SurfaceLock] Hub deliveries could not be stopped: " .. tostring(hub_deliveries))
-            hub_deliveries = nil
-        end
-        hub_closed = GameUtils.close_hub(hub)
-    end
-    force.set_surface_hidden(surface, true)
-    platform.hidden = true
-    
     if descending > 0 or ascending > 0 then
         log(string.format("[Lock] Completed %d incoming (%d items) and %d outgoing cargo pods",
             descending, items, ascending))
     end
 
-    local frozen_states, frozen_count, burner_heat = freeze_entities(surface, lock_opts ~= nil and lock_opts.kind == "transfer")
-
-    storage.locked_platforms[platform.index] = {
+    local lock = {
         platform_name = platform.name,
         platform_index = platform.index,
         surface_index = surface.index,
@@ -557,24 +563,42 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         force_name = force.name,
         original_hidden = original_hidden,
         original_platform_hidden = original_platform_hidden,
+        original_paused = platform.paused == true,
+        flying = platform.space_location == nil,
         original_schedule = original_schedule,
         locked_tick = game.tick,
         kind = lock_opts and lock_opts.kind or nil,
         phase = SurfaceLock.source_lock_initial_phase(lock_opts),
         transfer_job_id = lock_opts and lock_opts.job_id or nil,
         expires_tick = lock_opts and lock_opts.expires_tick or nil,
-        frozen_states = frozen_states,
-        frozen_count = frozen_count,
-        burner_heat = burner_heat,
-        hub_deliveries = hub_deliveries,
-        hub_closed = hub_closed,
+        frozen_states = {},
+        frozen_count = 0,
+        burner_heat = {},
+        hub_deliveries = hub and true or nil,
     }
+    storage.locked_platforms[platform.index] = lock
+    local stopped, stop_err = pcall(stop_ship, platform, force, lock)
+    if not stopped then
+        log(string.format("[SurfaceLock] Stopping '%s' failed: %s", platform.name, tostring(stop_err)))
+        if startup then
+            -- This ship may have a newer copy on another server, so nobody may use it until a later start.
+            GameUtils.pcall_warn("[SurfaceLock] hiding a ship that could not be stopped", function()
+                platform.paused, platform.hidden = true, true
+                force.set_surface_hidden(surface, true)
+            end)
+            return false, "The platform could not be stopped"
+        end
+        local ran, released, release_err = pcall(SurfaceLock.unlock_current_lock, platform.index, lock)
+        if ran and released then return false, "The platform could not be stopped, so it runs on as before. The server log gives the reason." end
+        log(string.format("[SurfaceLock] '%s' could not be put back and stays locked: %s", platform.name, tostring(release_err or released)))
+        return false, "The platform could not be stopped and stays locked. The server log gives the reason. An administrator can unlock it."
+    end
     for _, pod in ipairs(incoming) do
         GameUtils.pcall_warn("[SurfaceLock] turning back a cargo pod", function() SurfaceLock.turn_back(pod) end)
     end
 
     log(string.format("[SurfaceLock] Locked platform '%s' (index %d), froze %d entities", 
-        platform.name, platform.index, frozen_count))
+        platform.name, platform.index, lock.frozen_count))
 
     return true, nil
 end
@@ -583,6 +607,21 @@ function SurfaceLock.accept_restored_source(platform_index, old_job_id)
     if storage.source_recovery_ready ~= false or storage.source_recovery_mode ~= "save_game"
         or storage.source_recovery_allow_adoption ~= true then return false, "Save restoration is not authorized" end
     return SurfaceLock.unlock_platform(platform_index, nil, true, old_job_id)
+end
+
+-- The end of the pause is reported at once and looks like an arrival. No route or window may start from it, except for
+-- a ship that arrived while it was locked. Nothing else would tell them. After a resolution it first gets a new identity.
+local releasing
+local function restore_pause(platform, lock, authority)
+    if lock.original_paused == nil then return end -- a lock of an older version
+    local arrived = lock.flying and platform.space_location ~= nil and authority ~= "resolution"
+    if not arrived then releasing = platform.index end
+    GameUtils.pcall_warn("[SurfaceLock] restoring the pause", function() platform.paused = lock.original_paused end)
+    releasing = nil
+end
+
+function SurfaceLock.is_releasing(platform)
+    return releasing == platform.index
 end
 
 local function release_passengers(job_id)
@@ -715,6 +754,7 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
 
     storage.locked_platforms[platform_index] = nil
     if lock_data.circuits then CircuitMemory.start(surface, lock_data.circuits, platform_name) end
+    restore_pause(platform, lock_data, authority)
 
     log(string.format("[SurfaceLock] Unlocked platform '%s' (index %s), restored %d entities",
         tostring(platform_name), tostring(platform_index), restored))
@@ -810,7 +850,8 @@ function SurfaceLock.is_locked(platform_index)
 end
 
 function SurfaceLock.owned_by_transfer(platform)
-    return SurfaceLock.is_locked(platform.index) or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
+    return SurfaceLock.is_locked(platform.index) or SurfaceLock.is_releasing(platform)
+        or SurfaceLock.destination_hold_owns_surface(platform.surface, platform)
 end
 
 function SurfaceLock.get_lock_data(platform_index)

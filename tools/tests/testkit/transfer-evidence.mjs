@@ -21,8 +21,8 @@ function scenario(data, verdict) {
 	});
 	if (data.fault) {
 		// Only the mismatch was recorded on the rejected platform. Never fill its chest from the source.
-		const live = / live=(true|false)$/.exec(data.fault.mismatch);
-		points.splice(1, 0, { stage: "rejected", host: points[1].to, pickup: live ? live[1] === "true" : null });
+		const live = /, copy (yes|no)$/.exec(data.fault.mismatch);
+		points.splice(1, 0, { stage: "rejected", host: points[1].to, pickup: live ? live[1] === "yes" : null });
 	}
 	const matching = original.filter(item =>
 		data.measurements.every(m => isDeepStrictEqual(item, stack(m, item.slot)))).map(item => item.slot);

@@ -2,6 +2,7 @@ local ConnectionRestoration = require("modules/surface_export/import_phases/conn
 local Util = require("modules/surface_export/utils/util")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local Deserializer = {}
 
@@ -186,10 +187,11 @@ local function restore_placed_stack(stack, item, item_state)
 end
 
 local SIMPLE_RESTORE_RULES = {
-  { field = "crafting_progress", safecall = true, types = { ["assembling-machine"] = true, ["rocket-silo"] = true } },
+  { field = "crafting_progress", number = true, safecall = true,
+    types = { ["assembling-machine"] = true, ["rocket-silo"] = true } },
   { field = "result_quality", safecall = true, types = { ["assembling-machine"] = true } },
   { field = "character_corpse_death_cause", safecall = true, types = { ["character-corpse"] = true } },
-  { field = "bonus_progress", safecall = true },
+  { field = "bonus_progress", number = true, safecall = true },
   { field = "player_description", prop = "combinator_description", safecall = true },
   { field = "ignore_unprioritised_targets", present = true, safecall = true, no_entity_guard = true },
   { field = "use_filters", present = true },
@@ -239,6 +241,7 @@ end
 local function apply_simple_restore_rules(entity, data)
   for _, rule in ipairs(SIMPLE_RESTORE_RULES) do
     local value = data[rule.field]
+    if rule.number then value = tonumber(value) end
     local has_value = value ~= nil and (rule.present or value ~= false)
     local prop = rule.prop or rule.field
     local applies
@@ -449,9 +452,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
     if player then
       local ok, err = pcall(function() entity.last_user = player end)
       if not ok then log("[Deserializer] last_user restore failed for " .. entity.name .. ": " .. tostring(err)) end
-    else
-      log(string.format("[Deserializer] last_user '%s' is not a player on this instance — %s left unattributed",
-        tostring(entity_data.last_user), entity.name))
     end
   end
 
@@ -666,35 +666,35 @@ function Deserializer.restore_entity_state(entity, entity_data)
     local burning = burner_data.currently_burning
     if burning and burning.name then
       if prototypes.item[burning.name] then
-        safe_call(string.format("burner currently_burning for %s", entity.name), function()
+        safe_call("burning fuel of " .. MachineText.name(entity), function()
           entity.burner.currently_burning = {
             name = burning.name,
             quality = burning.quality or Util.QUALITY_NORMAL
           }
         end)
       else
-        log(string.format("[Deserializer] Skipped burner currently_burning '%s' for %s (unknown item, mod missing?)",
-          tostring(burning.name), entity.name))
+        log(string.format("[Deserializer] Skipped burning fuel '%s' of %s (unknown item, mod missing?)",
+          tostring(burning.name), MachineText.name(entity)))
       end
     else
       -- A new burner inserter starts with free wood.
-      safe_call(string.format("clear burner currently_burning for %s", entity.name),
+      safe_call("clearing the fuel of " .. MachineText.name(entity),
         function() entity.burner.currently_burning = nil end)
     end
     if burner_data.remaining_burning_fuel then
-      safe_call(string.format("burner remaining_burning_fuel for %s", entity.name),
+      safe_call("remaining fuel of " .. MachineText.name(entity),
         function() entity.burner.remaining_burning_fuel = burner_data.remaining_burning_fuel end)
     end
   end
 
   if data.energy ~= nil then
-    safe_call(string.format("energy for %s", entity.name),
+    safe_call("stored energy of " .. MachineText.name(entity),
       function() entity.energy = data.energy end)
   end
 
   if data.temperature ~= nil then
-    safe_call(string.format("temperature for %s", entity.name),
-      function() entity.temperature = data.temperature end)
+    safe_call("temperature of " .. MachineText.name(entity),
+      function() entity.temperature = tonumber(data.temperature) end)
   end
 
   if data.segmented_unit then

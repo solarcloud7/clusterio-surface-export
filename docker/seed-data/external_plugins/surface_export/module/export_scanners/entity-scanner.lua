@@ -91,7 +91,7 @@ function EntityScanner.serialize_entity(entity)
     entity_data.quality = entity.quality.name
   end
 
-  -- intentional probe; failure expected, no log
+  -- intentional probe; the game does not document which entities can be mirrored, no log
   local mirror_success, mirrored = pcall(function() return entity.mirroring end)
   if mirror_success and mirrored then
     entity_data.mirror = true

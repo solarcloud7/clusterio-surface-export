@@ -2,29 +2,45 @@ import fs from "fs";
 import { readEntityEvidence } from "./lib/entity-evidence.js";
 import { randomUUID } from "node:crypto";
 import { parseLuaTiming, TIMING_MARKER, TimingClock, timingContext, timed, timedSync } from "./lib/timing.js";
-import type { Logger, ParsedFactorioOutput } from "@clusterio/lib";
+import { UnavailableError, type Logger, type ParsedFactorioOutput } from "@clusterio/lib";
 import type { Instance, InstancePluginContext } from "@clusterio/host";
 import { delay } from "./lib/delay.js";
 import type { ExportData, ExportResult, ImportResult } from "./messages.js";
 import { UploadUncertain } from "./lib/upload-session.js";
 import * as messages from "./messages.js";
-import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
+import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, isSessionLostError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
+import { readImportReport } from "./lib/import-report.js";
+import { readArrivalWarnings } from "./lib/arrival-warnings.js";
+import { FailureLog } from "./lib/failure-log.js";
 import { LuaInterface } from "./lib/lua-interface.js";
 import { parseSourceTransferLockStateJson } from "./lib/source-lock-state.js";
 import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from "./lib/source-retirement-journal.js";
 import type { LineageVerdict, PlatformFacts } from "./lib/lineage-classifier.js";
 import { isGeneration, isLineage } from "./lib/lineage-registry.js";
-import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
+import { recoveryMode, type InstanceRecoveryStatus, type RecoveryNotice } from "./shared/recovery.js";
 import { configuredPlanets } from "./shared/planets.js";
 import { importBlueprint } from "./shared/blueprint-import.js";
 
 export const PLANET_REPORT_RETRY_MS = 10_000;
 export const PLANET_REPORT_MAX_RETRY_MS = 300_000;
+const retryPause = (failures: number) => Math.min(PLANET_REPORT_RETRY_MS * 2 ** (failures - 1), PLANET_REPORT_MAX_RETRY_MS);
 
 type PermissiveLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
 	sendTo(dst: "controller", message: unknown): Promise<messages.SimpleResponse & { transferId?: string; safeToUnlockSource?: boolean }>;
 };
+
+type LineagePresence = NonNullable<ReturnType<typeof messages.LineagePresenceRequest.Response.fromJSON>["lineages"]>[number];
+type LuaList<T> = T[] | Record<string, T>; // an empty list of the game arrives as {}
+
+/** What the game answers when it accepts a step of the startup check. */
+interface SourceRecoveryReplies {
+	begin: { platforms?: LuaList<Record<string, unknown>> };
+	reconcile: { quarantined?: boolean; notice?: RecoveryNotice };
+	finish: { quarantined?: number };
+	identity: { missing: true } | { missing?: undefined; platformUid: string; surfaceIndex: number; lineage?: string; generation?: number; hubUnitNumber?: number };
+	presence: { lineages?: LuaList<LineagePresence> };
+}
 
 export class InstancePlugin {
 	private static readonly instances = new WeakMap<Instance, InstancePlugin>();
@@ -58,9 +74,14 @@ export class InstancePlugin {
 	private retirementLoadError?: string;
 	private timingEpoch = randomUUID();
 	private recoveryStatus?: InstanceRecoveryStatus;
+	/** The running or last startup check. An event of the controller's connection ends its right to go on. */
+	private startupCheck?: { interrupted: boolean; controllerBack: boolean };
+	private startupCheckFailures = 0;
+	private endStartupPause: (() => void) | null = null;
 	private appliedPlanets: string[] | null = null;
 	private planetReportTimer: ReturnType<typeof setTimeout> | null = null;
 	private planetReportFailures = 0;
+	private planetReportProblem?: string;
 	private planetReportGeneration = 0;
 	private blueprintImportRunning = false;
 	private async withTiming<T>(jobId: string, exportId: string | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
@@ -128,6 +149,8 @@ export class InstancePlugin {
 
 		this.i.server.handle("surface_route_alert", this.handleRouteAlert.bind(this));
 
+		this.i.server.handle("surface_export_arrival_warnings", this.handleArrivalWarnings.bind(this));
+
 		this.i.handle(messages.ExportPlatformRequest, this.handleExportPlatformRequest.bind(this));
 		this.i.handle(messages.ReadEntityEvidenceRequest, request => readEntityEvidence(this.instance.path("script-output"), request));
 		this.i.handle(messages.ImportPlatformRequest, this.handleImportPlatformRequest.bind(this));
@@ -142,6 +165,7 @@ export class InstancePlugin {
 		this.i.handle(messages.GetSourceTransferLockStateRequest, this.handleGetSourceTransferLockState.bind(this));
 		this.link.handle(messages.TransferStatusUpdate, this.handleTransferStatusUpdate.bind(this));
 		this.link.handle(messages.InstanceListPlatformsRequest, this.handleInstanceListPlatformsRequest.bind(this));
+		this.i.handle(messages.SpaceLocationsRequest, this.handleSpaceLocationsRequest.bind(this));
 		this.link.handle(messages.PushGatewayConfigRequest, this.handlePushGatewayConfig.bind(this));
 		this.i.handle(messages.LineagePresenceRequest, this.handleLineagePresenceRequest.bind(this));
 		this.i.handle(messages.LineageCandidatesRequest, this.handleLineageCandidatesRequest.bind(this));
@@ -155,7 +179,7 @@ export class InstancePlugin {
 		this.appliedDebugMode = undefined;
 		this.appliedAutoPause = await this.readAppliedAutoPause();
 		void this.warnIfFrozen();
-		this.timingEpoch = randomUUID();
+		this.replaceRuntime();
 		const epoch = this.timingEpoch;
 		// Clusterio bounds onStart. Keep the variable-size roster off that hook;
 		// Lua's startup gate remains closed until reconciliation acknowledges finish.
@@ -165,6 +189,12 @@ export class InstancePlugin {
 				this.logger.error(`Source recovery startup refused; platforms remain protected. Repair the cause and restart the instance: ${getErrorMessage(error)}`);
 			}
 		});
+	}
+
+	/** Work that still waits for an answer belongs to the old runtime and must not go on. */
+	private replaceRuntime() {
+		this.timingEpoch = randomUUID();
+		this.endStartupPause?.();
 	}
 
 	private assertRecoveryRuntime(epoch: string) {
@@ -177,7 +207,7 @@ export class InstancePlugin {
 		this.assertRecoveryRuntime(epoch);
 		await this.ensureLuaConsoleUnlocked();
 		this.assertRecoveryRuntime(epoch);
-		await this.reconcileSourceRetirements(epoch);
+		await this.finishStartupCheck(epoch);
 		this.assertRecoveryRuntime(epoch);
 		await this.sendConfigurationToLua();
 		this.assertRecoveryRuntime(epoch);
@@ -186,35 +216,71 @@ export class InstancePlugin {
 		this.logger.info("Instance started - Surface Export recovery reconciled and plugin ready");
 	}
 
-	private async sourceRecoveryCall(action: "begin" | "reconcile" | "finish" | "identity" | "presence", ...args: Array<string | number | boolean | null>): Promise<any> {
+	private async sourceRecoveryCall<Action extends keyof SourceRecoveryReplies>(action: Action, ...args: Array<string | number | boolean | null>): Promise<SourceRecoveryReplies[Action]> {
 		const response = this.parseLuaJson(await this.lua.sourceRecovery(action, ...args), `Source recovery ${action}`);
 		if (response?.success !== true) throw new Error(String(response?.error || "Source recovery refused"));
-		return response;
+		return response as SourceRecoveryReplies[Action];
+	}
+
+	/**
+	 * Only the controller knows whether a ship of a restored save already moved to another server. Without it every ship
+	 * stays locked, and the whole check is repeated one try after the other. A refusal is not repeated: it needs a repair.
+	 */
+	private async finishStartupCheck(epoch: string): Promise<void> {
+		let logged: string | undefined;
+		this.startupCheckFailures = 0;
+		for (;;) {
+			try { return await this.reconcileSourceRetirements(epoch); }
+			catch (error) {
+				this.assertRecoveryRuntime(epoch);
+				const notReady = error instanceof UnavailableError;
+				if (!notReady && !isSessionLostError(error) && !this.startupCheck?.interrupted) throw error;
+				const reason = notReady ? getErrorMessage(error) : "the connection was lost";
+				if (reason !== logged) {
+					logged = reason;
+					this.logger.warn(`The startup check waits for the controller and starts again by itself. All platforms it has not confirmed stay locked: ${reason}`);
+				}
+				if (this.startupCheck?.controllerBack) continue;
+				this.recoveryStatus!.waitingForController = true;
+				// The returning connection ends the pause. The timer is for a controller that is connected but not ready.
+				await new Promise<void>(resolve => {
+					const timer = setTimeout(resolve, retryPause(++this.startupCheckFailures));
+					this.endStartupPause = () => { clearTimeout(timer); resolve(); };
+				});
+				this.endStartupPause = null;
+				this.assertRecoveryRuntime(epoch);
+			}
+		}
 	}
 
 	private async reconcileSourceRetirements(epoch: string): Promise<void> {
 		this.recoveryStatus = { epoch, state: "reconciling", notices: [] };
 		if (this.retirementLoadError) throw new Error(this.retirementLoadError);
+		const check = this.startupCheck = { interrupted: false, controllerBack: false };
+		const assertCurrent = () => {
+			this.assertRecoveryRuntime(epoch);
+			if (check.interrupted) throw new Error("The connection to the controller changed during the startup check");
+		};
 		const policy = await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "begin" }));
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const mode = recoveryMode(policy.mode);
 		const journal = this.retirementJournal.snapshot();
-		const call = async (action: "begin" | "reconcile" | "finish", ...args: Array<string | number | boolean | null>) => {
-			this.assertRecoveryRuntime(epoch);
+		const call = async <Action extends "begin" | "reconcile" | "finish">(action: Action, ...args: Array<string | number | boolean | null>) => {
+			assertCurrent();
 			const response = await this.sourceRecoveryCall(action, ...args);
-			this.assertRecoveryRuntime(epoch);
+			assertCurrent();
 			return response;
 		};
 		const begin = await call("begin", epoch, journal.id, journal.retirements.length > 0, mode, policy.allowAdoption === true);
 		this.recoveryStatus.mode = mode;
-		const roster = (Array.isArray(begin.platforms) ? begin.platforms : Object.values(begin.platforms || {})) as Array<Record<string, unknown>>;
+		const roster = Object.values(begin.platforms ?? {});
 		const protectedIndexes = policy.protectedSourceIndexes ?? (policy.allowAdoption ? [] : [-1]);
 		const facts = roster.map(entry => this.platformFacts(entry, journal.retirements, protectedIndexes));
 		if (protectedIndexes.includes(-1) && facts.some(platform => platform.lockKind === "startup" && !platform.journalUidMatch)) {
 			throw new Error("An unresolved handoff has no source platform index; platforms remain protected");
 		}
 		const classified = await this.i.sendTo("controller", new messages.LineageClassifyRequest({ instanceId: this.i.id, epoch, platforms: facts }));
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const verdicts = new Map<number, LineageVerdict>();
 		for (const verdict of classified?.verdicts ?? []) verdicts.set(verdict.platformIndex, verdict);
 		let quarantined = 0;
@@ -228,14 +294,14 @@ export class InstancePlugin {
 			if (response.notice) this.recoveryStatus.notices.push(response.notice);
 		}
 		await this.lua.uploads.initialize(epoch);
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const applied = await this.lua.configurePlanetPolicy(configuredPlanets(this.cfg("surface_export.planets")), this.cfg<string>("instance.name"), epoch);
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const finished = await call("finish");
 		await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "finish", planets: applied }));
 		this.assertRecoveryRuntime(epoch);
 		this.appliedPlanets = applied;
-		this.recoveryStatus.quarantined = Number.isSafeInteger(finished.quarantined) ? finished.quarantined : quarantined;
+		this.recoveryStatus.quarantined = Number.isSafeInteger(finished.quarantined) ? finished.quarantined! : quarantined;
 		this.recoveryStatus.state = "ready";
 		await this.handlePlatformStateChanged({ force_name: "player" });
 		if (quarantined) this.logger.warn(`${quarantined} platform(s) restored from a save remain protected or quarantined; review the recovery notices.`);
@@ -314,8 +380,7 @@ export class InstancePlugin {
 		const epoch = this.timingEpoch;
 		const response = await this.sourceRecoveryCall("presence", JSON.stringify(request.lineages));
 		this.assertRecoveryRuntime(epoch);
-		const lineages = Array.isArray(response.lineages) ? response.lineages : Object.values(response.lineages || {});
-		return { success: true, epoch, lineages: lineages as Array<{ lineage: string; present: boolean; generation?: number; held?: boolean; platformIndex?: number; platformUid?: string; platformName?: string; forceName?: string; passengers?: number }> };
+		return { success: true, epoch, lineages: Object.values(response.lineages ?? {}) };
 	}
 
 	private appliedDebugMode?: boolean;
@@ -405,6 +470,39 @@ export class InstancePlugin {
 		}
 	}
 
+	private unsentWarnings?: Set<{ transferId: string; warnings: messages.ArrivalWarning[] }>;
+	private sendingWarnings?: Promise<void>;
+	private warningFailures?: FailureLog;
+
+	/** The game says this once. Until the controller has it, the server keeps it. */
+	async handleArrivalWarnings(data: { transfer_id?: unknown; warnings?: unknown }): Promise<void> {
+		const warnings = readArrivalWarnings(data?.warnings);
+		if (typeof data?.transfer_id !== "string" || !warnings.length) {
+			this.logger.warn(`Ignoring malformed arrival warnings from Lua: ${JSON.stringify(data)}`);
+			return;
+		}
+		(this.unsentWarnings ??= new Set()).add({ transferId: data.transfer_id, warnings });
+		await this.sendArrivalWarnings();
+	}
+
+	/** One round after the other: a report that arrives during a round, or a connection that returns, starts the next. */
+	private sendArrivalWarnings(): Promise<void> {
+		const failures = this.warningFailures ??= new FailureLog();
+		return this.sendingWarnings = (this.sendingWarnings ?? Promise.resolve()).then(async () => {
+			for (const report of [...this.unsentWarnings ?? []]) {
+				try {
+					const answer = await this.i.sendTo("controller", new messages.ArrivalWarningsRequest(report));
+					if (!answer.success) throw new Error(answer.error || "the controller gave no reason");
+					this.unsentWarnings?.delete(report);
+					failures.worked("warnings");
+				} catch (err: unknown) {
+					if (failures.isNew("warnings", err)) this.logger.warn("What transfer "
+						+ `${report.transferId} could not put back is not in the history yet; it is sent again when the controller returns: ${getErrorMessage(err)}`);
+				}
+			}
+		});
+	}
+
 	async handleTeleportRosterRequest(): Promise<void> {
 		try {
 			const resp = (await this.link.sendTo(
@@ -458,6 +556,14 @@ export class InstancePlugin {
 	}
 
 	onControllerConnectionEvent(event: string) {
+		// After a drop the controller may be gone, and after a connect it may be another one that never saw this check.
+		const controllerBack = event === "connect" || event === "resume";
+		if (this.startupCheck) Object.assign(this.startupCheck, { interrupted: true, controllerBack });
+		if (controllerBack) {
+			this.startupCheckFailures = 0;
+			this.endStartupPause?.();
+			if (this.unsentWarnings?.size) void this.sendArrivalWarnings();
+		}
 		if (event !== "connect" || !this.appliedPlanets) return;
 		this.planetReportFailures = 0;
 		this.reportAppliedPlanets();
@@ -467,16 +573,21 @@ export class InstancePlugin {
 		this.cancelPlanetReport();
 		const generation = this.planetReportGeneration;
 		void this.pullGatewayConfig().then(() => {
-			if (generation === this.planetReportGeneration) this.planetReportFailures = 0;
+			if (generation !== this.planetReportGeneration) return;
+			this.planetReportFailures = 0;
+			this.planetReportProblem = undefined;
 		}, (err: unknown) => {
 			if (generation !== this.planetReportGeneration || !this.appliedPlanets) return;
 			this.planetReportFailures += 1;
-			const delayMs = Math.min(PLANET_REPORT_RETRY_MS * 2 ** (this.planetReportFailures - 1), PLANET_REPORT_MAX_RETRY_MS);
-			this.logger.warn(`Reporting this server's planets to the controller failed (attempt ${this.planetReportFailures}); the controller may not have this server's planets, and other servers then see none here. Retrying in ${delayMs / 1000}s: ${getErrorMessage(err)}`);
+			const problem = getErrorMessage(err);
+			if (problem !== this.planetReportProblem) {
+				this.planetReportProblem = problem;
+				this.logger.warn(`Reporting this server's planets to the controller failed; the controller may not have this server's planets, and other servers then see none here. It is repeated until it works: ${problem}`);
+			}
 			this.planetReportTimer = setTimeout(() => {
 				this.planetReportTimer = null;
 				if (generation === this.planetReportGeneration && this.appliedPlanets) this.reportAppliedPlanets();
-			}, delayMs);
+			}, retryPause(this.planetReportFailures));
 		});
 	}
 
@@ -495,7 +606,7 @@ export class InstancePlugin {
 	async onStop() {
 		this.forgetAppliedPlanets();
 		this.lua.uploads.stop();
-		this.timingEpoch = randomUUID(); // Invalidate work awaiting an old RCON reply.
+		this.replaceRuntime();
 		this.logger.info("Instance stopped - Surface Export plugin shutting down");
 	}
 
@@ -503,7 +614,7 @@ export class InstancePlugin {
 		this.forgetAppliedPlanets();
 		this.lua.uploads.stop();
 		// Clusterio also calls this on abrupt exit, without a preceding onStop.
-		this.timingEpoch = randomUUID();
+		this.replaceRuntime();
 	}
 
 	async handleExportComplete(data: Record<string, unknown>) {
@@ -579,13 +690,14 @@ export class InstancePlugin {
 		}
 		this.logger.error(`Transfer failed: ${transferResponse.error}`);
 
-
+		let released = false;
 		if (transferResponse.safeToUnlockSource === true) {
 			if (Number.isInteger(platformIndex)) {
 				const unlockResult = String(await this.lua.unlockPlatform(platformIndex, undefined, exportId)).trim();
+				released = unlockResult.startsWith("SUCCESS") || isBenignUnlockError(unlockResult);
 				if (unlockResult.startsWith("SUCCESS")) {
 					this.logger.info(`Source platform ${platformIndex} unlocked after refused transfer`);
-				} else if (isBenignUnlockError(unlockResult)) {
+				} else if (released) {
 					this.logger.info(`Source platform ${platformIndex} was already unlocked (${unlockResult})`);
 				} else {
 					this.logger.error(`Unlock after refused transfer did NOT succeed (${unlockResult}); `
@@ -594,12 +706,16 @@ export class InstancePlugin {
 			} else {
 				this.logger.warn("Cannot unlock after failed transfer — no valid platform_index available");
 			}
+		} else {
+			// The controller may have cancelled the transfer and released the platform itself. Only the game knows.
+			released = (await this.handleGetSourceTransferLockState({ transferId: exportId, platformIndex, platformName })).state === "unlocked";
 		}
 
 		const refusal = transferResponse.error || "the controller gave no reason";
 		await this.reportRouteTransferFailure(exportId, refusal);
-		if (transferResponse.safeToUnlockSource !== true) return;
-		await this.printTransferFailure(`Platform '${platformName}' aborted transfer: ${refusal}`);
+		await this.printTransferFailure(released ? `Platform '${platformName}' aborted transfer: ${refusal}`
+			: `The transfer of platform '${platformName}' stopped: ${refusal.replace(/[.\s]+$/, "")}. The platform stays locked. `
+				+ "An administrator has to find out where it is before it can fly again (docs/admins/recovery.md).");
 	}
 
 	private async printTransferFailure(message: string) {
@@ -637,19 +753,23 @@ export class InstancePlugin {
 
 	async handleImportFileRequest(data: Record<string, unknown>) {
 		this.logger.info(`Received import file request: ${data.filename}`);
+		const filename = String(data.filename || "");
+		const player = typeof data.requested_by === "number" ? data.requested_by : null; // none for the server console
 
 		try {
 			const result = await this.importPlatformFromFile(
-				String(data.filename || ""),
+				filename,
 				typeof data.platform_name === "string" ? data.platform_name : null,
 				typeof data.force_name === "string" ? data.force_name : "player",
+				player,
 			);
 
-			if (result.success) {
-				this.logger.info("Import request completed successfully");
-			} else {
-				this.logger.error(`Import request failed: ${result.error}`);
-			}
+			// Once the game has accepted an import, it tells the player itself how it ended.
+			if (result.success || player === null) return;
+			await this.lua.printToPlayer(player, result.admissionUncertain
+				? `It is unknown whether the import of '${filename}' started. If it did, you will still be told here how it ended. `
+					+ "Look for the platform before you try again. The server log gives the reason."
+				: `The import of '${filename}' failed: ${result.error}`);
 		} catch (err: unknown) {
 			this.logger.error(`Error handling import file request: ${getErrorMessage(err)}`);
 		}
@@ -670,9 +790,11 @@ export class InstancePlugin {
 			if (!exportResult || exportResult.toLowerCase() === "nil") {
 				return { success: false, admissionUncertain: true, error: "Export admission unconfirmed - no export_id returned" };
 			}
-			if (exportResult.toUpperCase().startsWith("EXPORT_FAILED")) {
-				const parts = exportResult.split(":");
-				const reason = parts.length > 1 ? parts.slice(1).join(":").trim() : "";
+			// The reason can name a platform whose name has a line break, so the last line alone does not show the refusal.
+			const failed = /^EXPORT_FAILED(?::([\s\S]*))?/im.exec(String(rconResult ?? ""));
+			if (failed) {
+				const reason = (failed[1] ?? "").trim().replace(/\s*[\r\n]+\s*/g, " ");
+				if (hasTargetInstance && reason) return { success: false, error: reason };
 				return { success: false, error: reason ? `Export failed - ${reason}` : "Export failed" };
 			}
 
@@ -680,7 +802,7 @@ export class InstancePlugin {
 			if (this.isInvalidExportId(exportId)) {
 				return { success: false, admissionUncertain: true, error: "Export admission unconfirmed - invalid export_id returned" };
 			}
-			this.logger.info(`Export completed with ID: ${exportId}`);
+			this.logger.info(`Export queued: ${exportId}`);
 
 			return { success: true, exportId };
 		} catch (err: unknown) {
@@ -736,6 +858,7 @@ export class InstancePlugin {
 			currentTarget: platform.current_target ?? null,
 			speed: typeof platform.speed === "number" ? platform.speed : 0,
 			state: platform.state ?? null,
+			transferRefusal: platform.transfer_refusal ?? null,
 		}));
 	}
 
@@ -767,19 +890,35 @@ export class InstancePlugin {
 		}
 	}
 
-	async importPlatformFromFile(filename: string, platformName: string | null = null, forceName = "player"): Promise<ImportResult> {
+	/** The error is for the player. Its cause is for the log. */
+	private async readImportFile(filename: string): Promise<ExportData> {
+		const scriptOutputPath = this.instance.path("script-output", filename);
+		this.logger.verbose(`Reading file from: ${scriptOutputPath}`);
+		let fileContent: string;
+		try {
+			fileContent = await fs.promises.readFile(scriptOutputPath, "utf8");
+		} catch (err: unknown) {
+			throw new Error((err as NodeJS.ErrnoException).code === "ENOENT"
+				? `There is no file '${filename}' in the script-output folder of this server.`
+				: `The file '${filename}' could not be read. The server log gives the reason.`, { cause: err });
+		}
+		this.logger.info(`File loaded: ${(fileContent.length / 1024).toFixed(1)} KB`);
+		try {
+			const exportData: unknown = JSON.parse(fileContent);
+			if (!exportData || typeof exportData !== "object" || Array.isArray(exportData)) throw new Error("It holds no JSON object");
+			return exportData as ExportData;
+		} catch (err: unknown) {
+			throw new Error(`The file '${filename}' is not an exported platform.`, { cause: err });
+		}
+	}
+
+	/** requestedBy: the number of the player in the game who is told how the import ended. */
+	async importPlatformFromFile(filename: string, platformName: string | null = null, forceName = "player",
+		requestedBy: number | null = null): Promise<ImportResult> {
 		this.logger.info(`Importing platform from file "${filename}" for force "${forceName}"`);
 
 		try {
-			const scriptOutputPath = this.instance.path("script-output", filename);
-
-			this.logger.verbose(`Reading file from: ${scriptOutputPath}`);
-			const fileContent = await fs.promises.readFile(scriptOutputPath, "utf8");
-			const exportData = JSON.parse(fileContent);
-
-			const sizeKB = (fileContent.length / 1024).toFixed(1);
-			this.logger.info(`File loaded: ${sizeKB} KB`);
-
+			const exportData = await this.readImportFile(filename);
 			const targetPlatformName = platformName || exportData.platform_name || `Imported_${Date.now()}`;
 
 			exportData._operationId = `file-import:${randomUUID()}`;
@@ -788,6 +927,8 @@ export class InstancePlugin {
 			delete exportData._sourceInstanceId;
 			delete exportData._lineage;
 			delete exportData._lineageGeneration;
+			delete exportData._requestedBy;
+			if (requestedBy !== null) exportData._requestedBy = requestedBy;
 			const receipt = await this.lua.importPlatformChunked(targetPlatformName, forceName, exportData);
 
 			this.logger.info("Platform import chunks sent successfully");
@@ -796,7 +937,8 @@ export class InstancePlugin {
 
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
-			this.logger.error(`Import from file failed: ${errMsg}`);
+			const cause = err instanceof Error && err.cause ? ` (${getErrorMessage(err.cause)})` : "";
+			this.logger.error(`Import from file failed: ${errMsg}${cause}`);
 			if (err instanceof UploadUncertain) return {success: false, admissionUncertain: true,
 				error: err.message, jobId: err.jobId, epoch: err.epoch, attemptId: err.attemptId};
 			return { success: false, error: errMsg };
@@ -884,143 +1026,44 @@ export class InstancePlugin {
 		};
 	}
 
+	async handleSpaceLocationsRequest() {
+		return this.lua.spaceLocations();
+	}
+
 	async handleImportCompleteValidation(data: Record<string, unknown>) {
 		return this.withTiming(String(data.operation_id || data.transfer_id || "import-completion"), undefined, "handleImportCompleteValidation", () => this.handleImportCompleteValidationMeasured(data));
 	}
 
 	async handleImportCompleteValidationMeasured(data: Record<string, unknown>) {
 		this.logger.info(`Import completed for ${data.platform_name}, performing validation`);
+		if (data.metrics) this.logger.info(`Import metrics: ${JSON.stringify(data.metrics)}`);
 
-		const transferId = String(data.transfer_id || "").trim();
-		const sourceInstanceId = Number(data.source_instance_id);
-		const operationId = data.operation_id ? String(data.operation_id) : null;
-
-		const metrics = data.metrics || null;
-		if (metrics) {
-			this.logger.info(`Import metrics: ${JSON.stringify(metrics)}`);
-		}
-
-		if (!transferId || !Number.isInteger(sourceInstanceId) || sourceInstanceId <= 0) {
-			if (operationId) {
-				const importSucceeded = data.success !== false;
-				const failedStage = typeof data.failed_stage === "string" && data.failed_stage
-					? data.failed_stage
-					: null;
-				const reportedError = typeof data.error === "string" && data.error ? data.error : null;
-				const cleanupFailed = data.cleanup_failed === true;
-				const cleanupError = typeof data.cleanup_error === "string" && data.cleanup_error
-					? data.cleanup_error
-					: null;
-				const destinationPreserved = data.destination_preserved === true;
-				const reportedValidation = data.validation && typeof data.validation === "object"
-					&& !Array.isArray(data.validation)
-					? data.validation as messages.ValidationResult
-					: null;
-				const importError = importSucceeded ? null : [
-					`Import failed${failedStage ? ` at ${failedStage}` : ""}: `
-						+ `${reportedError ?? "the destination refused the import"}`,
-					cleanupFailed
-						? `destination discard FAILED — a leftover platform remains on instance ${this.i.id}: `
-							+ `${cleanupError ?? "delete_platform failed"}`
-						: null,
-					destinationPreserved
-						? "destination platform was PRESERVED"
-						: null,
-				].filter(Boolean).join("; ");
-				if (!importSucceeded) {
-					this.logger.error(`Import operation ${operationId} FAILED on ${data.platform_name}: ${importError}`);
-				}
-				try {
-					await this.i.sendTo("controller", new messages.ImportOperationCompleteEvent({
-						operationId,
-						platformName: String(data.platform_name || "Unknown"),
-						instanceId: this.i.id,
-						success: importSucceeded,
-						error: importError,
-						failedStage,
-						cleanupFailed,
-						destinationPreserved,
-						durationTicks: Number.isFinite(Number(data.duration_ticks)) ? Number(data.duration_ticks) : null,
-						entityCount: Number.isFinite(Number(data.entity_count)) ? Number(data.entity_count) : null,
-						metrics: (metrics as Record<string, unknown> | null) || null,
-						validation: reportedValidation,
-					}));
-					await this.handlePlatformStateChanged({
-						platform_name: String(data.platform_name || ""),
-						force_name: String(data.force_name || "player"),
-					});
-				} catch (emitErr: unknown) {
-					this.logger.error(`Failed to forward import operation completion for ${operationId}: ${getErrorMessage(emitErr)}`);
-				}
-				return;
-			}
+		const report = readImportReport(data, this.i.id);
+		if (!report) {
 			this.logger.warn(`Import completed but missing transfer metadata, skipping validation. Received keys: ${Object.keys(data).join(", ")}`);
 			this.logger.warn(`  transfer_id=${data.transfer_id} (type=${typeof data.transfer_id}), source_instance_id=${data.source_instance_id} (type=${typeof data.source_instance_id})`);
 			return;
 		}
 
-		try {
-			let validation: messages.ValidationResult = {
-				itemCountMatch: false,
-				fluidCountMatch: false,
-				entityCount: Number.isFinite(Number(data.entity_count)) ? Number(data.entity_count) : undefined,
-				mismatchDetails: "Validation payload not retrieved",
-			};
-			const hasValidationPayload = Boolean(data.validation && typeof data.validation === "object" && !Array.isArray(data.validation));
-			if (hasValidationPayload) {
-				const parsed = data.validation as Partial<messages.ValidationResult>;
-				validation = {
-					...parsed,
-					itemCountMatch: Boolean(parsed.itemCountMatch),
-					fluidCountMatch: Boolean(parsed.fluidCountMatch),
-				};
-			}
-			const validationSaysSuccess = validation.itemCountMatch && validation.fluidCountMatch;
-			const success = hasValidationPayload
-				&& typeof data.success === "boolean"
-				&& data.success === true
-				&& validationSaysSuccess && validation.measurementAvailable !== false;
-
-			let normalizedMetrics: Record<string, unknown> | undefined;
-			if (metrics && typeof metrics === "object") {
-				const src = metrics as Record<string, unknown>;
-				normalizedMetrics = Object.fromEntries(
-					Object.entries(src).filter(([, v]) => typeof v === "number" && Number.isFinite(v)),
-				);
-				if (Array.isArray(src.phase_spans)) normalizedMetrics.phase_spans = src.phase_spans;
-			}
-
-			await this.i.sendTo("controller", new messages.TransferValidationEvent({
-				transferId,
-				platformName: String(data.platform_name || "Unknown"),
-				sourceInstanceId,
-				success,
-				validation,
-				metrics: normalizedMetrics,
-			}));
-
-			this.logger.info(`Validation event sent for transfer ${transferId}: success=${success}`);
-
-		} catch (err: unknown) {
-			const errMsg = getErrorMessage(err);
-			this.logger.error(`Error during validation: ${errMsg}`);
-
+		// A lost report is not a verdict. The game keeps it, and the controller asks for it.
+		if (report.kind === "transfer") {
+			const { event } = report;
 			try {
-				await this.i.sendTo("controller", new messages.TransferValidationEvent({
-					transferId,
-					platformName: String(data.platform_name || "Unknown"),
-					sourceInstanceId,
-					success: false,
-					validation: {
-						itemCountMatch: false,
-						fluidCountMatch: false,
-						mismatchDetails: `Validation error: ${errMsg}`,
-					},
-				}));
-				this.logger.info(`Sent failure validation for transfer ${transferId} due to error`);
-				} catch (sendErr: unknown) {
-					this.logger.error(`Failed to send failure validation: ${getErrorMessage(sendErr)}`);
+				await this.i.sendTo("controller", new messages.TransferValidationEvent(event));
+				this.logger.info(`Validation event sent for transfer ${event.transferId}: success=${event.success}`);
+			} catch (err: unknown) {
+				this.logger.error(`Failed to send the validation of transfer ${event.transferId}; the controller asks for it: ${getErrorMessage(err)}`);
 			}
+			return;
+		}
+
+		const { event } = report;
+		if (!event.success) this.logger.error(`Import operation ${event.operationId} FAILED on ${data.platform_name}: ${event.error}`);
+		try {
+			await this.i.sendTo("controller", new messages.ImportOperationCompleteEvent(event));
+			await this.handlePlatformStateChanged({ platform_name: event.platformName, force_name: report.forceName });
+		} catch (emitErr: unknown) {
+			this.logger.error(`Failed to forward import operation completion for ${event.operationId}: ${getErrorMessage(emitErr)}`);
 		}
 	}
 
@@ -1029,7 +1072,10 @@ export class InstancePlugin {
 			try {
 				const response = JSON.parse(await this.lua.destinationTransferGate(request.transferId, request.action, request.passengers));
 				if (response.success !== true) return { success: false, error: String(response.error || "Destination gate refused") };
-				if (request.action !== "verify") return { success: true };
+				if (request.action !== "verify") {
+					const warnings = readArrivalWarnings(response.result?.warnings);
+					return warnings.length ? { success: true, warnings } : { success: true };
+				}
 				const reply: ReturnType<typeof messages.DestinationTransferGateRequest.Response.fromJSON> = { success: true };
 				if (isLineage(response.lineage) && isGeneration(response.generation)) { reply.lineage = response.lineage; reply.generation = response.generation; }
 				if (response.localCopy === true) reply.localCopy = true;
@@ -1068,7 +1114,7 @@ export class InstancePlugin {
 				retirement = { platformUid: identity.platformUid, surfaceIndex: identity.surfaceIndex,
 					platformIndex, forceName, exportId: request.exportId,
 					...(isLineage(identity.lineage) && isGeneration(identity.generation) ? { lineage: identity.lineage, generation: identity.generation } : {}),
-					...(Number.isSafeInteger(identity.hubUnitNumber) && identity.hubUnitNumber > 0 ? { hubUnitNumber: identity.hubUnitNumber } : {}) };
+					...(Number.isSafeInteger(identity.hubUnitNumber) && identity.hubUnitNumber! > 0 ? { hubUnitNumber: identity.hubUnitNumber } : {}) };
 				await this.retirementJournal.retire(retirement);
 			}
 			const result = await this.lua.deleteSourcePlatform(

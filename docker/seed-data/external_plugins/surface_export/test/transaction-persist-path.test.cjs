@@ -1,7 +1,7 @@
 "use strict";
 
 
-const { test, after } = require("node:test");
+const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -10,12 +10,17 @@ const path = require("node:path");
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { setOutputFileWriterForTest } = require(path.join(distNode, "lib", "persist-queue.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+// Stays until the process ends: the usual writer would create the folder of a finished test again.
 setOutputFileWriterForTest(async (file, data) => { fs.writeFileSync(file, data); });
 
-after(() => { setOutputFileWriterForTest(null); });
-
-function makeHarness({ detailCap, extraLogIds = [] } = {}) {
+function tempDir(t) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-persist-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
+
+function makeHarness(t, { detailCap, extraLogIds = [] } = {}) {
+	const dir = tempDir(t);
 	const file = path.join(dir, "transactions.json");
 	const transferId = "1:001_subject";
 	const transfer = {
@@ -57,8 +62,8 @@ function makeHarness({ detailCap, extraLogIds = [] } = {}) {
 	return { txLogger: new TransactionLogger(plugin), plugin, transferId, file };
 }
 
-test("rollback evidence is hydrated once, updated by events, and survives detail retention", async () => {
-	const { txLogger, plugin, transferId, file } = makeHarness();
+test("rollback evidence is hydrated once, updated by events, and survives detail retention", async t => {
+	const { txLogger, plugin, transferId, file } = makeHarness(t);
 	const transfer = plugin.activeTransfers.get(transferId);
 	transfer.status = "failed";
 	const events = [{ eventType: "rollback_failed" }];
@@ -91,7 +96,7 @@ for (const success of [true, false]) {
 	test(`late ${success ? "success" : "discard failure"} keeps cleanup visible after history reload`, async t => {
 		const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
 		const { shipPhaseFor } = require(path.join(distNode, "shared", "transfer-status.js"));
-		const { txLogger, plugin, transferId, file } = makeHarness();
+		const { txLogger, plugin, transferId, file } = makeHarness(t);
 		plugin.txLogger = txLogger;
 		plugin.subscriptions.emitTransferUpdate = () => {};
 		plugin.subscriptions.queueTreeBroadcast = () => {};
@@ -100,7 +105,6 @@ for (const success of [true, false]) {
 		Object.assign(transfer, { status: "failed", sourceRollback: "succeeded", timingPendingRecovery: false });
 		const orch = new TransferOrchestrator(plugin, {});
 		t.after(() => orch.stop());
-		t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
 		await orch.handleTransferValidation({ transferId, success,
 			validation: success ? {} : { cleanup_failed: true, cleanup_error: "discard rejected" } });
 		assert.equal(transfer.status, "cleanup_failed");
@@ -128,8 +132,8 @@ for (const success of [true, false]) {
 	});
 }
 
-test("retention trims the detail store on write", async () => {
-	const { txLogger, plugin, transferId, file } = makeHarness({ detailCap: 10 });
+test("retention trims the detail store on write", async t => {
+	const { txLogger, plugin, transferId, file } = makeHarness(t, { detailCap: 10 });
 	plugin.persistedTransactionLogs = Array.from({ length: 15 }, (_u, i) => ({
 		transferId: `old-${i}`, savedAt: i + 1, events: [], transferInfo: { status: "completed" },
 	}));
@@ -141,8 +145,8 @@ test("retention trims the detail store on write", async () => {
 	assert.ok(onDisk.some(e => e.transferId === transferId), "the entry just written must be among them");
 });
 
-test("with no cap configured the store is not trimmed", async () => {
-	const { txLogger, plugin, transferId, file } = makeHarness({ detailCap: undefined });
+test("with no cap configured the store is not trimmed", async t => {
+	const { txLogger, plugin, transferId, file } = makeHarness(t, { detailCap: undefined });
 	plugin.persistedTransactionLogs = Array.from({ length: 40 }, (_u, i) => ({
 		transferId: `old-${i}`, savedAt: i, events: [], transferInfo: { status: "completed" },
 	}));
@@ -153,8 +157,8 @@ test("with no cap configured the store is not trimmed", async () => {
 });
 
 
-test("two concurrent persists both survive — neither entry is lost", async () => {
-	const { txLogger, plugin, file } = makeHarness();
+test("two concurrent persists both survive — neither entry is lost", async t => {
+	const { txLogger, plugin, file } = makeHarness(t);
 	const second = "1:002_rival";
 	plugin.transactionLogs.set(second, [{ timestampMs: 1_020, eventType: "transfer_created", message: "x" }]);
 	plugin.activeTransfers.set(second, {
@@ -172,8 +176,8 @@ test("two concurrent persists both survive — neither entry is lost", async () 
 	assert.ok(onDisk.includes(second), "and so must the second's — neither may be lost to the race");
 });
 
-test("an unresolved transfer keeps its events even when evicted from activeTransfers", async () => {
-	const { txLogger, plugin, transferId } = makeHarness();
+test("an unresolved transfer keeps its events even when evicted from activeTransfers", async t => {
+	const { txLogger, plugin, transferId } = makeHarness(t);
 	const inFlight = "1:777_inflight";
 	plugin.transactionLogs.set(inFlight, [{ timestampMs: 800, eventType: "transfer_created", message: "x" }]);
 	plugin.auditIndex.set(inFlight, { transferId: inFlight, rowKind: "start", status: "awaiting_validation" });
@@ -184,12 +188,12 @@ test("an unresolved transfer keeps its events even when evicted from activeTrans
 		"a transfer whose ledger row is still `start` has not resolved — its events must not be dropped");
 });
 
-test("a history file that parses but is not an array latches instead of being overwritten", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-persist-"));
+test("a history file that parses but is not an array latches instead of being overwritten", async t => {
+	const dir = tempDir(t);
 	const file = path.join(dir, "transactions.json");
 	const original = '{"transferId":"hand-edited"}\n';
 	fs.writeFileSync(file, original);
-	const { txLogger, plugin, transferId } = makeHarness();
+	const { txLogger, plugin, transferId } = makeHarness(t);
 	plugin.transactionLogPath = file;
 
 	await txLogger.loadTransactionLogs();
@@ -199,8 +203,8 @@ test("a history file that parses but is not an array latches instead of being ov
 	assert.equal(fs.readFileSync(file, "utf8"), original, "the original bytes must be preserved");
 });
 
-test("a detail entry with NO LEDGER ROW outranks a same-class sibling when the window trims", () => {
-	const { txLogger, plugin } = makeHarness({ detailCap: 10 });
+test("a detail entry with NO LEDGER ROW outranks a same-class sibling when the window trims", t => {
+	const { txLogger, plugin } = makeHarness(t, { detailCap: 10 });
 
 	const entries = [];
 	for (let i = 0; i < 12; i += 1) {
@@ -226,8 +230,8 @@ test("a detail entry with NO LEDGER ROW outranks a same-class sibling when the w
 });
 
 
-test("a recycled transferId archives the old record and starts the live id clean", async () => {
-	const { txLogger, plugin, transferId } = makeHarness();
+test("a recycled transferId archives the old record and starts the live id clean", async t => {
+	const { txLogger, plugin, transferId } = makeHarness(t);
 
 	await txLogger.persistTransactionLog(transferId);
 	assert.equal(plugin.persistedTransactionLogs.length, 1);
@@ -261,8 +265,8 @@ test("a recycled transferId archives the old record and starts the live id clean
 	assert.equal(last.transferId, transferId, "the newest entry owns the live id — `latest` is honest again");
 });
 
-test("the same operation re-registering does NOT archive its own record", async () => {
-	const { txLogger, plugin, transferId } = makeHarness();
+test("the same operation re-registering does NOT archive its own record", async t => {
+	const { txLogger, plugin, transferId } = makeHarness(t);
 	await txLogger.persistTransactionLog(transferId);
 
 	await txLogger.archiveRecycledTransferId(transferId, 1_000);

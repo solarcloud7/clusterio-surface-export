@@ -1,6 +1,6 @@
 local Base = require("modules/surface_export/interfaces/commands/base")
 
-Base.admin_command("list-surfaces", "List all surfaces with their indices (needed for import-platform)", function(cmd, ctx)
+Base.admin_command("list-surfaces", "List all surfaces with their indices", function(cmd, ctx)
   local surfaces = {}
   for _, surface in pairs(game.surfaces) do
     table.insert(surfaces, {
@@ -22,5 +22,4 @@ Base.admin_command("list-surfaces", "List all surfaces with their indices (neede
     local type_info = surf.platform and "(Space Platform)" or "(Planet/Special)"
     ctx.print(string.format("  Surface %d: %s %s", surf.index, surf.name, type_info))
   end
-  ctx.print("Note: import-platform automatically creates new platforms")
 end)

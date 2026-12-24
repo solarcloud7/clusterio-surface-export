@@ -1,0 +1,44 @@
+"use strict";
+
+// What an administrator reads on the page about a file that the controller cannot read.
+
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { startPage } = require("./page-harness.cjs");
+
+const PROBLEM = { file: "surface_export_transaction_logs.json", title: "The controller could not read surface_export_transaction_logs.json",
+	description: "It holds the details of transfers. Repair the file." };
+let page, render;
+before(async () => { page = await startPage({ libraries: true }); render = page.render; });
+after(() => page?.close());
+
+const instance = { instanceId: 1, instanceName: "Nauvis", connected: true, status: "running", platforms: [] };
+const tree = extra => ({ tree: { forceName: "player", hosts: [], unassignedInstances: [instance], fileProblems: [], revision: 1, generatedAt: 1, ...extra } });
+
+test("a file problem is shown with its name, its effect and the next step", async () => {
+	const text = await render("/web/FileProblems.tsx", { state: tree({ fileProblems: [PROBLEM] }) });
+	assert.ok(text.includes(PROBLEM.title));
+	assert.ok(text.includes(PROBLEM.description));
+});
+
+test("a blocked server shows the reason that names the file", async () => {
+	const error = `The startup check of this server is unavailable. ${PROBLEM.title}.`;
+	assert.ok((await render("/web/RecoveryWarnings.tsx", { state: tree({ unassignedInstances: [{ ...instance, recovery: { state: "blocked", error } }] }) })).includes(error));
+});
+
+const row = { transferId: "1:job", platformName: "ship 3", status: "completed", operationType: "transfer", exportId: "1:job", downloadable: false, restorable: false };
+const detail = { transferInfo: null, summary: null, events: [], detailRetained: false };
+
+test("a detail that could not be read is not shown as expired", async () => {
+	const unreadable = await render("/web/logs/TransferDetail.tsx", { row, detail: { ...detail, detailUnreadable: PROBLEM.title } });
+	assert.match(unreadable, /Detailed evidence could not be read/);
+	assert.ok(unreadable.includes(PROBLEM.title));
+	assert.doesNotMatch(unreadable, /expired/i);
+	assert.match(await render("/web/logs/TransferDetail.tsx", { row, detail }), /Detailed evidence has expired/);
+});
+
+test("the downloaded report says that the detail could not be read", async () => {
+	const { diagnosticReport } = await page.load("/web/logs/evidence.ts");
+	assert.equal(diagnosticReport(row, { ...detail, detailUnreadable: PROBLEM.title }).detailRetention, "unreadable");
+	assert.equal(diagnosticReport(row, detail).detailRetention, "summary-only");
+});
