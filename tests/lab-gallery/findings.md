@@ -857,6 +857,8 @@ recipes only again after the release. Assembling machines and rocket silos are c
 
 - Native JSON changes about 15% of such fractions, and `%.17g` text led back to another number in
   8,748 of 59,520 trials. `%a` text was right in all 59,520, so both values travel as `%a` text.
+  What a lab has left of a science pack still travelled as `%.17g` text, and the check refused 2 of
+  1,000 healthy labs. As `%a` text it refused none.
 - 7 to 11 of the 485 machines on the reference ships had a bonus just below zero, such as
   -2.5e-13. The game refuses to write a negative one. It counts as zero, or a healthy ship would
   be refused.

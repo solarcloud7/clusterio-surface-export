@@ -56,7 +56,7 @@ function GameUtils.read_started_packs(lab)
   for _, name in pairs(lab.prototype.lab_inputs) do
     local left = lab.get_stored_durability(name)
     if left.durability > 0 then
-      packs[#packs + 1] = { name = name, durability = string.format("%.17g", left.durability), quality = left.quality and (left.quality.name or left.quality) }
+      packs[#packs + 1] = { name = name, durability = string.format("%a", left.durability), quality = left.quality and (left.quality.name or left.quality) }
     end
   end
   return packs

@@ -398,7 +398,8 @@ do
  assert(not flags.capture_source(lab,record,readings) and not flags.check_destination({record},{[2]=lab},readings))
  left.red.durability=59/60
  record.specific_data.started_packs=utils.read_started_packs(lab)
- assert(type(record.specific_data.started_packs[1].durability)=='string','a fraction the game would round travelled as a number')
+ -- The game reads some decimal texts back as another number, whatever their length.
+ assert(record.specific_data.started_packs[1].durability==string.format('%a',59/60),'a fraction travelled as a text that the game may read as another number')
  readings={};assert(not flags.capture_source(lab,record,readings) and not flags.check_destination({record},{[2]=lab},readings))
  left.red.durability=0.375
  record.specific_data.started_packs=utils.read_started_packs(lab)
