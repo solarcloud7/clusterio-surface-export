@@ -109,6 +109,7 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 						{row.jobObservation.observedTick != null && <div className="se-muted">Observed at simulation tick {row.jobObservation.observedTick}.</div>}
 					</div>}
 					{resultMissing && plugin && <CloseUpload row={row} plugin={plugin} />}
+					{row.status === "queued" && row.queueReason && <div role="status" data-testid="queue-reason">{row.queueReason}</div>}
 					{row.status === "queued" && queueProblem && <div role="status" data-testid="queue-problem">
 						<strong>This transfer cannot leave the queue. {queueProblem.title}.</strong> {queueProblem.description}
 					</div>}

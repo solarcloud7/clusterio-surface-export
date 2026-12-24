@@ -80,6 +80,7 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 						onClick={() => setSelected(entry.transferId)} aria-pressed={entry.transferId === selected} data-transfer-id={entry.transferId}>
 						<span className="se-history-title"><strong>{entry.platformName || "Unnamed platform"}</strong><Tag color={completedWithWarning(entry) ? "warning" : statusColor(entry.status || "")}>{statusLabel(entry)}</Tag></span>
 						<span className="se-history-route">{route(entry)}</span>
+						{entry.status === "queued" && entry.queueReason && <span className="se-history-route">{entry.queueReason}</span>}
 						<span className="se-history-meta"><span>{entry.operationType || "transfer"}</span><span>{ms == null ? "Duration unavailable" : formatMs(ms) || "0 ms"}</span>
 							<time>{entry.startedAt == null ? "Start unavailable" : new Date(entry.startedAt).toLocaleString()}</time></span>
 					</button>;

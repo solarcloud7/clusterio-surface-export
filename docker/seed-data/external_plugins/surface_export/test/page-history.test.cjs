@@ -5,7 +5,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { InternalServerError, PermissionError, SessionLost } = require("@clusterio/lib");
-const { messages, sendFromGame, server, transferCluster, verdict } = require("./controller-harness.cjs");
+const { messages, pageRequest, sendFromGame, sendFromPage, server, transferCluster, verdict } = require("./controller-harness.cjs");
 const { startPage } = require("./page-harness.cjs");
 
 let page;
@@ -229,4 +229,24 @@ test("a restored platform that could not be prepared still lists what differs, a
 	const shown = await restored(t, undefined);
 	assert.equal(shown.comparison(), undefined);
 	assert.doesNotMatch(shown.detail(), /stored copy/);
+});
+
+test("a waiting transfer names what it waits for in the list and in the opened transfer, until it waits no more", async t => {
+	const { start } = await transferCluster(t);
+	const controller = await start(), { requestQueue } = controller.plugin.orchestrator;
+	const shown = await history(t, controller);
+	await sendFromPage(controller, "1:job");
+	const { transferId } = await controller.request(pageRequest(4));
+	await requestQueue.pump();
+	await shown.look();
+	await shown.settle(() => shown.find(props => props["data-transfer-id"] === transferId).props.onClick());
+	for (const text of [shown.row(transferId), shown.detail()]) assert.match(text, /Queued.*Server "server 1" is busy with "ship 3"\./);
+	assert.doesNotMatch(shown.row("1:job"), /is busy with/);
+
+	const row = shown.plugin.getState().transferSummaries.find(entry => entry.transferId === transferId);
+	const again = await page.open(t, "/web/TransactionLogsTab.tsx", tab({ ...row, status: "preparing" }));
+	assert.doesNotMatch(again.text(), /is busy with/, "the page keeps the last reason, so it must not show it any more");
+	await again.update(tab({ ...row, queueReason: null }));
+	assert.match(again.text(), /Queued/);
+	assert.doesNotMatch(again.text(), /is busy with|null/);
 });
