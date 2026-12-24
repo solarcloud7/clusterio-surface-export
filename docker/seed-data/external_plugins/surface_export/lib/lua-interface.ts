@@ -359,6 +359,14 @@ export class LuaInterface {
 		);
 	}
 
+	/** Prints nothing if the player is no longer known to the game. */
+	async printToPlayer(playerIndex: number, message: string): Promise<void> {
+		await this.host.sendRcon(
+			`/sc local player = game.get_player(${Math.trunc(playerIndex)}) if player then player.print("${escapeString(message)}") end`,
+			true,
+		);
+	}
+
 	async signalReady(): Promise<void> {
 		await this.host.sendRcon("/sc rcon.print(\"surface-export-ready\")");
 	}

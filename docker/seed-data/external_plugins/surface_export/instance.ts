@@ -753,19 +753,23 @@ export class InstancePlugin {
 
 	async handleImportFileRequest(data: Record<string, unknown>) {
 		this.logger.info(`Received import file request: ${data.filename}`);
+		const filename = String(data.filename || "");
+		const player = typeof data.requested_by === "number" ? data.requested_by : null; // none for the server console
 
 		try {
 			const result = await this.importPlatformFromFile(
-				String(data.filename || ""),
+				filename,
 				typeof data.platform_name === "string" ? data.platform_name : null,
 				typeof data.force_name === "string" ? data.force_name : "player",
+				player,
 			);
 
-			if (result.success) {
-				this.logger.info("Import request completed successfully");
-			} else {
-				this.logger.error(`Import request failed: ${result.error}`);
-			}
+			// Once the game has accepted an import, it tells the player itself how it ended.
+			if (result.success || player === null) return;
+			await this.lua.printToPlayer(player, result.admissionUncertain
+				? `It is unknown whether the import of '${filename}' started. If it did, you will still be told here how it ended. `
+					+ "Look for the platform before you try again. The server log gives the reason."
+				: `The import of '${filename}' failed: ${result.error}`);
 		} catch (err: unknown) {
 			this.logger.error(`Error handling import file request: ${getErrorMessage(err)}`);
 		}
@@ -886,19 +890,35 @@ export class InstancePlugin {
 		}
 	}
 
-	async importPlatformFromFile(filename: string, platformName: string | null = null, forceName = "player"): Promise<ImportResult> {
+	/** The error is for the player. Its cause is for the log. */
+	private async readImportFile(filename: string): Promise<ExportData> {
+		const scriptOutputPath = this.instance.path("script-output", filename);
+		this.logger.verbose(`Reading file from: ${scriptOutputPath}`);
+		let fileContent: string;
+		try {
+			fileContent = await fs.promises.readFile(scriptOutputPath, "utf8");
+		} catch (err: unknown) {
+			throw new Error((err as NodeJS.ErrnoException).code === "ENOENT"
+				? `There is no file '${filename}' in the script-output folder of this server.`
+				: `The file '${filename}' could not be read. The server log gives the reason.`, { cause: err });
+		}
+		this.logger.info(`File loaded: ${(fileContent.length / 1024).toFixed(1)} KB`);
+		try {
+			const exportData: unknown = JSON.parse(fileContent);
+			if (!exportData || typeof exportData !== "object" || Array.isArray(exportData)) throw new Error("It holds no JSON object");
+			return exportData as ExportData;
+		} catch (err: unknown) {
+			throw new Error(`The file '${filename}' is not an exported platform.`, { cause: err });
+		}
+	}
+
+	/** requestedBy: the number of the player in the game who is told how the import ended. */
+	async importPlatformFromFile(filename: string, platformName: string | null = null, forceName = "player",
+		requestedBy: number | null = null): Promise<ImportResult> {
 		this.logger.info(`Importing platform from file "${filename}" for force "${forceName}"`);
 
 		try {
-			const scriptOutputPath = this.instance.path("script-output", filename);
-
-			this.logger.verbose(`Reading file from: ${scriptOutputPath}`);
-			const fileContent = await fs.promises.readFile(scriptOutputPath, "utf8");
-			const exportData = JSON.parse(fileContent);
-
-			const sizeKB = (fileContent.length / 1024).toFixed(1);
-			this.logger.info(`File loaded: ${sizeKB} KB`);
-
+			const exportData = await this.readImportFile(filename);
 			const targetPlatformName = platformName || exportData.platform_name || `Imported_${Date.now()}`;
 
 			exportData._operationId = `file-import:${randomUUID()}`;
@@ -907,6 +927,8 @@ export class InstancePlugin {
 			delete exportData._sourceInstanceId;
 			delete exportData._lineage;
 			delete exportData._lineageGeneration;
+			delete exportData._requestedBy;
+			if (requestedBy !== null) exportData._requestedBy = requestedBy;
 			const receipt = await this.lua.importPlatformChunked(targetPlatformName, forceName, exportData);
 
 			this.logger.info("Platform import chunks sent successfully");
@@ -915,7 +937,8 @@ export class InstancePlugin {
 
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
-			this.logger.error(`Import from file failed: ${errMsg}`);
+			const cause = err instanceof Error && err.cause ? ` (${getErrorMessage(err.cause)})` : "";
+			this.logger.error(`Import from file failed: ${errMsg}${cause}`);
 			if (err instanceof UploadUncertain) return {success: false, admissionUncertain: true,
 				error: err.message, jobId: err.jobId, epoch: err.epoch, attemptId: err.attemptId};
 			return { success: false, error: errMsg };
