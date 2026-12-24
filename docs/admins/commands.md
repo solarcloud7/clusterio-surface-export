@@ -46,6 +46,10 @@ clusterioctl surface-export gateways
 clusterioctl surface-export set-gateway-links link|unlink <instanceA> <instanceB>
 ```
 
+`list` ends with an error that names the file when the controller cannot read the stored
+exports. `start-transfer` accepts only `player` as `[forceName]`: a platform of another
+force is refused.
+
 `gateways` prints the gateway links as pairs of instance ids.
 
 `set-gateway-links link <instanceA> <instanceB>` lets the Gateways of two servers,
