@@ -14,6 +14,9 @@ local RestoreReport = {}
 
 local MAX_LINES = 20
 
+-- The difference that a transfer accepts, because the game splits a fluid between tanks.
+local ROUNDING = 1e-6
+
 local function number_text(value)
   return (string.format("%.6f", value):gsub("%.?0+$", ""))
 end
@@ -22,7 +25,7 @@ local function list_amounts(add, expected, actual)
   local names = {}
   for _, side in ipairs({expected, actual}) do
     for key in pairs(side) do
-      if number_text(expected[key] or 0) ~= number_text(actual[key] or 0) then names[key] = true end
+      if math.abs((expected[key] or 0) - (actual[key] or 0)) > ROUNDING then names[key] = true end
     end
   end
   local keys = {}
@@ -35,12 +38,11 @@ local function list_amounts(add, expected, actual)
   end
 end
 
-local function compare_cargo(add, cargo)
+local function compare_cargo(add, cargo, stored)
   if not cargo.measurementAvailable then error(cargo.mismatchDetails, 0) end
-  if not cargo.itemCountMatch then list_amounts(add, cargo.expectedItemCounts, cargo.actualItemCounts) end
-  if not cargo.fluidCountMatch then
-    list_amounts(add, Verification.fluids_by_name(cargo.expectedFluidCounts), Verification.fluids_by_name(cargo.actualFluidCounts))
-  end
+  -- A transfer does not expect what found no slot in a furnace. The stored copy holds it, so it is missing here.
+  list_amounts(add, stored.item_counts or cargo.expectedItemCounts, cargo.actualItemCounts)
+  list_amounts(add, Verification.fluids_by_name(cargo.expectedFluidCounts), Verification.fluids_by_name(cargo.actualFluidCounts))
   for name, lost in pairs(cargo.tileLossByType or {}) do
     add(string.format("Floor: %s tiles of %s are missing", number_text(lost), name))
   end
@@ -165,7 +167,7 @@ function RestoreReport.read(job, cargo)
     end
   end
 
-  compare("the amounts of items and fluids", cargo ~= nil, compare_cargo, cargo)
+  compare("the amounts of items and fluids", cargo ~= nil, compare_cargo, cargo, verification)
   local records, missing, order_missing = {}, {}, false
   for _, record in ipairs(all_records) do
     -- An item on the floor has no number. It counts as cargo.

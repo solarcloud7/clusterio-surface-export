@@ -88,6 +88,19 @@ end)
 check("amounts that a transfer accepts are not listed", function()
     local report = RestoreReport.read(ship(), cargo{actualFluidCounts = {["water@15.0C"] = 30.4999991}})
     assert(report.differences == 0, text(report))
+    report = RestoreReport.read(ship(), cargo{fluidCountMatch = false, expectedFluidCounts = {["water@15.0C"] = 30.5, ["steam@500.0C"] = 9},
+        actualFluidCounts = {["water@15.0C"] = 30.4999994}})
+    has(report, "steam: 9 in the stored copy, 0 on the ship")
+    assert(report.differences == 1, text(report))
+end)
+
+-- A transfer lowers its expectation by what no slot of a furnace would take.
+check("items that found no slot are listed, because the stored copy holds them", function()
+    local job = ship()
+    job.platform_data.verification.item_counts = {["iron-plate"] = 118, ["iron-plate:rare"] = 7}
+    local report = RestoreReport.read(job, cargo())
+    has(report, "iron-plate: 118 in the stored copy, 100 on the ship")
+    assert(report.differences == 1, text(report))
 end)
 
 check("each difference is named once, with its machine and both values", function()
