@@ -49,6 +49,9 @@ servers whether they still have that platform.
 - **Nothing is guessed.** If another server is offline or does not answer, the
   platform waits in quarantine rather than being accepted or deleted. An
   administrator decides once the answer is available.
+- **Without the controller, a server waits.** If the controller is away when a server
+  starts, the platforms it has not confirmed stay locked. The server finishes the check by
+  itself when the controller is back. The page shows this as **Waiting for the controller**.
 
 In the example above, when Delta restarts, the controller's record says Sigma holds
 *Ark*'s latest trip and Sigma confirms it still has *Ark*. Delta's copy is
@@ -126,6 +129,9 @@ export file. The steps are in
 - **The result is a new platform.** It has no travel history. The original, if it
   still exists, is not touched, so everything aboard can exist twice.
 - **It arrives paused.** Look at it before you unpause it.
+- **It is compared with the stored copy, and it stays in any case.** The operation page and
+  the server log list what differs. A file of an older version holds fewer readings. What
+  it lacks is named once and is not a loss.
 - **It is as old as the stored copy.** Everything that happened after the export is
   missing.
 - **Stops that the server does not have are left out of the flight schedule.**

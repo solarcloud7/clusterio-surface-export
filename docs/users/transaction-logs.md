@@ -26,7 +26,8 @@ after the transfer was completed. See
 [completed with a warning](../admins/recovery.md#when-a-transfer-completed-with-a-warning).
 
 **Queued**, **Waiting** and **No progress observed** are not terminal failures.
-If a **Queued** transfer cannot start because the controller cannot save its queue, the
+A **Queued** transfer names the server it waits for and, if known, the platform that this
+server is busy with. If it cannot start because the controller cannot save its queue, the
 page says so and names the file. The transfer starts by itself after an administrator has
 solved the problem.
 **Status unavailable** means the controller cannot confirm current work. It does
@@ -77,4 +78,6 @@ as expired. It may still be in the file: tell an administrator before you give u
 the platform. See [files the controller cannot read](../admins/recovery.md#when-the-controller-cannot-read-or-save-a-file).
 
 Restoring creates a new import
-record; it does not overwrite the original failure or replay source deletion.
+record; it does not overwrite the original failure or replay source deletion. The new
+record says whether the restored platform is the same as its stored copy and lists what
+differs or could not be compared.
