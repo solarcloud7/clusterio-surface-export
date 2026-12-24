@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { coercePlatformIndex, getErrorMessage } from "../helpers.js";
-import { fileProblemText, reportSave, unreadableFile, type ControllerFileState } from "./controller-files.js";
+import { reportSave, unreadableFile, type ControllerFileState } from "./controller-files.js";
 import type { ActiveTransfer, IControllerPlugin } from "./controller-types.js";
 import { hasRecordedOutcome, isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import type { TimingRecord } from "../shared/timing.js";
 import { createOperationRecord } from "./operation-record.js";
-import { TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
+import { shownError, TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
 
 export type TransferStartResult = {
 	success: boolean; error?: string; transferId?: string; message?: string;
@@ -145,8 +145,7 @@ export class TransferAdmission {
 			if (span) this.plugin.txLogger.clock(observationId).stop(span, "failed");
 			this.queueWaits.delete(observationId);
 			this.plugin.logger.error(`Transfer ${observationId} was not queued: ${getErrorMessage(error)}`);
-			operation.status = "failed"; operation.failedAt = Date.now();
-			operation.error = this.plugin.unsavedFiles?.has("transferQueue") ? fileProblemText("transferQueue", "unsaved") : getErrorMessage(error);
+			operation.status = "failed"; operation.error = shownError(error); operation.failedAt = Date.now();
 			this.updateTransfer(operation);
 			await this.plugin.txLogger.persistTransactionLog(observationId);
 			return { success: false, error: operation.error };

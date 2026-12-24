@@ -36,11 +36,10 @@ after(async () => {
 const instance = { instanceId: 1, instanceName: "Nauvis", connected: true, status: "running", platforms: [] };
 const tree = extra => ({ tree: { forceName: "player", hosts: [], unassignedInstances: [instance], fileProblems: [], revision: 1, generatedAt: 1, ...extra } });
 
-test("a file problem stands above the tabs with its name, its effect and the next step", async () => {
-	const text = await render("/web/RecoveryWarnings.tsx", { state: tree({ fileProblems: [PROBLEM], unassignedInstances: [{ ...instance, status: "stopped" }] }) });
+test("a file problem is shown with its name, its effect and the next step", async () => {
+	const text = await render("/web/FileProblems.tsx", { state: tree({ fileProblems: [PROBLEM] }) });
 	assert.ok(text.includes(PROBLEM.title));
 	assert.ok(text.includes(PROBLEM.description));
-	assert.ok(!(await render("/web/RecoveryWarnings.tsx", { state: tree({ unassignedInstances: [{ ...instance, status: "stopped" }] }) })).includes("could not"));
 });
 
 test("a blocked server shows the reason that names the file", async () => {

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { fileProblemText } from "./controller-files.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { isAdmissionSettled } from "../shared/operation-lifecycle.js";
-import { parseCanonicalTransferId } from "../shared/utils.js";
+import { getErrorMessage, parseCanonicalTransferId } from "../shared/utils.js";
 import type { ActiveTransfer } from "./controller-types.js";
 
 export interface QueuedTransferRequest {
@@ -14,6 +14,12 @@ export interface QueueEntry {
 	request: QueuedTransferRequest;
 	operation: ActiveTransfer;
 }
+/** The journal could not be read or saved. The message has the raw cause for the log, `shown` is for people. */
+class QueueFileError extends Error {
+	constructor(message: string, readonly shown: string) { super(message); }
+}
+export const shownError = (error: unknown): string => error instanceof QueueFileError ? error.shown : getErrorMessage(error);
+
 const instances = (entry: QueueEntry) => [entry.request.sourceInstanceId, entry.request.targetInstanceId];
 
 // Admission retains each operation through cleanup/recovery. Capacity permits bounded
@@ -28,10 +34,8 @@ export class TransferRequestQueue {
 	private stopped = false;
 	private pumping = false;
 	private path?: string;
-	private unavailable?: Error;
-	private failure: "unreadable" | "unsaved" = "unreadable";
-	/** For people. The thrown error carries the raw cause. */
-	get admissionError(): string | undefined { return this.unavailable && fileProblemText("transferQueue", this.failure); }
+	private unavailable?: QueueFileError;
+	get admissionError(): string | undefined { return this.unavailable?.shown; }
 
 	constructor(private hooks: {
 		run(entry: QueueEntry): Promise<void>;
@@ -46,8 +50,9 @@ export class TransferRequestQueue {
 		this.path = path;
 		try { await this.load(legacyIds); this.wake(); }
 		catch (error) {
-			this.unavailable = new Error(`Transfer queue ${path} unavailable; repair its journal and restart: ${String(error)}`);
-			this.hooks.error(this.unavailable);
+			this.unavailable = new QueueFileError(`Transfer queue unavailable; repair its journal and restart: ${String(error)}`,
+				error instanceof QueueFileError ? error.shown : fileProblemText("transferQueue", "unreadable"));
+			this.hooks.error(new Error(`${this.unavailable.message} (${path})`));
 		}
 	}
 
@@ -136,10 +141,10 @@ export class TransferRequestQueue {
 				await (this.hooks.save ? this.hooks.save(write) : write());
 				if (admission) this.entries.set(admission.id, admission);
 			} catch (error) {
-				this.failure = "unsaved";
-				if (!handoff) throw error;
+				const shown = fileProblemText("transferQueue", "unsaved");
+				if (!handoff) throw new QueueFileError(getErrorMessage(error), shown);
 				// Fence already queued writes before they can publish the failed binding.
-				this.unavailable = new Error(`Transfer admission could not be persisted; restart after repairing the journal ${path}: ${String(error)}`);
+				this.unavailable = new QueueFileError(`Transfer admission could not be persisted; restart after repairing the journal: ${String(error)}`, shown);
 				throw this.unavailable;
 			}
 		});

@@ -243,7 +243,8 @@ export class ControllerPlugin implements IControllerPlugin {
 			throw new Error("Invalid recovery instance or epoch");
 		}
 		const refusal = serverStartRefusal(this);
-		if (refusal) throw new lib.UnavailableError(refusal);
+		// Not UnavailableError: that one means a controller that is away, and a damaged file does not come back by itself.
+		if (refusal) throw new Error(refusal);
 		if (request.action === "begin") {
 			const existing = this.recoveryReservations.get(request.instanceId);
 			if (existing?.epoch === request.epoch) return existing;

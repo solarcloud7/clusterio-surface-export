@@ -5,7 +5,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const { Link, UnavailableError } = require("@clusterio/lib");
+const { InternalServerError, Link, UnavailableError, atomicOverwriteFile } = require("@clusterio/lib");
 const { controlWith, registeredCommands } = require("./ctl-harness.cjs");
 const { messages, pageRequest, sendFromGame, sendFromPage, server, transferCluster, verdict } = require("./controller-harness.cjs");
 
@@ -186,8 +186,10 @@ for (const name of [DETAILS, HISTORY, OPEN, QUEUE, REGISTRY]) {
 		await assert.rejects(begin(controller), error => {
 			assert.match(error.message, /unavailable/);
 			assertNames(error.message, name, db.dir);
-			// The page shows what the server received.
-			assert.equal(Link.errorFromResponse(Link.errorToResponse(error)).message, error.message);
+			// The page shows what the server received. It must not look like a controller that is away and will come back.
+			const received = Link.errorFromResponse(Link.errorToResponse(error));
+			assert.equal(received.message, error.message);
+			assert.equal(received.constructor, InternalServerError);
 			return true;
 		});
 	});
@@ -228,6 +230,25 @@ test("a transfer that the queue cannot save names the file", async t => {
 	assert.equal(page.success, false);
 	assertNames(page.error, QUEUE, db.dir);
 	assert.ok(controller.log.some(({ message }) => message.includes("ENOSPC")), "the raw error is missing in the log");
+});
+
+test("a transfer that stops because the queue cannot be saved names the file, and its ship stays protected", async t => {
+	const { db, world, start } = await transferCluster(t);
+	const controller = await start();
+	db.onWrite(QUEUE, async (file, data) => {
+		if (world.count("ExportPlatformRequest")) throw Object.assign(new Error(`ENOSPC: no space left on device, open '${file}'`), { code: "ENOSPC" });
+		await atomicOverwriteFile(file, data);
+	});
+	const { transferId } = await controller.request(pageRequest(3));
+	const row = controller.plugin.activeTransfers.get(transferId);
+	for (let i = 0; i < 200 && !row.jobObservation; i++) {
+		await controller.plugin.orchestrator.requestQueue.pump();
+		await new Promise(resolve => setTimeout(resolve, 5));
+	}
+	assertNames(row.jobObservation.reason, QUEUE, db.dir);
+	assert.equal(row.timingPendingRecovery, true);
+	assert.deepEqual([world.count("ImportPlatformRequest"), world.count("UnlockSourcePlatformRequest")], [0, 0]);
+	assert.ok(controller.log.some(({ level, message }) => level === "error" && message.includes("ENOSPC")), "the raw error is missing in the log");
 });
 
 test("quarantined copies are not listed or resolved while the platform histories cannot be read", async t => {

@@ -5,7 +5,7 @@ import { timed, timedSync, timingContext } from "./timing.js";
 import { wait } from "@clusterio/lib";
 import { normalizeExportMetrics, getErrorMessage, isSessionLostError, isBenignUnlockError, coercePlatformIndex, DEFAULT_VALIDATION_TIMEOUT_SECONDS, MIN_VALIDATION_TIMEOUT_SECONDS, MAX_VALIDATION_TIMEOUT_SECONDS, buildPayloadMetrics, buildImportMetrics, makeCanonicalTransferId, parseCanonicalTransferId } from "../helpers.js";
 import { createOperationRecord } from "./operation-record.js";
-import type { TransferRequestQueue, QueueEntry, QueuedTransferRequest } from "./transfer-request-queue.js";
+import { shownError, type TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
 import { hasRecordedOutcome, isSourceJobPending, isDestinationJobPending, isJobObservationPending } from "../shared/operation-lifecycle.js";
 import { TransferRecovery, adoptQueueHistory, restoreCheckpoint } from "./transfer-recovery.js";
 import { JobObserver } from "./job-observer.js";
@@ -764,7 +764,7 @@ export class TransferOrchestrator {
 		const settled = this.plugin.activeTransfers.get(event.transferId);
 		const openTransfersUnknown = unreadableFile(this.plugin, "openTransfers");
 		if (settled && openTransfersUnknown && (settled.awaitingLateVerdict || settled.status === "awaiting_validation")) {
-			// Without its saved entry a verdict can neither delete nor release. The destination repeats it after the repair.
+			// Without its saved entry a verdict can neither delete nor release. The destination keeps it, and the controller asks again after the repair.
 			if (settled.error === openTransfersUnknown) return;
 			settled.error = openTransfersUnknown;
 			this.logger.warn(`Transfer ${event.transferId} waits with both platforms protected: ${openTransfersUnknown}`);
@@ -1125,7 +1125,8 @@ export class TransferOrchestrator {
 		} catch (error) {
 			if (entry.operation.transferId !== entry.id) entry.operation.timingPendingRecovery = true;
 			entry.operation.status = this.interruptedSources.has(entry.operation.transferId) ? "preparing" : "error";
-			entry.operation.error = getErrorMessage(error);
+			this.logger.error(`Transfer ${entry.id} stopped: ${getErrorMessage(error)}`);
+			entry.operation.error = shownError(error);
 			if (!entry.operation.timingPendingRecovery) entry.operation.failedAt = Date.now();
 			this.txLogger.logTransactionEvent(entry.operation.transferId, "queue_error", entry.operation.error, {});
 			this.updateTransfer(entry.operation);
@@ -1244,7 +1245,7 @@ export class TransferOrchestrator {
 						operation.status = "preparing";
 						this.interruptedSources.add(operation.transferId);
 					}
-					operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: errMsg};
+					operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: shownError(err)};
 					operation.timingPendingRecovery = true;
 					this.updateTransfer(operation);
 					await this.txLogger.persistTransactionLog(operation.transferId);
@@ -1300,7 +1301,7 @@ export class TransferOrchestrator {
 					this.logger.error(`Rollback unlock of source #${stored.platformIndex} ('${stored.platformName}') failed: ${rollbackError}`);
 				}
 			}
-			return { success: false, error: errMsg };
+			return { success: false, error: shownError(err) };
 		}
 	}
 }

@@ -12,6 +12,7 @@ import * as messageDefs from "../messages.js";
 import TransactionLogsTab from "./TransactionLogsTab.js";
 import GatewayCanvas from "./gateway/GatewayCanvas.js";
 import ImportModal from "./ImportModal.js";
+import FileProblems from "./FileProblems.js";
 import RecoveryWarnings from "./RecoveryWarnings.js";
 import QuarantinedPlatforms from "./QuarantinedPlatforms.js";
 import { QuarantineContext, useLineageConflicts, useQuarantineKeys } from "./lineage-conflicts.js";
@@ -180,6 +181,7 @@ function SurfaceExportPage() {
 		<PageLayout nav={[]}>
 			{}
 			<PageHeader title="Surface Export" />
+			<FileProblems state={state} />
 			<Tabs
 				activeKey={effectiveTab}
 				onChange={handleTabChange}
