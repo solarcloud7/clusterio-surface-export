@@ -14,11 +14,18 @@ export function countMap(value: unknown): Record<string, number> | null {
 	return entries.every(([, n]) => typeof n === "number" && Number.isFinite(n) && n >= 0)
 		? Object.fromEntries(entries) as Record<string, number> : null;
 }
-export const outcomeGroup = (status?: string) => status === "completed" ? "completed"
-	: ["failed", "error", "cleanup_failed", "unknown"].includes(status || "") ? "attention" : "active";
 type Outcome = Pick<TransferSummary, "status" | "arrivalWarnings">;
-export const completedWithWarning = ({ status, arrivalWarnings }: Outcome) => status === "completed" && Boolean(arrivalWarnings?.length);
-export const statusLabel = (row: Outcome) => completedWithWarning(row) ? "Completed with a warning" : ({
+export function completionWarning(row: Outcome) {
+	if (row.status !== "completed") return;
+	if (row.arrivalWarnings?.length) return "Completed with a warning";
+}
+// Completion describes the operation, attention describes the evidence. A row can qualify for both.
+export function matchesOutcome(row: Outcome, filter: string) {
+	if (filter === "all") return true;
+	if (row.status === "completed") return filter === "completed" || (filter === "attention" && !!completionWarning(row));
+	return filter === (["failed", "error", "cleanup_failed", "unknown"].includes(row.status || "") ? "attention" : "active");
+}
+export const statusLabel = (row: Outcome) => completionWarning(row) ?? ({
 	queued: "Queued", preparing: "Preparing export",
 	completed: "Completed", failed: "Failed", error: "Error", cleanup_failed: "Cleanup needs attention",
 	transporting: "In transit", awaiting_validation: "Validating", awaiting_completion: "Finishing", in_progress: "In progress",
@@ -92,7 +99,7 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const auditFailed = validation.success === false || items.state === "mismatch" || fluids.state === "mismatch";
 	// A restored platform is kept although it differs, because its stored copy can be the last one.
 	const keptWithDifferences = status === "completed" && Number(record(validation.restoreReport).differences) > 0;
-	const recorded = { status, arrivalWarnings: row.arrivalWarnings }, warned = completedWithWarning(recorded);
+	const recorded = { status, arrivalWarnings: row.arrivalWarnings }, warned = completionWarning(recorded);
 	const verb = operation === "import" ? "Imported" : "Arrived";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
 		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`

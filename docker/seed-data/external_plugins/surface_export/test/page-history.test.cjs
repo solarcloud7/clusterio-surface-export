@@ -30,6 +30,20 @@ const furnace = { code: "furnace_progress", count: 1, text: "The productivity bo
 const arrived = () => Object.assign(verdict(true), { validation: { itemCountMatch: true, fluidCountMatch: true, success: true } });
 const report = (controller, warnings) => controller.request(new messages.ArrivalWarningsRequest({ transferId: "1:job", warnings }), server(2));
 
+async function filterOutcome(shown, value) {
+	await shown.settle(() => shown.find(props => props["aria-label"] === "Outcome filter").props.onChange(value));
+}
+
+async function checkOutcome(shown, id, label, attention) {
+	assert.match(shown.row(id), label);
+	assert.match(shown.detail(), label);
+	await filterOutcome(shown, "attention");
+	assert.equal(Boolean(shown.row(id)), attention);
+	await filterOutcome(shown, "completed");
+	assert.match(shown.row(id), label);
+	await filterOutcome(shown, "all");
+}
+
 test("a warning that comes after the end appears in the list and in the opened transfer without a reload", async t => {
 	const { start } = await transferCluster(t);
 	const controller = await start();
@@ -46,6 +60,7 @@ test("a warning that comes after the end appears in the list and in the opened t
 	await shown.look();
 	assert.match(shown.row("1:job"), /Completed with a warning/, "the loss of an idle furnace is a warning like the others");
 	assert.match(shown.detail(), /Completed with a warning.*could not be put back/);
+	await checkOutcome(shown, "1:job", /Completed with a warning/, true);
 	assert.ok(shown.detail().includes(furnace.text));
 	assert.equal(shown.tone(), "warning");
 	await report(controller, [heat]);
@@ -69,6 +84,7 @@ test("a warning for a transfer that has already left the controller's memory app
 	const again = await history(t, controller);
 	for (const view of [shown, again]) {
 		assert.match(view.row("1:job"), /Completed with a warning/);
+		await checkOutcome(view, "1:job", /Completed with a warning/, true);
 		assert.ok(view.detail().includes(heat.text));
 	}
 });
@@ -78,6 +94,9 @@ test("warnings stay visible when the details have expired, and only a completed 
 	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", tab(row, { detailRetained: false }));
 	assert.match(shown.text(), /Completed with a warning/);
 	assert.ok(shown.text().includes(heat.text));
+	await filterOutcome(shown, "attention");
+	assert.ok(Boolean(shown.find(props => props["data-transfer-id"] === "1:job")));
+	await filterOutcome(shown, "all");
 	for (const status of ["awaiting_validation", "cleanup_failed"]) {
 		await shown.update(tab({ ...row, status }));
 		assert.doesNotMatch(shown.text(), /Completed with a warning/);

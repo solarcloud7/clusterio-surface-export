@@ -4,7 +4,7 @@ import { SearchOutlined } from "@ant-design/icons";
 import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import { getErrorMessage, statusColor } from "./utils.js";
 import { formatMs } from "../shared/utils.js";
-import { completedWithWarning, duration, outcomeGroup, route, statusLabel } from "./logs/evidence.js";
+import { completionWarning, duration, matchesOutcome, route, statusLabel } from "./logs/evidence.js";
 import TransferDetail from "./logs/TransferDetail.js";
 import ImportModal, { type RestoreSnapshot } from "./ImportModal.js";
 import "./logs/style.css";
@@ -47,13 +47,13 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 	useEffect(() => { if (selected && state.liveStatus === "live") load(selected); }, [selected, plugin, state.liveStatus]);
 	const platformOptions = useMemo(() => [...new Set(sorted.map(row => row.platformName).filter((name): name is string => Boolean(name)))]
 		.map(name => ({ value: name, label: name })), [sorted]);
-	const filtered = useMemo(() => sorted.filter(row => (outcome === "all" || outcomeGroup(row.status) === outcome)
+	const filtered = useMemo(() => sorted.filter(row => matchesOutcome(row, outcome)
 		&& (operation === "all" || (row.operationType || "transfer") === operation)
 		&& (platform === null || row.platformName === platform)
 		&& [row.platformName, row.transferId, row.sourceInstanceName, row.targetInstanceName, row.sourceInstanceId, row.targetInstanceId]
 			.join(" ").toLowerCase().includes(search.trim().toLowerCase())), [sorted, search, outcome, operation, platform]);
 	const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / 10)));
-	const row = sorted.find(entry => entry.transferId === selected);
+	const row = filtered.find(entry => entry.transferId === selected);
 	const request = selected ? requests[selected] : undefined;
 	return <div className="se-logs" data-testid="transfer-logs">
 		<div className="se-logs-heading"><div><h2>Transfer history</h2><p className="se-muted">Follow each operation. Inspect recorded step timings and item-by-item, fluid-by-fluid audit evidence.</p></div></div>
@@ -78,7 +78,7 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 					const ms = duration(entry, Date.now());
 					return <button key={entry.transferId} className={`se-history-row${entry.transferId === selected ? " is-selected" : ""}`}
 						onClick={() => setSelected(entry.transferId)} aria-pressed={entry.transferId === selected} data-transfer-id={entry.transferId}>
-						<span className="se-history-title"><strong>{entry.platformName || "Unnamed platform"}</strong><Tag color={completedWithWarning(entry) ? "warning" : statusColor(entry.status || "")}>{statusLabel(entry)}</Tag></span>
+						<span className="se-history-title"><strong>{entry.platformName || "Unnamed platform"}</strong><Tag color={completionWarning(entry) ? "warning" : statusColor(entry.status || "")}>{statusLabel(entry)}</Tag></span>
 						<span className="se-history-route">{route(entry)}</span>
 						{entry.status === "queued" && entry.queueReason && <span className="se-history-route">{entry.queueReason}</span>}
 						<span className="se-history-meta"><span>{entry.operationType || "transfer"}</span><span>{ms == null ? "Duration unavailable" : formatMs(ms) || "0 ms"}</span>
