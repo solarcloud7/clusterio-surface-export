@@ -142,6 +142,7 @@ for _, deletion in ipairs({'false','success'}) do
         local result=pending_fixture.env.storage.async_job_results[pending.job_id]
         assert(result.completion.success==false and result.completion.validation==result.validation,
             'completed cleanup lost the original failed verdict needed by status reconciliation')
+        assert(result.completion.force_name=='player','the page refreshes the ships of the wrong force')
     end
 end
 print('PASS sectional preparation retains its job ID and exposes failed cleanup status')

@@ -26,7 +26,7 @@ local function finish_setup_failure(job, reason)
 	storage.async_jobs[job.job_id] = nil
 	storage.async_job_results = storage.async_job_results or {}
 	local validation = {success = false, failedStage = "setup", mismatchDetails = reason}
-	local completion = {job_id = job.job_id, platform_name = job.platform_name, success = false,
+	local completion = {job_id = job.job_id, platform_name = job.platform_name, force_name = job.force_name, success = false,
 		failed_stage = "setup", error = reason, validation = validation,
 		operation_id = job.operation_id, transfer_id = job.transfer_id, source_instance_id = job.source_instance_id}
 	storage.async_job_results[job.job_id] = {status = "failed", complete = true, type = "import",
