@@ -452,9 +452,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
     if player then
       local ok, err = pcall(function() entity.last_user = player end)
       if not ok then log("[Deserializer] last_user restore failed for " .. entity.name .. ": " .. tostring(err)) end
-    else
-      log(string.format("[Deserializer] last_user '%s' is not a player on this instance — %s left unattributed",
-        tostring(entity_data.last_user), entity.name))
     end
   end
 

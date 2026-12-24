@@ -258,6 +258,16 @@ local function scenario(options)
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
+    local lines = {}
+    if options.builders then
+        env.log = function(message) if message:find("[Import] Builder ", 1, true) then lines[#lines + 1] = message end end
+        env.game.get_player = function(name) return name == "present" and {name = name} or nil end
+        for index, name in ipairs({"present", "gone", "gone", "gone", "left"}) do
+            table.insert(job.entities_to_create, {entity_id = 20 + index, name = "stone-wall", type = "wall", position = {x = index, y = 9}, last_user = name})
+            job.entity_map[20 + index] = {valid = true, name = "stone-wall", type = "wall", get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
+        end
+        job.entity_map[1].get_logistic_point = noop
+    end
     if options.heat then
         table.insert(job.entities_to_create, {entity_id = 8, name = "heat-pipe", type = "heat-pipe", position = {x = 6.5, y = 2.5},
             specific_data = {temperature = string.format("%a", 900.1)}})
@@ -429,6 +439,11 @@ local function scenario(options)
         assert(result.validation.success == false and #eventTicks("hold") == 0)
         assert(result.validation.mismatchDetails:find("The stored energy of accumulator at (4.5, 6.0) was not saved as it is on the original", 1, true), result.validation.mismatchDetails)
     end
+    if options.builders then
+        assert(result.validation.success, result.validation.mismatchDetails)
+        assert(#lines == 2 and lines[1] == "[Import] Builder 'gone' is not a player on this server. 3 machines arrive without a builder."
+            and lines[2] == "[Import] Builder 'left' is not a player on this server. 1 machine arrives without a builder.", table.concat(lines, "\n"))
+    end
     if options.heat == "kept" then
         assert(result.validation.success, "heat that flowed while the copy was built refused a healthy ship: " .. tostring(result.validation.mismatchDetails))
         local stored = assert((options.stagedHold.temperatures or {})[1], "the hold cannot restore the heat on release")
@@ -535,6 +550,7 @@ scenario({label = "a charge gained during preparation is undone before validatio
 scenario({label = "refuse a charge that differs from the original", storedEnergy = "lost"})
 scenario({label = "heat that flowed while the copy was built is put back before validation and handed to the hold", heat = "kept"})
 scenario({label = "refuse a temperature that differs from the original", heat = "lost"})
+scenario({label = "each missing builder gets one line with the number of machines", builders = true})
 scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
 scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
 scenario({label = "a changed list that the ship brought refuses the import", ghosts = "list"})

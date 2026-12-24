@@ -106,12 +106,31 @@ local function log_item_state(job)
 	end
 end
 
+-- One line for each builder. A ship can have thousands of machines from somebody who never played here.
+local function log_missing_builders(records)
+	local names, machines = {}, {}
+	for _, record in ipairs(records) do
+		local name = record.last_user
+		if type(name) == "string" then
+			if not machines[name] then names[#names + 1] = name end
+			machines[name] = (machines[name] or 0) + 1
+		end
+	end
+	for _, name in ipairs(names) do
+		if not game.get_player(name) then
+			log(string.format("[Import] Builder '%s' is not a player on this server. %d machine%s without a builder.",
+				name, machines[name], machines[name] == 1 and " arrives" or "s arrive"))
+		end
+	end
+end
+
 function ImportCompletion.run_phase1(job)
 	local entity_map = job.entity_map or {}
 	local entities_to_create = job.entities_to_create or {}
 
 	if not job.phase1_started then
 		PlatformHubMapping.restore_hub(job)
+		log_missing_builders(entities_to_create)
 		job.phase1_started = true
 		return
 	end

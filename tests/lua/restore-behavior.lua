@@ -31,6 +31,17 @@ local function entity(kind, id)
   return { valid = true, type = kind, name = kind, unit_number = id, position = { x = id or 0, y = 0 } }
 end
 
+test("a machine keeps its builder, and one whose builder is not here writes no line of its own", function()
+  local player = { name = "present" }
+  game = { get_player = function(name) return name == "present" and player or nil end }
+  local wall = entity("wall", 1)
+  Deserializer.restore_entity_state(wall, { last_user = "present" })
+  assert(wall.last_user == player)
+  wall = entity("wall", 2)
+  Deserializer.restore_entity_state(wall, { last_user = "gone" })
+  assert(wall.last_user == nil and #logs == 0, table.concat(logs, "\n"))
+end)
+
 test("inventory lookup failure is logged and later fields still restore", function()
   local chest = entity("container", 1)
   chest.get_inventory = function() error("lookup refused") end
