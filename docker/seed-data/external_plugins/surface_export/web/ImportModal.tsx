@@ -16,7 +16,7 @@ import { UploadOutlined } from "@ant-design/icons";
 import { usePlanetOptions } from "./icons.js";
 import { destinationOptions, canSelectDestination } from "../shared/destination-options.js";
 import { importableSnapshot, newRestoreRequestId } from "../shared/snapshot.js";
-import { classifyImportText, platformLeftBehind, type BlueprintDescription } from "../shared/blueprint-import.js";
+import { classifyImportText, platformLeftBehind, platformNameError, type BlueprintDescription } from "../shared/blueprint-import.js";
 import { CONTROLLER_PROBLEM, requestFailure } from "./request-failure.js";
 import { readTextFile, getErrorMessage, getProp } from "./utils.js";
 import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
@@ -115,6 +115,12 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 			platformName: platformName.trim() || null,
 			targetPlanet: targetPlanet || null,
 		};
+		// Clusterio refuses a name that is too long with an error that does not say whether the request was carried out.
+		const nameError = request.platformName && platformNameError(request.platformName);
+		if (nameError) {
+			setParseError(`No platform was built: ${nameError}`);
+			return;
+		}
 		const response = await plugin.importBlueprint(request) as JsonObject;
 		if (!getProp(response, "success", false)) {
 			const left = platformLeftBehind(response as Parameters<typeof platformLeftBehind>[0]);
@@ -166,7 +172,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 			}
 			const what = `${snapshot ? "restore" : "import"} of "${String(getProp(response, "platformName", null) ?? (platformName.trim() || snapshot?.platformName || payload?.platform_name || "the platform"))}"`;
 			const follow = historyLink("Follow it in the transaction logs", getProp<string | null>(response, "operationId", null));
-			if (response.outcomeUnknown) antMessage.warning(<>{serverName} has not confirmed the {what}. {follow}</>, 15);
+			if (response.outcomeUnknown) antMessage.warning(<>{serverName} has not confirmed the {what}. Look at the platforms of {serverName} before you try again. {follow}</>, 15);
 			else antMessage.success(<>The {what} to {serverName} has started. {follow}</>, 15);
 			handleClose();
 		} catch (err: unknown) {

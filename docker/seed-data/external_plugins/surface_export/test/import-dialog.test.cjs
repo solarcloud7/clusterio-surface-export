@@ -5,7 +5,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const zlib = require("node:zlib");
-const { InternalServerError, PermissionError, SessionLost, UnavailableError } = require("@clusterio/lib");
+const { InternalServerError, InvalidMessage, PermissionError, SessionLost, UnavailableError } = require("@clusterio/lib");
 const { messages, transferCluster } = require("./controller-harness.cjs");
 const { startPage } = require("./page-harness.cjs");
 const { importBlueprint, versionNumber } = require("../dist/node/shared/blueprint-import.js");
@@ -27,12 +27,13 @@ const words = node => (Array.isArray(node) ? node.map(words).join("") : node?.pr
 const link = node => (Array.isArray(node) ? node.map(link).find(Boolean) : node?.props ? node.props.href ?? link(node.props.children) : undefined);
 
 /** Chooses the file and the server and presses the button. */
-async function submit(t, text, plugin, { snapshot, state = {} } = {}) {
+async function submit(t, text, plugin, { snapshot, state = {}, name } = {}) {
 	let closed = 0;
 	const shown = await page.open(t, "/web/ImportModal.tsx", { open: true, plugin, snapshot, onClose: () => { closed++; },
 		state: { tree, canViewLogs: true, ...state } });
 	if (text) await shown.settle(() => shown.find((_props, node) => node.nodeName === "LABEL").props.onChange({ fileList: [{ originFileObj: text }] }));
 	await shown.settle(() => shown.find(props => props["aria-label"] === "Destination instance").props.onChange(2));
+	if (name) await shown.settle(() => shown.find(props => props.placeholder?.startsWith("Platform name")).props.onChange({ target: { value: name } }));
 	const ok = snapshot ? "Restore platform" : text === blueprint ? "Build platform" : "Import";
 	await shown.click(ok);
 	return { ...shown, closed: () => closed, blocked: () => shown.button(ok).props.disabled, href: () => shown.find(props => props.href)?.props.href };
@@ -154,6 +155,30 @@ test("an import that the server did not confirm is not called started", async t 
 	assert.equal(level, "warning");
 	assert.match(words(content), /Vulcanus has not confirmed the import of "Hauler"/);
 	assert.equal(link(content), `/surface-export?tab=logs&transfer=${encodeURIComponent(result.operationId)}`);
+});
+
+test("an upload that broke off without an answer of the game is not called started", async t => {
+	const { world, start } = await transferCluster(t);
+	const { answer } = world;
+	world.answer = async (instanceId, message) => message instanceof messages.ImportPlatformRequest
+		? { success: false, admissionUncertain: true, error: "Import admission unconfirmed" } : answer(instanceId, message);
+	const controller = await start();
+	const result = await controller.request(new messages.ImportUploadedExportRequest({ targetInstanceId: 2, exportData: JSON.parse(upload) }));
+	assert.deepEqual([result.success, result.outcomeUnknown], [true, true]);
+	assert.match(controller.log.at(-1).message, /import of "Hauler".*: the result is unknown$/);
+	const shown = await submit(t, upload, { importUploadedExport: async () => result }, { state: { canViewLogs: false } });
+	assert.equal(shown.said[0].level, "warning");
+	assert.match(words(shown.said[0].content), /Look at the platforms of Vulcanus before you try again/, "without the logs there is no other place to look");
+});
+
+test("a platform name that is too long is corrected in the dialog, and is not called an unknown result", async t => {
+	let asked = 0;
+	// Clusterio itself refuses the message, because the name breaks its schema.
+	const shown = await submit(t, blueprint, { importBlueprint: async () => { asked++; throw new InvalidMessage("Request ImportBlueprintRequest failed validation"); } }, { name: "x".repeat(101) });
+	assert.match(shown.text(), /platform name is longer than 100 characters/);
+	assert.doesNotMatch(shown.text(), /unknown|lost/);
+	assert.equal(shown.blocked(), false);
+	assert.equal(asked, 0);
 });
 
 test("a restore whose answer was lost says so and links to the attempt", async t => {

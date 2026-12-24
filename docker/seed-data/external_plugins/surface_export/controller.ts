@@ -746,6 +746,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				operationId: operation.transferId,
 				platformName: response.platformName || importData.platform_name || "Unknown",
 				targetInstanceId: resolved.id,
+				...(response.admissionUncertain && { outcomeUnknown: true }),
 			};
 		} catch (err: unknown) {
 			const terminalReply = completedReply();
