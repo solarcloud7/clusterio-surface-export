@@ -724,6 +724,7 @@ export class TransferOrchestrator {
 	 */
 	async closeUnknownUpload(operationId: string): Promise<SimpleResponse> {
 		const refuse = (error: string) => ({ success: false, error });
+		const arrived = "The result of this upload arrived in the meantime. Refresh the page to see it.";
 		const upload = this.plugin.activeTransfers.get(operationId);
 		const open = () => this.plugin.activeTransfers.get(operationId) === upload && upload?.status === "awaiting_completion";
 		if (upload && upload.operationType !== "import") return refuse("Only an upload can be closed without its result. A transfer keeps its ships protected until the result is known.");
@@ -742,7 +743,7 @@ export class TransferOrchestrator {
 				this.logger.warn(`Upload ${operationId} was not closed: ${getErrorMessage(error)}`);
 				return refuse("The server of this upload could not be asked for the result. Start the server, then try again.");
 			}
-			if (!open()) return refuse("The result of this upload arrived in the meantime. Refresh the page to see it.");
+			if (!open()) return refuse(arrived);
 			const report = job.completion ? readImportReport(job.completion, upload.targetInstanceId) : null;
 			if (report?.kind === "upload" && report.event.operationId === operationId) {
 				await this.plugin.handleImportOperationCompleteEvent(new this.messages.ImportOperationCompleteEvent(report.event));
@@ -759,12 +760,11 @@ export class TransferOrchestrator {
 		this.txLogger.logTransactionEvent(operationId, "import_closed_unknown", upload.error, {});
 		await this.txLogger.persistTransactionLog(operationId);
 		// A late report during the save has already recorded the real result.
-		if (this.plugin.activeTransfers.get(operationId) === upload && upload.status === "unknown") {
-			// Only an open upload reserves its server. The history keeps this one.
-			this.plugin.activeTransfers.delete(operationId);
-			this.observationDue.delete(operationId);
-			this.observer.forget(operationId);
-		}
+		if (upload.status !== "unknown") return refuse(arrived);
+		// Only an open upload reserves its server. The history keeps this one.
+		this.plugin.activeTransfers.delete(operationId);
+		this.observationDue.delete(operationId);
+		this.observer.forget(operationId);
 		this.updateTransfer(upload);
 		return { success: true };
 	}

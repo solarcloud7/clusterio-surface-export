@@ -281,6 +281,39 @@ test("a result that is still there, or arrives while the administrator closes th
 	assert.equal(activeTransfers.get(raced).status, "completed");
 });
 
+test("a result that arrives while the closing is saved replaces it completely, and the administrator is told", async t => {
+	const { atomicOverwriteFile } = require("@clusterio/lib");
+	for (const [fields, status, error] of [[{}, "completed", null], [{ success: false, failed_stage: "setup", error: "no room" }, "failed", /no room/]]) {
+		const { db, start } = await transferCluster(t);
+		const controller = await start();
+		const { orchestrator, activeTransfers } = controller.plugin;
+		const id = await upload(controller);
+		let save;
+		const saving = new Promise(resolve => { save = resolve; });
+		db.onWrite("surface_export_transaction_logs.json", async (file, data) => { await saving; await atomicOverwriteFile(file, data); });
+		const closing = orchestrator.closeUnknownUpload(id);
+		for (let i = 0; i < 500 && activeTransfers.get(id).status !== "unknown"; i++) await new Promise(resolve => setTimeout(resolve, 1));
+		const late = sendReport(controller, report({ operation_id: id, ...fields }));
+		for (let i = 0; i < 500 && activeTransfers.get(id).status === "unknown"; i++) await new Promise(resolve => setTimeout(resolve, 1));
+		save();
+		const reply = await closing;
+		await late;
+		const check = async asked => {
+			const [row] = await listed(asked, id);
+			assert.equal(row.status, status);
+			if (error) assert.match(row.error, error);
+			else assert.equal(row.error, null);
+			assert.doesNotMatch(String(row.error), /administrator closed/);
+		};
+		await check(controller);
+		assert.equal(reply.success, false);
+		assert.match(reply.error, /arrived in the meantime/);
+		await db.written("surface_export_transaction_logs.json");
+		await controller.stop();
+		await check(await start());
+	}
+});
+
 test("an upload to a server that was deleted can be closed", async t => {
 	const { start } = await transferCluster(t);
 	const controller = await start();

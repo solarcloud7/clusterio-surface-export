@@ -924,6 +924,8 @@ export class ControllerPlugin implements IControllerPlugin {
 
 		if (event.success) {
 			operation.status = "completed";
+			// An administrator can have closed the upload as unknown just before.
+			operation.error = null;
 			operation.completedAt = Date.now();
 			const durationMs = this.txLogger.getObservedDuration(operation);
 			this.txLogger.logTransactionEvent(operation.transferId, "import_completed",
