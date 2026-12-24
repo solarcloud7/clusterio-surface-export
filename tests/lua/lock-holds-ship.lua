@@ -81,6 +81,16 @@ assert(not refused.lock.lock_platform(refused.ship, refused.force, {kind = "tran
 assert(refused.ship.paused == false and #refused.events == 0, "a lock that was refused left the ship paused")
 print("PASS the pause from before the lock comes back, and a refused lock pauses nothing")
 
+local unread = world(false)
+unread.modules["utils/platform-schedule"].capture = function() return nil, "the reason" end
+unread.modules["utils/platform-schedule"].apply = function() error("a schedule that was never read was written") end
+assert(not unread.lock.lock_platform(unread.ship, unread.force, {kind = "transfer", job_id = "job"}) and unread.ship.paused == false,
+	"a ship whose schedule could not be read may not be sent")
+assert(unread.lock.lock_platform(unread.ship, unread.force, {kind = "startup"}) and unread.ship.paused == true,
+	"a ship whose schedule could not be read was left free at startup")
+assert(unread.lock.unlock_platform(3, nil, true) and unread.ship.paused == false)
+print("PASS a ship whose schedule cannot be read is still protected at startup, and never sent")
+
 for _, paused in ipairs({true, false}) do
 	for name, prepare in pairs({
 		["a transfer from the dashboard"] = function(w) return w.queue(2) end,

@@ -87,8 +87,9 @@ local function restore_heat(entities, burner_heat)
         local heat = entity.valid and entity.unit_number and (burner_heat or {})[entity.unit_number]
         if heat then stored[#stored + 1] = {entity = entity, heat = heat.before} end
     end
-    if not GameUtils.write_burner_heat(stored) then
-        log("[SurfaceLock] Some heat the lock cut could not be put back")
+    local kept, first, refused = GameUtils.write_burner_heat(stored)
+    if not kept then
+        log(string.format("[SurfaceLock] %d machines did not get the heat back that the lock cut, first %s", #refused, first))
     end
 end
 
@@ -512,7 +513,8 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
     local original_platform_hidden = platform.hidden
     local original_schedule, schedule_err = PlatformSchedule.capture(platform, platform.hub)
     if not original_schedule then
-        return false, "Failed to capture original platform schedule: " .. tostring(schedule_err)
+        if not startup then return false, "Failed to capture original platform schedule: " .. tostring(schedule_err) end
+        log(string.format("[SurfaceLock] The schedule of '%s' could not be read, so the lock does not keep a copy of it: %s", platform.name, tostring(schedule_err)))
     end
 
     local hub = platform.hub

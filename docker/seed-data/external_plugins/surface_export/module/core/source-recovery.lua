@@ -35,12 +35,18 @@ local function protect(platform)
 	if not lock then
 		local ok, err = SurfaceLock.lock_platform(platform, platform.force, {kind = "startup"})
 		if not ok then error("Startup platform protection failed: " .. tostring(err)) end
-	elseif lock.surface_index == platform.surface.index and platform.hub and not lock.hub_closed then
-		-- A lock from an older version left the hub at work, and its cargo may already be on the copy too.
-		GameUtils.pcall_warn("[SourceRecovery] stopping the hub of a saved lock", function()
-			lock.hub_deliveries = lock.hub_deliveries or GameUtils.stop_hub_deliveries(platform.hub)
-			lock.hub_closed = GameUtils.close_hub(platform.hub)
-		end)
+	elseif lock.surface_index == platform.surface.index then
+		-- A lock from an older version let the ship fly on and left the hub at work. Its cargo may already be on the copy too.
+		if lock.original_paused == nil then
+			lock.original_paused = platform.paused == true
+			platform.paused = true
+		end
+		if platform.hub and not lock.hub_closed then
+			GameUtils.pcall_warn("[SourceRecovery] stopping the hub of a saved lock", function()
+				lock.hub_deliveries = lock.hub_deliveries or GameUtils.stop_hub_deliveries(platform.hub)
+				lock.hub_closed = GameUtils.close_hub(platform.hub)
+			end)
+		end
 	end
 end
 
@@ -189,12 +195,20 @@ function Recovery.fresh_identity(platform, retired_export_id)
 end
 
 -- Called by Clusterio's patch-number startup event, NOT on_load (which also runs on client join).
+-- An error here would stop the server, and every later start too. One ship must not leave the others unprotected.
 function Recovery.startup()
 	storage.source_recovery_ready = false
 	storage.source_recovery_epoch = nil
+	storage.source_recovery_unprotected = nil
 	for _, force in pairs(game.forces) do
 		for _, platform in pairs(force.platforms) do
-			if platform.valid and platform.surface and platform.surface.valid then protect(platform) end
+			if platform.valid and platform.surface and platform.surface.valid then
+				local ok, err = pcall(protect, platform)
+				if not ok then
+					storage.source_recovery_unprotected = platform.name
+					log(string.format("[SourceRecovery] Platform '%s' could not be protected: %s", platform.name, tostring(err)))
+				end
+			end
 		end
 	end
 end
@@ -212,6 +226,11 @@ function Recovery.begin(epoch, journal_id, _has_retirements, mode, allow_adoptio
 	assert(type(journal_id) == "string" and journal_id ~= "", "Missing recovery journal identity")
 	if storage.source_recovery_journal and storage.source_recovery_journal ~= journal_id then
 		return {success = false, error = "Recovery journal differs from this save; platforms remain protected"}
+	end
+	-- Before any ship is released. This one may have a newer copy on another server.
+	if storage.source_recovery_unprotected then
+		return {success = false, error = string.format("Platform '%s' could not be locked when the server started, so no platform is released. "
+			.. "The log of the game server gives the reason", storage.source_recovery_unprotected)}
 	end
 	storage.source_recovery_epoch = epoch
 	mode = mode or "plugin_history"

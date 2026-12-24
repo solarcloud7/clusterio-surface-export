@@ -195,6 +195,17 @@ do
 	assert(DestinationHold.go_live("heat"))
 	assert(not beacon.disabled_by_script and machine.burner.heat == 46000, "the arrival must be released with the original's heat")
 end
+do
+	local w, machine = heated(true)
+	assert(SurfaceLock.lock_platform(w.platform, w.force))
+	env.storage.locked_platforms[3].frozen_states[1] = false
+	local lines = {}
+	env.log = function(message) lines[#lines + 1] = message end
+	assert(SurfaceLock.unlock_platform(3) and machine.burner.heat == 1778)
+	env.log = noop
+	assert(table.concat(lines, "\n"):find("biochamber at (4.5, 2.5)", 1, true),
+		"the log does not name the machine that lost heat: " .. table.concat(lines, "\n"))
+end
 print("PASS heat above a machine's own limit survives the lock and the hold stopping its beacons")
 
 -- The original is gone by then, so the arrival goes live and its answer says what is lost.
