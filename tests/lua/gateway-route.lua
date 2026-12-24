@@ -158,6 +158,11 @@ RouteAlerts.raise(held_platform, "no_path", "vulcanus", "cannot reach")
 held_platform.state = states.no_path
 RouteAlerts.refresh()
 assert(next(alert_env.storage.surface_export_route_alerts) ~= nil, "an unreachable stop keeps its alert while the platform has no path")
+local without_path = held_platform.state
+held_platform.state, alert_env.storage.locked_platforms = states.paused, {[held_platform.index] = {}}
+RouteAlerts.refresh()
+assert(next(alert_env.storage.surface_export_route_alerts) ~= nil, "a lock pauses the ship, which does not give it a path")
+held_platform.state, alert_env.storage.locked_platforms = without_path, nil
 held_platform.name = "Replacement"
 RouteAlerts.refresh()
 assert(next(alert_env.storage.surface_export_route_alerts) == nil, "a reused platform index does not inherit another platform's alert")
