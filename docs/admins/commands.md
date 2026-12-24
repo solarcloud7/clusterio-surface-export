@@ -17,10 +17,10 @@ against the intended cluster and identify the current platform before mutation.
 | `/export-platform-file <platform_index>` | Export through the file-output path. |
 | `/transaction-dashboard [limit]` | Open the local in-game history view. |
 
-Most mutation commands require an administrator; read-only commands have their
-own registration rules. Development commands additionally check instance debug
-mode. Command handlers, rather than an old copied command list, define exact
-arguments and permissions:
+Every command requires an administrator, except `/teleport`. Administrators and
+members of the `Teleport` permission group can use that one. Development commands
+additionally check instance debug mode. Command handlers, rather than an old
+copied command list, define exact arguments and permissions:
 [registered commands](../../docker/seed-data/external_plugins/surface_export/module/interfaces/commands/).
 
 Locks disable selected entity types and restrict platform access. They do not
@@ -74,10 +74,10 @@ using a file path; an in-game command cannot read arbitrary files on your comput
 
 | Permission | Access |
 |---|---|
-| `surface_export.ui.view` | Plugin page and platform tree. |
-| `surface_export.exports.list` | Stored export listing/retrieval. |
-| `surface_export.exports.transfer` | Transfer and import actions, including snapshot recovery and gateway links. |
-| `surface_export.logs.view` | Transaction summaries and details. |
+| `surface_export.ui.view` | Plugin page, platform tree, gateway links and the list of quarantined copies. |
+| `surface_export.exports.list` | List stored exports and download them. |
+| `surface_export.exports.transfer` | Transfer and import actions, including blueprints, snapshot recovery and gateway links. Also export a platform from a running server and download it. |
+| `surface_export.logs.view` | Transaction summaries and details. Live log details need this and `surface_export.ui.view`. |
 | `surface_export.recovery.resolve` | Resolve quarantined platform copies (keep, adopt, release or delete a copy). |
 | `core.controller.get_config` | Read controller settings. |
 | `core.controller.update_config` | Change controller settings. |
