@@ -5,6 +5,8 @@ export const STORAGE_KEY = "surfexp_blueprint_import";
 export const HUB = "space-platform-hub";
 export const DEFAULT_PLANET = "nauvis";
 export const MAX_BLUEPRINT_CHARS = 32 * 1024 * 1024;
+// Unpacked. The largest ship in the test save, with 15,250 machines and 43,653 tiles, needs 4.9 MB.
+export const MAX_BLUEPRINT_JSON_BYTES = 64 * 1024 * 1024;
 export const MAX_PLATFORM_NAME_CHARS = 100;
 
 type Counts = Record<string, number>;
@@ -106,8 +108,22 @@ function bytesBase64(bytes: Uint8Array): string {
 	return btoa(binary);
 }
 
-async function inflate(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-	return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
+/** null when the text becomes longer than the limit. A small string can unpack to gigabytes, so stop there. */
+async function inflate(bytes: Uint8Array<ArrayBuffer>, maxBytes: number): Promise<string | null> {
+	const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return text + decoder.decode();
+		size += value.byteLength;
+		if (size > maxBytes) {
+			await reader.cancel();
+			return null;
+		}
+		text += decoder.decode(value, { stream: true });
+	}
 }
 
 async function deflate(text: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -117,9 +133,10 @@ async function deflate(text: string): Promise<Uint8Array<ArrayBuffer>> {
 export async function decodeBlueprintString(text: string): Promise<BlueprintJson> {
 	const trimmed = String(text).trim();
 	if (!trimmed.startsWith("0")) throw new Error("not a blueprint string: it must start with the format version 0");
-	let decoded: string;
-	try { decoded = await inflate(base64Bytes(trimmed.slice(1))); }
+	let decoded: string | null;
+	try { decoded = await inflate(base64Bytes(trimmed.slice(1)), MAX_BLUEPRINT_JSON_BYTES); }
 	catch (error) { throw new Error(`not a blueprint string: ${errorText(error)}`); }
+	if (decoded === null) throw new Error(`the blueprint is too large: it unpacks to more than ${MAX_BLUEPRINT_JSON_BYTES / 1024 / 1024} MiB. Import a smaller blueprint`);
 	return parseBlueprintJson(decoded);
 }
 

@@ -9,12 +9,13 @@ const distNode = path.join(__dirname, "..", "dist", "node");
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const messages = require(path.join(distNode, "messages.js"));
-const { versionNumber } = require(path.join(distNode, "shared", "blueprint-import.js"));
+const { MAX_BLUEPRINT_JSON_BYTES, versionNumber } = require(path.join(distNode, "shared", "blueprint-import.js"));
 
 const encode = json => "0" + zlib.deflateSync(Buffer.from(JSON.stringify(json), "utf8")).toString("base64");
-const platform = encode({ blueprint: { label: "Test ship", version: versionNumber([2, 1, 22, 1]),
+const ship = { label: "Test ship", version: versionNumber([2, 1, 22, 1]),
 	entities: [{ entity_number: 1, name: "space-platform-hub", position: { x: 0, y: 0 } }],
-	tiles: [{ name: "space-platform-foundation", position: { x: 0, y: 0 } }] } });
+	tiles: [{ name: "space-platform-foundation", position: { x: 0, y: 0 } }] };
+const platform = encode({ blueprint: ship });
 const silent = { info() {}, warn() {}, error() {}, verbose() {} };
 
 function makeController() {
@@ -48,6 +49,9 @@ test("the controller refuses an invalid blueprint string without contacting any 
 		assert.equal(response.success, false);
 		assert.match(response.error, /refused/);
 	}
+	const huge = encode({ blueprint: { ...ship, description: " ".repeat(MAX_BLUEPRINT_JSON_BYTES) } });
+	const unpacked = await plugin.handleImportBlueprintRequest({ targetInstanceId: 2, blueprintString: huge });
+	assert.match(unpacked.error, /refused: the blueprint is too large/);
 	const named = await plugin.handleImportBlueprintRequest({ targetInstanceId: 2, blueprintString: platform, platformName: "Ship\u0007" });
 	assert.match(named.error, /control characters/);
 	const planet = await plugin.handleImportBlueprintRequest({ targetInstanceId: 2, blueprintString: platform, targetPlanet: "nauvis\" x" });
