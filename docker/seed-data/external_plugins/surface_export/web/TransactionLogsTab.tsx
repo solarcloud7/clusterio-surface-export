@@ -4,9 +4,10 @@ import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../messages.js";
 import { SearchOutlined, UploadOutlined } from "@ant-design/icons";
 import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
-import { getErrorMessage, statusColor } from "./utils.js";
+import { statusColor } from "./utils.js";
 import { formatMs } from "../shared/utils.js";
 import { completionWarning, duration, matchesOutcome, route, statusLabel } from "./logs/evidence.js";
+import { useLogRequests } from "./logs/useLogRequests.js";
 import StageProfile from "./logs/StageProfile.js";
 import TransferDetail from "./logs/TransferDetail.js";
 import ImportModal, { type RestoreSnapshot } from "./ImportModal.js";
@@ -21,27 +22,7 @@ export default function TransactionLogsTab({ plugin, state, onOpenImport }: {
 	const [search, setSearch] = useState(""), [outcome, setOutcome] = useState("all"), [operation, setOperation] = useState("all");
 	const [platform, setPlatform] = useState<string | null>(() => new URLSearchParams(window.location.search).get("platform") || null);
 	const [page, setPage] = useState(1);
-	const [requests, setRequests] = useState<Record<string, { loading: boolean; error?: string }>>({});
-	const generations = useRef(new Map<string, number>());
-	const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-	useEffect(() => () => { timers.current.forEach(clearTimeout); generations.current.clear(); }, []);
-	const load = (id: string) => {
-		const generation = (generations.current.get(id) || 0) + 1;
-		generations.current.set(id, generation);
-		setRequests(prev => ({ ...prev, [id]: { loading: true } }));
-		let expired = false;
-		const timer = setTimeout(() => {
-			expired = true;
-			if (generations.current.get(id) !== generation) return;
-			setRequests(prev => ({ ...prev, [id]: { loading: false, error: "The request timed out. Check the connection and retry." } }));
-		}, 15000);
-		timers.current.add(timer);
-		plugin.loadTransactionLog(id).then(() => {
-			if (generations.current.get(id) === generation) setRequests(prev => ({ ...prev, [id]: { loading: false } }));
-		}, err => {
-			if (!expired && generations.current.get(id) === generation) setRequests(prev => ({ ...prev, [id]: { loading: false, error: getErrorMessage(err, "Request failed") } }));
-		}).finally(() => { clearTimeout(timer); timers.current.delete(timer); });
-	};
+	const { requests, load } = useLogRequests(plugin);
 	const sorted = useMemo(() => [...state.transferSummaries].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0)
 		|| a.transferId.localeCompare(b.transferId)), [state.transferSummaries]);
 	useEffect(() => {

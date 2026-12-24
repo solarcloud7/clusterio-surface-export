@@ -9,6 +9,7 @@ import {
 } from "@clusterio/web_ui";
 import type { Control, WebPluginContext } from "@clusterio/web_ui";
 import * as messageDefs from "../messages.js";
+import PerformanceTab from "./PerformanceTab.js";
 import TransactionLogsTab from "./TransactionLogsTab.js";
 import GatewayCanvas from "./gateway/GatewayCanvas.js";
 import ImportModal from "./ImportModal.js";
@@ -138,7 +139,7 @@ function SurfaceExportPage() {
 	const quarantinedKeys = useQuarantineKeys(quarantine.conflicts);
 	const [activeTab, setActiveTab] = useState<string>(() => {
 		const t = new URLSearchParams(window.location.search).get("tab") ?? lastOpenTab();
-		return t && ["logs", "gateways", "settings"].includes(t) ? t : "gateways";
+		return t && ["logs", "performance", "gateways", "settings"].includes(t) ? t : "gateways";
 	});
 	function handleTabChange(key: string) {
 		setActiveTab(key);
@@ -154,6 +155,10 @@ function SurfaceExportPage() {
 			key: "logs",
 			label: "Transaction Logs",
 			children: <TransactionLogsTab plugin={plugin} state={state} onOpenImport={() => setImportModalOpen(true)} />,
+		}, {
+			key: "performance",
+			label: "Performance",
+			children: <PerformanceTab active={activeTab === "performance"} plugin={plugin} state={state} onSettings={() => handleTabChange("settings")} />,
 		});
 	}
 	tabItems.push({

@@ -73,6 +73,31 @@ or stored-export transfer can begin observation after export work already occurr
 Restarted observations do not form one continuous measured clock. Historical
 records may have only older timestamps; they cannot reconstruct precise Lua time.
 
+## Compare operations in Performance
+
+Open **Surface Export → Performance** with permission to view transaction logs.
+**Comparison B** is the operation to inspect. **Baseline A** is optional.
+The initial comparison uses the newest completed operation and an earlier one
+of the same kind and route when available. Search by name, date or operation ID.
+**Swap records** reverses the comparison. **Reset** returns to the current defaults.
+
+The tab initially highlights the largest absolute change in elapsed time among
+comparable Lua stages with equal tick counts. If there are none, it shows B's
+longest measured Lua stage. Select a row under **Where time went** to inspect
+another stage. Rank by elapsed time, execution, other elapsed time, or change
+at equal tick counts. A dash means no unique matching measurement was available.
+
+The changes are B minus A, calculated before rounding. Other elapsed time is
+elapsed minus measured execution. It can include pauses between batches. When
+complete individual samples exist, the tab reports the measured gaps and the
+longest one. The records alone cannot identify why a gap occurred. For future
+samples, open **Profiling settings** and look under **Instance settings → Diagnostics**.
+Changing the setting cannot add samples to existing records.
+
+Expand **All recorded steps by clock** for the controller, instance and game
+timelines. A controller waiting for a reply can be observing the same interval
+in which the game is working. Adding those durations would count time twice.
+
 ## Downloads and retention
 
 Open **Files & recovery** to check the stored snapshot separately from the report.

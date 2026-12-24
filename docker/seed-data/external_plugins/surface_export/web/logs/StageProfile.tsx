@@ -1,24 +1,12 @@
 import { useState } from "react";
 import { Button, Select } from "antd";
 import { elapsed, type TimingRecord } from "../../shared/timing.js";
-import type { LogDetail, SurfaceExportState, TransferSummary } from "../view-models.js";
+import type { SurfaceExportState, TransferSummary } from "../view-models.js";
 import { timingMs as ms } from "./MeasuredTiming.js";
-import { record, terminal } from "./evidence.js";
+import { phases, matchingStages, stageKey as key, stageName, change } from "./profile.js";
+import { terminal } from "./evidence.js";
 
-function phases(detail?: LogDetail): TimingRecord[] {
-	if (!detail || detail.detailRetained === false || detail.detailUnreadable) return [];
-	const rows = record(detail.summary?.timing).records;
-	if (!Array.isArray(rows)) return [];
-	return rows.filter((r: TimingRecord) => r?.owner?.endsWith("-lua") && typeof r.stage === "string" && r.kind === "execution" && r.batch == null
-		&& r.status === "completed" && !r.error && elapsed(r) !== null && typeof r.executionMs === "number" && Number.isFinite(r.executionMs) && r.executionMs >= 0)
-		.sort((a, b) => elapsed(b)! - elapsed(a)!);
-}
-
-const stageName = (r: TimingRecord) => r.owner.replace("-lua", "") + " · " + r.stage.replaceAll("_", " ");
-const key = (r: TimingRecord) => JSON.stringify([r.clockId, r.id]);
-const change = (n: number) => (n > 0 ? "+" : "") + ms(n);
-
-function Reading({ title, reading, scale }: { title: string; reading: TimingRecord; scale: number }) {
+export function Reading({ title, reading, scale }: { title: string; reading: TimingRecord; scale: number }) {
 	const span = elapsed(reading)!, work = reading.executionMs!;
 	return <section className="se-reading">
 		<div className="se-history-title"><strong>{title}</strong><strong>{ms(span)} elapsed</strong></div>
@@ -50,10 +38,8 @@ export default function StageProfile({ row, state, requests, load }: {
 	const options = state.transferSummaries.filter(t => t.transferId !== row.transferId && terminal(t.status)
 		&& (t.operationType ?? "transfer") === (row.operationType ?? "transfer"));
 	const request = baseline ? requests[baseline] : undefined;
-	const sameStage = (r: TimingRecord) => r.owner === current.owner && r.stage === current.stage
-		&& current.instanceId != null && r.instanceId === current.instanceId;
 	const matches = baseline && options.some(t => t.transferId === baseline)
-		? phases(state.logDetails[baseline]).filter(sameStage) : [];
+		? matchingStages(current, phases(state.logDetails[baseline])) : [];
 	const reference = !request?.loading && !request?.error && matches.length === 1 ? matches[0] : undefined;
 	const scale = Math.max(elapsed(current)!, reference ? elapsed(reference)! : 0);
 	return <section className="se-profile" aria-label="Stage comparison">

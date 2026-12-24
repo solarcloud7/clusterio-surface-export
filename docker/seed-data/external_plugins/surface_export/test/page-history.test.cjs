@@ -426,3 +426,88 @@ test("new arrivals leave the chosen report open and import uses the existing per
 	const restricted = await page.open(t, "/web/TransactionLogsTab.tsx", props, { may: () => false });
 	assert.equal(Boolean(restricted.button("Import file or blueprint")), false);
 });
+
+const performancePage = (t, props) => page.open(t, "/web/PerformanceTab.tsx", { active: true, ...props });
+const selectMeasure = (view, label, value) => view.settle(() => view.find(p => p["aria-label"] === label).props.onChange(value));
+
+test("Performance compares the retained pair before rounding, and reversing it reverses the differences", async t => {
+	const props = pair();
+	const loaded = [];
+	props.plugin.loadTransactionLog = async id => loaded.push(id);
+	props.state.transferSummaries.push({ transferId: "earlier", status: "completed", startedAt: 300 });
+	const view = await performancePage(t, { ...props, active: false });
+	assert.deepEqual(loaded, []);
+	await view.update({ active: true });
+	assert.deepEqual(loaded.sort(), ["prior", "selected"]);
+	assert.match(view.text(), /Inventory restoration.*Elapsed change \+79\.78 ms.*Execution change \+0\.275 ms.*Other elapsed change \+79\.505 ms.*Tick difference 0/);
+	assert.match(view.text(), /Same tick count, different elapsed time.*99\.7%.*outside measured execution.*cause is unknown/);
+	assert.equal(view.text().match(/Tick intervals 10 Ticks with work 11 Batches 11/g)?.length, 2);
+	assert.match(view.text(), /No individual batch samples recorded/);
+	await view.click("Swap records");
+	assert.match(view.text(), /Elapsed change -79\.78 ms.*Execution change -0\.275 ms.*Other elapsed change -79\.505 ms/);
+	await view.click("Reset");
+	assert.match(view.text(), /Elapsed change \+79\.78 ms/);
+});
+
+test("Performance ranks the longest stage and equal-tick changes separately and preserves zero", async t => {
+	const props = pair();
+	const slow = { ...inventories, stage: "serialization", id: "serialization", owner: "source-lua", startMs: 0, endMs: 500, executionMs: 400, ticksElapsed: 0 };
+	props.state.logDetails.selected.summary.timing.records.push(slow);
+	props.state.logDetails.prior.summary.timing.records.push({ ...slow, clockId: "prior", endMs: 900, ticksElapsed: 1 });
+	const view = await performancePage(t, props);
+	const top = () => view.find(p => p.className === "se-rank-grid");
+	assert.match(view.text(), /Inventory restoration/);
+	assert.match(top().textContent, /serialization/);
+	await view.settle(() => top().props.onClick());
+	assert.match(view.text(), /Serialization.*Tick intervals 0.*Different tick counts/);
+	await selectMeasure(view, "Rank stages by", "equal");
+	assert.match(top().textContent, /inventories/);
+	await view.settle(() => top().props.onClick());
+	assert.match(view.text(), /Inventory restoration.*Same tick count/);
+});
+
+test("no comparison from a different instance, ambiguous stage, failed fetch, expired detail or unknown clock", async t => {
+	const props = pair();
+	let failed = true;
+	props.plugin.loadTransactionLog = async id => { if (id === "prior" && failed) throw Error("unreachable"); };
+	const view = await performancePage(t, props);
+	assert.match(view.text(), /unreachable/);
+	assert.doesNotMatch(view.text(), /Elapsed change/);
+	failed = false;
+	await view.click("Retry A");
+	assert.match(view.text(), /Elapsed change/);
+	for (const [other, reason] of [
+		[pair(inventories, [{ ...prior, instanceId: 2 }]), /No matching baseline/],
+		[pair(inventories, [prior, { ...prior, clockId: "retry" }]), /Several baseline stages/],
+		[pair(inventories, [{ ...prior, endMs: null }]), /No completed Lua stages/],
+	]) {
+		await view.update({ state: other.state });
+		assert.match(view.text(), reason);
+		assert.doesNotMatch(view.text(), /Elapsed change|Same tick count/);
+	}
+	const expired = pair();
+	expired.state.logDetails.prior.detailRetained = false;
+	await view.update({ state: expired.state });
+	assert.match(view.text(), /Detailed evidence expired/);
+	assert.doesNotMatch(view.text(), /Elapsed change/);
+	await view.update(pair({ ...inventories, ticksElapsed: undefined, batchCount: undefined, workTicks: undefined }));
+	assert.match(view.text(), /Tick difference Unknown.*Tick intervals Unknown.*Tick comparison unavailable/);
+	assert.doesNotMatch(view.text(), /Same tick count/);
+});
+
+test("batch gaps require complete same-clock samples and do not invent a reason for a pause", async t => {
+	const stage = { ...inventories, startMs: 0, endMs: 10, executionMs: 4, batchCount: 2 };
+	const sample = (batch, startMs) => ({ ...stage, id: "batch-" + batch, batch, startMs, endMs: startMs + 2, executionMs: 2 });
+	const measured = extras => {
+		const props = pair(stage);
+		props.state.logDetails.selected.summary.timing.records.push(sample(1, 0), ...extras);
+		return props;
+	};
+	const view = await performancePage(t, measured([{ ...sample(2, 8), clockId: "unrelated" }]));
+	assert.match(view.text(), /Gaps unknown/);
+	await view.update(measured([sample(2, 1)]));
+	assert.match(view.text(), /Gaps unknown/);
+	await view.update(measured([sample(2, 8)]));
+	assert.match(view.text(), /6 ms between batches.*6 ms after batch 1/);
+	assert.match(view.text(), /cause is unknown/);
+});
