@@ -7,10 +7,13 @@ type Send = (instance: InstanceRecord, data: Arrival) => void;
 // Chat Relay blanks links and paths. Never send a sentence with a missing ship or destination.
 function displayName(value: unknown): string {
 	if (typeof value !== "string") return "";
-	const name = value.replace(/\[\/?(?:color|font)(?:=[^\]]*)?\]/gi, "")
-		.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "").trim();
-	return /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{M}\p{N}%+])\/[^\s\d]/iu.test(name)
-		? "" : name;
+	const name = value.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "")
+		.replace(/\[\/?(?:color|font)(?:=[^\]]*)?\]/gi, "").trim();
+	if (!/[^\s\u200d]/u.test(name) || /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{M}\p{N}%+])\/[^\s\d]/iu.test(name)) return "";
+	// Keep the collision suffix visible within Chat Relay's display limit.
+	if (name.length <= 100) return name;
+	const suffix = / #\d{1,10}$/.exec(name)?.[0] ?? "";
+	return name.slice(0, 99 - suffix.length).replace(/[\uD800-\uDBFF]$/, "") + "…" + suffix;
 }
 
 export class PlatformArrivals {
@@ -33,22 +36,23 @@ export class PlatformArrivals {
 
 	stop() { this.send = undefined; }
 
-	announce(controller: Controller, intent: PendingTransferIntent, arrivalName: string, warn: () => void) {
-		if (!this.send || intent.rollbackPending) return;
-		try {
-			const destination = controller.instances.get(intent.targetInstanceId);
-			if (!destination || destination.status !== "running" || destination.config.get("instance.is_template")
-				|| !destination.config.get("surface_export.load_plugin")) return;
-			const host = destination.config.get("instance.assigned_host");
-			if (host == null || !controller.hosts.get(host)?.connected) return;
-			const ship = displayName(arrivalName);
-			const name = displayName(destination.config.get("instance.name"));
-			if (!ship || !name) { warn(); return; }
-			const source = controller.instances.get(intent.sourceInstanceId);
-			void Promise.resolve(this.send(destination, {
-				ship_name: ship, destination_instance: name,
-				source_instance: displayName(source?.config.get("instance.name")),
-			})).catch(warn);
-		} catch { warn(); }
+	async announce(controller: Controller, intent: PendingTransferIntent, arrivalName: string, retired: Promise<boolean>) {
+		const send = this.send;
+		if (!send || intent.rollbackPending) return;
+		const destination = controller.instances.get(intent.targetInstanceId);
+		const host = destination?.config.get("instance.assigned_host");
+		if (!destination || host == null || !(await retired)) return;
+		if (this.send !== send || controller.instances.get(intent.targetInstanceId) !== destination
+			|| destination.config.get("instance.assigned_host") !== host || !controller.hosts.get(host)?.connected
+			|| destination.status !== "running" || destination.config.get("instance.is_template")
+			|| !destination.config.get("surface_export.load_plugin")) return;
+		const ship = displayName(arrivalName);
+		const name = displayName(destination.config.get("instance.name"));
+		if (!ship || !name) return;
+		const source = controller.instances.get(intent.sourceInstanceId);
+		return send(destination, {
+			ship_name: ship, destination_instance: name,
+			source_instance: displayName(source?.config.get("instance.name")),
+		});
 	}
 }

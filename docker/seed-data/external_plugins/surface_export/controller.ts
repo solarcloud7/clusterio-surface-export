@@ -1084,10 +1084,12 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.pendingTransfers.delete(transferId);
 		this.clusterPauseHoldsChanged();
 		// Only the caller that retires a durable recovery intent can announce its arrival.
-		const saved = await this.persistPendingTransfers();
-		if (saved && arrivalName) {
-			this.chatRelay.announce(this.c, intent, arrivalName, () => this.logger.warn("Platform arrival notice unavailable"));
+		const retired = this.persistPendingTransfers();
+		if (arrivalName) {
+			void this.chatRelay.announce(this.c, intent, arrivalName, retired)
+				.catch(() => this.logger.warn("Platform arrival notice unavailable"));
 		}
+		await retired;
 	}
 
 	async autoPauseRefusal(instanceId: number, role: "source" | "destination"): Promise<string | null> {

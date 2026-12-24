@@ -97,6 +97,8 @@ test("rollback, missing names, unsafe names, failed persistence and inactive des
 		() => undefined,
 		() => "https://example.invalid",
 		() => "[color=red][/color]",
+		() => "[co\u200Blor=red]",
+		() => "\u200d",
 		({plugin}) => {plugin.pendingTransfersPath = path.dirname(plugin.storagePath); return "Ship";},
 		({target}) => {target.status = "stopped"; return "Ship";},
 		({fields}) => {fields["instance.is_template"] = true; return "Ship";},
@@ -116,6 +118,7 @@ test("a stale unsubscribe or a failed relay cannot break transfer cleanup", asyn
 	stale();
 	await plugin.removePendingTransfer(id, "Odyssey");
 	assert.equal(plugin.pendingTransfers.size, 0);
+	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(log.warnings.length, 1);
 	assert.doesNotMatch(JSON.stringify(log.warnings), /private/);
 });
@@ -181,4 +184,19 @@ test("cache recovery after retention evicts a pending export does not announce i
 	await orchestrator.recoverExportArtifact(transfer, "E");
 	assert.equal(plugin.platformStorage.has("1:job"), true);
 	assert.equal(seen.length, 0);
+});
+
+test("a replaced or reassigned destination never receives an earlier arrival", async t => {
+	for (const replace of [false, true]) {
+		const {plugin, target, id, fields, seen} = arrival(t);
+		const pending = plugin.removePendingTransfer(id, "Odyssey");
+		if (replace) {
+			plugin.controller.instances.set(2, {...target});
+		} else {
+			fields["instance.assigned_host"] = 8;
+			plugin.controller.hosts.set(8, {connected: true});
+		}
+		await pending;
+		assert.deepEqual(seen, []);
+	}
 });
