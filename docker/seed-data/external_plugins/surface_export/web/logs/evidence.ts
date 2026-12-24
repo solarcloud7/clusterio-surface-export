@@ -19,6 +19,7 @@ type Outcome = Pick<TransferSummary, "status" | "arrivalWarnings" | "restoreIssu
 export function completionWarning(row: Outcome) {
 	if (row.status !== "completed") return;
 	if (row.restoreIssue === "differences") return "Completed with differences";
+	if (row.restoreIssue === "incomplete") return "Completed with an incomplete comparison";
 	if (row.arrivalWarnings?.length) return "Completed with a warning";
 }
 // Completion describes the operation, attention describes the evidence. A row can qualify for both.
@@ -103,12 +104,13 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const recorded = { status, arrivalWarnings: row.arrivalWarnings, restoreIssue: row.restoreIssue ?? restoreIssue(validation.restoreReport) };
 	const warning = completionWarning(recorded);
 	const keptWithDifferences = status === "completed" && recorded.restoreIssue === "differences";
-	const verb = operation === "import" ? "Imported" : "Arrived";
+	const checked = operation !== "import" ? "Arrived and verified"
+		: validation.restoreReport ? "Imported and verified against the recorded checks" : "Imported. Item and fluid counts matched";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
 		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`
 			: status === "completed" ? operation === "export" ? "Export stored"
 				: auditFailed && !keptWithDifferences ? "Completed; audit reported a failure"
-					: warning ?? (verified ? `${verb} and verified` : "Completed; audit evidence unavailable")
+					: warning ?? (verified ? checked : "Completed; audit evidence unavailable")
 				: statusLabel(recorded);
 	const tone = ["failed", "error", "cleanup_failed"].includes(status) || (status === "completed" && validation.success === false)
 		|| (!keptWithDifferences && (items.state === "mismatch" || fluids.state === "mismatch")) ? "error"

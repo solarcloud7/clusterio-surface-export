@@ -42,12 +42,14 @@ export interface ArrivalWarning {
 	text: string;
 }
 /** Only the finding survives detail expiry. Absence is not evidence of a match. */
-export type RestoreIssue = "differences";
+export type RestoreIssue = "differences" | "incomplete";
 
 export function restoreIssue(report: unknown): RestoreIssue | undefined {
 	if (report == null) return;
-	const { differences } = report as { differences?: number };
-	if (typeof differences === "number" && Number.isSafeInteger(differences) && differences > 0) return "differences";
+	const { differences, notes } = report as { differences?: number; notes?: unknown };
+	if (typeof differences !== "number" || !Number.isSafeInteger(differences) || differences < 0) return "incomplete";
+	if (differences > 0) return "differences";
+	if (notes !== undefined && (!Array.isArray(notes) || notes.length)) return "incomplete";
 }
 
 export interface TransferSummaryModel {

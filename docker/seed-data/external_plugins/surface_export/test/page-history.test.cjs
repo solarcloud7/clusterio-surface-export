@@ -217,16 +217,31 @@ async function restored(t, restoreReport, { counts = true, ...result } = {}) {
 }
 const NOTE = "Not in the file, so not compared: the flight schedule.";
 
-test("a restored platform without a difference is called the same as its stored copy", async t => {
+test("a complete comparison confirms only the recorded checks and stays out of Needs attention", async t => {
 	const shown = await restored(t, { differences: 0 });
-	assert.equal(shown.comparison(), "The restored platform is the same as its stored copy.");
+	assert.equal(shown.comparison(), "No differences found in the recorded checks.");
 	assert.match(shown.detail(), /Imported and verified/);
 	assert.equal(shown.tone(), "success");
+	await filterOutcome(shown, "attention");
+	assert.equal(shown.row(shown.id), "");
+	assert.equal(shown.detail(), "");
+	await filterOutcome(shown, "completed");
+	assert.match(shown.row(shown.id), /Completed/);
 });
 
 test("a restored platform that could not be compared completely is not called the same", async t => {
 	const shown = await restored(t, { differences: 0, notes: [NOTE] });
 	assert.equal(shown.comparison(), `No difference was found, but not everything could be compared. ${NOTE}`);
+	await checkOutcome(shown, shown.id, /Completed with an incomplete comparison/, true);
+	assert.equal(shown.tone(), "warning");
+	assert.doesNotMatch(shown.detail(), /verified|same as its stored copy/);
+});
+
+test("a missing difference count never stands for zero differences", async t => {
+	const shown = await restored(t, { notes: ["Could not read the machines."] });
+	await checkOutcome(shown, shown.id, /Completed with an incomplete comparison/, true);
+	assert.match(shown.comparison(), /no usable difference count.*Could not read the machines/);
+	assert.doesNotMatch(shown.detail(), /verified|No difference/);
 });
 
 test("a restored platform that differs is called kept, and every difference and every gap is listed", async t => {
@@ -243,6 +258,7 @@ test("a restored platform that differs is called kept, and every difference and 
 });
 
 for (const [report, label] of [
+	[{ differences: 0, notes: [NOTE] }, /Completed with an incomplete comparison/],
 	[{ differences: 1, lines: ["lab missing"], notes: [NOTE] }, /Completed with differences/],
 ]) {
 	test(`the list knows ${label.source} before opening the report, even after restart and detail expiry`, async t => {
@@ -293,6 +309,7 @@ test("a restored platform that could not be prepared still lists what differs, a
 	const shown = await restored(t, undefined);
 	assert.equal(shown.comparison(), undefined);
 	assert.doesNotMatch(shown.detail(), /stored copy/);
+	assert.doesNotMatch(shown.detail(), /Imported and verified/);
 });
 
 test("a waiting transfer names what it waits for in the list and in the opened transfer, until it waits no more", async t => {
