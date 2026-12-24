@@ -131,15 +131,11 @@ The plan compares decisions with the Git merge base. Each run saves
 `scope.json` with old and new values, history, API files and behavioral checks
 to inspect. A missing comparison needs investigation. Review the diff for
 changes to what the tests actually require, including rationale edits.
-On a PR, the separate **Owner decisions** job flags possible reductions.
-Only the repository owner can accept one by commenting
-`/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
-The check flags changes to its own workflow and comparator. It covers the
-starting stacks, removing a board fixture, redirecting a measurement,
+The plan and the handoff point out possible reductions and never block a merge.
+The comparison covers the starting stacks, removing a board fixture, redirecting a measurement,
 changing the operation, dropping or changing an existing assertion, accepting
 a destination failure, skipping a fixture or paste field, and reducing a detailed audit to totals.
-The required GitHub check on `main` enforces these decisions.
-Local tests can still run. Decisions recovered before the first merge are
+Decisions recovered before the first merge are
 compared with their first committed version on the branch.
 
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
