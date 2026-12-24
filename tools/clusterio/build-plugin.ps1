@@ -71,7 +71,8 @@ $BuildScript = switch ($Target) {
     'web'  { 'npm run build:browser; npm run build:web' }
     'node' { 'npm run build:node' }
     'lint' { 'npm run lint' }
-    'test' { 'npm test' }
+    # Normally done in under a minute. A test that never exits would hold the build lock for good.
+    'test' { 'timeout -k 5 300 npm test' }
     'smoke' { 'npm run test:lifecycle' }
     default { 'npm run build' }
 }
