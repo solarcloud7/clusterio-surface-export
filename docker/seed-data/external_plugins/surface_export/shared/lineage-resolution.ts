@@ -31,6 +31,8 @@ export interface ResolutionRecord {
 	deleteExportId: string | null;
 	jobId: string | null;
 	snapshotExportId: string | null;
+	/** The server had begun this deletion when it was abandoned, so it must be finished. */
+	deletionCommitted?: boolean;
 	releasedUid: string | null;
 	passengers: number | null;
 	step: ResolutionStep;

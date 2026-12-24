@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { Address } = require("@clusterio/lib");
 const { ControllerPlugin } = require("../dist/node/controller");
 const messages = require("../dist/node/messages");
 
@@ -15,12 +16,13 @@ async function fixture(t, prepare = async () => {}) {
 	const config = new Map([["controller.database_directory", dir]]);
 	const plugin = Object.create(ControllerPlugin.prototype);
 	Object.assign(plugin, {
-		logger: { info() {}, verbose() {}, warn: x => warnings.push(x), error: x => warnings.push(x) },
+		logger: { info() {}, verbose() {}, audit() {}, warn: x => warnings.push(x), error: x => warnings.push(x) },
 		recoveryReservations: new Map(),
 		controller: {
 			config: {get: key => config.get(key)},
 			instances: new Map([1, 2].map(id => [id, {id, status: "running", config: {get: key => key === "instance.name" ? `fact${id}` : key.includes("planet") ? undefined : 1}}])),
 			hosts: new Map([[1, {connected: true}]]),
+			wsServer: {controlConnections: new Map()},
 			handle: (type, handler) => handlers.set(type, handler),
 			async sendTo(target, message) {
 				assert.equal(this, plugin.controller);
@@ -37,7 +39,7 @@ async function fixture(t, prepare = async () => {}) {
 	});
 	await plugin.init();
 	plugin.platformTree.resolveInstanceName = id => id === 2 ? "Destination" : null;
-	return {plugin, config, warnings, sends, dir, call: (type, value) => handlers.get(type)(value)};
+	return {plugin, config, warnings, sends, dir, call: (type, value) => handlers.get(type)(value, new Address(Address.control, 1))};
 }
 
 test("registered gateway handlers offer a linked server with recovery-aware availability", async t => {
@@ -143,14 +145,14 @@ test("a deleted instance's links are removed when the controller reports it dele
 test("passenger carry setting changes re-push gateway config; other fields do not", async t => {
 	const {plugin, warnings} = await fixture(t);
 	let pushes = 0;
-	plugin.gatewayConfig.pushGatewayConfigToAllSources = async () => {
-		pushes++;
-		return new Map([[1, null], [2, "instance 2 unreachable"]]);
+	plugin.controller.sendTo = async ({instanceId}) => {
+		if (instanceId === 1) { pushes++; return {success: true}; }
+		throw new Error("instance 2 unreachable");
 	};
 	await plugin.onControllerConfigFieldChanged("surface_export.passenger_carry_armor", false, true);
 	await plugin.onControllerConfigFieldChanged("surface_export.passenger_carry_inventory", true, false);
 	await plugin.onControllerConfigFieldChanged("surface_export.platform_source_of_truth", "save_game", "plugin_history");
 	assert.equal(pushes, 2);
-	assert.equal(warnings.filter(warning => /instance 2 unreachable/.test(warning)).length, 2);
+	assert.equal(warnings.filter(warning => /instance 2 unreachable/.test(warning)).length, 1, "one line until the reason changes");
 	assert.equal(warnings.some(warning => /instance 1 /.test(warning)), false);
 });

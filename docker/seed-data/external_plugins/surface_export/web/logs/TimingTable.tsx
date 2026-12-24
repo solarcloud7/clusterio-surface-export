@@ -13,7 +13,7 @@ export default function TimingTable({ rows, timing, compact = false }: {
   {timing && <MeasuredTiming timing={timing} compact={compact} />}
   {!timing?.records.some(row => row.owner === "controller") && legacy.length > 0 && <section>
    <h3>Clusterio orchestration - legacy recording</h3>
-   <p className="se-muted">Controller elapsed measurements only. Legacy tick evidence remains in Technical details.</p>
+   <p className="se-muted">Controller elapsed measurements only. Legacy tick evidence remains in Diagnostics.</p>
    <Table size="small" pagination={false} rowKey="key" dataSource={legacy} columns={[
     { title: "Stage / event", dataIndex: "label" }, { title: "Start", key: "start", render: (_, row: GanttRow) => timingMs(row.startMs) },
     { title: "End", key: "end", render: (_, row: GanttRow) => row.kind === "event" ? "-" : timingMs(row.endMs) },

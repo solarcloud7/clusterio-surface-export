@@ -103,7 +103,7 @@ function ConnectionScanner.extract_control_behavior(entity)
   if attributes then
     local cleared_signals = {}
     for _, name in ipairs(attributes) do
-      -- intentional probe; failure expected, no log
+      -- intentional probe; the list covers related machines too, and a plain rail signal has no blue signal, no log
       local readable, value = pcall(function() return cb[name] end)
       if readable then
         if value == nil then

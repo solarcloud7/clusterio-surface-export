@@ -205,6 +205,8 @@ local env = setmetatable({
 env.game.get_surface = function(key) return type(key) == "number" and surfaces[key] or surfaces_by_name[key] end
 env.game.create_surface = function(name) return surface(name, 90) end
 
+local game_utils = assert(loadfile(root .. "utils/game-utils.lua", "t", setmetatable({
+	require = function() return {} end, log = function(message) env.log(message) end}, {__index = _G})))()
 local window = assert(loadfile(root .. "interfaces/gui/passenger-window.lua", "t", env))()
 local deserializer, arrival
 local receipts = assert(loadfile(root .. "utils/transfer-receipts.lua", "t", env))()
@@ -224,7 +226,7 @@ env.require = function(name)
 	if name:find("inventory-scanner", 1, true) then return scanner end
 	if name:find("transfer-receipts", 1, true) then return receipts end
 	if name:find("game-utils", 1, true) then
-		return {pcall_warn = function(_, fn) pcall(fn) end}
+		return {log_change = game_utils.log_change, pcall_warn = function(_, fn) pcall(fn) end}
 	end
 	if name:find("platform-identity", 1, true) then return function(p) return p.valid and p.uid or nil end end
 	if name:find("passenger-window", 1, true) then return window end
@@ -236,7 +238,7 @@ local base_require = env.require
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return util_stub end
 	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
-	if name:find("connection_restoration", 1, true) then return {} end
+	if name:find("connection_restoration", 1, true) or name:find("machine-text", 1, true) then return {} end
 	return base_require(name)
 end
 deserializer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()
@@ -682,6 +684,26 @@ for _, item in ipairs(manifest[1].items) do carried_names[item.name] = true end
 assert(not carried_names.pistol and pistol.valid_for_read and carried_names["power-armor"],
 	"a stack that cannot be removed stays on the body and out of the manifest")
 print("PASS a carried stack that cannot be removed is left out of the manifest")
+
+local uma = passenger(39, "uma", true)
+parked = transit.park(platform, target, "surfexp_gateway_hub", {uma})
+transit.assign_job(parked, "job-37")
+local board, move, lines = uma.enter_space_platform, uma.teleport, {}
+uma.enter_space_platform = function() return false end
+uma.teleport = function(position, to) if to == nauvis then return false end return move(position, to) end
+env.log = function(message) lines[#lines + 1] = message end
+transit.transfer_released("job-37")
+for _ = 1, 60 do transit.on_tick() end
+assert(transit.owns(uma) and #lines == 2 and lines[1]:find("could not board", 1, true) and lines[2]:find("landing position was refused", 1, true),
+	"a return that keeps failing is logged at every try: " .. #lines .. " lines")
+uma.teleport = function() error("another reason") end
+for _ = 1, 60 do transit.on_tick() end
+assert(#lines == 3 and lines[3]:find("another reason", 1, true), "a new reason is not logged once")
+uma.enter_space_platform, uma.teleport = board, move
+transit.on_tick()
+env.log = noop
+assert(not transit.owns(uma) and uma.in_hub, "the passenger must still return when it works again")
+print("PASS a return that keeps failing is logged once per reason")
 
 local lock_env = setmetatable({storage = {source_recovery_ready = true, locked_platforms = {}}, log = noop,
 	game = {forces = {player = force}}}, {__index = _G})

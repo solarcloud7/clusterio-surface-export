@@ -1,18 +1,21 @@
 import { watchDestination } from "./chat-relay.js";
+import { fileProblemText, unreadableFile } from "./controller-files.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { TransferAdmission, type TransferStartResult } from "./transfer-admission.js";
 import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./timing.js";
 import { wait } from "@clusterio/lib";
 import { normalizeExportMetrics, getErrorMessage, isSessionLostError, isBenignUnlockError, coercePlatformIndex, DEFAULT_VALIDATION_TIMEOUT_SECONDS, MIN_VALIDATION_TIMEOUT_SECONDS, MAX_VALIDATION_TIMEOUT_SECONDS, buildPayloadMetrics, buildImportMetrics, makeCanonicalTransferId, parseCanonicalTransferId } from "../helpers.js";
 import { createOperationRecord } from "./operation-record.js";
-import type { TransferRequestQueue, QueueEntry, QueuedTransferRequest } from "./transfer-request-queue.js";
+import { shownError, type TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
 import { hasRecordedOutcome, isSourceJobPending, isDestinationJobPending, isJobObservationPending } from "../shared/operation-lifecycle.js";
 import { TransferRecovery, adoptQueueHistory, restoreCheckpoint } from "./transfer-recovery.js";
 import { JobObserver } from "./job-observer.js";
+import { readImportReport } from "./import-report.js";
 import { isInstanceRouteRejection } from "./request-errors.js";
 import { isGeneration, isLineage, lineageCommitPlan } from "./lineage-registry.js";
 import { normalizeSourceTransferLockState } from "./source-lock-state.js";
-import type { JobStatusBatch } from "../shared/job-status.js";
+import type { JobStatus, JobStatusBatch } from "../shared/job-status.js";
 import type { SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, PassengerManifestEntry,
 	SourceTransferLockStateResponse } from "../messages.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PendingTransferIntent } from "./controller-types.js";
@@ -46,6 +49,7 @@ export class TransferOrchestrator {
 	private exportReads = new Map<string, {epoch: string; error?: string}>();
 	private rollbackRetries = new Map<string, { dueAt: number; delayMs: number }>();
 	private stopped = false;
+	private readonly failures = new FailureLog();
 
 	stop() {
 		this.stopped = true;
@@ -114,7 +118,7 @@ export class TransferOrchestrator {
 	}
 
 	async recoverPendingTransfers() {
-		void this.observeJobs().catch(error => this.logger.error(`Job observation failed: ${getErrorMessage(error)}`));
+		void this.observeInBackground();
 		if (this.recoveryRunning) return;
 		this.recoveryRunning = true;
 		try {
@@ -277,7 +281,8 @@ export class TransferOrchestrator {
 		// Automatic gateway requests reach this path without browser queue admission.
 		// An unreadable journal cannot prove that an earlier delivery never happened.
 		if (this.requestQueue.admissionError) {
-			return {success: false, safeToUnlockSource: false, error: this.requestQueue.admissionError};
+			return {success: false, safeToUnlockSource: false, error: `${this.requestQueue.admissionError} `
+				+ "A platform that is already locked for this transfer stays locked: only the file shows whether it has left."};
 		}
 		const transferId = this.plugin.platformStorage.get(exportId)?.exportId || exportId;
 		const starting = this.startingTransfers.get(transferId);
@@ -301,7 +306,7 @@ export class TransferOrchestrator {
 	private async startTransfer(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null, transferStartedAt: number | null, targetPlanet: string | null): Promise<TransferStartResult> {
 		const exportData = this.plugin.platformStorage.get(exportId);
 		if (!exportData) {
-			return { success: false, error: `Export not found: ${exportId}`, safeToUnlockSource: true };
+			return { success: false, error: unreadableFile(this.plugin, "exports") ?? `Export not found: ${exportId}`, safeToUnlockSource: true };
 		}
 
 		const transferId = exportData.exportId || exportId;
@@ -325,8 +330,11 @@ export class TransferOrchestrator {
 			|| this.plugin.auditIndex?.has(transferId)
 			|| this.plugin.persistedTransactionLogs?.some(log => log.transferId === transferId)) {
 			return {success: false, safeToUnlockSource: false,
-				error: `Export ${transferId} already belongs to a handoff.${existingTransfer?.validationResult?.destinationPreserved ? " Its destination was PRESERVED." : ""} Create a NEW export, or use Restore from snapshot for deliberate recovery.`};
+				error: `Export ${transferId} already belongs to a handoff. Create a NEW export, or use Restore from snapshot for deliberate recovery.`};
 		}
+		// The readable queue journal showed above that this export was never handed to a destination, so its source may be released.
+		const unreadable = this.admission.unreadableFileRefusal();
+		if (unreadable) return { success: false, safeToUnlockSource: true, error: `${unreadable} The source platform is unchanged.` };
 		if ([exportData.instanceId, targetInstanceId].some(id => this.plugin.recoveryReservations?.has(id))) {
 			return { success: false, error: "Instance is reconciling its loaded save; retry after recovery completes",
 				safeToUnlockSource: !this.plugin.recoveryReservations?.has(exportData.instanceId) };
@@ -355,9 +363,6 @@ export class TransferOrchestrator {
 			return { success: false, safeToUnlockSource: true,
 				error: "This export has no platform lineage and cannot be transferred. Create a new export; download is unaffected." };
 		}
-		if (this.plugin.lineageRegistry.loadError) {
-			return { success: false, safeToUnlockSource: true, error: this.plugin.lineageRegistry.loadError };
-		}
 		if (innerData.purpose === "resolution") {
 			return { success: false, safeToUnlockSource: false,
 				error: "This export is a resolution snapshot and cannot be transferred. Download it or restore it deliberately instead." };
@@ -368,6 +373,17 @@ export class TransferOrchestrator {
 			return { success: false, safeToUnlockSource: true, error: presence?.state === "present"
 				? "The destination already has a copy of this platform, possibly quarantined; resolve the quarantined copy first. The source platform is unchanged."
 				: `The destination could not confirm it has no copy of this platform (${presence?.state === "unknown" ? presence.reason : "no answer"}). The source platform is unchanged.` };
+		}
+		const innerPlatform = innerData.platform as { force?: string } | undefined;
+		const original = await this.querySourceLockState({ sourceInstanceId: exportData.instanceId, platformIndex: Number(exportData.platformIndex),
+			platformName: exportData.platformName, forceName: String(innerData.force_name || innerPlatform?.force || "player") }, sourceExportId);
+		if (original.state !== "pre_commit") {
+			this.logger.warn(`Export ${transferId} was not sent; its original is ${original.state}${original.error ? `: ${original.error}` : ""}`);
+			return { success: false, safeToUnlockSource: !["committed", "source_gone_matching_transfer"].includes(original.state),
+				error: original.state === "unknown/offline"
+					? "The server of the original ship could not be asked whether the ship is still locked for this transfer. Nothing was sent. Make sure that the server runs, then try again."
+					: "The original ship is not locked for this export, so the stored copy could be a second ship or an old state of it. Nothing was sent. "
+						+ "Start a normal transfer from the dashboard, the Gateway window or with clusterioctl surface-export start-transfer." };
 		}
 		timingContext.enterWith(this.txLogger.beginObservation(transferId));
 		const { payloadMetrics, itemCounts, fluidCounts } = timedSync("Payload preparation", () => buildPayloadMetrics(innerData));
@@ -604,10 +620,18 @@ export class TransferOrchestrator {
 
 			current.validationTimeout = null;
 			this.observationDue.set(transferId, performance.now());
-			try { await this.observeJobs(); }
-			catch (error) { this.logger.error(`Job observation failed: ${getErrorMessage(error)}`); }
+			await this.observeInBackground();
 		}, timeoutMs);
 		transfer.validationTimeout.unref?.();
+	}
+
+	private async observeInBackground() {
+		try {
+			await this.observeJobs();
+			this.failures.worked("observe");
+		} catch (error) {
+			if (this.failures.isNew("observe", error)) this.logger.error(`Job observation failed: ${stackOf(error)}`);
+		}
 	}
 
 	async observeJobs(): Promise<void> {
@@ -675,7 +699,7 @@ export class TransferOrchestrator {
 					transfer.jobObservation = observation;
 					this.updateTransfer(transfer);
 				}
-				const result = status.completion;
+				const report = status.completion ? readImportReport(status.completion, instanceId) : null;
 				if (isSourceJobPending(transfer.status) && transfer.sourceExportId && status.state === "completed") {
 					await this.recoverExportArtifact(transfer, batch.epoch);
 				}
@@ -687,24 +711,65 @@ export class TransferOrchestrator {
 					this.updateTransfer(transfer);
 					await this.txLogger.persistTransactionLog(transfer.transferId);
 					this.restoredExports.delete(transfer.transferId);
-				} else if (transfer.operationType === "transfer" && result?.transfer_id === transfer.transferId
-					&& result.source_instance_id === transfer.sourceInstanceId && typeof result.success === "boolean"
-					&& result.validation && typeof result.validation === "object") {
-					await this.handleTransferValidation(new this.messages.TransferValidationEvent({transferId: transfer.transferId,
-						platformName: transfer.platformName, sourceInstanceId: transfer.sourceInstanceId,
-						success: result.success, validation: result.validation as ValidationResult}));
-				} else if (transfer.operationType === "import" && result?.operation_id === transfer.transferId
-					&& typeof result.success === "boolean" && result.validation && typeof result.validation === "object") {
-					await this.plugin.handleImportOperationCompleteEvent(new this.messages.ImportOperationCompleteEvent({
-						operationId: transfer.transferId, instanceId, platformName: transfer.platformName,
-						success: result.success, error: typeof result.error === "string" ? result.error : null,
-						failedStage: typeof result.failed_stage === "string" ? result.failed_stage : null,
-						cleanupFailed: result.cleanup_failed === true, destinationPreserved: result.destination_preserved === true,
-						validation: result.validation as ValidationResult,
-					}));
+				} else if (transfer.operationType === "transfer" && report?.kind === "transfer" && report.hasVerdict
+					&& report.event.transferId === transfer.transferId && report.event.sourceInstanceId === transfer.sourceInstanceId) {
+					await this.handleTransferValidation(new this.messages.TransferValidationEvent(report.event));
+				} else if (transfer.operationType === "import" && report?.kind === "upload" && report.event.operationId === transfer.transferId) {
+					await this.plugin.handleImportOperationCompleteEvent(new this.messages.ImportOperationCompleteEvent(report.event));
 				}
 			}
 		}));
+	}
+
+	/**
+	 * An administrator closes an upload that waits for a result nobody has any more. Without its result the
+	 * server would stay reserved for good. A transfer is never closed this way: its ships stay protected.
+	 */
+	async closeUnknownUpload(operationId: string): Promise<SimpleResponse> {
+		const refuse = (error: string) => ({ success: false, error });
+		const arrived = "The result of this upload arrived in the meantime. Refresh the page to see it.";
+		const upload = this.plugin.activeTransfers.get(operationId);
+		const open = () => this.plugin.activeTransfers.get(operationId) === upload && upload?.status === "awaiting_completion";
+		if (upload && upload.operationType !== "import") return refuse("Only an upload can be closed without its result. A transfer keeps its ships protected until the result is known.");
+		if (!upload || !open()) return refuse("This upload is no longer open. Refresh the page to see its state.");
+
+		const server = this.plugin.controller.instances.get(upload.targetInstanceId);
+		if (server && !server.isDeleted) {
+			let job: JobStatus | undefined;
+			try {
+				if (!this.plugin.isInstanceOnline(upload.targetInstanceId)) throw new Error("the server is offline");
+				const batch: JobStatusBatch = await this.plugin.controller.sendTo({ instanceId: upload.targetInstanceId },
+					new this.messages.JobsStatusRequest([{ operationId, jobId: upload.destinationJobId }]));
+				job = batch.version === 1 && batch.epoch ? batch.jobs.find(entry => entry.operationId === operationId) : undefined;
+				if (!job) throw new Error("the answer does not name this upload");
+			} catch (error) {
+				this.logger.warn(`Upload ${operationId} was not closed: ${getErrorMessage(error)}`);
+				return refuse("The server of this upload could not be asked for the result. Start the server, then try again.");
+			}
+			if (!open()) return refuse(arrived);
+			const report = job.completion ? readImportReport(job.completion, upload.targetInstanceId) : null;
+			if (report?.kind === "upload" && report.event.operationId === operationId) {
+				await this.plugin.handleImportOperationCompleteEvent(new this.messages.ImportOperationCompleteEvent(report.event));
+				return refuse("The server still had the result of this upload. Refresh the page to see it.");
+			}
+			if (!["unavailable", "completed", "failed"].includes(job.state) || ["upload receiving", "upload admitting"].includes(job.phase ?? "")) {
+				return refuse("The server is still working on this upload. Wait for its result.");
+			}
+		}
+
+		upload.status = "unknown";
+		upload.error = "An administrator closed this upload. Its server no longer has the result, so it is unknown whether the ship arrived.";
+		delete upload.jobObservation;
+		this.txLogger.logTransactionEvent(operationId, "import_closed_unknown", upload.error, {});
+		await this.txLogger.persistTransactionLog(operationId);
+		// A late report during the save has already recorded the real result.
+		if (upload.status !== "unknown") return refuse(arrived);
+		// Only an open upload reserves its server. The history keeps this one.
+		this.plugin.activeTransfers.delete(operationId);
+		this.observationDue.delete(operationId);
+		this.observer.forget(operationId);
+		this.updateTransfer(upload);
+		return { success: true };
 	}
 
 	private async reconcileInterruptedSource(transfer: ActiveTransfer): Promise<void> {
@@ -763,6 +828,15 @@ export class TransferOrchestrator {
 
 	private async handleTransferValidationMeasured(event: TransferValidationEvent) {
 		const settled = this.plugin.activeTransfers.get(event.transferId);
+		const openTransfersUnknown = unreadableFile(this.plugin, "openTransfers");
+		if (settled && openTransfersUnknown && (settled.awaitingLateVerdict || settled.status === "awaiting_validation")) {
+			// Without its saved entry a verdict can neither delete nor release. The destination keeps it, and the controller asks again after the repair.
+			if (settled.error === openTransfersUnknown) return;
+			settled.error = openTransfersUnknown;
+			this.logger.warn(`Transfer ${event.transferId} waits with both platforms protected: ${openTransfersUnknown}`);
+			this.updateTransfer(settled);
+			return;
+		}
 		if (settled?.awaitingLateVerdict) {
 			settled.awaitingLateVerdict = false;
 			settled.status = "awaiting_validation";
@@ -788,11 +862,6 @@ export class TransferOrchestrator {
 				disposition = "The destination's own discard FAILED — an orphan copy remains on the "
 					+ "target; the transfer is re-marked cleanup_failed so retries are refused until it "
 					+ "is removed.";
-			} else if (!event.success && priorStatus === "failed" && event.validation?.destinationPreserved === true) {
-				settled.validationResult = event.validation;
-				this.updateTransfer(settled);
-				disposition = "Adopted the genuine verdict onto the record (it carries "
-					+ "destinationPreserved, which the retry guard reads); status unchanged.";
 			}
 			this.txLogger.logTransactionEvent(event.transferId, "validation_after_settle",
 				`Late validation ${verdict} arrived after this transfer settled as '${priorStatus}' — `
@@ -904,7 +973,7 @@ export class TransferOrchestrator {
 				platformName: transfer.platformName, forceName: transfer.forceName || "player",
 			} : null;
 			if (commit) {
-				const refusal = this.plugin.lineageRegistry.precheckTransfer(commit);
+				const refusal = unreadableFile(this.plugin, "platformHistories") ?? this.plugin.lineageRegistry.precheckTransfer(commit);
 				if (refusal) return rollbackBeforeDelete(`Lineage registry refused this transfer: ${refusal}`);
 			}
 
@@ -923,12 +992,19 @@ export class TransferOrchestrator {
 				if (Array.isArray(replayed)) transfer.passengers = replayed as PassengerManifestEntry[];
 				if (commit) {
 					try { await this.plugin.lineageRegistry.commitTransfer(commit); }
-					catch (error) { return failed(`Source deleted; lineage registry not updated: ${getErrorMessage(error)}`); }
+					catch (error) {
+						const what = `platform history of ${transferId}`;
+						if (this.failures.isNew(what, error)) this.logger.error(`The ${what} was not saved: ${stackOf(error)}`);
+						return failed(typeof (error as { code?: unknown }).code === "string"
+							? `The original was deleted and the arrived ship still waits. ${fileProblemText("platformHistories", "unsaved")}`
+							: `Source deleted; lineage registry not updated: ${getErrorMessage(error)}`);
+					}
 				}
 				const current = watchDestination(this.plugin.controller, transfer.targetInstanceId);
 				const activated = await gate("go_live", transfer.passengers);
 				if (!activated.success) return failed(`Source deleted; destination activation not confirmed: ${activated.error}`);
 				const cleanupMs = this.txLogger.endPhase(transferId, "cleanup");
+				if (activated.warnings) this.txLogger.addArrivalWarnings(transfer, activated.warnings);
 				transfer.status = "completed";
 				transfer.timingPendingRecovery = false;
 				transfer.awaitingLateVerdict = false;
@@ -973,9 +1049,9 @@ export class TransferOrchestrator {
 		if (intent) {
 			intent.rollbackPending = true;
 			if (validation) {
-				const { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails, cleanup_failed, cleanup_error, destinationPreserved } = validation;
+				const { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails, cleanup_failed, cleanup_error } = validation;
 				intent.rollbackValidation = { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails,
-					cleanup_failed, cleanup_error, destinationPreserved };
+					cleanup_failed, cleanup_error };
 			}
 			await this.plugin.persistPendingTransfers(transferId);
 		}
@@ -1037,7 +1113,7 @@ export class TransferOrchestrator {
 		return this.rollbackWaiting(transferId, transfer, `Source unlock refused: ${error}`);
 	}
 
-	private async querySourceLockState(transfer: ActiveTransfer, sourceJobId: string): Promise<SourceTransferLockStateResponse> {
+	private async querySourceLockState(transfer: Pick<ActiveTransfer, "sourceInstanceId" | "platformIndex" | "platformName" | "forceName">, sourceJobId: string): Promise<SourceTransferLockStateResponse> {
 		try {
 			return normalizeSourceTransferLockState(await timed("Clusterio request round trip", "round-trip", () => this.plugin.controller.sendTo(
 				{ instanceId: transfer.sourceInstanceId },
@@ -1079,7 +1155,7 @@ export class TransferOrchestrator {
 		const sorted = [...this.plugin.activeTransfers.entries()].filter(([id, transfer]) =>
 			["completed", "failed", "error"].includes(transfer.status) && !transfer.timingPendingRecovery
 			&& !transfer.awaitingLateVerdict && !this.plugin.pendingTransfers?.has(id)
-			&& !transfer.validationResult?.destinationPreserved && !transfer.validationResult?.cleanup_failed);
+			&& !transfer.validationResult?.cleanup_failed);
 		sorted.sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0));
 		for (let i = 100; i < sorted.length; i++) {
 			this.plugin.activeTransfers.delete(sorted[i][0]);
@@ -1115,7 +1191,8 @@ export class TransferOrchestrator {
 		} catch (error) {
 			if (entry.operation.transferId !== entry.id) entry.operation.timingPendingRecovery = true;
 			entry.operation.status = this.interruptedSources.has(entry.operation.transferId) ? "preparing" : "error";
-			entry.operation.error = getErrorMessage(error);
+			this.logger.error(`Transfer ${entry.id} stopped: ${stackOf(error)}`);
+			entry.operation.error = shownError(error);
 			if (!entry.operation.timingPendingRecovery) entry.operation.failedAt = Date.now();
 			this.txLogger.logTransactionEvent(entry.operation.transferId, "queue_error", entry.operation.error, {});
 			this.updateTransfer(entry.operation);
@@ -1234,7 +1311,7 @@ export class TransferOrchestrator {
 						operation.status = "preparing";
 						this.interruptedSources.add(operation.transferId);
 					}
-					operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: errMsg};
+					operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: shownError(err)};
 					operation.timingPendingRecovery = true;
 					this.updateTransfer(operation);
 					await this.txLogger.persistTransactionLog(operation.transferId);
@@ -1290,7 +1367,7 @@ export class TransferOrchestrator {
 					this.logger.error(`Rollback unlock of source #${stored.platformIndex} ('${stored.platformName}') failed: ${rollbackError}`);
 				}
 			}
-			return { success: false, error: errMsg };
+			return { success: false, error: shownError(err) };
 		}
 	}
 }

@@ -3,12 +3,18 @@ import type { Controller, InstanceRecord } from "@clusterio/controller";
 import type { PlayerEvent } from "@clusterio/lib";
 import { AnnouncePlayerTravelRequest } from "../messages.js";
 import { getErrorMessage } from "../helpers.js";
+import { FailureLog } from "./failure-log.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 
 /** Remembers the last server of each player, and announces a player who joins another one. */
 export class PlayerTravel {
 	private locations = new Map<string, number>();
 	private file?: string;
+	private readonly failures = new FailureLog();
+	/** Why the file could not be read. It is then never written. */
+	loadError: string | null = null;
+	/** Runs each write of the file. The controller shows on the page when one fails. */
+	save = (write: () => Promise<void>): Promise<void> => write();
 
 	constructor(
 		private readonly controller: Pick<Controller, "instances" | "sendTo">,
@@ -27,7 +33,8 @@ export class PlayerTravel {
 		} catch (error: unknown) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
 				this.file = undefined;
-				this.logger.warn(`Player travel history unavailable: ${getErrorMessage(error)}`);
+				this.loadError = getErrorMessage(error);
+				this.logger.warn(`Player travel history unavailable (${file}): ${this.loadError}`);
 			}
 		}
 	}
@@ -36,8 +43,12 @@ export class PlayerTravel {
 		const file = this.file;
 		if (!file) return;
 		const payload = JSON.stringify({version: 1, locations: [...this.locations]});
-		try { await enqueueWrite(file, () => writeOutputFile(file, payload)); }
-		catch (error: unknown) { this.logger.warn(`Player travel history could not be saved: ${getErrorMessage(error)}`); }
+		try {
+			await this.save(() => enqueueWrite(file, () => writeOutputFile(file, payload)));
+			this.failures.worked("save");
+		} catch (error: unknown) {
+			if (this.failures.isNew("save", error)) this.logger.warn(`Player travel history could not be saved: ${getErrorMessage(error)}`);
+		}
 	}
 
 	async onPlayerEvent(instance: InstanceRecord, event: PlayerEvent): Promise<void> {

@@ -165,7 +165,7 @@ test("get-transaction-log prints the fluid loss that the Lua validator measured"
 	assert.match(result.stdout, /Fluid Loss: reconciled=-5 \(low-temp=-5,/);
 });
 
-test("the store-file probe exits 0 for a present file and 3 for an absent one", { skip: spawnSync("sh", ["-c", "exit 0"]).status !== 0 }, t => {
+test("the store-file probe exits 0 for a present file and 3 for an absent one", { skip: spawnSync("sh", ["-c", "exit 0"]).status === 0 ? false : "requires sh" }, t => {
 	const source = readFileSync(new URL("../../tools/shared/cluster-utils.ps1", import.meta.url), "utf8");
 	const probe = source.match(/^\$script:StoreFileAbsentProbeScript = '([^']+)'\r?$/m)?.[1];
 	assert.equal(probe, probeCall[4]);

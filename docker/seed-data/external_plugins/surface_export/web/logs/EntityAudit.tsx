@@ -24,7 +24,7 @@ export default function EntityAudit({ model }: { model: Evidence }) {
 			{ key: "failed", label: "Placement failures", children: count(audit.failed) },
 			{ key: "skipped", label: "Skipped during placement", children: count(audit.skipped) },
 		]} />
-		<p className="se-muted">Placement counts and the surface count have different scopes; skipped entities are not automatically losses. The prototype count does not identify individual failing positions. Inspect Technical details for any additional retained diagnostics.</p>
+		<p className="se-muted">Placement counts and the surface count have different scopes; skipped entities are not automatically losses. The prototype count does not identify individual failing positions. Inspect Diagnostics for any additional retained diagnostics.</p>
 		{audit.types === null ? <Empty description={audit.state === "not-applicable" ? "An export alone has no destination count." : "Destination entity breakdown was not recorded."} /> : <>
 			<div className="se-audit-toolbar"><Input allowClear aria-label="Search entities" placeholder="Search entity prototypes" value={search} onChange={event => setSearch(event.target.value)} /></div>
 			<Table size="small" rowKey="name" dataSource={rows} pagination={{ pageSize: 20, showSizeChanger: false }} columns={[

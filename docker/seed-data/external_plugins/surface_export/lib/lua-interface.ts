@@ -217,6 +217,10 @@ export class LuaInterface {
 		return parsed as Record<string, unknown>[];
 	}
 
+	async spaceLocations(): Promise<ReturnType<typeof import("../messages.js").SpaceLocationsRequest.Response.fromJSON>> {
+		return JSON.parse(await this.host.sendRcon(`/sc rcon.print(remote.call("surface_export", "space_locations"))`));
+	}
+
 	async importPlatformChunked(
 		targetName: string,
 		forceName: string,
@@ -351,6 +355,14 @@ export class LuaInterface {
 	async printToGame(message: string, colorCode: string): Promise<void> {
 		await this.host.sendRcon(
 			`/sc game.print("${escapeString(message)}", ${colorCode})`,
+			true,
+		);
+	}
+
+	/** Prints nothing if the player is no longer known to the game. */
+	async printToPlayer(playerIndex: number, message: string): Promise<void> {
+		await this.host.sendRcon(
+			`/sc local player = game.get_player(${Math.trunc(playerIndex)}) if player then player.print("${escapeString(message)}") end`,
 			true,
 		);
 	}

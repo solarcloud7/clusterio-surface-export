@@ -31,7 +31,7 @@ surfaceExportCommands.add(new Command({
 			targetInstanceId: args.targetInstanceId, exportData: {}, restoreExportId: args.exportId,
 			restoreRequestId: args.requestId, platformName: args.platformName,
 		})) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "Snapshot restoration refused");
+		if (!response.success) throw new Error(response.error || "The snapshot was not restored, and the controller gave no reason");
 		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
@@ -63,7 +63,7 @@ surfaceExportCommands.add(new Command({
 			instanceId: args.instanceId, platformIndex: args.platformIndex, platformUid: args.platformUid,
 			action: args.action as messages.ResolvePlatformLineageRequest["action"], requestId: args.requestId,
 		})) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "Platform resolution refused");
+		if (!response.success) throw new Error(response.error || "The resolution did not finish, and the controller gave no reason");
 		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
@@ -78,6 +78,19 @@ surfaceExportCommands.add(new Command({
 		const response = await control.sendTo("controller", new messages.AbandonPlatformResolutionRequest({ requestId: args.requestId })) as
 			ReturnType<typeof messages.AbandonPlatformResolutionRequest.Response.fromJSON>;
 		if (response.status !== "failed" && response.status !== "completed") throw new Error(response.error || "The resolution was not abandoned");
+		control.output.result(response, () => console.log(JSON.stringify(response)));
+	},
+}));
+
+surfaceExportCommands.add(new Command({
+	definition: ["close-upload <operationId>",
+		"Close an upload that waits for a result nobody has any more; look on its server first whether the ship arrived",
+		(yargs: YargsLike) => {
+			yargs.positional("operationId", { type: "string", describe: "Operation ID of the upload, shown by list-transfers" });
+		}],
+	handler: async (args: { operationId: string }, control: ControlLike) => {
+		const response = await control.sendTo("controller", new messages.CloseUnknownUploadRequest({ operationId: args.operationId })) as messages.SimpleResponse;
+		if (!response.success) throw new Error(response.error || "The upload was not closed, and the controller gave no reason");
 		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
@@ -246,7 +259,7 @@ surfaceExportCommands.add(new Command({
 surfaceExportCommands.add(new Command({
 	definition: [
 		"transfer <exportId> <instanceId>",
-		"Import a stored export onto the target instance",
+		"Send a stored export whose original platform is still locked for it; anything else is refused",
 		(yargs: YargsLike) => {
 			yargs.positional("exportId", { describe: "Stored export identifier", type: "string" });
 			yargs.positional("instanceId", { describe: "ID of target instance", type: "number" });
@@ -303,7 +316,7 @@ surfaceExportCommands.add(new Command({
 		const pair: [number, number] = [a, b];
 		const response = await control.sendTo("controller", new messages.SetGatewayLinkRequest(
 			args.action === "link" ? { link: [pair], unlink: [] } : { link: [], unlink: [pair] })) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "The gateway link change was refused");
+		if (!response.success) throw new Error(response.error || "The links were not changed, and the controller gave no reason");
 		const result = { action: args.action, instances: pair, warning: response.error };
 		control.output.result(result, () => console.log(JSON.stringify(result)));
 	},

@@ -37,9 +37,10 @@ local function captioned(element, text)
 	end)
 end
 
-local parked, locked = "surfexp_gateway_hub", false
+local parked, locked, releasing = "surfexp_gateway_hub", false, false
 local gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
-local platform = {valid = true, index = 7, name = "Ship", force = {name = "player"}}
+local platform = {valid = true, index = 7, name = "Ship", force = {name = "player"}, space_location = {name = "surfexp_gateway_hub"}}
+local transfer_refusal = assert(loadfile(root .. "core/transfer-refusal.lua", "t", setmetatable({storage = {source_recovery_ready = true}}, {__index = _G})))()
 local force = {name = "player", platforms = {[7] = platform}}
 platform.surface = {platform = platform}
 local started = {}
@@ -58,14 +59,8 @@ local env = setmetatable({
 }, {__index = _G})
 env.require = function(name)
 	if name:find("platform-identity", 1, true) then return function(p) return "uid:" .. p.index end end
-	if name:find("gateway-guard", 1, true) then
-		return {REASON = {IN_FLIGHT = "in_flight", NOT_DOCKED = "not_docked"},
-			evaluate = function(opts) return {allowed = opts.docked and not opts.in_flight, passenger_count = #opts.aboard_players} end,
-			guard_and_transfer = function(opts)
-				if not opts.docked or opts.in_flight then return {started = false, reason = "in_flight"} end
-				return {started = opts.start_fn()}
-			end}
-	end
+	if name:find("transfer-refusal", 1, true) then return transfer_refusal end
+	if name:find("gateway-guard", 1, true) then return assert(loadfile(root .. "core/gateway-guard.lua", "t", env))() end
 	if name:find("transfer-trigger", 1, true) then
 		return {start = function(_, index, instance, gateway, route_stop)
 			started[#started + 1] = {index, instance, gateway, parked_before = #passenger_calls, route_stop = route_stop}
@@ -88,7 +83,7 @@ env.require = function(name)
 		}
 	end
 	if name:find("surface-lock", 1, true) then
-		return {is_locked = function() return locked end, get_lock_data = function() return lock_state end,
+		return {is_locked = function() return locked end, is_releasing = function() return releasing end, get_lock_data = function() return lock_state end,
 			unlock_current_lock = function(_, observed)
 				assert(observed == lock_state, "the observed lock should be released")
 				lock_state, released_locks = nil, released_locks + 1
@@ -100,6 +95,7 @@ env.require = function(name)
 		parked_at_gateway = function() return parked end,
 		location_label = function(name) return name end,
 		collect_passengers = function() return {player}, 0 end,
+		passenger_count = function(players, characters) return math.max(#players, characters) end,
 	}
 end
 local dialog = assert(loadfile(root .. "interfaces/gui/gateway-transfer.lua", "t", env))()
@@ -140,6 +136,28 @@ assert(player.printed[#player.printed] == "No linked server is available; an adm
 print("PASS a departed platform or a Gateway without a linked server offers no transfer and says why")
 
 gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
+platform.force = {name = "enemy"}
+env.game.forces.enemy = {name = "enemy", platforms = {[7] = platform}}
+passenger_calls = {}
+assert(dialog.open(player, platform, "surfexp_gateway_hub"))
+frame = player.gui.screen[FRAME]
+assert(captioned(frame, "belongs to the force 'enemy'") and not named(frame, "surfexp_gw_transfer").enabled,
+	"the window offers to send a platform of another force, or does not say why it cannot")
+dialog.on_gui_click{player_index = 1, element = named(frame, "surfexp_gw_transfer")}
+assert(#started == 1, "a platform that may not be sent started a transfer")
+for _, call in ipairs(passenger_calls) do assert(call[1] ~= "park" and call[2] == nil, "a platform that may not be sent moved its passengers") end
+assert(table.concat(player.printed[#player.printed]):find("belongs to the force 'enemy'", 1, true), "the player was not told why nothing happened")
+dialog.close(player)
+platform.force = {name = "player"}
+print("PASS a platform of another force cannot be sent from the window, its passengers stay aboard and the window says why")
+
+gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
+releasing = true
+assert(not dialog.open(player, platform, "surfexp_gateway_hub") and not player.gui.screen[FRAME],
+	"unlocking a platform at the Gateway must not look like an arrival and open the window")
+releasing = false
+print("PASS the window does not open by itself when a platform at the Gateway is unlocked")
+
 passenger_calls, start_error = {}, "injected start failure"
 assert(dialog.open(player, platform, "surfexp_gateway_hub"))
 dialog.on_gui_click{player_index = 1, element = named(player.gui.screen[FRAME], "surfexp_gw_transfer")}
@@ -178,11 +196,12 @@ trigger_env.require = function(name)
 		return {is_locked = function() return false end, lock_platform = function() return true end,
 			get_lock_data = function() return {} end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 1}
 	end
+	if name:find("transfer-refusal", 1, true) then return transfer_refusal end
 	if name:find("core/gateway", 1, true) then return {collect_passengers = function() return {}, 0 end} end
 	return {send_json = function() end}
 end
 local Trigger = assert(loadfile(root .. "core/transfer-trigger.lua", "t", trigger_env))()
-local trigger_force = {name = "player", platforms = {[7] = {valid = true, index = 7, name = "Ship"}}}
+local trigger_force = {name = "player", platforms = {[7] = platform}}
 assert(Trigger.start(trigger_force, 7, 22, "surfexp_gateway_hub", "vulcanus") == "job-route")
 assert(queued[4] == 22 and queued[5] == "surfexp_gateway_hub" and queued[9] == "vulcanus",
 	"the transfer trigger hands the route stop to the export")

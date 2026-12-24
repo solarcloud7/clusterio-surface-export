@@ -1,10 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Modal, Select, message as antMessage } from "antd";
 import { ArrowRightOutlined, LoadingOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
 
 import { usePlanetOptions } from "./icons.js";
 import { destinationOptions, canSelectDestination } from "../shared/destination-options.js";
 import { getErrorMessage, getProp } from "./utils.js";
+import { CONTROLLER_PROBLEM, requestFailure } from "./request-failure.js";
 import type { PlatformActionSource } from "./platform-actions.js";
 import type { GatewayLinkPair } from "../shared/gateway-links.js";
 import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
@@ -23,16 +24,21 @@ type TransferModalProps = {
 export default function TransferModal({ source, presetTargetInstanceId = null, onClose, plugin, state, links }: TransferModalProps) {
 	const [targetInstanceId, setTargetInstanceId] = useState<number | null>(null);
 	const [targetPlanet, setTargetPlanet] = useState<string | null>(null);
+	const [problem, setProblem] = useState<{ type: "error" | "warning"; message: string; description: ReactNode } | null>(null);
 	const [pendingSources, setPendingSources] = useState<Set<string>>(new Set());
 	const pending = useRef(new Set<string>());
 	const sourceKey = source ? `${source.instanceId}:${source.platformIndex}` : "";
 	const submitting = pendingSources.has(sourceKey);
 	const planetOptions = usePlanetOptions();
 	const fieldId = useId();
+	/** The dialog can be closed, show another platform, or disappear with the whole page before the answer comes. */
+	const shownSource = useRef("");
+	useEffect(() => { shownSource.current = sourceKey; return () => { shownSource.current = ""; }; }, [sourceKey]);
 
 	useEffect(() => {
 		setTargetInstanceId(presetTargetInstanceId);
 		setTargetPlanet(null);
+		setProblem(null);
 	}, [source?.instanceId, source?.platformIndex, presetTargetInstanceId]);
 
 	const instanceOptions = useMemo(() => source ? destinationOptions(state.tree, source.instanceId, links) : [],
@@ -43,11 +49,19 @@ export default function TransferModal({ source, presetTargetInstanceId = null, o
 		if (!source || !targetAvailable || pending.current.has(sourceKey)) {
 			return;
 		}
+		const serverName = instanceOptions.find(option => option.value === targetInstanceId)?.label;
+		const tell = (type: "error" | "warning", message: string, description: ReactNode) => {
+			if (shownSource.current === sourceKey) setProblem({ type, message, description });
+			else antMessage[type](<>{source.platformName}: {message}. {description}</>, 15);
+		};
+		if (!source.platformUid) {
+			tell("error", "The transfer did not start", "The page could not identify this platform. Reload the page, then try again.");
+			return;
+		}
 		pending.current.add(sourceKey);
 		setPendingSources(new Set(pending.current));
-		onClose();
+		setProblem(null);
 		try {
-			if (!source.platformUid) throw new Error("Platform identity is unavailable; refresh before transferring");
 			const response = await plugin.startTransfer({
 				platformName: source.platformName,
 				sourceInstanceId: source.instanceId,
@@ -57,11 +71,15 @@ export default function TransferModal({ source, presetTargetInstanceId = null, o
 				forceName: source.forceName || "player",
 				targetPlanet,
 			}) as JsonObject;
-			if (!getProp(response, "success", false)) {
-				throw new Error(String(getProp(response, "error", "Transfer start failed")));
-			}
+			if (!getProp(response, "success", false)) tell("error", "The transfer did not start", String(getProp(response, "error", "The controller gave no reason.")));
+			else if (shownSource.current === sourceKey) onClose();
 		} catch (err: unknown) {
-			antMessage.error(`${source.platformName}: ${getErrorMessage(err, "Failed to start transfer")}`, 10);
+			console.error("The start of a transfer has no result", err);
+			const failure = requestFailure(err);
+			if (failure === "refused") tell("error", "The transfer did not start", getErrorMessage(err));
+			else tell("warning", `It is unknown whether the transfer to ${serverName} started`,
+				<>{failure === "controller" ? CONTROLLER_PROBLEM : "The answer of the controller was lost."} Look on the map whether the platform is on its way or has arrived before you try again. {
+					state.canViewLogs && <a href={`/surface-export?tab=logs&platform=${encodeURIComponent(source.platformName)}`}>Look in the transaction logs</a>}</>);
 		} finally {
 			pending.current.delete(sourceKey);
 			setPendingSources(new Set(pending.current));
@@ -104,7 +122,7 @@ export default function TransferModal({ source, presetTargetInstanceId = null, o
 							placeholder="Choose an instance"
 							options={instanceOptions}
 							value={targetInstanceId}
-							onChange={value => setTargetInstanceId(value)}
+							onChange={value => { setTargetInstanceId(value); setProblem(null); }}
 						/>
 					</div>
 					<div className="se-transfer-field">
@@ -116,14 +134,16 @@ export default function TransferModal({ source, presetTargetInstanceId = null, o
 							placeholder="Use default location"
 							options={planetOptions}
 							value={targetPlanet}
-							onChange={value => setTargetPlanet(value ?? null)}
+							onChange={value => { setTargetPlanet(value ?? null); setProblem(null); }}
 							allowClear
 						/>
 					</div>
 				</div>
 				{submitting && <div className="se-transfer-feedback" role="status" aria-live="polite"><Alert type="info" showIcon
 					icon={<LoadingOutlined spin />} message="Starting transfer"
-					description="This platform already has a transfer request in progress. You can close this window and follow it on the gateway map." /></div>}
+					description="The servers check whether the platform can be sent. You can close this window and follow the platform on the map." /></div>}
+				{problem && <div className="se-transfer-feedback" role="alert"><Alert type={problem.type} showIcon data-testid="transfer-problem"
+					message={problem.message} description={problem.description} /></div>}
 			</div>
 		</Modal>
 	);

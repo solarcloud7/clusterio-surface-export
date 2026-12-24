@@ -70,6 +70,68 @@ for _, case in ipairs({{loop(), 0}, {{current = 1, records = records("lost", "go
 end
 print("PASS an unknown arrival is refused, and an arriving schedule loses only stops this server lacks")
 
+local function copy(value)
+	if type(value) ~= "table" then return value end
+	local new = {}
+	for key, part in pairs(value) do new[key] = copy(part) end
+	return new
+end
+local lines = {}
+local ship_env = setmetatable({log = function(line) lines[#lines + 1] = line end, require = function()
+	return {encode_json_compat = function(value) return value end, json_to_table_compat = copy}
+end}, {__index = _G})
+local Ship = assert(loadfile(root .. "utils/platform-schedule.lua", "t", ship_env))()
+local function ship(held)
+	local schedule = setmetatable({get_records = function() return held.records end, get_interrupts = function() return held.interrupts end},
+		{__index = function(_, key)
+			if held.unread == key then error("injected " .. key .. " failure") end
+			return held[key]
+		end})
+	return {valid = true, get_schedule = function() return schedule end}
+end
+local function flight()
+	return {current = 2, records = {{station = "nauvis", wait_conditions = {{type = "time", ticks = 60}}}, {station = "vulcanus", wait_conditions = {}}},
+		interrupts = {{name = "refuel", targets = {{station = "nauvis"}}}}}
+end
+assert(Ship.capture(ship(flight())).current == 2)
+for _, current in ipairs({"unread", 0, "2"}) do
+	local held = flight()
+	if current == "unread" then held.unread = "current" else held.current = current end
+	local captured, reason = Ship.capture(ship(held))
+	assert(not captured and reason == "The current stop could not be read. The server log gives the reason.",
+		"a stop nobody could read was sent as the first one")
+	assert(current ~= "unread" or lines[#lines]:find("injected current failure", 1, true), "the reason did not reach the log")
+	local sent = flight()
+	sent.current = current ~= "unread" and current or nil
+	assert(not Ship.validate_transfer_payload(sent), "a transfer without a current stop was accepted")
+end
+assert(Ship.validate_transfer_payload(flight()))
+assert(not Ship.check(ship(flight()), flight()), "a schedule that arrived was refused")
+local changes = {
+	["current stop: original 2, copy 1"] = function(held) held.current = 1 end,
+	["list of stops"] = function(held) held.records[1].wait_conditions[1].ticks = 61 end,
+	["list of stops."] = function(held) held.records[3] = {station = "gleba"} end,
+	["interrupts"] = function(held) held.interrupts = {} end,
+	["group: original none, copy other"] = function(held) held.group = "other" end,
+}
+for text, change in pairs(changes) do
+	local held = flight()
+	change(held)
+	local detail, unknown = Ship.check(ship(held), flight())
+	assert(detail and detail:find("flight schedule of the copy differs in its " .. text, 1, true) and not unknown, text .. ": " .. tostring(detail))
+	detail = Ship.check(ship(flight()), held)
+	assert(detail, "a schedule the copy lacks was approved: " .. text)
+end
+lines = {}
+local broken = flight()
+broken.unread = "current"
+local detail, unknown = Ship.check(ship(broken), flight())
+assert(detail == "The flight schedule of the copy could not be read. The server log gives the reason." and unknown)
+assert(lines[1]:find("injected current failure", 1, true), "the reason did not reach the log")
+detail, unknown = Ship.check(ship(flight()), nil)
+assert(detail and unknown, "a ship without a saved schedule was approved")
+print("PASS the schedule on the copy is what the import meant to write, and a stop that cannot be read is unknown")
+
 env.storage.surface_export_config = nil
 assert(Gateway.is_active_gateway(HUB) and not Gateway.is_active_gateway("surfexp_gateway_1"), "only the Gateway is open before the first config push")
 env.storage.surface_export_config = {active_gateways = {}}
@@ -96,6 +158,11 @@ RouteAlerts.raise(held_platform, "no_path", "vulcanus", "cannot reach")
 held_platform.state = states.no_path
 RouteAlerts.refresh()
 assert(next(alert_env.storage.surface_export_route_alerts) ~= nil, "an unreachable stop keeps its alert while the platform has no path")
+local without_path = held_platform.state
+held_platform.state, alert_env.storage.locked_platforms = states.paused, {[held_platform.index] = {}}
+RouteAlerts.refresh()
+assert(next(alert_env.storage.surface_export_route_alerts) ~= nil, "a lock pauses the ship, which does not give it a path")
+held_platform.state, alert_env.storage.locked_platforms = without_path, nil
 held_platform.name = "Replacement"
 RouteAlerts.refresh()
 assert(next(alert_env.storage.surface_export_route_alerts) == nil, "a reused platform index does not inherit another platform's alert")

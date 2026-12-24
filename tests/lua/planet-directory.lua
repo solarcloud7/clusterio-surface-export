@@ -13,7 +13,7 @@ local function server(id, name, online, planets)
 end
 
 local function fixture()
-	local planets, locations, changes, logs = {}, {[HUB] = {localised_name = "Gateway"}}, {count = 0}, {}
+	local planets, locations, changes, logs = {}, {[HUB] = {localised_name = "Gateway", type = "space-location"}}, {count = 0}, {}
 	for index, name in ipairs(names) do
 		local surface = {valid = true, index = index, name = name}
 		surface.find_non_colliding_position = function() return {0, 0} end
@@ -21,8 +21,9 @@ local function fixture()
 		surface.force_generate_chunk_requests = function() end
 		planets[name] = {name = name, surface = surface, prototype = {hidden = hidden_planets[name] == true}}
 		surface.planet = planets[name]
-		locations[name] = {localised_name = name}
+		locations[name] = {localised_name = name, type = "planet"}
 	end
+	locations["solar-system-edge"] = {type = "space-location"}
 	local function new_force(name, index, unlocked, researched)
 		local force = {name = name, index = index, valid = true, technologies = {}, platforms = {}}
 		local effects = {}
@@ -156,3 +157,17 @@ for _, entry in ipairs(result.planets) do
 	assert(entry.here == true and entry.default == false, entry.planet .. " without a policy")
 end
 print("PASS without a planet policy every planet is here and none is called the default")
+
+env, directory, policy, player, _, changes = fixture()
+before_changes = changes.count
+result = directory.locations(player)
+plain(result, "locations")
+local places = {}
+for index, place in ipairs(result.locations) do
+	places[index] = string.format("%s %s%s", place.name, tostring(place.unlocked), place.planet and " planet" or "")
+end
+assert(table.concat(places, ", ") == "aquilo false planet, fulgora false planet, gleba false planet, nauvis true planet, "
+	.. "pelagos false planet, solar-system-edge false, surfexp_gateway_hub true, trench false planet, vulcanus false planet", table.concat(places, ", "))
+player.unlock_space_location("solar-system-edge")
+assert(directory.locations(player).locations[6].unlocked == true and changes.count == before_changes + 1, "the list does not follow the force, or it changed it")
+print("PASS every place is listed with whether the force has unlocked it, not only the planets")

@@ -23,6 +23,11 @@ jobs:
     name: Fast checks (lint + unit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # As NODE_OPTIONS of a test step: a skipped test, or a run without tests, fails it.
+      NO_SKIPPED_TESTS: >-
+        --test-reporter=spec --test-reporter-destination=stdout
+        --test-reporter=${{ github.workspace }}/tools/tests/skipped-tests.mjs --test-reporter-destination=stdout
 
     steps:
       - name: Checkout
@@ -51,10 +56,14 @@ jobs:
       # The root glob is required — `node --test tests/` would also run non-test data modules.
       - name: Test (plugin unit — message round-trip + wire contract)
         working-directory: ${{ env.PLUGIN_DIR }}
+        env:
+          NODE_OPTIONS: ${{ env.NO_SKIPPED_TESTS }}
         run: npm test
 
       - name: Lint and test (cluster_pause plugin, Surface Export toolchain)
         working-directory: plugins/cluster_pause
+        env:
+          NODE_OPTIONS: ${{ env.NO_SKIPPED_TESTS }}
         run: |
           ln -s "$GITHUB_WORKSPACE/${{ env.PLUGIN_DIR }}/node_modules" node_modules
           npm run lint
@@ -70,6 +79,7 @@ jobs:
       - name: Test (repo root — manifest, meters, pins, testkit)
         env:
           SE_TEST_LUA: lua5.2
+          NODE_OPTIONS: ${{ env.NO_SKIPPED_TESTS }}
         run: npm test
 
   # ===========================================================================
@@ -103,7 +113,7 @@ jobs:
           npm run build
 
       - name: Restore the last main branch observations for comparison only
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ci-artifacts/gallery-history.json
           key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -114,7 +124,7 @@ jobs:
 
       - name: Retain the completed observations for future comparisons
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ci-artifacts/gallery-history.json
           key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}

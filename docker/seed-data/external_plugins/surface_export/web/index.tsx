@@ -9,9 +9,11 @@ import {
 } from "@clusterio/web_ui";
 import type { Control, WebPluginContext } from "@clusterio/web_ui";
 import * as messageDefs from "../messages.js";
+import PerformanceTab from "./PerformanceTab.js";
 import TransactionLogsTab from "./TransactionLogsTab.js";
 import GatewayCanvas from "./gateway/GatewayCanvas.js";
 import ImportModal from "./ImportModal.js";
+import FileProblems from "./FileProblems.js";
 import RecoveryWarnings from "./RecoveryWarnings.js";
 import QuarantinedPlatforms from "./QuarantinedPlatforms.js";
 import { QuarantineContext, useLineageConflicts, useQuarantineKeys } from "./lineage-conflicts.js";
@@ -36,6 +38,7 @@ const {
 	ListTransactionLogsRequest,
 	GetTransactionLogRequest,
 	StartPlatformTransferRequest,
+	CloseUnknownUploadRequest,
 	ListLineageConflictsRequest,
 	ResolvePlatformLineageRequest,
 	AbandonPlatformResolutionRequest,
@@ -136,7 +139,7 @@ function SurfaceExportPage() {
 	const quarantinedKeys = useQuarantineKeys(quarantine.conflicts);
 	const [activeTab, setActiveTab] = useState<string>(() => {
 		const t = new URLSearchParams(window.location.search).get("tab") ?? lastOpenTab();
-		return t && ["logs", "gateways", "settings"].includes(t) ? t : "gateways";
+		return t && ["logs", "performance", "gateways", "settings"].includes(t) ? t : "gateways";
 	});
 	function handleTabChange(key: string) {
 		setActiveTab(key);
@@ -151,7 +154,11 @@ function SurfaceExportPage() {
 		tabItems.push({
 			key: "logs",
 			label: "Transaction Logs",
-			children: <TransactionLogsTab plugin={plugin} state={state} />,
+			children: <TransactionLogsTab plugin={plugin} state={state} onOpenImport={() => setImportModalOpen(true)} />,
+		}, {
+			key: "performance",
+			label: "Performance",
+			children: <PerformanceTab active={activeTab === "performance"} plugin={plugin} state={state} onSettings={() => handleTabChange("settings")} />,
 		});
 	}
 	tabItems.push({
@@ -180,6 +187,7 @@ function SurfaceExportPage() {
 		<PageLayout nav={[]}>
 			{}
 			<PageHeader title="Surface Export" />
+			<FileProblems state={state} />
 			<Tabs
 				activeKey={effectiveTab}
 				onChange={handleTabChange}
@@ -483,6 +491,7 @@ export class WebPlugin {
 						forceName: String(getProp(treeResponse, "forceName", "player")),
 						hosts: getProp(treeResponse, "hosts", []) as NonNullable<SurfaceExportState["tree"]>["hosts"],
 						unassignedInstances: getProp(treeResponse, "unassignedInstances", []) as NonNullable<SurfaceExportState["tree"]>["unassignedInstances"],
+						fileProblems: getProp(treeResponse, "fileProblems", []) as NonNullable<SurfaceExportState["tree"]>["fileProblems"],
 						revision: snapshot.watermark ?? 0,
 						generatedAt: Number(getProp(treeResponse, "generatedAt", Date.now())),
 					},
@@ -532,6 +541,10 @@ export class WebPlugin {
 		return this.link.send(new StartPlatformTransferRequest(payload));
 	}
 
+	async closeUnknownUpload(operationId: string) {
+		return this.link.send(new CloseUnknownUploadRequest({ operationId })) as Promise<messageDefs.SimpleResponse>;
+	}
+
 	async listLineageConflicts() {
 		return this.link.send(new ListLineageConflictsRequest({})) as Promise<ReturnType<typeof messageDefs.ListLineageConflictsRequest.Response.fromJSON>>;
 	}
@@ -558,6 +571,7 @@ export class WebPlugin {
 		let events = Array.isArray(responseEvents) ? responseEvents as Array<LogEvent> : existing.events || [];
 		let summary = getProp(response, "summary", null) as JsonObject | null || existing.summary || null;
 		let detailRetained = getProp(response, "detailRetained", true) as boolean;
+		let detailUnreadable = getProp(response, "detailUnreadable", undefined) as string | undefined;
 		// A log push can arrive while the snapshot request is in flight. Preserve its evidence and outcome.
 		if (existing !== before && existing.events?.length) {
 			const latest = (entries: LogEvent[]) => Math.max(0, ...entries.map(entry => Number(entry.timestampMs) || 0));
@@ -565,6 +579,7 @@ export class WebPlugin {
 				transferInfo = existing.transferInfo || transferInfo;
 				summary = existing.summary || summary;
 				detailRetained = existing.detailRetained !== false;
+				detailUnreadable = existing.detailUnreadable;
 			}
 			const identity = (entry: LogEvent) => JSON.stringify([entry.timestampMs, entry.eventType, entry.message]);
 			const merged = new Map(events.map(entry => [identity(entry), entry]));
@@ -576,6 +591,7 @@ export class WebPlugin {
 			summary,
 			events,
 			detailRetained,
+			detailUnreadable,
 		};
 
 		const transferSummary = summaryFromTransferInfo(transferInfo, events.length ? events[events.length - 1].timestampMs : null);
@@ -604,13 +620,14 @@ export class WebPlugin {
 		if (!isFreshRevision(revision, this.state.lastTreeRevision)) {
 			return;
 		}
-		const tree = (event.tree ?? {}) as { hosts?: Array<unknown>; unassignedInstances?: Array<unknown> };
+		const tree = (event.tree ?? {}) as { hosts?: Array<unknown>; unassignedInstances?: Array<unknown>; fileProblems?: Array<unknown> };
 
 		this.setState({
 			tree: {
 				forceName: String(event.forceName || "player"),
 				hosts: (tree.hosts || []) as NonNullable<SurfaceExportState["tree"]>["hosts"],
 				unassignedInstances: (tree.unassignedInstances || []) as NonNullable<SurfaceExportState["tree"]>["unassignedInstances"],
+				fileProblems: (tree.fileProblems || []) as NonNullable<SurfaceExportState["tree"]>["fileProblems"],
 				revision,
 				generatedAt: Number(event.generatedAt ?? Date.now()),
 			},
@@ -662,6 +679,7 @@ export class WebPlugin {
 		const detail = {
 			...existing,
 			detailRetained: true,
+			detailUnreadable: undefined,
 			transferInfo: (event.transferInfo as JsonObject) || existing.transferInfo || null,
 			summary: (event.summary as JsonObject) || existing.summary || null,
 			events,

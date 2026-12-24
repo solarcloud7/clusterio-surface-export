@@ -143,11 +143,14 @@ do
         raise(signals, found[1].get_control_behavior().get_section(1), "iron-plate")
     end
 end
--- Cancel one order, repair the floor or a wall, or cut a wire, after they were restored.
+-- Cancel one order, repair the floor or a wall, cut a wire, take back part of a craft, cool a heat pipe, or change
+-- the schedule, after they were restored.
 do
     local upgrade, removal, floor = storage.sx_gallery_upgrade, storage.sx_gallery_removal, storage.sx_gallery_floor
     local pack, paved = storage.sx_gallery_pack, storage.sx_gallery_paved
     local wire, damage = storage.sx_gallery_wire, storage.sx_gallery_damage
+    local craft, bonus = storage.sx_gallery_craft, storage.sx_gallery_bonus
+    local heat, stop, stops = storage.sx_gallery_heat, storage.sx_gallery_stop, storage.sx_gallery_stops
     local p = job.target_platform
     local function lose(fault, read, change)
         fault.count, fault.before = fault.count + 1, read()
@@ -178,6 +181,26 @@ do
     if damage then
         local wall = only("stone-wall",24.5,1.5)
         lose(damage, function() return wall.health end, function() wall.health = wall.max_health end)
+    end
+    if craft then
+        local maker = only("assembling-machine-3",29.5,17.5)
+        lose(craft, function() return maker.crafting_progress end, function() maker.crafting_progress = 0.5 end)
+    end
+    if bonus then
+        local maker = only("assembling-machine-3",29.5,17.5)
+        lose(bonus, function() return maker.bonus_progress end, function() maker.bonus_progress = 0 end)
+    end
+    if heat then
+        local pipe = only("heat-pipe",15.5,-8.5)
+        lose(heat, function() return pipe.temperature end, function() pipe.temperature = pipe.temperature - 1 end)
+    end
+    if stop then
+        local schedule = p.get_schedule()
+        lose(stop, function() return schedule.current end, function() schedule.go_to_station(2) end)
+    end
+    if stops then
+        local schedule = p.get_schedule()
+        lose(stops, function() return #schedule.get_records() end, function() schedule.remove_record{schedule_index=2} end)
     end
     if floor then
         lose(floor, function() return #p.damaged_tiles end, function() p.repair_tile({34,-9}) end)

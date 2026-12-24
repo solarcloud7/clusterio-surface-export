@@ -30,8 +30,9 @@ async function racySafeOutputFile(file, data, openedBarrier) {
 	await fsp.rename(temporary, file);
 }
 
-function tempTarget(label) {
+function tempTarget(t, label) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), `surface-export-${label}-`));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	return path.join(dir, "surface_export_storage.json");
 }
 
@@ -39,9 +40,9 @@ function payloads() {
 	return [JSON.stringify({ who: "A".repeat(4000) }), JSON.stringify({ who: "B".repeat(4000) })];
 }
 
-test("queued concurrent writes leave exactly one intact payload and no rejection", async () => {
+test("queued concurrent writes leave exactly one intact payload and no rejection", async t => {
 	resetWriteQueuesForTest();
-	const file = tempTarget("queued");
+	const file = tempTarget(t, "queued");
 	const [a, b] = payloads();
 
 	const results = await Promise.allSettled([
@@ -55,9 +56,9 @@ test("queued concurrent writes leave exactly one intact payload and no rejection
 	assert.equal(onDisk, b, "the later-enqueued snapshot must win");
 });
 
-test("a failed write does not poison the writes queued behind it", async () => {
+test("a failed write does not poison the writes queued behind it", async t => {
 	resetWriteQueuesForTest();
-	const file = tempTarget("poison");
+	const file = tempTarget(t, "poison");
 	const failure = new Error("disk on fire");
 
 	const first = enqueueWrite(file, async () => { throw failure; });
@@ -68,9 +69,9 @@ test("a failed write does not poison the writes queued behind it", async () => {
 	assert.equal(fs.readFileSync(file, "utf8"), "written anyway");
 });
 
-test("every queued write runs — appends are never collapsed", async () => {
+test("every queued write runs — appends are never collapsed", async t => {
 	resetWriteQueuesForTest();
-	const file = tempTarget("all-run");
+	const file = tempTarget(t, "all-run");
 	let runs = 0;
 
 	await Promise.all([1, 2, 3, 4, 5].map(n => enqueueWrite(file, async () => {

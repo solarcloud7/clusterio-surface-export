@@ -30,10 +30,11 @@ env.require = function(name)
 		}
 	end
 	if name:find("game-utils", 1, true) then
-		return {pcall_warn = function(context, fn)
+		local function pcall_warn(context, fn)
 			local ok, err = pcall(fn)
 			if not ok then env.warnings[#env.warnings + 1] = context .. ": " .. tostring(err) end
-		end}
+		end
+		return {pcall_warn = pcall_warn, pcall_warn_limited = pcall_warn}
 	end
 	if name:find("platform-schedule", 1, true) then return assert(loadfile(root .. "utils/platform-schedule.lua", "t", env))() end
 	if name:find("surface-lock", 1, true) then

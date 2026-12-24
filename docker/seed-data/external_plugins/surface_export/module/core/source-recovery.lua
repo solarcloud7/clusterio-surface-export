@@ -35,12 +35,18 @@ local function protect(platform)
 	if not lock then
 		local ok, err = SurfaceLock.lock_platform(platform, platform.force, {kind = "startup"})
 		if not ok then error("Startup platform protection failed: " .. tostring(err)) end
-	elseif lock.surface_index == platform.surface.index and platform.hub and not lock.hub_closed then
-		-- A lock from an older version left the hub at work, and its cargo may already be on the copy too.
-		GameUtils.pcall_warn("[SourceRecovery] stopping the hub of a saved lock", function()
-			lock.hub_deliveries = lock.hub_deliveries or GameUtils.stop_hub_deliveries(platform.hub)
-			lock.hub_closed = GameUtils.close_hub(platform.hub)
-		end)
+	elseif lock.surface_index == platform.surface.index then
+		-- A lock from an older version let the ship fly on and left the hub at work. Its cargo may already be on the copy too.
+		if lock.original_paused == nil then
+			lock.original_paused = platform.paused == true
+			platform.paused = true
+		end
+		if platform.hub and not lock.hub_closed then
+			GameUtils.pcall_warn("[SourceRecovery] stopping the hub of a saved lock", function()
+				lock.hub_deliveries = lock.hub_deliveries or GameUtils.stop_hub_deliveries(platform.hub)
+				lock.hub_closed = GameUtils.close_hub(platform.hub)
+			end)
+		end
 	end
 end
 
@@ -172,7 +178,11 @@ function Recovery.clear_notice(platform_index)
 end
 
 function Recovery.fresh_identity(platform, retired_export_id)
-	local new_uid = storage.source_recovery_epoch .. ":" .. tostring(platform.hub.unit_number)
+	local old_uid, new_uid = identity(platform), storage.source_recovery_epoch .. ":" .. tostring(platform.hub.unit_number)
+	-- It is still the same ship, so the servers chosen for its stops stay with it.
+	for _, pick in pairs(storage.surface_export_route_picks or {}) do
+		if pick.platform_uid == old_uid then pick.platform_uid = new_uid end
+	end
 	storage.source_recovery_identities = storage.source_recovery_identities or {}
 	storage.source_recovery_identities[platform.index] = {uid = new_uid, surface_index = platform.surface.index,
 		hub_unit_number = platform.hub.unit_number}
@@ -189,12 +199,20 @@ function Recovery.fresh_identity(platform, retired_export_id)
 end
 
 -- Called by Clusterio's patch-number startup event, NOT on_load (which also runs on client join).
+-- An error here would stop the server, and every later start too. One ship must not leave the others unprotected.
 function Recovery.startup()
 	storage.source_recovery_ready = false
 	storage.source_recovery_epoch = nil
+	storage.source_recovery_unprotected = nil
 	for _, force in pairs(game.forces) do
 		for _, platform in pairs(force.platforms) do
-			if platform.valid and platform.surface and platform.surface.valid then protect(platform) end
+			if platform.valid and platform.surface and platform.surface.valid then
+				local ok, err = pcall(protect, platform)
+				if not ok then
+					storage.source_recovery_unprotected = platform.name
+					log(string.format("[SourceRecovery] Platform '%s' could not be protected: %s", platform.name, tostring(err)))
+				end
+			end
 		end
 	end
 end
@@ -212,6 +230,11 @@ function Recovery.begin(epoch, journal_id, _has_retirements, mode, allow_adoptio
 	assert(type(journal_id) == "string" and journal_id ~= "", "Missing recovery journal identity")
 	if storage.source_recovery_journal and storage.source_recovery_journal ~= journal_id then
 		return {success = false, error = "Recovery journal differs from this save; platforms remain protected"}
+	end
+	-- Before any ship is released. This one may have a newer copy on another server.
+	if storage.source_recovery_unprotected then
+		return {success = false, error = string.format("Platform '%s' could not be locked when the server started, so no platform is released. "
+			.. "The log of the game server gives the reason", storage.source_recovery_unprotected)}
 	end
 	storage.source_recovery_epoch = epoch
 	mode = mode or "plugin_history"
@@ -240,6 +263,10 @@ function Recovery.begin(epoch, journal_id, _has_retirements, mode, allow_adoptio
 		if not present[index] then storage.source_recovery_identities[index] = nil end
 	end
 	PlatformLineage.prune(present)
+	-- A ship that disappeared since the start is not in the roster, so nothing else would ever end its startup lock.
+	for index, lock in pairs(storage.locked_platforms or {}) do
+		if lock.kind == "startup" and not find_platform(index) then storage.locked_platforms[index] = nil end
+	end
 	storage.source_recovery_journal = journal_id
 	DestinationHold.reconcile_legacy()
 	return {success = true, platforms = roster}
@@ -277,7 +304,6 @@ function Recovery.reconcile(platform_index, uid, retired_export_id, unresolved_s
 				or not (PlatformLineage.valid_generation(verdict.adoptGeneration) and verdict.adoptGeneration > generation) then
 				return quarantine(platform_index, platform, uid, "reconcile_error", verdict)
 			end
-			local new_uid = storage.source_recovery_epoch .. ":" .. tostring(platform.hub.unit_number)
 			local recorded, record_err = PlatformLineage.record(platform, current, verdict.adoptGeneration)
 			if not recorded then
 				local refused = quarantine(platform_index, platform, uid, "reconcile_error", verdict)
@@ -290,16 +316,7 @@ function Recovery.reconcile(platform_index, uid, retired_export_id, unresolved_s
 				refused.error = err
 				return refused
 			end
-			storage.source_recovery_identities = storage.source_recovery_identities or {}
-			storage.source_recovery_identities[platform_index] = {uid = new_uid, surface_index = platform.surface.index,
-				hub_unit_number = platform.hub.unit_number}
-			for _, passenger in pairs(storage.surface_export_passengers or {}) do
-				if passenger.job_id == retired_export_id and passenger.platform_index == platform_index then passenger.platform_uid = new_uid end
-			end
-			for _, by_player in pairs(storage.surface_export_arrivals or {}) do
-				local returned = by_player["returned:" .. retired_export_id]
-				if returned and returned.platform_index == platform_index then returned.platform_uid = new_uid end
-			end
+			local new_uid = Recovery.fresh_identity(platform, retired_export_id)
 			local notice = record_notice(platform_index, platform, new_uid, "accepted", verdict.verdict, verdict, retired_export_id)
 			return {success = true, accepted = true, platformUid = new_uid, notice = notice}
 		end

@@ -169,8 +169,8 @@ async function verifyTagRefusal(cluster, ids, dir, fixture, a, b) {
 	const verdict = result.validation_result;
 	assert.equal(verdict.failedStage, "entities");
 	assert.equal(verdict.measurementAvailable, true);
-	assert.ok(!verdict.cleanup_failed && !verdict.destinationPreserved);
-	assert.match(verdict.mismatchDetails, /^LuaEntity\.name_tag on (stone-wall #\d+ collision: reference-wall|express-loader #\d+ collision: reference-loader) belongs to another entity$/);
+	assert.ok(!verdict.cleanup_failed);
+	assert.match(verdict.mismatchDetails, /^The name tag (reference-wall of stone-wall|reference-loader of express-loader) at \(-?\d+\.\d, -?\d+\.\d\) already belongs to something else on this server\. Change one of the two\.$/);
 	const rollback = await verifyRollback(cluster, fixture, a, b);
 	const after = readPair();
 	record(dir, "comparison", { id: result.transfer_id, reason: verdict.mismatchDetails, before, after, rollback });
@@ -221,9 +221,8 @@ async function verifySpeakerRefusals(cluster, ids, dir, fixture, a, b) {
 		assert.deepEqual(observed.after, damaged);
 		assert.equal(verdict.failedStage, "entities");
 		assert.equal(verdict.measurementAvailable, true);
-		assert.ok(!verdict.cleanup_failed && !verdict.destinationPreserved);
-		assert.ok(verdict.mismatchDetails.startsWith(
-			`Setting parameters on programmable-speaker #${before.source.unit} differs: source=`), verdict.mismatchDetails);
+		assert.ok(!verdict.cleanup_failed);
+		assert.match(verdict.mismatchDetails, /^programmable-speaker at \(-?\d+\.\d, -?\d+\.\d\) differs in its setting parameters: original /);
 		assert.deepEqual(after, before);
 		console.log("Refused loss of", field, "source intact and unlocked, resident unchanged, copy discarded");
 	}

@@ -8,7 +8,7 @@ import { quarantineRow, tripsLabel, type QuarantineCopy, type QuarantineRow } fr
 import { formatUptime, uptimeMs } from "../shared/uptime.js";
 import type { InstanceNodeModel, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import type { LineageConflictsView } from "./lineage-conflicts.js";
-import { getErrorMessage } from "./utils.js";
+import { sayWhyThereIsNoAnswer } from "./request-failure.js";
 
 const VERDICT_TEXT: Record<string, string> = {
 	duplicate: "Another server holds the current copy of this platform.",
@@ -72,12 +72,14 @@ export default function QuarantinedPlatforms({ plugin, state, view }: {
 		try {
 			const result = await plugin.resolvePlatformLineage({ instanceId: target.instanceId, platformIndex: target.platformIndex,
 				platformUid: target.platformUid, action, requestId });
-			if (!result.success) message.error(`${label}: refused. ${result.error}`, 10);
+			if (result.refused) message.error(`${label}: refused. ${result.error}`, 10);
+			else if (!result.success && result.status === "in_progress") message.warning(`${label}: not finished. ${result.error}`, 10);
+			else if (!result.success) message.error(`${label}: failed. ${result.error}`, 10);
 			else if (result.status === "completed") message.success(`${label}: done`, 6);
 			else message.warning(`${label}: still in progress (${result.error || result.step}). Retry it from the list.`, 10);
-		} catch (failure) {
-			console.warn("Platform resolution reply was lost", failure);
-			message.warning(`${label}: no reply (${getErrorMessage(failure, "no reply")}). Retry it from the list; don't start a new one. Request ${requestId}.`, 10);
+		} catch (error) {
+			console.warn("The platform resolution has no result", error);
+			sayWhyThereIsNoAnswer(label, error, `Retry it from the list; don't start a new one. Request ${requestId}.`);
 		} finally {
 			setBusy(false);
 			await refresh();
@@ -91,9 +93,9 @@ export default function QuarantinedPlatforms({ plugin, state, view }: {
 			const result = await plugin.abandonPlatformResolution(requestId);
 			if (result.status === "failed") message.success("Resolution abandoned", 6);
 			else message.warning(`Not abandoned: ${result.error || result.step}`, 10);
-		} catch (failure) {
-			console.warn("Platform resolution abandon reply was lost", failure);
-			message.warning(`Abandon: no reply (${getErrorMessage(failure, "no reply")}). Retry the abandon.`, 10);
+		} catch (error) {
+			console.warn("The abandon of a platform resolution has no result", error);
+			sayWhyThereIsNoAnswer("Abandon", error, "Abandon it again.");
 		} finally {
 			setBusy(false);
 			await refresh();

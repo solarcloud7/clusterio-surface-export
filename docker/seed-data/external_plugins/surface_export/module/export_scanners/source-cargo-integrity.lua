@@ -2,6 +2,7 @@ local CargoCounter = require("modules/surface_export/validators/cargo-counter")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local Verification = require("modules/surface_export/validators/verification")
 local Util = require("modules/surface_export/utils/util")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local SourceCargoIntegrity = {}
 
@@ -144,13 +145,17 @@ function SourceCargoIntegrity.verdict(acc)
 
     local items_exact = next(item_delta) == nil
     local fluids_exact = next(fluid_delta) == nil
+    local row, detail = acc.mismatches[1], acc.flag_error or (acc.measurement_errors or {})[1]
+    if not detail and row then
+        detail = MachineText.not_saved({ name = row.entity_name, type = row.entity_type, position = row.position }, "cargo")
+    end
     local ok = not acc.measurement_failed and not acc.flag_error and (#acc.mismatches == 0) and items_exact and fluids_exact
 
     return {
         ok = ok,
         measurementAvailable = not acc.measurement_failed,
         measurementErrors = acc.measurement_errors,
-        flagError = acc.flag_error,
+        flagError = detail,
         mismatches = acc.mismatches,
         totals = {
             entity_count = acc.entity_count,

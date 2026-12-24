@@ -35,13 +35,35 @@ export interface PassengerManifestEntry {
 	items?: Record<string, unknown>[];
 }
 
+/** Something that could not be put back on the arrived ship after the original was gone. `code` never changes, `text` is a sentence for administrators. */
+export interface ArrivalWarning {
+	code: string;
+	count: number;
+	text: string;
+}
+/** Only the finding survives detail expiry. Absence is not evidence of a match. */
+export type RestoreIssue = "differences" | "incomplete";
+
+export function restoreIssue(report: unknown): RestoreIssue | undefined {
+	if (report == null) return;
+	const { differences, notes } = report as { differences?: number; notes?: unknown };
+	if (typeof differences !== "number" || !Number.isSafeInteger(differences) || differences < 0) return "incomplete";
+	if (differences > 0) return "differences";
+	if (notes !== undefined && (!Array.isArray(notes) || notes.length)) return "incomplete";
+}
+
 export interface TransferSummaryModel {
+	restoreIssue?: RestoreIssue;
+	/** Missing when nothing was lost. The status stays "completed". */
+	arrivalWarnings?: ArrivalWarning[];
 	lateDestinationCleanup?: boolean;
 	sourceRollback?: import("./recovery.js").SourceRollback;
 	timingPendingRecovery?: boolean;
 	sourceRestored?: boolean;
 	jobObservation?: import("./job-status.js").JobObservation;
 	queuedRequestId?: string;
+	/** Only while the status is "queued": a sentence that names the server and, if known, the ship it is busy with. Null when no server is busy. */
+	queueReason?: string | null;
 	observedDurationMs?: number | null;
 	transferId: string;
 	operationType: "transfer" | "export" | "import";
@@ -63,6 +85,14 @@ export interface TransferSummaryModel {
 	error: string | null;
 	lastEventAt: number | null;
 	registrySource?: "active" | "persisted";
+}
+/** A file of the controller that it could not read or save. */
+export interface FileProblemModel {
+	file: string;
+	title: string;
+	description: string;
+	/** While this lasts, no waiting transfer can start. */
+	stopsQueue?: boolean;
 }
 export interface StoredExportSummaryModel {
 	exportId: string;
@@ -98,6 +128,8 @@ export interface PlatformModel {
 	currentTarget?: string | null;
 	speed?: number;
 	state?: string | null;
+	/** Why the game would not send this ship now. Null when it may leave, missing from a server with an older version. */
+	transferRefusal?: string | null;
 	transferId?: string | null;
 	transferStatus?: string;
 }
@@ -130,6 +162,8 @@ export interface HostNodeModel {
 export type AuditRowKind = "start" | "terminal";
 
 export interface AuditRow {
+	restoreIssue?: RestoreIssue;
+	arrivalWarnings?: ArrivalWarning[];
 	lineage?: string;
 	lineageGeneration?: number;
 	lateDestinationCleanup?: boolean;
@@ -163,13 +197,6 @@ export interface AuditRow {
 	supersededBy?: string;
 }
 
-
-export interface PhaseSpan {
-	name: string;
-	parent?: string;
-	startOffsetMs: number;
-	durationMs: number;
-}
 
 export interface ExportMetrics {
 	requestExportAndLockMs?: number;
@@ -220,7 +247,6 @@ export interface ImportMetrics {
 	linked_belts_dropped?: number;
 	total_items: number;
 	total_fluids: number;
-	phaseSpans?: PhaseSpan[];
 	phaseTicks?: Array<{ name: string; start_tick: number; end_tick: number; ticks_elapsed: number }>;
 }
 
@@ -305,7 +331,8 @@ export interface ValidationResult {
 	gatewayParked?: boolean;
 	cleanup_failed?: boolean;
 	cleanup_error?: string;
-	destinationPreserved?: boolean;
+	/** A restored platform compared with its stored copy. `lines` name the first differences, `notes` what could not be compared. */
+	restoreReport?: { differences: number; lines?: string[]; notes?: string[] };
 	inventoryOverflowLosses?: {
 		total: number;
 		items: Record<string, number>;

@@ -56,10 +56,10 @@ test("activation replies include the destination name, including replay", async 
 	const instance = Object.create(InstancePlugin.prototype);
 	instance.withTiming = (_id, _job, _label, fn) => fn();
 	instance.lua = {destinationTransferGate: async () => JSON.stringify({
-		success: true, result: {platform_name: "Odyssey #1"},
+		success: true, result: {platform_name: "Odyssey #1", warnings: [{code: "heat", count: 1, text: "Heat changed."}]},
 	})};
 	const reply = await instance.handleDestinationTransferGate({transferId: "1:job", action: "go_live"});
-	assert.deepEqual(reply, {success: true, arrivalName: "Odyssey #1"});
+	assert.deepEqual(reply, {success: true, arrivalName: "Odyssey #1", warnings: [{code: "heat", count: 1, text: "Heat changed."}]});
 });
 
 function arrival(t) {

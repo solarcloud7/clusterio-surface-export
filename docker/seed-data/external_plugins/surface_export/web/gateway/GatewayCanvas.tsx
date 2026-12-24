@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Empty, Select, Space, Spin, Switch, Tooltip, Typography, message as antMessage } from "antd";
+import { Alert, Button, Empty, Select, Space, Spin, Switch, Tooltip, Typography, message as antMessage } from "antd";
 import { LockOutlined, ReloadOutlined, UnlockOutlined, UploadOutlined } from "@ant-design/icons";
 import {
 	Background,
@@ -38,6 +38,7 @@ import {
 import { LINK_COLOUR } from "./gateway-colours.js";
 import { appliedLinkKeys, linkKey, parseLinkKey, parseLinkKeys, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
+import { CONTROLLER_PROBLEM, requestFailure } from "../request-failure.js";
 import { getErrorMessage } from "../utils.js";
 import type { PlatformLike, TrafficPair } from "./gateway-graph.js";
 import { NodeActionsContext, ShowPlanetsContext, platformActionKey } from "./node-actions.js";
@@ -137,6 +138,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	const tree = state?.tree;
 	const [links, setLinks] = useState<GatewayLinkPair[] | null>(null);
 	const [linkError, setLinkError] = useState<string | null>(null);
+	const [linksNotLoaded, setLinksNotLoaded] = useState(false);
 	const [edits, setEdits] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 	const [saving, setSaving] = useState(false);
 	const [listingRequest, setListingRequest] = useState(0);
@@ -146,8 +148,10 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			if (cancelled) return;
 			setLinks(listing.links || []);
 			setLinkError(listing.linkError ?? null);
+			setLinksNotLoaded(false);
 		}).catch((err: unknown) => {
 			console.warn("surface_export: could not read the gateway links", err);
+			if (!cancelled) setLinksNotLoaded(true);
 		});
 		return () => { cancelled = true; };
 	}, [plugin, tree?.revision, listingRequest]);
@@ -436,7 +440,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		try {
 			const response = await plugin.setGatewayLinks({ link: pending.link, unlink: pending.unlink });
 			if (!response.success) {
-				antMessage.error(`The gateway links were not saved: ${response.error || "the controller refused them"}`, 12);
+				antMessage.error(`The gateway links were not saved: ${response.error || "the controller gave no reason"}`, 12);
 				return;
 			}
 			const saved = new Set(savedKeys);
@@ -451,7 +455,15 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			}
 			antMessage.success(`Saved ${pendingCount} link change${pendingCount === 1 ? "" : "s"}.`, 4);
 		} catch (err: unknown) {
-			antMessage.error(`The gateway links were not saved: ${getErrorMessage(err, "save failed")}`, 12);
+			console.warn("surface_export: the change of the gateway links has no result", err);
+			const failure = requestFailure(err);
+			if (failure === "refused") {
+				antMessage.error(`The gateway links were not saved: ${getErrorMessage(err)}`, 12);
+				return;
+			}
+			antMessage.warning(`${failure === "controller" ? CONTROLLER_PROBLEM : "The answer of the controller was lost."} `
+				+ "It is unknown whether the gateway links were changed, so the page reads them again. If your change is still offered for saving, save it again.", 15);
+			setListingRequest(request => request + 1);
 		} finally {
 			setSaving(false);
 		}
@@ -465,9 +477,17 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 
 	return (
 		<NodeActionsContext.Provider value={nodeActions}><ShowPlanetsContext.Provider value={showPlanets}>
+		{state?.treeError ? <Alert data-testid="servers-not-loaded" style={{ marginBottom: 16 }} type="error" showIcon
+			message="The servers could not be loaded"
+			description={`${nodes.length ? "What you see may be out of date. " : ""}Check that the controller is running, then try again.`}
+			action={plugin.refreshSnapshots && <Button onClick={() => void plugin.refreshSnapshots!()}>Try again</Button>} /> : null}
+		{linksNotLoaded ? <Alert data-testid="links-not-loaded" style={{ marginBottom: 16 }} type="error" showIcon
+			message="The links between the servers could not be loaded"
+			description={links ? "The map shows the links as they were read last. They may be out of date." : "The map shows no links, but there may be some."}
+			action={<Button onClick={() => setListingRequest(request => request + 1)}>Try again</Button>} /> : null}
 		<div className="surface-export-canvas">
 			{!nodes.length ? (
-				<Empty description="No instances available — gateways can't be shown until the platform tree loads." />
+				state?.treeError ? null : <Empty description="No instances available — gateways can't be shown until the platform tree loads." />
 			) : (
 				<ReactFlow
 					nodes={nodes}

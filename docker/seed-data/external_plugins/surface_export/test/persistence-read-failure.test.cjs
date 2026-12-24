@@ -55,8 +55,9 @@ function makeTransactionHarness(file) {
 	return { txLogger: new TransactionLogger(plugin), plugin, errors, transferId };
 }
 
-test("transaction write-back preserves a corrupt on-disk history", async () => {
+test("transaction write-back preserves a corrupt on-disk history", async t => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-history-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	const file = path.join(dir, "transactions.json");
 	const corruptBytes = "{not valid json\n";
 	fs.writeFileSync(file, corruptBytes);
@@ -78,8 +79,9 @@ test("transaction write-back preserves a corrupt on-disk history", async () => {
 	assert.match(message, /audit ledger/i);
 });
 
-test("a CLEAN boot load leaves the write path open", async () => {
+test("a CLEAN boot load leaves the write path open", async t => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-history-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	const file = path.join(dir, "transactions.json");
 	fs.writeFileSync(file, "[]");
 	const { txLogger, plugin, transferId } = makeTransactionHarness(file);
@@ -94,8 +96,9 @@ test("a CLEAN boot load leaves the write path open", async () => {
 	assert.equal(written[0].transferId, transferId);
 });
 
-test("an ABSENT history is not a failure — first boot must still persist", async () => {
+test("an ABSENT history is not a failure — first boot must still persist", async t => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-history-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	const file = path.join(dir, "transactions.json");
 	const { txLogger, plugin, transferId } = makeTransactionHarness(file);
 
@@ -106,8 +109,9 @@ test("an ABSENT history is not a failure — first boot must still persist", asy
 	assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).length, 1);
 });
 
-test("transaction load failure keeps the history already served from memory", async () => {
+test("transaction load failure keeps the history already served from memory", async t => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-history-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	const file = path.join(dir, "transactions.json");
 	fs.writeFileSync(file, "{not valid json\n");
 	const { txLogger, plugin, errors } = makeTransactionHarness(file);
@@ -128,8 +132,9 @@ for (const [corruptBytes, reason] of [
 	["[{not valid json]\n", /Expected property name or/],
 	['{"1:old":{"exportId":"1:old"}}', /expected a list of exports/],
 	['[{"platformName":"old"}]', /expected a list of exports/],
-]) test(`degraded platform-storage load refuses to overwrite the unreadable file ${corruptBytes.trim()}`, async () => {
+]) test(`degraded platform-storage load refuses to overwrite the unreadable file ${corruptBytes.trim()}`, async t => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-storage-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	const file = path.join(dir, "exports.json");
 	fs.writeFileSync(file, corruptBytes);
 	const { logger, errors } = loggerSpy();

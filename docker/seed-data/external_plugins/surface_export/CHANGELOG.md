@@ -7,6 +7,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 ## Unreleased
 
 - Platform Transfer Complete replaces the export notice. With a compatible Chat Relay controller, the destination’s configured Discord route announces the actual ship name by default. Turn this event off in Chat Relay to keep ship names private. The old export preference does not control the new notice.
+- Requires Clusterio 2.1.2 or later, also for the Cluster Pause plugin. On 2.1.0, `clusterioctl surface-export` commands
+  ended with an error after the request was already sent.
 
 ## 0.13.0-beta.5
 

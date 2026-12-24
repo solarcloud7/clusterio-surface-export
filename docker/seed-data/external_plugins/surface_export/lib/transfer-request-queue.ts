@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
+import { fileProblemText } from "./controller-files.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { isAdmissionSettled } from "../shared/operation-lifecycle.js";
-import { parseCanonicalTransferId } from "../shared/utils.js";
+import { getErrorMessage, parseCanonicalTransferId } from "../shared/utils.js";
 import type { ActiveTransfer } from "./controller-types.js";
 
 export interface QueuedTransferRequest {
@@ -13,6 +15,16 @@ export interface QueueEntry {
 	request: QueuedTransferRequest;
 	operation: ActiveTransfer;
 }
+/** The journal could not be read or saved. The message has the raw cause for the log, `shown` is for people. */
+class QueueFileError extends Error {
+	constructor(message: string, readonly shown: string) { super(message); }
+}
+export const shownError = (error: unknown): string => error instanceof QueueFileError ? error.shown : getErrorMessage(error);
+
+// Each try writes the whole file again, so a full disk must not be asked ten times per second. Half a minute is
+// short enough that nobody has to restart the controller after freeing space.
+const FIRST_WAIT_MS = 200, LONGEST_WAIT_MS = 30_000;
+
 const instances = (entry: QueueEntry) => [entry.request.sourceInstanceId, entry.request.targetInstanceId];
 
 // Admission retains each operation through cleanup/recovery. Capacity permits bounded
@@ -27,23 +39,32 @@ export class TransferRequestQueue {
 	private stopped = false;
 	private pumping = false;
 	private path?: string;
-	private unavailable?: Error;
-	get admissionError(): string | undefined { return this.unavailable?.message; }
+	private unavailable?: QueueFileError;
+	/** The file does not hold the current queue. */
+	private unsaved = false;
+	/** When a failed save may be tried again: per transfer that wants to start, and under "" for the queue alone. */
+	private readonly waits = new Map<string, { ms: number; until: number }>();
+	private readonly failures = new FailureLog();
+	get admissionError(): string | undefined { return this.unavailable?.shown; }
 
 	constructor(private hooks: {
 		run(entry: QueueEntry): Promise<void>;
 		interrupted(entry: QueueEntry): Promise<void>;
 		busyInstances(): number[];
+		/** Called at every try, for a transfer that cannot start because of this instance or, without one, because the queue cannot be saved. */
+		waiting?(entry: QueueEntry, instanceId?: number): void;
 		capacity?(): number;
 		error(error: unknown): void;
+		save?(write: () => Promise<void>): Promise<void>;
 	}) {}
 
 	async init(path: string, legacyIds: Iterable<string> = []) {
 		this.path = path;
 		try { await this.load(legacyIds); this.wake(); }
 		catch (error) {
-			this.unavailable = new Error(`Transfer queue unavailable; repair its journal and restart: ${String(error)}`);
-			this.hooks.error(this.unavailable);
+			this.unavailable = new QueueFileError(`Transfer queue unavailable; repair its journal and restart: ${String(error)}`,
+				error instanceof QueueFileError ? error.shown : fileProblemText("transferQueue", "unreadable"));
+			this.hooks.error(new Error(`${this.unavailable.message} (${path})`));
 		}
 	}
 
@@ -128,12 +149,21 @@ export class TransferRequestQueue {
 				if (admission) entries.push(admission);
 				const value = JSON.stringify({ v: 2, handoffs, entries: entries.map(entry => ({ ...entry,
 					operation: { ...entry.operation, validationTimeout: undefined, timing: undefined } })) });
-				await writeOutputFile(path, value);
+				this.unsaved = false;
+				const write = () => writeOutputFile(path, value);
+				await (this.hooks.save ? this.hooks.save(write) : write());
 				if (admission) this.entries.set(admission.id, admission);
+				this.waits.clear();
+				this.failures.worked("save");
 			} catch (error) {
-				if (!handoff) throw error;
+				const shown = fileProblemText("transferQueue", "unsaved");
+				if (!handoff) {
+					this.unsaved = true;
+					this.wake();
+					throw new QueueFileError(getErrorMessage(error), shown);
+				}
 				// Fence already queued writes before they can publish the failed binding.
-				this.unavailable = new Error(`Transfer admission could not be persisted; restart after repairing the journal: ${String(error)}`);
+				this.unavailable = new QueueFileError(`Transfer admission could not be persisted; restart after repairing the journal: ${String(error)}`, shown);
 				throw this.unavailable;
 			}
 		});
@@ -143,20 +173,38 @@ export class TransferRequestQueue {
 		if (this.stopped || this.timer) return;
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
-			void this.pump().catch(error => this.hooks.error(error));
+			void this.pump().then(() => this.failures.worked("pump"), error => {
+				if (this.failures.isNew("pump", error)) this.hooks.error(stackOf(error));
+			});
 		}, 100);
 		this.timer.unref();
+	}
+
+	private mustWait(key: string) { return (this.waits.get(key)?.until ?? 0) > performance.now(); }
+
+	/** Returns whether the file holds the queue now. After a failure the next try under the same key comes later. */
+	private save(key: string): Promise<boolean> {
+		return this.persist().then(() => true, (error: unknown) => {
+			const ms = Math.min((this.waits.get(key)?.ms ?? FIRST_WAIT_MS / 2) * 2, LONGEST_WAIT_MS);
+			this.waits.set(key, { ms, until: performance.now() + ms });
+			this.logUnsaved(error);
+			return false;
+		});
+	}
+
+	private logUnsaved(error: unknown) {
+		if (!this.failures.isNew("save", error)) return;
+		this.hooks.error(this.unavailable ? error
+			: `The transfer queue cannot be saved, so no transfer can start. The controller keeps trying. ${getErrorMessage(error)}`);
 	}
 
 	async pump() {
 		if (this.pumping || this.stopped || this.unavailable) return;
 		this.pumping = true;
 		try {
-			let removed = false;
 			for (const [id, entry] of this.entries) {
-				if (!this.running.has(id) && isAdmissionSettled(entry.operation)) { this.entries.delete(id); removed = true; }
+				if (!this.running.has(id) && isAdmissionSettled(entry.operation)) { this.entries.delete(id); this.unsaved = true; }
 			}
-			if (removed) await this.persist();
 			const configured = this.hooks.capacity?.() ?? 1;
 			const capacity = Number.isInteger(configured) && configured >= 1 && configured <= 4 ? configured : 1;
 			// Unknown/recovering ownership blocks an instance regardless of normal capacity.
@@ -172,31 +220,39 @@ export class TransferRequestQueue {
 			for (const entry of this.entries.values()) {
 				if (this.stopped || this.unavailable) break;
 				if (entry.operation.status !== "queued" || this.running.has(entry.id)) continue;
-				const blocked = instances(entry).some(id => (occupied.get(id) ?? 0) >= capacity);
+				const busy = instances(entry).find(id => (occupied.get(id) ?? 0) >= capacity);
 				// Preserve FIFO for overlapping routes; independent pairs can run concurrently.
-				if (blocked) {
+				if (busy !== undefined) {
+					this.hooks.waiting?.(entry, busy);
 					for (const id of instances(entry)) occupied.set(id, Infinity);
 					continue;
 				}
 				reserve(entry);
+				if (this.mustWait(entry.id)) continue;
 				this.running.add(entry.id);
 				entry.operation.status = "preparing";
-				try { await this.persist(); }
-				catch (error) { entry.operation.status = "queued"; this.running.delete(entry.id); throw error; }
-				if (this.stopped || this.unavailable) {
+				const saved = await this.save(entry.id);
+				if (!saved || this.stopped || this.unavailable) {
 					this.running.delete(entry.id);
 					entry.operation.status = "queued";
-					if (!this.unavailable) await this.persist();
-					break;
+					if (!saved) this.hooks.waiting?.(entry);
+					// The file already says that it starts.
+					if (saved) this.unsaved = true;
+					continue;
 				}
-				void this.hooks.run(entry).catch(error => this.hooks.error(error)).finally(() => {
+				void this.hooks.run(entry).catch(error => {
+					if (error instanceof QueueFileError) this.logUnsaved(error);
+					else this.hooks.error(stackOf(error));
+				}).finally(() => {
 					this.running.delete(entry.id);
 					this.wake();
 				});
 			}
+			// The next try of a waiting transfer saves the whole queue.
+			if (this.unsaved && !this.unavailable && !["", ...this.entries.keys()].some(key => this.mustWait(key))) await this.save("");
 		} finally {
 			this.pumping = false;
-			if (this.entries.size) this.wake();
+			if (this.entries.size || this.unsaved) this.wake();
 		}
 	}
 

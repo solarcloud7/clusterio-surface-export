@@ -47,4 +47,14 @@ function PlanetDirectory.list(force)
 	return {planets = planets}
 end
 
+-- Every place a ship can be sent to, for the other servers. A ship can arrive at a planet that is still locked.
+function PlanetDirectory.locations(force)
+	local locations = {}
+	for name, prototype in pairs(prototypes.space_location) do
+		locations[#locations + 1] = {name = name, unlocked = force.is_space_location_unlocked(name), planet = prototype.type == "planet"}
+	end
+	table.sort(locations, function(a, b) return a.name < b.name end)
+	return {locations = locations}
+end
+
 return PlanetDirectory

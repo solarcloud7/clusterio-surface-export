@@ -225,14 +225,15 @@ test("after a new controller session the applied planets are reported until a re
 	assert.equal(sent.length, 3, "second retry after 20 s");
 	await advance(4 * PLANET_REPORT_RETRY_MS);
 	assert.equal(sent.length, 4, "third retry after 40 s succeeds");
-	assert.equal(warnings.length, 3);
-	assert.match(warnings[2], /attempt 3\); the controller may not have this server's planets, and other servers then see none here\. Retrying in 40s: controller not ready/);
+	assert.equal(warnings.length, 1, "the same failure is one line in the log");
+	assert.match(warnings[0], /the controller may not have this server's planets, and other servers then see none here\. It is repeated until it works: controller not ready/);
 	await advance(10 * PLANET_REPORT_MAX_RETRY_MS);
 	assert.equal(sent.length, 4, "a successful report stops the retries");
 
 	failing = Infinity;
 	plugin.onControllerConnectionEvent("connect");
 	await settle();
+	assert.equal(warnings.length, 2, "it worked in between, so the next failure is new");
 	const delays = [10, 20, 40, 80, 160, 300, 300].map(seconds => seconds * 1000);
 	for (const delayMs of delays) {
 		const before = sent.length;

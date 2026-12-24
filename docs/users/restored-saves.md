@@ -49,6 +49,9 @@ servers whether they still have that platform.
 - **Nothing is guessed.** If another server is offline or does not answer, the
   platform waits in quarantine rather than being accepted or deleted. An
   administrator decides once the answer is available.
+- **Without the controller, a server waits.** If the controller is away when a server
+  starts, the platforms it has not confirmed stay locked. The server finishes the check by
+  itself when the controller is back. The page shows this as **Waiting for the controller**.
 
 In the example above, when Delta restarts, the controller's record says Sigma holds
 *Ark*'s latest trip and Sigma confirms it still has *Ark*. Delta's copy is
@@ -90,7 +93,8 @@ button keeps instead:
 
 Safeguards apply to every choice:
 
-- **A snapshot is saved before any copy is deleted.** It can be downloaded or
+- **A snapshot is saved before any copy is deleted.** If it cannot be saved, the copy
+  is kept and the page says why. The snapshot can be downloaded or
   restored later, but it is not kept forever: the normal export limit removes older
   snapshots in time.
 - **Everything is checked again when the button is pressed.** If anything changed,
@@ -99,6 +103,9 @@ Safeguards apply to every choice:
   refused while any server is offline or has the plugin turned off.
 - **A lost reply is safe to retry.** Retrying continues where the action stopped and
   never repeats a deletion.
+- **"Refused" means that nothing was done.** If the controller had a problem of its own,
+  the page says that instead. The details are in the controller's log, and **Retry**
+  continues the same step.
 - **A stuck action can be abandoned** before it deletes anything or changes the
   record. The platform then stays protected. An abandoned **Keep both** may
   already have given the quarantined copy a new platform history.
@@ -113,14 +120,31 @@ Administrators choose one setting for the whole cluster:
   holds a platform's latest trip confirms it no longer has it, the restored copy is
   adopted automatically. Duplicates are still quarantined.
 
+## Restore a platform from its stored copy
+
+An administrator can create a platform again from a snapshot or from a downloaded
+export file. The steps are in
+[backups and recovery](../admins/recovery.md#restore-an-available-snapshot).
+
+- **The result is a new platform.** It has no travel history. The original, if it
+  still exists, is not touched, so everything aboard can exist twice.
+- **It arrives paused.** Look at it before you unpause it.
+- **It is compared with the stored copy, and it stays in any case.** The operation page and
+  the server log list what differs. A file of an older version holds fewer readings. What
+  it lacks is named once and is not a loss.
+- **It is as old as the stored copy.** Everything that happened after the export is
+  missing.
+- **Stops that the server does not have are left out of the flight schedule.**
+- **Export files of older versions work too**, such as those of `0.13.0-beta.3`.
+
 ## Limits
 
 - Surface Export does not rebuild a platform that no save contains. To recover a
   lost platform, restore its snapshot from the stored exports.
 - Snapshots taken before a deletion expire with other stored exports. Download
   anything you may need.
-- Exports stored before travel histories existed, or by a version before
-  `0.13.0-beta.5`, cannot be transferred. Export the platform again to transfer it.
+- Exports stored before travel histories existed, or by
+  `0.13.0-beta.5` or an earlier version, cannot be transferred. Export the platform again to transfer it.
 - Saves and the controller's record belong together. When backing up or restoring,
   keep the controller data with the saves; see
   [backups and recovery](../admins/recovery.md).

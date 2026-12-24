@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import {
 	classifyImportText, readPlatformBlueprint, decodeBlueprintString, encodeBlueprintString, importBlueprint, versionNumber, versionParts,
-	summarize, chunks, compare, uploadCommand, buildCommand, reviveCommand, fulfillCommand, countCommand, CHUNK_CHARS, MAX_COMMAND_BYTES, STORAGE_KEY,
+	summarize, chunks, compare, uploadCommand, buildCommand, reviveCommand, fulfillCommand, countCommand, CHUNK_CHARS, MAX_BLUEPRINT_JSON_BYTES, MAX_COMMAND_BYTES,
+	STORAGE_KEY,
 } from "../../docker/seed-data/external_plugins/surface_export/shared/blueprint-import.ts";
 
 const platform = {
@@ -42,6 +43,18 @@ test("an import file is classified as a plugin export, a platform blueprint, or 
 	await assert.rejects(classifyImportText(full.slice(0, full.length - 9)), /not a blueprint string/);
 	await assert.rejects(classifyImportText(full.slice(0, 1 + Math.floor((full.length - 1) / 8) * 4)), /not a blueprint string/);
 	await assert.rejects(classifyImportText("0" + deflateSync(Buffer.from("not json")).toString("base64")), /not a blueprint string/);
+});
+
+test("a blueprint that becomes too large when it is unpacked is refused, and one at the limit is read", async () => {
+	const json = JSON.stringify(platform);
+	const padded = bytes => "0" + deflateSync(json + " ".repeat(bytes - Buffer.byteLength(json))).toString("base64");
+	assert.equal((await readPlatformBlueprint(padded(MAX_BLUEPRINT_JSON_BYTES))).entityCount, 3);
+	const text = padded(MAX_BLUEPRINT_JSON_BYTES + 1);
+	assert.ok(text.length < 100_000, "the string itself is small");
+	await assert.rejects(classifyImportText(text), error => /too large.*64 MiB/.test(error.message) && !/not a blueprint string/.test(error.message));
+	const game = fakeGame();
+	assert.equal((await importBlueprint({ text, name: "Ship", send: game.send })).success, false);
+	assert.deepEqual(game.commands, []);
 });
 
 test("the shared encoder round-trips through the browser decoder and node zlib", async () => {

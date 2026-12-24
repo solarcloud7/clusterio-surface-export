@@ -2,6 +2,7 @@ local platform_identity = require("modules/surface_export/utils/platform-identit
 local Gateway = require("modules/surface_export/core/gateway")
 local GatewayGuard = require("modules/surface_export/core/gateway-guard")
 local TransferTrigger = require("modules/surface_export/core/transfer-trigger")
+local transfer_refusal = require("modules/surface_export/core/transfer-refusal")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 
@@ -105,6 +106,7 @@ local function build_frame(player, state)
 		decision = GatewayGuard.evaluate{
 			docked = (Gateway.parked_at_gateway(platform) == state.gateway_name),
 			in_flight = in_flight,
+			refusal = transfer_refusal(platform),
 			aboard_players = aboard_players,
 			aboard_characters = char_count,
 		}
@@ -134,6 +136,8 @@ local function build_frame(player, state)
 			note(content, "The platform left the gateway. This window will close.", COLOR_MUTED)
 		elseif in_flight then
 			note(content, "This platform is already transferring.", COLOR_WARN)
+		elseif decision.refusal then
+			note(content, decision.refusal, COLOR_WARN)
 		end
 
 		content.add{type = "label", caption = "Destination", style = "bold_label"}
@@ -183,6 +187,7 @@ local function build_frame(player, state)
 	if not transfer.enabled then
 		transfer.tooltip = state.departed and "The platform left the gateway."
 			or in_flight and "This platform is already transferring."
+			or decision.refusal
 			or state.selected == nil and "Choose an online destination."
 			or "The platform must be parked at the gateway."
 	end
@@ -191,7 +196,7 @@ local function build_frame(player, state)
 end
 
 function GatewayTransferGui.open(player, platform, gateway_name)
-	if not (player and player.valid and platform and platform.valid) then
+	if not (player and player.valid and platform and platform.valid) or SurfaceLock.is_releasing(platform) then
 		return false
 	end
 	local cfg = Gateway.get_gateway_config(gateway_name)
@@ -307,6 +312,7 @@ function GatewayTransferGui.start_transfer(platform, force_name, gateway_name, t
 	local guard = {
 		docked = (gw_now == gateway_name),
 		in_flight = SurfaceLock.is_locked(platform.index),
+		refusal = transfer_refusal(platform),
 		aboard_players = aboard_players,
 		aboard_characters = char_count,
 	}

@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative } from "node:path";
+import { checkSource } from "./lint-pcall-logging.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = join(SCRIPT_DIR, "..");
@@ -40,16 +41,22 @@ function mdIn(dir, recursive = false) {
 const SCOPES = {
 	"lint-lua:allow": () => walk(join(PLUGIN_DIR, "module"), [".lua"]),
 	"pcall:allow": () => walk(join(PLUGIN_DIR, "module"), [".lua"]),
+	"intentional probe": () => walk(join(PLUGIN_DIR, "module"), [".lua"]),
 	"lint-web-cache:allow": () => [join(PLUGIN_DIR, "vite.config.js")].filter(existsSync),
 	"lint-test-grounding:allow": () => walk(join(REPO_DIR, "tests"), [".ps1", ".mjs", ".js"]),
 };
+
+// A failed pcall that is expected has a mark in one of two wordings, so count the calls.
+function occurrences(text, marker) {
+	if (marker !== "intentional probe") return text.split(marker).length - 1;
+	return checkSource(text).marked.filter(m => !m.text.includes("pcall:allow")).length;
+}
 
 const actual = new Map();
 for (const [marker, filesOf] of Object.entries(SCOPES)) {
 	for (const file of filesOf()) {
 		const text = readFileSync(file, "utf8");
-		let count = 0;
-		for (let i = text.indexOf(marker); i !== -1; i = text.indexOf(marker, i + marker.length)) count++;
+		const count = occurrences(text, marker);
 		if (count > 0) {
 			const rel = relative(REPO_DIR, file).replaceAll("\\", "/");
 			actual.set(rel + "\u0000" + marker, count);

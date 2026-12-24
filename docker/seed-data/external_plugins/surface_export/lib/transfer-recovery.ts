@@ -31,6 +31,7 @@ export function restoreCheckpoint(operation: ActiveTransfer, detail?: PersistedT
 	operation.destinationJobId ??= info.destinationJobId ?? undefined;
 	operation.jobEpoch ??= info.jobEpoch ?? undefined;
 	operation.queuedRequestId ??= info.queuedRequestId ?? undefined;
+	operation.arrivalWarnings ??= info.arrivalWarnings ?? undefined;
 	if (!summary) return;
 	operation.validationResult ??= summary.validation;
 	operation.sourceVerification ??= summary.sourceVerification ?? undefined;
@@ -61,7 +62,8 @@ export class TransferRecovery {
 			if (detail.savedAt === row.savedAt && detail.transferInfo.status === row.status
 				&& isAdmissionSettled(detail.transferInfo)) return true;
 			// Keep the events that survived. The list and detail views must report the same outcome.
-			const outcome = { status: row.status, completedAt: row.completedAt, failedAt: row.failedAt, error: row.error };
+			const outcome = { status: row.status, completedAt: row.completedAt, failedAt: row.failedAt, error: row.error,
+				arrivalWarnings: row.arrivalWarnings ?? detail.transferInfo.arrivalWarnings };
 			Object.assign(detail.transferInfo, outcome, {
 				timingPendingRecovery: false, sourceRollback: row.sourceRollback, sourceRestored: row.sourceRestored,
 				lateDestinationCleanup: row.lateDestinationCleanup, observedDurationMs: row.observedDurationMs,

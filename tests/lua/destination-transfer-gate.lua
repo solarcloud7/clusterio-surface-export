@@ -35,13 +35,17 @@ env.require = function(name)
     if name:find("game-utils", 1, true) then return {
         ACTIVATABLE_ENTITY_TYPES = {inserter = true}, delete_platform = function() deleteCalls = deleteCalls + 1; return deleteAccepted end,
         script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
-        write_burner_heat = function() return true end,
+        write_burner_heat = function() return true end, write_temperature = function() return true end,
+        write_energy = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().write_energy,
         pcall_warn = function(_, fn) assert(pcall(fn)) end,
         stop_hub_deliveries = function(hub) hub.sending = false return true end,
         restart_hub_deliveries = function(hub) hub.sending = true end,
     } end
     if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
+    if name:find("clusterio/api", 1, true) then return {} end
+    if name:find("arrival-warnings", 1, true) then return assert(loadfile(root .. "core/arrival-warnings.lua", "t", env))() end
+    if name:find("machine-text", 1, true) then return assert(loadfile(root .. "utils/machine-text.lua", "t", env))() end
     error(name)
 end
 local holds = assert(loadfile(root .. "core/destination-hold.lua", "t", env))()
@@ -82,7 +86,7 @@ print("PASS activation receipt is idempotent and cannot stage another destinatio
 do
     local charged, drained = {valid = true, energy = 0}, {valid = true, energy = 0}
     local gone = setmetatable({valid = false}, {__newindex = function() error("wrote to a missing entity") end})
-    local broken = setmetatable({valid = true}, {__newindex = function() error("injected energy write failure") end})
+    local broken = setmetatable({valid = true, name = "accumulator", position = {x = 1, y = 2}}, {__newindex = function() error("injected energy write failure") end})
     local staged, hold = holds.stage("energy", platform, force, true)
     assert(staged)
     hold.stored_energy = {{entity = broken, energy = 1}, {entity = gone, energy = 1},

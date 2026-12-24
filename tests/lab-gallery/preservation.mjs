@@ -71,6 +71,8 @@ const additional = [
 	["LuaArithmeticCombinatorControlBehavior.parameters / refusal", "tests/lab-gallery/ghost-fault.lua", "One changed constant on the copy must refuse the transfer and leave the original unlocked", "validators/ship-settings"],
 	["LuaBurner.remaining_burning_fuel", "coverage-triage.json / 2026-12-22", "Keep the fuel item, its remaining energy and the burner's heat. Restore heat once modules are in, while the beacons that ran on the original run, and again on release or unlock. Give an empty burner inserter no free wood", "entity-handlers → deserializer"],
 	["LuaBurner.remaining_burning_fuel / refusal", "tests/lab-gallery/ghost-fault.lua", "One joule less of burning coal on the copy must refuse the transfer and leave the original unlocked", "validators/entity-flags"],
+	["LuaEntity.temperature", "coverage-triage.json / 2026-12-24", "Keep the heat of a reactor and its pipes as it was in one tick, however long the ship takes to read, and put it back when the copy goes live", "export-pipeline → import-completion → destination-hold"],
+	["LuaEntity.temperature / refusal", "tests/lab-gallery/ghost-fault.lua", "A heat pipe one degree colder on the copy must refuse the transfer and leave the original unlocked", "validators/entity-flags"],
 	["LuaEntity.last_user / different roster", "aa7df42d:tests/integration/config-attrs/case.mjs:1579", "Resolve the name across player indexes and leave an absent player unattributed", "deserializer"],
 	["LuaEntity.artillery_auto_targeting", "aa7df42d:tests/integration/config-attrs/case.mjs:394", "Keep the toggled artillery targeting setting", "entity-handlers"],
 	["LuaEntity.display_panel_text / always_show / show_in_chart", "aa7df42d:tests/integration/config-attrs/case.mjs:437", "Keep the label and both visibility toggles", "review applicability"],
@@ -89,6 +91,7 @@ const additional = [
 	["LuaEntity.direction", "aa7df42d:tests/integration/config-attrs/case.mjs:510", "Keep linked belt direction after restoring the output role", "entity-scanner"],
 	["Dump slots", "module/core/import-completion.lua", "Exclude only documented leftovers that no machine slot could accept", "strict validation"],
 	["Force bonuses", "manifest.json / force-bonus-held", "Fill an inserter hand without changing the destination's research", "active-state restoration"],
+	["Unlocked places / refusal", "tests/lab-gallery/recovery.lua", "A ship sent to a place that is locked there must be refused before a copy exists, stay unlocked at home and leave the destination's unlocked places as they were", "import-pipeline"],
 	["Passengers", "docs/admins/passenger-transfer.md", "Transfer passengers and their equipment via the passenger workflow", "passenger transfer"],
 ];
 

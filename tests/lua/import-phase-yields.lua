@@ -52,8 +52,9 @@ local function scenario(options)
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
     cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
-        ENERGY_STORAGE_TYPES = {accumulator = true},
+        ENERGY_STORAGE_TYPES = {accumulator = true}, CRAFT_TYPES = GameUtils.CRAFT_TYPES, read_craft = GameUtils.read_craft,
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
+        read_temperature = GameUtils.read_temperature, same_temperature = GameUtils.same_temperature, write_temperature = GameUtils.write_temperature,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
 		go_live = function() mark("release"); return true end,
@@ -79,11 +80,12 @@ local function scenario(options)
             mark("beacon")
             return options.largeInventory and env.storage.async_jobs.test.entity_map[2] or {valid = true, type = "beacon", name = "beacon", get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
         end,
-        new_item_state_session = function() return {applied = 0, failed = 0, declined = options.declined and 1 or 0} end,
+        new_item_state_session = function() return {applied = 0, failed = 0, declined = 0} end,
         release_item_state_session = noop,
         restore_deferred_control_behavior = function() return 0 end,
-        restore_inventories = function(entity)
+        restore_inventories = function(entity, _, _, session)
             mark("inventory")
+            if options.declined and entity.type == "inserter" then session.declined = session.declined + 1 end
             if options.largeInventory and entity.type ~= "beacon" then
                 assert(env.storage.async_jobs.test.entity_map[2].disabled_by_script == (options.beacons == "stopped"),
                     "a machine is filled with the beacons that ran on the original")
@@ -120,8 +122,10 @@ local function scenario(options)
         service_pending_progress = noop,
         with_full_room = function(_, fill) return fill() end,
         restore_held_items_only = function() mark("held_items") end,
-        restore = function(_, map)
+        restore = function(_, map, _, transfer)
             mark("activate")
+            local original = not options.standalone and not options.snapshot and "transfer" or nil
+            assert(transfer == original, "only a transfer may be refused for a machine that stays off, because only it has an original")
             if map[2] then map[2].disabled_by_script = options.beacons == "stopped" end
             map[1].disabled_by_script = false
             if options.activationFailure then error("furnace input full") end
@@ -154,6 +158,14 @@ local function scenario(options)
             return not options.reject, {success = not options.reject, mismatchDetails = "injected rejection"}
         end,
     }
+    cache["validators/restore-report"] = {read = function(_, cargo)
+        assert(options.snapshot, "a transfer was treated like a restored ship")
+        mark("report")
+        return {differences = 1, cargo = cargo}
+    end}
+    if options.hubRequests then
+        cache["core/construction-requests"] = {restore = function() mark("hub_requests") end, relist = noop}
+    end
     env.require = function(path)
         local name = path:match("^modules/surface_export/(.*)$")
         if not name then
@@ -174,7 +186,7 @@ local function scenario(options)
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
         entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true, get_upgrade_target = noop, get_control_behavior = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
             position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
-        entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter"},
+        entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter", position = {x = 1.5, y = 0.5}},
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
             verification = {item_counts = {}, fluid_counts = {}}}}
@@ -247,20 +259,37 @@ local function scenario(options)
         job.entity_map[1].pickup_from_left_lane = options.flagFailure == "reset" or options.flagFailure == "changed"
     end
     if options.storedEnergy then
-        local record = {entity_id = 3, name = "accumulator", type = "accumulator", specific_data = {energy = 500}}
+        local record = {entity_id = 3, name = "accumulator", type = "accumulator", position = {x = 4.5, y = 6}, specific_data = {energy = 500}}
         table.insert(job.entities_to_create, record)
         -- Placed with 500, then charged by sunlight while later phases ran.
         job.entity_map[3] = {valid = true, name = "accumulator", type = "accumulator", energy = 9750, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
+    local lines = {}
+    if options.builders then
+        env.log = function(message) if message:find("[Import] Builder ", 1, true) then lines[#lines + 1] = message end end
+        env.game.get_player = function(name) return name == "present" and {name = name} or nil end
+        for index, name in ipairs({"present", "gone", "gone", "gone", "left"}) do
+            table.insert(job.entities_to_create, {entity_id = 20 + index, name = "stone-wall", type = "wall", position = {x = index, y = 9}, last_user = name})
+            job.entity_map[20 + index] = {valid = true, name = "stone-wall", type = "wall", get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
+        end
+        job.entity_map[1].get_logistic_point = noop
+    end
+    if options.heat then
+        table.insert(job.entities_to_create, {entity_id = 8, name = "heat-pipe", type = "heat-pipe", position = {x = 6.5, y = 2.5},
+            specific_data = {temperature = string.format("%a", 900.1)}})
+        job.entity_map[8] = {valid = true, name = "heat-pipe", type = "heat-pipe", temperature = 900.1, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
+        job.entity_map[1].get_logistic_point = noop
+        job.platform_data.verification.entity_flags.entity_8 = {temperature = {temperature = string.format("%a", options.heat == "lost" and 901 or 900.1)}}
+    end
     if options.order == "floor" then
-        table.insert(job.entities_to_create, {entity_id = 7, name = "deconstructible-tile-proxy", type = "deconstructible-tile-proxy", specific_data = {}})
+        table.insert(job.entities_to_create, {entity_id = 7, name = "deconstructible-tile-proxy", type = "deconstructible-tile-proxy", position = {x = 7, y = 8}, specific_data = {}})
     end
     if options.order then
-        table.insert(job.entities_to_create, {entity_id = 6, name = "item-request-proxy", type = "item-request-proxy", specific_data = {}})
+        table.insert(job.entities_to_create, {entity_id = 6, name = "item-request-proxy", type = "item-request-proxy", position = {x = 2, y = 9}, specific_data = {}})
         job.entity_map[1].get_logistic_point = noop
-        job.marked_items = {{valid = true, order_deconstruction = function() mark("order") return options.order ~= "loose" end}}
+        job.marked_items = {{valid = true, position = {x = 3, y = 1}, order_deconstruction = function() mark("order") return options.order ~= "loose" end}}
         job.platform_data.verification.entity_flags.entity_6 = {order = {proxy_target = false, insert_plan = "", removal_plan = ""}}
     end
     if options.ghosts then
@@ -377,15 +406,18 @@ local function scenario(options)
             print("PASS failed quarantine retains job references and stops completion replay")
             return
         end
-        assert(not job.completion_interrupted or options.evacuation,
+        assert(not job.completion_interrupted or options.evacuation or options.keeps == "held",
             job.completion_interrupted and job.completion_interrupted.error)
-        if not env.storage.async_jobs.test then break end
+        if not env.storage.async_jobs.test or (options.keeps == "held" and job.completion_interrupted) then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
         assert(not job.entity_map[2] or job.entity_map[2].disabled_by_script, "an unpowered beacon would starve between phases")
         assert(job.target_platform.paused, "platform unpaused before verdict")
         env.game.tick = env.game.tick + 1
+        -- It flows into the next pipe while the copy is built.
+        if job.entity_map[8] then job.entity_map[8].temperature = job.entity_map[8].temperature - 5 end
     end
-    assert(env.storage.async_jobs.test == nil, "job never finished")
+    -- A ship that nothing can hold keeps its job, which names it.
+    assert((env.storage.async_jobs.test == nil) == not (options.keeps and options.holdFailure), "job never finished, or lost the ship it could not hold")
     local result = env.storage.async_job_results.test
     if options.identity then
         assert(result.target_identity.platform_index == 3 and result.target_identity.surface_index == 8)
@@ -404,6 +436,23 @@ local function scenario(options)
         assert(a and b and a < b, first .. " must precede " .. second)
     end
     assert(#eventTicks("publish") == 1, "completion must publish exactly once")
+    if options.keeps then
+        assert(#eventTicks("discard") == 0 and job.target_platform.valid, "a restored ship was deleted, and its stored copy can be the last one")
+        local verdict = result.validation
+        assert(verdict.success == (options.keeps == "live") and verdict.restoreReport.differences == 1, tostring(verdict.mismatchDetails))
+        if options.keeps == "live" then
+            assert(not verdict.mismatchDetails and not verdict.failedStage)
+            assert(#eventTicks("release") == (options.standalone and 0 or 1), "a restored ship stayed held")
+            assert(eventTicks("report")[1] == eventTicks("activate")[1] and (options.standalone or verdict.restoreReport.cargo), "the ship ran before it was compared")
+            if not options.standalone then before("report", "activate") end
+            assert(not options.hubRequests or #eventTicks("hub_requests") == 1, "the hub of a restored ship asks again for what a player had cancelled")
+        else
+            assert(verdict.cleanup_failed and verdict.cleanup_error == verdict.mismatchDetails and #eventTicks("release") == 0)
+            assert(job.target_platform.paused and job.target_platform.hidden and job.completion_interrupted, "a ship that stopped halfway is not held")
+        end
+        print("PASS " .. options.label)
+        return
+    end
     if not options.standalone then
         before("fluids", "validate")
         assert(#eventTicks("hub_cargo") == 1 and eventTicks("hub_cargo")[1] == eventTicks("validate")[1],
@@ -414,15 +463,25 @@ local function scenario(options)
         assert(result.validation.success and stored.entity == job.entity_map[3] and stored.energy == 500)
     elseif options.storedEnergy then
         assert(result.validation.success == false and #eventTicks("hold") == 0)
-        assert(result.validation.mismatchDetails:find("LuaEntity.energy on accumulator #3", 1, true))
+        assert(result.validation.mismatchDetails:find("The stored energy of accumulator at (4.5, 6.0) was not saved as it is on the original", 1, true), result.validation.mismatchDetails)
+    end
+    if options.builders then
+        assert(result.validation.success, result.validation.mismatchDetails)
+        assert(#lines == 2 and lines[1] == "[Import] Builder 'gone' is not a player on this server. 3 machines arrive without a builder."
+            and lines[2] == "[Import] Builder 'left' is not a player on this server. 1 machine arrives without a builder.", table.concat(lines, "\n"))
+    end
+    if options.heat == "kept" then
+        assert(result.validation.success, "heat that flowed while the copy was built refused a healthy ship: " .. tostring(result.validation.mismatchDetails))
+        local stored = assert((options.stagedHold.temperatures or {})[1], "the hold cannot restore the heat on release")
+        assert(stored.entity == job.entity_map[8] and stored.temperature == 900.1)
     end
     if options.order then
         before("inventory", "order"); before("held_items", "order"); before("order", "validate")
         assert(#eventTicks("order") == 2 and eventTicks("order")[1] == eventTicks("validate")[1], "a held platform could act on an order before the check")
         assert(result.validation.success == (options.order == "kept"), tostring(result.validation.mismatchDetails))
         if options.order ~= "kept" then
-            local reason = ({lost = "no matching live entity", floor = "deconstructible-tile-proxy was not restored"})[options.order]
-                or "lost its removal order"
+            local reason = ({lost = "item-request-proxy at (2.0, 9.0) is missing from the copy", floor = "removal order for the floor at (7.0, 8.0) could not be placed on the copy"})[options.order]
+                or "An item on the floor at (3.0, 1.0) lost its removal order"
             assert(result.validation.mismatchDetails:find(reason, 1, true) and #eventTicks("hold") == 0)
         end
     end
@@ -450,13 +509,14 @@ local function scenario(options)
         assert(options.settings == "lost" and found == "a setting differs" and not result.validation.measurementErrors
             or found:find("injected unreadable copy", 1, true) and result.validation.measurementAvailable == false, found)
     end
-    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
+    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or options.heat == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
+            assert(result.validation.mismatchDetails:find("An item in inserter at (1.5, 0.5) could not be restored completely", 1, true))
         end
         if options.flagFailure then
-            assert(result.validation.mismatchDetails:find("pickup_from_left_lane"))
+            assert(result.validation.mismatchDetails:find("pickup from the left lane", 1, true))
             assert(#eventTicks("hold") == 0 and #eventTicks("activate") == 0)
             if options.flagFailure ~= "reset" and options.flagFailure ~= "changed" then
                 assert(result.validation.measurementAvailable == false)
@@ -514,6 +574,9 @@ end
 scenario({label = "transfer"})
 scenario({label = "a charge gained during preparation is undone before validation and handed to the hold", storedEnergy = "kept"})
 scenario({label = "refuse a charge that differs from the original", storedEnergy = "lost"})
+scenario({label = "heat that flowed while the copy was built is put back before validation and handed to the hold", heat = "kept"})
+scenario({label = "refuse a temperature that differs from the original", heat = "lost"})
+scenario({label = "each missing builder gets one line with the number of machines", builders = true})
 scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
 scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
 scenario({label = "a changed list that the ship brought refuses the import", ghosts = "list"})
@@ -540,6 +603,13 @@ scenario({label = "a beacon stopped on the original stays stopped", largeInvento
 scenario({label = "heat above what an efficiency beacon allows is kept while that beacon had no power", largeInventory = true, beacons = "starved"})
 scenario({label = "standalone with retained import identity", standalone = true, identity = true})
 scenario({label = "validated standalone snapshot", snapshot = true})
+scenario({label = "a restored ship with other amounts is kept and compared", snapshot = true, reject = true, keeps = "live"})
+scenario({label = "a restored ship keeps what its hub no longer asks for", snapshot = true, hubRequests = true, keeps = "live"})
+scenario({label = "a restored ship with a turned belt is kept and compared", snapshot = true, orientationFailure = true, keeps = "live"})
+scenario({label = "a restored ship whose belts failed is kept and compared", snapshot = true, beltFailure = true, keeps = "live"})
+scenario({label = "a restored ship without amounts in its file is kept and compared", snapshot = true, standalone = true, beltFailure = true, keeps = "live"})
+scenario({label = "a restored ship that cannot be switched on is kept and held", snapshot = true, activationFailure = true, keeps = "held"})
+scenario({label = "a restored ship that cannot be held is kept", snapshot = true, holdFailure = true, keeps = "held"})
 scenario({label = "validation rejection", reject = true})
 scenario({label = "diagnostic failure still discards", reject = true, blackBoxFailure = true})
 for _, mode in ipairs({"refused", "throw", "missing"}) do

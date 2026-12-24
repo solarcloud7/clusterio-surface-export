@@ -1,6 +1,7 @@
 import type { Controller } from "@clusterio/controller";
 import type { ImportOperationCompleteEvent, PlatformExportEvent } from "../messages.js";
 import type {
+	ArrivalWarning,
 	AuditRow,
 	ExportMetrics,
 	ImportMetrics,
@@ -37,6 +38,7 @@ export interface PhaseRecord {
 }
 
 export interface ActiveTransfer {
+	arrivalWarnings?: ArrivalWarning[];
 	platformUid?: string;
 	lineage?: string | null;
 	lineageGeneration?: number | null;
@@ -47,6 +49,7 @@ export interface ActiveTransfer {
 	jobObservation?: JobObservation;
 	awaitingLateVerdict?: boolean;
 	queuedRequestId?: string;
+	queueReason?: string;
 	timingPendingRecovery?: boolean;
 	timing?: OperationTiming;
 	observedDurationMs?: number;
@@ -95,7 +98,9 @@ export interface StoredExport {
 
 export interface PersistedTransactionLog {
 	transferId: string;
-	transferInfo: { [K in keyof ActiveTransfer]?: ActiveTransfer[K] | null } & { status: string; sourceRestored?: boolean };
+	transferInfo: { [K in keyof ActiveTransfer]?: ActiveTransfer[K] | null } & {
+		status: string; sourceRestored?: boolean; restoreIssue?: TransferSummaryModel["restoreIssue"];
+	};
 	summary: Record<string, unknown> & {
 		validation?: ValidationResult | null;
 		sourceVerification?: ActiveTransfer["sourceVerification"] | null;
@@ -129,7 +134,7 @@ export interface PendingTransferIntent {
 	lineageGeneration?: number | null;
 	rollbackPending?: boolean;
 	rollbackValidation?: Pick<ValidationResult, "itemCountMatch" | "fluidCountMatch" | "failedStage" | "mismatchDetails"
-		| "cleanup_failed" | "cleanup_error" | "destinationPreserved">;
+		| "cleanup_failed" | "cleanup_error">;
 }
 
 export interface IControllerPlugin {
@@ -168,6 +173,7 @@ export interface IControllerPlugin {
 		buildPlatformTree: (forceName?: string) => Promise<{ hosts: unknown[]; unassignedInstances: unknown[] }>;
 		resolveTargetInstance: (id: number) => { id: number; instance: unknown } | null;
 		requestInstancePlatforms: (instanceId: number, forceName?: string) => Promise<{ platforms: Array<Record<string, unknown>>; autoPause?: boolean; tickPaused?: boolean | null; error: string | null }>;
+		findSpaceLocation: (instanceId: number, name: string) => Promise<{ name: string; unlocked: boolean; planet: boolean } | null>;
 	};
 	activeTransfers: Map<string, ActiveTransfer>;
 	surfaceExportSubscriptions: Map<{ send: (event: unknown) => void; user: { checkPermission: (permission: string) => void } }, SubscriptionState>;
@@ -198,6 +204,7 @@ export interface IControllerPlugin {
 		getLastEventTimestamp(transferId: string): number | null;
 		/** `profile` false writes the detail store only: no audit row and no timing span. */
 		persistTransactionLog(transferId: string, profile?: boolean): Promise<void>;
+		addArrivalWarnings(transfer: ActiveTransfer, reported: ArrivalWarning[]): boolean;
 		archiveRecycledTransferId(transferId: string, startedAt: number | null | undefined): Promise<void>;
 		startPhase(transferId: string, phaseName: string): void;
 		endPhase(transferId: string, phaseName: string): number;

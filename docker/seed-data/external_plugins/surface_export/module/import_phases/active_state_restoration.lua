@@ -1,6 +1,7 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Deserializer = require("modules/surface_export/core/deserializer")
 local FurnaceProgress = require("modules/surface_export/import_phases/furnace_progress")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local ActiveStateRestoration = {}
 
@@ -27,8 +28,8 @@ local function restore_inserter_held(entity, entity_data)
     entity.inserter_stack_size_override = limit
     if by_circuit then control.circuit_set_stack_size = true end
     if not ok or not placed then
-        log(string.format("[Import] Failed to restore held item '%s' x%d for inserter: %s",
-            sd.held_item.name or "?", want, tostring(ok and err or placed)))
+        log(string.format("[Import] Failed to restore held item '%s' x%d of %s: %s",
+            sd.held_item.name or "?", want, MachineText.name(entity), tostring(ok and err or placed)))
     end
     local got = entity.held_stack.valid_for_read and entity.held_stack.count or 0
     return got, math.max(0, want - got)
@@ -106,6 +107,18 @@ function ActiveStateRestoration.has_resource_in_mining_area(entity)
     return found
 end
 
+-- A drill can wait for many ticks, so a failed read is logged once.
+local function read_drill(rec, member)
+    local ok, value = pcall(function() return rec.entity[member] end)
+    if ok then return value end
+    rec.unread = rec.unread or {}
+    if not rec.unread[member] then
+        log(string.format("[Import] %s of %s could not be read, so its mining progress waits: %s",
+            member, MachineText.name(rec.entity), tostring(value)))
+        rec.unread[member] = true
+    end
+end
+
 function ActiveStateRestoration.service_pending_mining_progress()
     local pending = storage.pending_mining_progress
     if not pending or #pending == 0 then return end
@@ -117,8 +130,7 @@ function ActiveStateRestoration.service_pending_mining_progress()
             log(string.format("[Import] deferred mining_progress DROPPED: entity invalid (captured %s)",
                 tostring(rec.mining_progress)))
         else
-            local ok, bound = pcall(function() return rec.entity.mining_target ~= nil end)
-            if ok and bound then
+            if read_drill(rec, "mining_target") ~= nil then
                 for _, field in ipairs({ "mining_progress", "bonus_mining_progress" }) do
                     if rec[field] then
                         local w_ok, w_err = pcall(function() rec.entity[field] = rec[field] end)
@@ -129,8 +141,7 @@ function ActiveStateRestoration.service_pending_mining_progress()
                     end
                 end
             else
-                local active_ok, is_active = pcall(function() return rec.entity.active end)
-                if active_ok and is_active == false then
+                if read_drill(rec, "active") == false then
                     if ActiveStateRestoration.has_resource_in_mining_area(rec.entity) then
                         rec.expires_tick = game.tick + budget
                         done = false
@@ -156,6 +167,14 @@ end
 function ActiveStateRestoration.service_pending_progress()
     ActiveStateRestoration.service_pending_mining_progress()
     FurnaceProgress.process_tick()
+end
+
+-- An uploaded ship keeps the machine switched off. A transfer still has its original.
+local function not_switched_on(entity, transfer_id, reason)
+    log(string.format("[Import] %s stays switched off: %s", MachineText.name(entity), tostring(reason)))
+    if transfer_id then
+        error(MachineText.name(entity) .. " ran on the original and could not be switched on again on the copy. The server log gives the reason.", 0)
+    end
 end
 
 function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states, transfer_id)
@@ -186,18 +205,22 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         
         local read_ok, is_active = pcall(function() return entity.active end)
         if not read_ok or is_active == nil then
+            not_switched_on(entity, was_active and transfer_id, "the game did not say whether it runs: " .. tostring(is_active))
             skipped_count = skipped_count + 1
             goto continue
         end
 
         if was_active then
             if not is_active then
-                local wake_ok, wake_err = pcall(function() entity.disabled_by_script = false end)
-                if wake_ok then
+                -- Whether it runs now also depends on power and circuits, so ask for the switch itself.
+                local wake_ok, still_off = pcall(function()
+                    entity.disabled_by_script = false
+                    return entity.disabled_by_script
+                end)
+                if wake_ok and still_off == false then
                     activated_count = activated_count + 1
                 else
-                    log(string.format("[Import] activate failed for '%s': %s",
-                        tostring(entity.name), tostring(wake_err)))
+                    not_switched_on(entity, transfer_id, still_off)
                 end
             end
 
@@ -229,7 +252,7 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         if sd and sd.mining_progress and entity.type == "mining-drill" then
             ActiveStateRestoration.queue_mining_progress(entity, sd)
         end
-        if entity.type == "furnace" and sd and sd.recipe and (sd.crafting_progress or 0) > 0 then
+        if entity.type == "furnace" and sd and ((sd.recipe and sd.crafting_progress or 0) > 0 or (sd.bonus_progress or 0) > 0) then
             FurnaceProgress.restore(entity, sd, was_active, transfer_id)
         end
         

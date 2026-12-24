@@ -1,6 +1,7 @@
 import type { TransactionLogEntryModel } from "../messages.js";
 import type { IControllerPlugin, SubscriptionState, ActiveTransfer } from "./controller-types.js";
 import { getErrorMessage } from "../helpers.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { recordOperationOutcome } from "./metrics.js";
 
 type ControlLink = {
@@ -12,6 +13,7 @@ export class SubscriptionManager {
 	private plugin: IControllerPlugin;
 	private messages: typeof import("../messages.js");
 	public treeBroadcastLimiter: { activate: () => void; cancel: () => void };
+	private readonly failures = new FailureLog();
 
 	constructor(plugin: IControllerPlugin, lib: { RateLimiter: new (options: { maxRate: number; action: () => void }) => { activate: () => void; cancel: () => void } }, messages: typeof import("../messages.js")) {
 		this.plugin = plugin;
@@ -19,8 +21,8 @@ export class SubscriptionManager {
 		this.treeBroadcastLimiter = new lib.RateLimiter({
 			maxRate: 2,
 			action: () => {
-				this.emitTreeUpdate(this.plugin.lastTreeForceName || "player").catch((err: unknown) => {
-					this.plugin.logger.error(`Failed to broadcast tree update: ${getErrorMessage(err)}`);
+				this.emitTreeUpdate(this.plugin.lastTreeForceName || "player").then(() => this.failures.worked("tree"), (err: unknown) => {
+					if (this.failures.isNew("tree", err)) this.plugin.logger.error(`Failed to broadcast tree update: ${stackOf(err)}`);
 				});
 			},
 		});

@@ -1,5 +1,6 @@
 import type {
 	JsonObject,
+	FileProblemModel,
 	HostNodeModel,
 	InstanceNodeModel,
 	TransferSummaryModel,
@@ -7,7 +8,7 @@ import type {
 
 export type { JsonObject, HostNodeModel, InstanceNodeModel };
 export type { PlatformModel } from "../shared/dto.js";
-export type { ExportMetrics, ImportMetrics, PayloadMetrics, PhaseSpan, ValidationResult } from "../shared/dto.js";
+export type { ExportMetrics, ImportMetrics, PayloadMetrics, ValidationResult } from "../shared/dto.js";
 
 export type LogEvent = {
 	[key: string]: unknown;
@@ -30,6 +31,7 @@ export type PlatformTreeState = {
 	forceName: string;
 	hosts: HostNodeModel[];
 	unassignedInstances: InstanceNodeModel[];
+	fileProblems: FileProblemModel[];
 	revision: number;
 	generatedAt: number;
 };
@@ -43,6 +45,8 @@ export type LogDetail = {
 	summary?: JsonObject | null;
 	events: Array<LogEvent>;
 	detailRetained?: boolean;
+	/** The file with the details could not be read. They may still be in it. */
+	detailUnreadable?: string;
 };
 
 export type LiveStatus = "live" | "reconnecting" | "offline" | "degraded";
@@ -78,6 +82,7 @@ export type SurfaceExportPlugin = {
 	importBlueprint(payload: import("../messages.js").ImportBlueprintOptions): Promise<JsonObject>;
 	startTransfer(payload: JsonObject): Promise<JsonObject>;
 	loadTransactionLog(transferId: string): Promise<void>;
+	closeUnknownUpload(operationId: string): Promise<import("../messages.js").SimpleResponse>;
 	refreshSnapshots?(): Promise<void>;
 	getGatewayLinks?(): Promise<import("../shared/dto.js").GatewayListingResponse>;
 	setGatewayLinks?(payload: { link: import("../shared/gateway-links.js").GatewayLinkPair[]; unlink: import("../shared/gateway-links.js").GatewayLinkPair[] }):

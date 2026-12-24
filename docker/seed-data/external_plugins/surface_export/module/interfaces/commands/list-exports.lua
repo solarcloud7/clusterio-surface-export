@@ -29,5 +29,5 @@ Base.admin_command("list-exports", "List available platform exports (from async 
   for i, entry in ipairs(exports_list) do
     ctx.print(string.format("  [%d] %s (%d entities, %s)", i, entry.id, entry.entity_count, entry.timestamp))
   end
-  ctx.print("Use /import-platform <export_id> to import on another instance")
+  ctx.print("To copy a platform to another server, use the web interface: Surface Export > Gateways, Export JSON and then Import")
 end)

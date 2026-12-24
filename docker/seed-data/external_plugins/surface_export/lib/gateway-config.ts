@@ -2,6 +2,7 @@ import type { Controller } from "@clusterio/controller";
 import * as messages from "../messages.js";
 import type { IControllerPlugin } from "./controller-types.js";
 import { getErrorMessage } from "../helpers.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { timed } from "./timing.js";
 import { instanceAddress } from "./platform-tree.js";
 import { appliedPlanetList } from "../shared/planets.js";
@@ -21,6 +22,7 @@ export class GatewayConfig {
 	) {}
 
 	private readonly applied = new Map<number, string[]>();
+	private readonly failures = new FailureLog();
 	private stopped = false;
 
 	/**
@@ -150,14 +152,15 @@ export class GatewayConfig {
 			if (!response?.success) {
 				if (this.stopped) return interrupted;
 				const reason = response?.error || "the instance rejected the gateway config";
-				this.logger.error(`Instance ${sourceInstanceId} did not apply the gateway config: ${reason}`);
+				if (this.failures.isNew(sourceInstanceId, reason)) this.logger.error(`Instance ${sourceInstanceId} did not apply the gateway config: ${reason}`);
 				return reason;
 			}
+			this.failures.worked(sourceInstanceId);
 			return null;
 		} catch (err: unknown) {
 			if (this.stopped) return interrupted;
 			const reason = getErrorMessage(err);
-			this.logger.error(`Failed to push gateway config to instance ${sourceInstanceId}: ${reason}`);
+			if (this.failures.isNew(sourceInstanceId, reason)) this.logger.error(`Failed to push gateway config to instance ${sourceInstanceId}: ${stackOf(err)}`);
 			return reason;
 		}
 	}
@@ -209,8 +212,6 @@ export class GatewayConfig {
 			return { success: false, error: getErrorMessage(err) };
 		}
 		if (!changed.length) return { success: true };
-		this.logger.info("Gateway links changed by an administrator: " + changed.map(([a, b]) =>
-			`${actions.get(linkKey(a, b))}ed ${this.instanceName(a)} (instance ${a}) and ${this.instanceName(b)} (instance ${b})`).join("; "));
 		const failures: string[] = [];
 		for (const instanceId of [...new Set(changed.flat())].sort((x, y) => x - y)) {
 			const error = await this.pushGatewayConfigToInstance(instanceId);
@@ -248,10 +249,7 @@ export class GatewayConfig {
 
 	private appliedPlanetsChanged(instanceId: number) {
 		this.context.appliedPlanetsChanged?.(instanceId);
-		void this.pushGatewayConfigToAllSources().then(results => {
-			for (const [sourceInstanceId, error] of results) {
-				if (error) this.logger.warn(`Planet refresh after instance ${instanceId} reported its planets failed for instance ${sourceInstanceId}: ${error}`);
-			}
-		}, (err: unknown) => this.logger.warn(`Planet refresh after instance ${instanceId} reported its planets failed: ${getErrorMessage(err)}`));
+		void this.pushGatewayConfigToAllSources().catch((err: unknown) =>
+			this.logger.error(`Planet refresh after instance ${instanceId} reported its planets failed: ${stackOf(err)}`));
 	}
 }

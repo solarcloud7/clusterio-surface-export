@@ -71,7 +71,8 @@ $BuildScript = switch ($Target) {
     'web'  { 'npm run build:browser; npm run build:web' }
     'node' { 'npm run build:node' }
     'lint' { 'npm run lint' }
-    'test' { 'npm test' }
+    # Normally done in under a minute. A test that never exits would hold the build lock for good.
+    'test' { 'timeout -k 5 300 npm test' }
     'smoke' { 'npm run test:lifecycle' }
     default { 'npm run build' }
 }
@@ -117,7 +118,8 @@ if ($OutputDirectory) { $OutputMount = @('--mount', "type=bind,src=$ResolvedOutp
 if ($PackageDirectory -and $Target -in @('lint', 'test', 'smoke')) {
     $PackageMount = @('--mount', "type=bind,src=$PluginPath,dst=$WorkDir")
 }
-docker run --rm `
+# A runaway test must end itself, not the development cluster on the same Docker.
+docker run --rm --memory 8g --memory-swap 8g `
     @OutputMount `
     @PackageMount `
     --mount "type=bind,src=$MountSrc,dst=$MountDst" `

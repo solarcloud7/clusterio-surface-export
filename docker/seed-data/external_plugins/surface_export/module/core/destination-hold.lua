@@ -1,4 +1,5 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
+local ArrivalWarnings = require("modules/surface_export/core/arrival-warnings")
 local RouteAlerts = require("modules/surface_export/core/route-alerts")
 local Gateway = require("modules/surface_export/core/gateway")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
@@ -324,19 +325,27 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 	end
 	local arrivals = record_arrivals(transfer_id, hold, passengers)
 	local surface = platform.surface
-	-- The held platform kept charging or draining. The original is gone, so a failed write cannot stop the release.
-	for _, stored in ipairs(hold.stored_energy or {}) do
-		local written, write_error = pcall(function()
-			if stored.entity.valid then stored.entity.energy = stored.energy end
-		end)
-		if not written then log("[DestinationHold] Stored energy write failed: " .. tostring(write_error)) end
+	-- The original is gone, so what cannot be put back is reported and stops nothing.
+	local warnings
+	local function warn(code, machines)
+		warnings = warnings or {}
+		warnings[#warnings + 1] = ArrivalWarnings.new(code, machines)
+		log(string.format("[DestinationHold] transfer %s: %s", transfer_id, warnings[#warnings].text))
 	end
+	-- The held platform kept charging or draining.
+	local charged, _, uncharged = GameUtils.write_energy(hold.stored_energy or {})
+	if not charged then warn("stored_charge", uncharged) end
 	local restored, kept_inactive = restore_active_states(surface, hold.active_states)
-	GameUtils.pcall_warn("[DestinationHold] restarting hub deliveries", function() restart_hub_deliveries(surface, hold) end)
-	-- The hold stopped the beacons, which cut the heat again. They run now and nothing has burned.
-	if not GameUtils.write_burner_heat(hold.burner_heat or {}) then
-		log("[DestinationHold] Some burner heat could not be put back on release")
+	local delivering, delivery_error = pcall(restart_hub_deliveries, surface, hold)
+	if not delivering then
+		log("[DestinationHold] restarting hub deliveries: " .. tostring(delivery_error))
+		warn("hub_deliveries")
 	end
+	-- The hold stopped the beacons, which cut the heat again. They run now and nothing has burned.
+	local burning, _, cut = GameUtils.write_burner_heat(hold.burner_heat or {})
+	if not burning then warn("burner_heat", cut) end
+	local heated, _, cooled = GameUtils.write_temperature(hold.temperatures or {})
+	if not heated then warn("heat", cooled) end
 	force.set_surface_hidden(surface, hold.original_hidden == true)
 	if hold.original_platform_hidden ~= nil then
 		platform.hidden = hold.original_platform_hidden
@@ -361,7 +370,7 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 		transfer_id = transfer_id, platform_index = hold.platform_index,
 		surface_index = hold.surface_index, force_name = hold.force_name, tick = game.tick,
 		platform_uid = hold.platform_uid, job_id = hold.job_id,
-		lineage = hold.lineage, generation = hold.generation,
+		lineage = hold.lineage, generation = hold.generation, warnings = warnings,
 	})
 	holds[transfer_id] = nil
 	log(string.format("[DestinationHold] go-live transfer %s on platform '%s' (restored=%d, kept_inactive=%d, passengers=%d)",
@@ -377,6 +386,7 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 		surface_index = surface.index,
 		restored_count = restored,
 		kept_inactive_count = kept_inactive,
+		warnings = warnings,
 	}
 end
 

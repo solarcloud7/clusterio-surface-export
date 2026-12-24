@@ -1,5 +1,6 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Util = require("modules/surface_export/utils/util")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local CargoCounter = {}
 
@@ -59,7 +60,7 @@ function CargoCounter.count_entity_items(entity, subject)
         end)
 
         if not success then
-            error(string.format("Cargo integrity: inventories of %s unavailable: %s", entity.name, err))
+            error(MachineText.unread(entity, "inventories", err), 0)
         end
     end
 
@@ -73,7 +74,7 @@ function CargoCounter.count_entity_items(entity, subject)
         end)
 
         if not ok then
-            error(string.format("Cargo integrity: belts of %s unavailable: %s", entity.name, belt_err))
+            error(MachineText.unread(entity, "belt lines", belt_err), 0)
         end
     end
 
@@ -83,7 +84,7 @@ function CargoCounter.count_entity_items(entity, subject)
         end)
 
         if not ok then
-            error(string.format("Cargo integrity: held items of %s unavailable: %s", entity.name, ins_err))
+            error(MachineText.unread(entity, "held item", ins_err), 0)
         end
     end
 
@@ -93,7 +94,7 @@ function CargoCounter.count_entity_items(entity, subject)
         end)
 
         if not ok then
-            error(string.format("Cargo integrity: ground item %s unavailable: %s", entity.name, ground_err))
+            error(MachineText.unread(entity, "stack", ground_err), 0)
         end
     end
 
@@ -145,7 +146,7 @@ function CargoCounter.count_entity_fluids(entity, state)
     end)
 
     if not success then
-        error(string.format("Cargo integrity: fluids of %s unavailable: %s", entity.name, err))
+        error(MachineText.unread(entity, "fluids", err), 0)
     end
 
     return totals

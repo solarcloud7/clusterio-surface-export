@@ -14,8 +14,13 @@ test("plugin stamp test runs without repository-root tools", t => {
 	for (const file of ["package.json", "module/module.json", "module/version.lua", "scripts/release-version.cjs", "test/module-version-stamp.test.cjs"]) {
 		copyFileSync(new URL(file, source), join(dir, file));
 	}
-	const result = spawnSync(process.execPath, ["--test", "test/module-version-stamp.test.cjs"], {cwd:dir, encoding:"utf8"});
+	// A test runner inside another one runs nothing and still exits 0 unless this is gone.
+	const env = {...process.env};
+	delete env.NODE_TEST_CONTEXT;
+	delete env.NODE_OPTIONS; // CI sets its own reporters there.
+	const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "test/module-version-stamp.test.cjs"], {cwd:dir, encoding:"utf8", env});
 	assert.equal(result.status, 0, result.stdout + result.stderr);
+	assert.match(result.stdout, /^# pass 1$/m, "the copied test has to run");
 });
 const skip = spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0;
 test("freshness rejects stale Lua with the same public version and missing build IDs", {skip}, t => {

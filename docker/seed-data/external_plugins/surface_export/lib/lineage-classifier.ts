@@ -66,13 +66,20 @@ export function classifyPlatform(facts: PlatformFacts, controller: ControllerHin
 	}
 	const holder = { holderInstanceId: entry.instanceId, holderGeneration: entry.generation };
 	if (generation > entry.generation) return result("ahead_of_registry", { ...own, ...holder });
+	const mayAdopt = context.mode === "save_game" && context.allowAdoption;
 	if (entry.instanceId === context.instanceId) {
+		const { adoption } = entry;
+		// The answer to this very question got lost. The entry already names this server, so without this the only copy stays locked.
+		if (mayAdopt && adoption?.epoch === context.epoch && adoption.platformUid === facts.platformUid && adoption.generation === generation) {
+			return result("rollback_other", { ...own, holderInstanceId: adoption.holderInstanceId, holderGeneration: entry.generation - 1,
+				adopt: true, adoptGeneration: entry.generation });
+		}
 		return result(generation === entry.generation ? "normal" : "stale_self", { ...own, ...holder });
 	}
 	if (!presence) return result("unverified", { ...own, ...holder, presenceNeeded: entry.instanceId });
 	if (presence.state === "unknown") return result("unverified", { ...own, ...holder, hints: { ...hints, presence: presence.reason } });
 	if (presence.state === "present") return result("duplicate", { ...own, ...holder });
-	if (context.mode === "save_game" && context.allowAdoption) {
+	if (mayAdopt) {
 		return result("rollback_other", { ...own, ...holder, adopt: true, adoptGeneration: entry.generation + 1 });
 	}
 	return result("rollback_other", { ...own, ...holder });

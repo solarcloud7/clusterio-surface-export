@@ -268,8 +268,6 @@ test("an RCON line with a seconds timestamp is reported without the timestamp fi
 	assert.equal(result.output.some(text => text.includes("non-seconds")), false);
 });
 
-const shell = spawnSync("sh", ["-c", "exit 0"], { stdio: "ignore" }).status === 0;
-
 const BUILD_INPUTS = ["lib/a.ts", "shared/c.ts", "web/b.tsx", "scripts/build-web.mjs", "scripts/web-assets.mjs"];
 
 for (const input of ["shared/c.ts", "scripts/build-web.mjs", "scripts/web-assets.mjs", "web/b.tsx"]) {

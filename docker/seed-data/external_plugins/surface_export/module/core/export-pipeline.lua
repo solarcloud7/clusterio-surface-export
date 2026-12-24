@@ -14,6 +14,7 @@ local PayloadEncoder = require("modules/surface_export/utils/payload-encoder")
 local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
+local transfer_refusal = require("modules/surface_export/core/transfer-refusal")
 local clusterio_api = require("modules/clusterio/api")
 local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local JobResults = require("modules/surface_export/core/job-results")
@@ -21,6 +22,7 @@ local JobResults = require("modules/surface_export/core/job-results")
 local SourceCargoIntegrity = require("modules/surface_export/export_scanners/source-cargo-integrity")
 local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local ShipSettings = require("modules/surface_export/validators/ship-settings")
+local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local ExportCache = require("modules/surface_export/utils/export-cache")
 local ImportPipeline = require("modules/surface_export/core/import-pipeline")
 
@@ -131,7 +133,7 @@ local function list_ship(job, platform)
 	log(string.format("[Export] Scanned %d tiles and %d entities from platform %s (sorted for placement, locked)", #tiles, #entities, platform.name))
 
 	job.entities, job.total_entities, job.current_index = entities, #entities, 0
-	job.entities_complete, job.belt_entities, job.circuit_entities = nil, {}, nil
+	job.entities_complete, job.belt_entities, job.circuit_entities, job.heat_entities = nil, {}, nil, nil
 	job.fluid_registry = FluidRegistry.new()
 	job.census = SourceCargoIntegrity.new(job.fluid_registry)
 	job.listed_tick = game.tick
@@ -148,14 +150,14 @@ local function read_again(job, batch_size)
 	local platform = game.forces[job.force_name].platforms[job.platform_index]
 	local lock = SurfaceLock.get_lock_data(job.platform_index)
 	if (lock and lock.hub_built_tick or -1) < (job.listed_tick or 0) then return false end
-	if job.destination_instance_id then
-		local requests, err = ConstructionRequests.capture(platform.hub)
-		if not requests then
-			job.census.flag_error = err
-			return false
-		end
-		job.export_data.platform.construction_requests = requests
+	local requests, err = ConstructionRequests.capture(platform.hub)
+	if not requests and job.destination_instance_id then
+		job.census.flag_error = err
+		return false
+	elseif not requests then
+		log("[Export] " .. tostring(err))
 	end
+	job.export_data.platform.construction_requests = requests
 	job.read_speed = (job.read_speed or 1) * 2
 	log(string.format("[Export] The hub of '%s' built something while the ship was read. Reading it again, %dx as fast", platform.name, job.read_speed))
 	list_ship(job, platform)
@@ -180,6 +182,8 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	if not (platform.valid and platform.surface and platform.surface.valid) then return nil, "Platform surface not valid" end
 	local uid = SourceRecovery.platform_uid(platform)
 	if not uid or (expected_uid and expected_uid ~= uid) then return nil, "Source platform identity changed or is unavailable" end
+	local refusal = destination_instance_id and transfer_refusal(platform)
+	if refusal then return nil, refusal end
 
 	local safe_name = platform.name:gsub("[^%w%-]", "-")
 
@@ -227,14 +231,13 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	end
 
 
-	local construction_requests
-	if destination_instance_id then
-		local read_error
-		construction_requests, read_error = ConstructionRequests.capture(platform.hub)
-		if not construction_requests then
+	local construction_requests, read_error = ConstructionRequests.capture(platform.hub)
+	if not construction_requests then
+		if destination_instance_id then
 			Timing.finish(job_id, "failed")
 			return nil, read_error
 		end
+		log("[Export] " .. tostring(read_error))
 	end
 	local lock_opts = {
 		kind = (destination_instance_id or resolution) and "transfer" or "export",
@@ -257,6 +260,9 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 		log(string.format("[Export] Locked platform %s for stable export...", platform.name))
 	end
 	Timing.start(job_id, "preparation")
+
+	local paused = (SurfaceLock.get_lock_data(platform_index) or {}).original_paused
+	if paused == nil then paused = platform.paused == true end -- a lock of an older version did not pause the ship
 
 	Timing.start(job_id, "schedule_capture", "execution", "preparation")
 	local platform_schedule, schedule_err = PlatformSchedule.capture(platform, platform.hub)
@@ -297,7 +303,7 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 			purpose = purpose,
 			platform = {
 				force = force_name,
-				paused = platform.paused == true,
+				paused = paused,
 				schedule = platform_schedule,
 				construction_requests = construction_requests,
 				gateway_target = gateway_target,
@@ -340,6 +346,10 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					if CircuitMemory.remembers(entity.type) or CircuitMemory.takes_recipe(entity_data) then
 						job.circuit_entities = job.circuit_entities or {}
 						job.circuit_entities[#job.export_data.entities] = entity
+					end
+					if (entity_data.specific_data or {}).temperature then
+						job.heat_entities = job.heat_entities or {}
+						job.heat_entities[#job.export_data.entities] = entity
 					end
 					if GameUtils.BELT_ENTITY_TYPES[category] then
 						local serialized_index = #job.export_data.entities
@@ -437,12 +447,23 @@ local function capture_circuit_outputs(job, keep)
 	end
 end
 
+-- All in one tick. Heat flows between reactors and pipes on a locked ship too, so machines that are read one
+-- after the other would hold some of it twice and miss some.
+local function read_temperatures(job)
+	for index, entity in pairs(job.heat_entities or {}) do
+		local unread = EntityFlags.capture_temperature(entity, job.export_data.entities[index], job.census.entity_flags)
+		job.census.flag_error = job.census.flag_error or unread
+	end
+end
+
 -- Of the original, to compare the copy with.
 local function read_settings(job)
-	if job.settings or not job.destination_instance_id then return end
+	if job.settings then return end
 	local read, settings = pcall(function() return ShipSettings.pack(ShipSettings.read(job.surface, job.export_data.entities)) end)
 	if read then
 		job.settings = settings
+	elseif not job.destination_instance_id then
+		log("[Export] The ship's settings could not be read, so the stored copy goes without them: " .. tostring(settings))
 	else
 		job.census.flag_error = job.census.flag_error or "The ship's settings could not be read: " .. tostring(settings)
 	end
@@ -477,11 +498,15 @@ local function prepare_completion(job, staged_belts)
 		item_counts = item_counts,
 		fluid_counts = fluid_counts,
 	}
+	-- A peer must distinguish a measured empty set from a missing hub reading.
+	local entity_flags = job.census.entity_flags or {}
+	read_settings(job) -- an export that an older version started has not read them yet
 	if job.destination_instance_id then
-		-- A peer must distinguish a measured empty set from a missing hub reading.
-		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		read_settings(job) -- an export that an older version started has not read them yet
-		job.export_data.verification.settings = job.settings
+		job.export_data.verification.entity_flags, job.export_data.verification.settings = entity_flags, job.settings
+	else
+		-- A restored ship is compared with these. A transfer looks for them in the other place, so it still
+		-- refuses this copy, and nobody can delete the original for it.
+		job.export_data.verification.restore_readings = {entity_flags = entity_flags, settings = job.settings}
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)
@@ -556,6 +581,11 @@ local function publish_completion(job)
 	Timing.start(job.job_id, "cache_output")
 
 	if compressed then
+		local verification = job.export_data.verification
+		if verification and verification.restore_readings then
+			-- The payload holds the readings. A second copy beside it would be larger than the whole payload.
+			verification = {item_counts = verification.item_counts, fluid_counts = verification.fluid_counts}
+		end
 		ExportCache.record(export_id, {
 			compressed = true,
 			compression = "deflate",
@@ -566,7 +596,7 @@ local function publish_completion(job)
 			tick = job.export_data.tick,
 			timestamp = job.export_data.timestamp,
 			stats = job.export_data.stats,
-			verification = job.export_data.verification
+			verification = verification
 		})
 		log(string.format("[Compression] Export %s: %d bytes → %d bytes (%.1f%% reduction)",
 			export_id, #json_string, #compressed, (1 - #compressed / #json_string) * 100))
@@ -725,6 +755,7 @@ function ExportPipeline.complete(job, batch_size)
 		if read_again(job, batch_size) then return end
 		-- Before the belts, which take several ticks. The hub may pick these up or build something meanwhile.
 		job.ground_items = Timing.scope(job.job_id, "ground_items", EntityScanner.scan_items_on_ground, job.surface)
+		read_temperatures(job)
 		read_settings(job)
 		if job.destination_instance_id and job.census.flag_error then
 			-- Refuse before staggered capture clears any live transport lines.

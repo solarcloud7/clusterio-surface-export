@@ -594,8 +594,8 @@ transfer.
 
 - **Platform name.** The arrival is numbered only while another platform on the
   destination has its name. If that platform is renamed or deleted during the transfer,
-  the transfer is refused and can be started again. The upload replaces an empty name, so
-  a platform without a name is refused until it has one. The owner has not ruled on that.
+  the transfer is refused and can be started again. Since 2026-12-24 a platform without a
+  name is refused before it is locked, and the message asks for a name.
 - **Arithmetic combinators.** In an offline 2.1.25 trial, writing the settings back added
   a `first_constant` of 0 when no first signal was set and changed nothing else. Only
   that zero is accepted. Every combinator is compared through the ship's blueprint.
@@ -638,8 +638,9 @@ then "Fix both first". Stopping a beacon lowers what the machines beside it can 
   this was not seen outside the offline trial. The new order covers it.
 - **Not kept.** A machine can hold more heat than an efficiency beacon allows while that
   beacon has no power. The arrival is checked with that heat, but releasing it restarts the
-  beacon, which cuts it again. The check was tested only with simulated entities. The cut
-  on release follows from the offline trial above and has no test of its own.
+  beacon, which cuts it again. Offline on 2026-12-24 a biochamber with 8,000 J beside such a
+  beacon passed the check and went live with 1,778 J. The answer to the release now names the
+  machine and its position.
 
 ## Loader, splitter and asteroid collector filters
 
@@ -657,11 +658,36 @@ the filters of an inserter, a loader, a splitter and a collector, and each reads
 circuit's value. A clock kept switching a loader's filter every eight ticks while the
 loader and every combinator were stopped by script, and connecting the wires cleared the
 filter for two ticks. Two readings of a good ship can therefore differ. While a circuit
-sets the filters of an inserter, loader, splitter or collector, the check compares only that
-the control is on and at least one wire is connected, not which wires or the value.
+sets the filters of an inserter, loader, splitter or collector, the check leaves out the value.
+It compares that the control is on and, since 0.13.0-beta.5, every wire with the machine and
+the connector at each end. Before, it only asked for at least one wire. When the control is on
+but no wire is connected, the value is compared as well.
 
 Inserters joined this rule on 2026-12-23 (agent call, not an owner ruling). Their check used to
 compare the value, so a ship whose circuit reads the hub could have been refused every time.
+
+## Which ships may leave, and what a lock stops
+
+Measured offline in 2.1.25 on 2026-12-24 with the plugin's real modules. The owner decided on
+the same day that flying ships and ships of another force are refused before the lock.
+
+**Where a ship is.** `space_location` is set in every parked state seen (`waiting_at_station`,
+`paused`, `no_schedule`, `no_path`, `waiting_for_departure`, `waiting_for_starter_pack`) and nil
+in every flight state, also when the ship is paused or has no schedule in flight. Flying past a
+stop never sets it. Speed is no sign: a ship that had just arrived still read 2.849.
+
+**The old lock let ships leave.** A parked ship with a wait of 60 ticks was locked. When the wait
+was over, it left its stop and fell back every other tick, about 94 departures in 186 ticks, and
+its schedule went from stop 1 to stop 2. The lock now pauses the ship. The same ships then showed
+no state change in 246 ticks, and the unlock gave each its earlier pause state back. Schedules,
+interrupts, the current stop and 250 iron plates were the same afterwards.
+
+**What the pause costs.** The time already waited at a stop goes back to 0 (246 ticks before, 0
+after the unlock). No way to keep it is known. A ship locked in flight coasts (2.93 to 0.90 in 243
+ticks) and then goes on to the same stop. A pause leaves the hub's orders alone.
+
+**Names.** A script can set an empty name or a name with a line break. Both read back unchanged.
+Whether a player can enter one in the game's window was not measured.
 
 ## Circuit memory
 
@@ -787,6 +813,90 @@ on 2026-12-23:
 **Limits.** The red bar was saved only for chests. The hub and the asteroid collector have one too. A
 script's insert obeys it, so it is set after the inventory is filled.
 
+## Running crafts, heat and the flight schedule
+
+These were written to the copy but not compared. Measured offline on 2.1.25 on 2026-12-24, with
+the plugin's own code in a private copy of the reference save. They are compared since then.
+
+**Heat moves on a locked and on a held ship.** Nothing stops it, and it does not depend on the
+ship being paused or hidden. A reactor at 900 degrees with ten pipes between 18 and 45 behaved the
+same under the lock and under the hold:
+
+| Ticks | Reactor | First pipe | Last pipe |
+|---|---|---|---|
+| 0 | 900 | 18 | 45 |
+| 126 | 632.8 | 606.8 | 157.8 |
+| 247 | 513.7 | 505.0 | 352.9 |
+
+A nearly balanced line of a reactor and 20 pipes still changed by up to 8.16 degrees within 301
+ticks. That fell to 0.06 after 2,111 ticks. Only a pipe or reactor without a neighbour kept its
+value exactly.
+
+**The export read each machine in its own batch, so heat was saved twice.** A ship with three
+reactors at 988 degrees and 396 pipes and exchangers was read over 519 ticks. Its heat, counted in
+pipes at one degree, was 46,912.2 before and after. The export saved 47,730.2, and the copy
+arrived with that. Now the export reads the whole ship's heat in one tick. The same ship arrived
+with 46,912.2.
+
+**The copy is written three times:** when a machine is built, in the tick of the final check, and
+when it goes live. A copy that was held for 200 ticks had cooled from 547 to 256 degrees at the
+reactor. The release put 547.08834376623429 back.
+
+**Writing a temperature can change its last digit.** The game keeps the heat, not the degrees. In
+290,880 writes the largest difference was 1.137e-13 degrees, above 512 degrees. It was never more
+than one unit in the last digit, and a second write never changed anything. The check allows that
+one digit and nothing else. A fixed limit of 5.7e-14, the largest difference of an earlier and
+smaller trial, would refuse a healthy ship with a hot reactor.
+
+**A ghost of a reactor or pipe reads 15 degrees**, also when 300 was written to it, and the built
+machine starts at 15. So a ghost counts as a machine without heat. None of the 111 types of
+machine that a script could place raised an error when its temperature was read.
+
+**A craft keeps its progress and its bonus while a script stops the machine**, also when modules,
+beacons and ingredients are added. Only a change of recipe resets both. A circuit may choose
+recipes only again after the release. Assembling machines and rocket silos are compared exactly:
+
+- Native JSON changes about 15% of such fractions, and `%.17g` text led back to another number in
+  8,748 of 59,520 trials. `%a` text was right in all 59,520, so both values travel as `%a` text.
+  What a lab has left of a science pack still travelled as `%.17g` text, and the check refused 2 of
+  1,000 healthy labs. As `%a` text it refused none.
+- 7 to 11 of the 485 machines on the reference ships had a bonus just below zero, such as
+  -2.5e-13. The game refuses to write a negative one. It counts as zero, or a healthy ship would
+  be refused.
+- Machines that wait with a full output, at exactly 1, stay there while they are stopped.
+- An idle furnace ignores both writes, without an error, also when it is stopped with ingredients
+  inside. It accepts them while it crafts, and when it has a recipe but no fuel. The order of the
+  two writes does not matter, and both read back exactly. So the progress and the bonus return
+  together after the release, in the tick in which the copy starts the same recipe.
+- An idle furnace keeps its bonus and adds to it when it starts the same recipe again. Another
+  recipe sets it to zero. So the bonus waits for the same recipe too. If the furnace does not
+  start within 300 ticks, the bonus is lost. The log and a message to the controller name the furnace.
+- Measured on a copy: a furnace went on with progress 0.18333333333334805 and bonus
+  0.23666666666665783 as on the original, a recycler with 0.6133 and 0.33, and an idle furnace got
+  its 0.4 back when ore arrived 100 ticks after the release. Before, all three started at zero.
+- A furnace whose output is full keeps both as well. One with 100 iron plates in its output waited at
+  progress 1 with bonus 0.4 on the original, and did the same from the first tick after the release.
+  So did a recycler. Only furnaces without ingredients had to wait for their bonus.
+- The ten furnaces on the reference ships had no bonus.
+- **Not solved.** A recycler that holds more than one stack of a product is refused. With 125
+  concrete, 125 steel plates and 125 copper plates in its output, the copy took 101, 100 and 100. An
+  idle recycler has no recipe and takes one stack. The original stays. The same goes for a furnace
+  whose input is full while it crafts. The plates that the craft has taken have no room on the copy.
+
+**The schedule** reads back as it was written, also with stops that an interrupt added, and a
+paused ship does not move on. The game reads the current stop of an empty schedule as 1, so
+anything lower means that the read failed. The copy is compared with what the import meant to
+write. The import leaves out Gateway stops and stops this server does not have.
+
+**Switching machines on again** worked on all 16,443 entities of the reference save.
+
+The complete export, import and final check ran offline from one platform to another in the same
+world. All four ships of the reference save and a ship with a hot reactor, running machines and
+furnaces reached the hold. The largest has 15,250 entities. With one change on the copy each, 21
+of the 23 loss cases of the Gallery were refused with the expected words. The other two need a
+second server: the original's name and its named lists are already taken in the same world. The
+Gallery has not run these cases yet.
+
 ## Differences the ledger cannot hold
 
 Owner decision, 2026-12-22, on two differences between the original and the arrival of
@@ -909,9 +1019,46 @@ import lifts the limit while it fills the hand and then puts it back.
 
 - **Assumed.** An inserter owned by another force than the platform's is filled with
   that force's own bonuses. If its hand comes up short, the transfer is refused.
-- **Unknown.** The import also calls `unlock_space_location` for its parking location
-  on the destination force, and the hold hides the arriving surface until release.
-  Neither has been classified against these decisions.
+- **Unknown.** The hold hides the arriving surface until release. That has not been
+  classified against these decisions.
+
+Until 2026-12-24 the import also unlocked its arrival place when that was not a planet,
+and it stayed unlocked for everybody. That code is gone. Owner decision, 2026-12-24:
+refuse the transfer when the place is locked there, the player can choose another one.
+Measured offline in Factorio 2.1.25:
+
+- **The game does not need it.** A script put new ships at a locked planet (Vulcanus,
+  Aquilo), at the locked `solar-system-edge`, `shattered-planet` and Gateway. No error,
+  the place stayed locked, and the four ships read again 126 ticks later were still
+  there. A ship can also be created at a locked planet. At the locked edge of the solar
+  system the game refuses that: "Given space location is not a planet." The import creates
+  the ship elsewhere and moves it, so the refusal follows the decision, not a limit of the game.
+- **The Gateway can be locked again.** `reset_technology_effects` locks every place that
+  only a script had unlocked, and a new force starts with nothing unlocked. Before, the
+  next arrival unlocked the Gateway again. So an arrival there is not refused for this.
+
+## Restored ships
+
+A ship that comes back from a stored copy or a file is compared with it by the
+[restore report](../../docker/seed-data/external_plugins/surface_export/module/validators/restore-report.lua)
+in the tick in which everything is in place. Owner decision: a ship that differs is kept, because
+the stored copy can be the last one. For this, an export without a transfer now reads the same
+settings and flags as a transfer. They are stored as `restore_readings`, so a transfer never
+accepts such a copy as proof that the original may go.
+
+Measured offline on 2026-12-24 in Factorio 2.1.25 with The COMMON man 2.5 (15,250 entities), three
+exports with and three without the extra readings, in turn, in one game:
+
+| | Without | With |
+|---|---:|---:|
+| Ticks from start to end | 1,892 | 1,892 |
+| Longest single tick | 0.9 to 1.3 s | 1.4 to 1.8 s |
+| Script time of all ticks | 5.0 to 5.8 s | 6.4 to 6.9 s |
+| Stored copy | 0.71 MB | 0.81 MB |
+
+The readings are only in the compressed payload. A transfer of the same ship stores 1.77 MB,
+because it keeps them beside the payload as well. The settings are read in the tick that also
+reads the ship a last time, so that they belong to the same moment.
 
 ## Items with their own contents
 
@@ -968,5 +1115,6 @@ The payload had a new version for every kind of reading added since December 8, 
 `0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, written
 when an export starts, so an export that began before an update keeps its old version. A
 `2.0.0` export can still be imported as a file. It cannot authorize deleting an original.
-`0.13.0-beta.4` writes `3.0.0`. The next version writes `3.1.0`, because it compares wires and
-settings that beta.4 would skip without saying so.
+`0.13.0-beta.4` writes `3.0.0`. `0.13.0-beta.5` writes `3.1.0`, because it compares wires and
+settings that beta.4 would skip without saying so. The next version writes `3.2.0`: it compares running
+crafts, and an export of beta.5 has no reading of them.

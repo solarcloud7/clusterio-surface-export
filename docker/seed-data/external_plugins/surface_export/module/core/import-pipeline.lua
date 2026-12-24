@@ -13,6 +13,7 @@ local VersionCompat = require("modules/surface_export/utils/version-compat")
 local Gateway = require("modules/surface_export/core/gateway")
 local ImportTarget = require("modules/surface_export/core/import-target")
 local ImportCompletion = require("modules/surface_export/core/import-completion")
+local ImportReporting = require("modules/surface_export/core/import-reporting")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
 local JobResults = require("modules/surface_export/core/job-results")
@@ -26,7 +27,7 @@ local function finish_setup_failure(job, reason)
 	storage.async_jobs[job.job_id] = nil
 	storage.async_job_results = storage.async_job_results or {}
 	local validation = {success = false, failedStage = "setup", mismatchDetails = reason}
-	local completion = {job_id = job.job_id, platform_name = job.platform_name, success = false,
+	local completion = {job_id = job.job_id, platform_name = job.platform_name, force_name = job.force_name, success = false,
 		failed_stage = "setup", error = reason, validation = validation,
 		operation_id = job.operation_id, transfer_id = job.transfer_id, source_instance_id = job.source_instance_id}
 	storage.async_job_results[job.job_id] = {status = "failed", complete = true, type = "import",
@@ -38,6 +39,7 @@ local function finish_setup_failure(job, reason)
 	if clusterio_api and clusterio_api.send_json then
 		clusterio_api.send_json("surface_export_import_complete", completion)
 	end
+	ImportReporting.tell_player(job, string.format("The import of '%s' failed: %s", tostring(job.platform_name), reason))
 end
 
 function ImportPipeline.process_setup_cleanup(job)
@@ -121,6 +123,14 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		Timing.finish(job_id, "failed")
 		return nil, message
 	end
+	-- No ship was created yet. The sender of a sectional upload was told that it was accepted, so it needs the final verdict.
+	local function refuse_before_creation(message, stage)
+		log("[Import Queue] REFUSED: " .. message)
+		if not pending_job then return refuse(message, stage) end
+		if stage then Timing.fail(job_id, stage) end
+		finish_setup_failure(pending_job, message)
+		return nil, message
+	end
 
 	local parsed_data
 	if type(json_data) == "string" then
@@ -161,7 +171,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			requester=requester_name, started_tick=game.tick, setup_pending=true,
 			section_decoder=decoder, section_envelope=parsed_data, receive_timing=receive_timing,
 			transfer_id=parsed_data._transferId, source_instance_id=parsed_data._sourceInstanceId,
-			operation_id=parsed_data._operationId,
+			operation_id=parsed_data._operationId, requested_by=parsed_data._requestedBy,
 		}
 		return job_id
 	end
@@ -198,20 +208,15 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 
 	local transferring = not parsed_data._standaloneImport and (platform_data._transferId or parsed_data._transferId) ~= nil
 	local schema_ok, schema_err = VersionCompat.check_payload_schema(platform_data, transferring)
-	if not schema_ok then
-		log("[Import Queue] REFUSED payload: " .. tostring(schema_err))
-		if pending_job then
-			-- The sectional upload was already accepted. Its sender needs the final verdict.
-			finish_setup_failure(pending_job, schema_err)
-		else
-			Timing.finish(job_id, "failed")
-		end
-		return nil, schema_err
-	end
+	if not schema_ok then return refuse_before_creation(schema_err) end
 
 	if parsed_data._standaloneImport then
 		platform_data._standaloneImport = true
+		local amounts = type(platform_data.verification) == "table" and platform_data.verification or {}
 		local validate_snapshot = parsed_data._restoreSnapshot or platform_data._transferId or parsed_data._transferId
+			or (type(amounts.item_counts) == "table" and type(amounts.fluid_counts) == "table"
+				-- Only a transfer needs a flight schedule. A file without one must still come back.
+				and type(platform_data.platform) == "table" and PlatformSchedule.validate_transfer_payload(platform_data.platform.schedule))
 		platform_data._sourceInstanceId = nil
 		parsed_data._sourceInstanceId = nil
 		platform_data._operationId = parsed_data._operationId
@@ -261,7 +266,11 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	Timing.stop(job_id, "compatibility_checks")
 	Timing.start(job_id, "platform_preparation")
 	Timing.start(job_id, "platform_naming", "execution", "platform_preparation")
-	local force = game.forces[force_name] or game.forces.player
+	local force = game.forces[force_name]
+	if not force then
+		return refuse_before_creation(string.format("There is no force '%s' on the destination server. Check the name of the force and import again.",
+			tostring(force_name)), "platform_naming")
+	end
 
 	local name_was_missing = false
 	if not new_platform_name or new_platform_name == "" then
@@ -303,8 +312,15 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	local target_planet, requested_park, target_err = ImportTarget.resolve(requested_target)
 	Timing.stop(job_id, "target_resolution")
 	if target_err then
-		log(string.format("[Import Queue] REFUSED: %s", target_err))
-		return refuse(string.format("Failed to create platform: %s", target_err), "target_resolution")
+		return refuse_before_creation(string.format("Failed to create platform: %s", target_err), "target_resolution")
+	end
+	local platform_meta = platform_data and platform_data.platform or {}
+	local park_target = Gateway.arrival_park(requested_park, platform_meta.gateway_target)
+	-- Owner decision: an import never unlocks a place. Gateway unlocks its own places, and a ship can be put at one
+	-- that is locked again, so they never refuse a ship.
+	if park_target and not Gateway.is_gateway(park_target) and not force.is_space_location_unlocked(park_target) then
+		return refuse_before_creation(string.format("The place '%s' is not unlocked on the destination server. Choose another place to arrive at.",
+			park_target), "target_resolution")
 	end
 	if requested_park then
 		log(string.format("[Import Queue] Target '%s' is a space location, not a planet — creating on '%s', parking at '%s'",
@@ -338,6 +354,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	setup_job.platform_name, setup_job.force_name = new_platform.name, force.name
 	setup_job.target_platform, setup_job.target_surface = new_platform, new_platform.surface
 	setup_job.transfer_id, setup_job.operation_id = transfer_id, operation_id
+	setup_job.requested_by = setup_job.requested_by or parsed_data._requestedBy
 	storage.async_jobs[job_id] = setup_job
 	local function prepare_platform()
 		Timing.start(job_id, "starter_pack", "execution", "platform_preparation")
@@ -398,17 +415,9 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			log(string.format("[Import] Platform %s PAUSED to prevent fuel consumption during import", new_platform.name))
 		end
 
-		local platform_meta = platform_data and platform_data.platform or {}
-		local park_target = Gateway.arrival_park(requested_park, platform_meta.gateway_target)
-
 		if park_target then
 			if not is_transfer then
 				new_platform.paused = true
-			end
-			local ok_unlock, err_unlock = pcall(function() force.unlock_space_location(park_target) end)
-			if not ok_unlock then
-				log(string.format("[Gateway] unlock_space_location('%s') failed before creation-park for %s: %s",
-					tostring(park_target), final_name, tostring(err_unlock)))
 			end
 			local ok_loc, err_loc = pcall(function() new_platform.space_location = park_target end)
 			if ok_loc then
@@ -477,6 +486,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			platform_name = new_platform.name,
 			force_name = force_name,
 			requester = requester_name,
+			requested_by = setup_job.requested_by,
 			started_tick = pending_job and pending_job.started_tick or game.tick,
 			last_step_tick = pending_job and pending_job.last_step_tick or nil,
 
@@ -605,7 +615,7 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 		ConstructionRequests.restore(job)
 	elseif not job.hub_mapped then
 		Timing.scope(job.job_id, "hub_mapping", PlatformHubMapping.process, job)
-		if job.transfer_id and not job.platform_data._standaloneImport and ConstructionRequests.restore(job) then
+		if job.transfer_id and ConstructionRequests.restore(job) then
 			return false
 		end
 	end

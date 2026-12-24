@@ -221,7 +221,7 @@ end
 
 function PlanetRoute.watch_transfers()
 	for key, record in pairs(route_transfers()) do
-		GameUtils.pcall_warn("[Gateway] planet route transfer " .. tostring(record.job_id),
+		GameUtils.pcall_warn_limited("[Gateway] planet route transfer " .. tostring(record.job_id),
 			function() settle_transfer(key, record) end)
 	end
 end

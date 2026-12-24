@@ -5,6 +5,15 @@ local Cargo = require("modules/surface_export/core/source-belt-cargo")
 local Census = require("modules/surface_export/export_scanners/source-cargo-integrity")
 local Scanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local Writer = require("modules/surface_export/core/deserializer")
+local Target = require("modules/surface_export/core/import-target")
+
+-- The next arrival shall stop at the place that a scenario named. A transfer started in the game cannot name one.
+local resolve = assert(Target.resolve)
+function Target.resolve(requested)
+    local fault = storage.sx_gallery_place
+    if fault then fault.count, requested = fault.count + 1, fault.name end
+    return resolve(requested)
+end
 
 local function with_failure(module, key, operation)
     local original = module[key]

@@ -15,7 +15,7 @@ function observations() {
 	const start = { a: initial("a"), b: initial("b") };
 	const clean = world => ({ state: { success: true, jobs: 0, locks: 0, holds: 0, tombstones: 0 },
 		current: { ...structuredClone(world), released: 0, deleted: 0 } });
-	const reason = "LuaEntity.name_tag on stone-wall #46009 collision: reference-wall belongs to another entity";
+	const reason = "The name tag reference-wall of stone-wall at (4.5, 1.5) already belongs to something else on this server. Change one of the two.";
 	const both = () => ({ source: pair("reference", 1), resident: pair("reference", 1) });
 	return { start, refusal: { before: both(), after: both(), id: "refuse", reason,
 		rollback: { 1: clean(start.a), 2: clean(start.b) } },

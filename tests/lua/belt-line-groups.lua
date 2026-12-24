@@ -3,7 +3,9 @@
 local prefix = "modules/surface_export/"
 local function stub(name, value) package.preload[prefix .. name] = function() return value end end
 stub("core/deserializer", {})
-stub("utils/game-utils", {QUALITY_NORMAL = "normal", BELT_ENTITY_TYPES = {["transport-belt"] = true, ["underground-belt"] = true, ["linked-belt"] = true}})
+stub("utils/version-compat", {})
+local reads = dofile("docker/seed-data/external_plugins/surface_export/module/utils/game-utils.lua").safe_get
+stub("utils/game-utils", {QUALITY_NORMAL = "normal", safe_get = reads, BELT_ENTITY_TYPES = {["transport-belt"] = true, ["underground-belt"] = true, ["linked-belt"] = true}})
 stub("export_scanners/inventory-scanner", {
     new_item_state_cache = function() return {} end,
     release_item_state_cache = function() end,
@@ -13,8 +15,8 @@ stub("export_scanners/inventory-scanner", {
     end,
 })
 stub("utils/util", {pcall_warn = function(_, fn) assert(pcall(fn)) end, make_quality_key = function(n, q) return n .. "/" .. q end})
-stub("utils/version-compat", {})
-function log() end
+local logs = {}
+function log(message) logs[#logs + 1] = message end
 storage = {}
 local restorer = dofile("docker/seed-data/external_plugins/surface_export/module/import_phases/belt_restoration.lua")
 
@@ -158,4 +160,10 @@ do
     feed(partner, broken, "outputs")
     check("neighbour read failure", {broken, partner}, 2)
     print("PASS a failing neighbour read falls back to the pairwise search")
+    logs, broken.position = {}, {x = 1, y = 2}
+    for _, l in ipairs(broken.lines) do l.valid = true end
+    local rows = restorer.attribute_lines({{entity_id = 1, name = "transport-belt", specific_data = {items = {{line = 1, items = {{name = "coal", count = 1}}}}}}}, {broken}).rows
+    assert(#rows > 0 and rows[1].neighbours.unread, "neighbours that could not be read count as none")
+    assert(#logs == 1 and logs[1]:find("belt_neighbours is not available", 1, true), table.concat(logs, "\n"))
+    print("PASS the belt report says when neighbours could not be read")
 end

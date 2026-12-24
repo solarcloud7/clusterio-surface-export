@@ -1,6 +1,7 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
 package.preload["modules/surface_export/utils/ghost-settings"] = function() return {} end
+package.preload["modules/surface_export/utils/machine-text"] = function() return dofile(root .. "utils/machine-text.lua") end
 package.preload["modules/surface_export/utils/util"] = function() return { QUALITY_NORMAL = "normal" } end
 package.preload["modules/surface_export/utils/game-utils"] = function() return {} end
 package.preload["modules/surface_export/export_scanners/inventory-scanner"] = function() return {} end
@@ -189,6 +190,7 @@ package.preload["modules/surface_export/utils/util"] = nil
 package.loaded["modules/surface_export/utils/util"] = { QUALITY_NORMAL = "normal" }
 package.loaded["modules/surface_export/utils/game-utils"] = { safe_get = function(object, key) return object[key] end }
 package.loaded["modules/surface_export/export_scanners/inventory-scanner"] = { extract_all_inventories = function() return {} end }
+package.loaded["modules/surface_export/import_phases/furnace_progress"] = {}
 local Handlers = dofile(root .. "export_scanners/entity-handlers.lua")
 for _, controlled in ipairs({true, false}) do
 	local source = entity("programmable-speaker", nil)

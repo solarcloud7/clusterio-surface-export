@@ -150,6 +150,90 @@ test("a definite answer from the holder decides duplicate or rollback, and save_
 	}
 });
 
+/** A save_game server 1 that takes a restored ship over, whose current copy server 2 no longer has. The registry is a real file. */
+async function takenOver(t) {
+	const fs = require("node:fs/promises");
+	const path = require("node:path");
+	const dir = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "se-takeover-"));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, "registry.json");
+	const session = { epoch: EPOCH, mode: "save_game", allowAdoption: true, protectedSourceIndexes: [] };
+	const start = async () => {
+		const { plugin, presence, sends } = controllerHarness();
+		plugin.recoveryReservations.set(I, { ...session });
+		await plugin.lineageRegistry.load(file);
+		assert.equal(plugin.lineageRegistry.loadError, null);
+		presence.set(J, message => ({ success: true, lineages: message.lineages.map(lineage => ({ lineage, present: false })) }));
+		return { plugin, presence, sends, saved: () => fs.readFile(file, "utf8") };
+	};
+	const controller = await start();
+	await controller.plugin.lineageRegistry.update(draft => draft.set(L, entry({ instanceId: J, generation: 1, lastExportId: "1:x", source: "transfer" })));
+	const [answer] = (await classify(controller.plugin, [facts()])).verdicts;
+	assert.deepEqual([answer.verdict, answer.adopt, answer.adoptGeneration, answer.holderInstanceId, answer.holderGeneration], ["rollback_other", true, 2, J, 1]);
+	return { ...controller, answer, session, start };
+}
+
+test("the same question of the same server start gets the same answer, also after a restart of the controller", async t => {
+	const { plugin, answer, saved, start } = await takenOver(t);
+	const file = await saved();
+	assert.deepEqual((await classify(plugin, [facts()])).verdicts, [answer], "the only copy of the ship would stay locked");
+	const restarted = await start();
+	for (let i = 0; i < 3; i++) assert.deepEqual((await classify(restarted.plugin, [facts()])).verdicts, [answer]);
+	assert.equal(await restarted.saved(), file, "a repeated question changed the list of ship histories");
+	const [released] = (await classify(restarted.plugin, [facts({ generation: 2 })])).verdicts;
+	assert.deepEqual([released.verdict, released.adopt], ["normal", undefined], "the ship that already has its new number is not the old one again");
+});
+
+test("a repeated question of another server start, of another ship or without the permission to take over stays refused", async t => {
+	const { plugin, session } = await takenOver(t);
+	const ask = async (platforms = [facts()], overrides = {}) => {
+		plugin.recoveryReservations.set(I, { ...session, ...overrides });
+		return (await classify(plugin, platforms, overrides.epoch ?? EPOCH)).verdicts.map(verdict => [verdict.verdict, verdict.adopt]);
+	};
+	const refused = [["stale_self", undefined]];
+	assert.deepEqual(await ask([facts()], { epoch: "boot-later" }), refused, "a later start of the server got the old save a second time");
+	assert.deepEqual(await ask([facts({ platformUid: "boot-old:99" })]), refused, "another ship with the same history was released");
+	assert.deepEqual(await ask([facts()], { mode: "plugin_history" }), refused);
+	assert.deepEqual(await ask([facts()], { allowAdoption: false }), refused);
+	assert.deepEqual(await ask([facts(), facts({ platformIndex: 4 })]), [["duplicate_local", undefined], ["duplicate_local", undefined]]);
+	plugin.pendingTransfers.set("1:job", { transferId: "1:job", sourceInstanceId: I, targetInstanceId: J, sourcePlatformIndex: 3, lineage: L, lineageGeneration: 2 });
+	assert.deepEqual(await ask(), [["in_transit", undefined]]);
+	plugin.pendingTransfers.clear();
+	assert.deepEqual(await ask(), [["rollback_other", true]], "none of the refused questions may use up the answer");
+});
+
+test("a repeated question never brings back a ship that moved on or that an administrator decided about", async t => {
+	for (const [what, present, move, expected] of [
+		["a transfer to server 2", true, registry => registry.commitTransfer({ lineage: L, transferId: "1:next", sourceInstanceId: I, targetInstanceId: J,
+			fromGeneration: 2, toGeneration: 3, platformName: "ship", forceName: "player" }), "duplicate"],
+		["a transfer to server 2 that server 2 cannot confirm", null, registry => registry.commitTransfer({ lineage: L, transferId: "1:next", sourceInstanceId: I,
+			targetInstanceId: J, fromGeneration: 2, toGeneration: 3, platformName: "ship", forceName: "player" }), "unverified"],
+		["a decision for another copy on this server", false, registry => registry.update(draft => draft.set(L, entry({ generation: 3,
+			lastExportId: "resolution:req-1", source: "resolution" }))), "stale_self"],
+	]) {
+		const { plugin, presence } = await takenOver(t);
+		await move(plugin.lineageRegistry);
+		presence.set(J, message => present === null ? { success: false } : { success: true, lineages: message.lineages.map(lineage => ({ lineage, present })) });
+		const before = plugin.lineageRegistry.get(L);
+		const [verdict] = (await classify(plugin, [facts()])).verdicts;
+		assert.deepEqual([verdict.verdict, verdict.adopt], [expected, undefined], what);
+		assert.deepEqual(plugin.lineageRegistry.get(L), before, what);
+	}
+});
+
+test("a damaged note about a taken over ship makes the list of ship histories unreadable", async t => {
+	const { plugin, saved } = await takenOver(t);
+	const fs = require("node:fs/promises");
+	const good = JSON.parse(await saved()), file = plugin.lineageRegistry.file;
+	for (const adoption of [null, {}, { ...good.entries[0][1].adoption, epoch: "" }, { ...good.entries[0][1].adoption, generation: -1 }]) {
+		good.entries[0][1].adoption = adoption;
+		await fs.writeFile(file, JSON.stringify(good));
+		const registry = new LineageRegistry();
+		await registry.load(file);
+		assert.match(registry.loadError ?? "", /unreadable/, JSON.stringify(adoption));
+	}
+});
+
 test("a copy that an in-progress resolution targets is never adopted at startup", async () => {
 	for (const [field, extra] of [["resolved", {}], ["deleted", { instanceId: J, platformIndex: 9, deleteInstanceId: I, deletePlatformIndex: 3 }]]) {
 		const { plugin, presence } = controllerHarness();

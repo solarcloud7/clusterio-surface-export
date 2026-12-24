@@ -35,7 +35,10 @@ local function resolve(record)
 end
 
 local function still_applies(record, platform)
-	if record.kind == "no_path" then return platform.state == defines.space_platform_state.no_path end
+	if record.kind == "no_path" then
+		-- A lock pauses the ship, so its state says nothing about a path until it is unlocked.
+		return (storage.locked_platforms or {})[platform.index] ~= nil or platform.state == defines.space_platform_state.no_path
+	end
 	return platform.paused == true
 end
 

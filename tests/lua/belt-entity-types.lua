@@ -12,6 +12,7 @@ env.require = function(path)
     return modules[name]
 end
 modules["utils/version-compat"] = {}
+modules["import_phases/furnace_progress"] = {}
 local GameUtils = env.require("modules/surface_export/utils/game-utils")
 modules["utils/util"] = {QUALITY_NORMAL = "normal", make_quality_key = GameUtils.make_quality_key, safe_get = GameUtils.safe_get,
     pcall_warn = function(_, fn) fn() end, get_entity_category = GameUtils.get_entity_category,

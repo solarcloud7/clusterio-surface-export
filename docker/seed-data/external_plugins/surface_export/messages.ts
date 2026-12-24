@@ -1,4 +1,5 @@
 import type {
+	ArrivalWarning,
 	PlatformModel,
 	StoredExportSummaryModel,
 	TransactionLogEntryModel,
@@ -9,10 +10,12 @@ import type {
 	PassengerCarry,
 	PassengerManifestEntry,
 	GatewayListingResponse,
+	FileProblemModel,
 } from "./shared/dto.js";
 import type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type {
+	ArrivalWarning,
 	HostNodeModel,
 	InstanceNodeModel,
 	PlatformModel,
@@ -22,7 +25,6 @@ export type {
 	ExportMetrics,
 	ImportMetrics,
 	PayloadMetrics,
-	PhaseSpan,
 	ValidationResult,
 	ResolvedGatewayTarget,
 	ResolvedGateway,
@@ -30,6 +32,7 @@ export type {
 	PassengerManifestEntry,
 	AuditRow,
 	GatewayListingResponse,
+	FileProblemModel,
 } from "./shared/dto.js";
 export {
 	GATEWAY_PREFIX,
@@ -287,11 +290,11 @@ export class ResolvePlatformLineageRequest {
 		return new ResolvePlatformLineageRequest(json);
 	}
 	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, requestId: { type: "string" },
+		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" }, refused: { type: "boolean" }, requestId: { type: "string" },
 			status: { type: "string" }, step: { type: "string" }, snapshotExportId: { type: ["string", "null"] }, passengers: { type: ["integer", "null"] } },
 		required: ["success"] } as JsonSchema,
 		fromJSON(json: unknown) {
-			return json as SimpleResponse & { requestId?: string; status?: string; step?: string; snapshotExportId?: string | null; passengers?: number | null };
+			return json as SimpleResponse & { refused?: boolean; requestId?: string; status?: string; step?: string; snapshotExportId?: string | null; passengers?: number | null };
 		},
 	};
 }
@@ -316,6 +319,23 @@ export class LineageCandidatesRequest {
 			return json as { success: boolean; epoch?: string; error?: string; platforms?: import("./shared/lineage.js").ResolutionCandidate[] };
 		},
 	};
+}
+
+/** Closes an upload that waits for a result nobody has any more. The history keeps it as "unknown", and a late result is still accepted. */
+export class CloseUnknownUploadRequest {
+	declare ["constructor"]: typeof CloseUnknownUploadRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static permission = PERMISSIONS.RECOVERY_RESOLVE;
+	static jsonSchema: JsonSchema = {
+		type: "object", properties: { operationId: { type: "string", minLength: 1, maxLength: 200 } }, required: ["operationId"], additionalProperties: false,
+	};
+	operationId: string;
+	constructor(json: { operationId: string }) { this.operationId = json.operationId; }
+	static fromJSON(json: { operationId: string }) { return new CloseUnknownUploadRequest(json); }
+	static Response = SIMPLE_RESPONSE;
 }
 
 type ApplyStep = "prepare_delete" | "retarget" | "authorize" | "mint" | "release" | "restore";
@@ -490,10 +510,12 @@ export class ImportUploadedExportRequest {
 				error: { type: "string" },
 				platformName: { type: "string" },
 				targetInstanceId: { type: "integer" },
+				operationId: { type: "string" },
+				outcomeUnknown: { type: "boolean" },
 			},
 			required: ["success"],
 		} as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse & { platformName?: string; targetInstanceId?: number }; },
+		fromJSON(json: unknown) { return json as SimpleResponse & { platformName?: string; targetInstanceId?: number; operationId?: string; outcomeUnknown?: boolean }; },
 	};
 }
 
@@ -514,11 +536,12 @@ const BLUEPRINT_IMPORT_RESPONSE = {
 			platformName: { type: "string" },
 			targetInstanceId: { type: "integer" },
 			report: { type: ["object", "null"] },
+			outcomeUnknown: { type: "boolean" },
 		},
 		required: ["success"],
 	} as JsonSchema,
 	fromJSON(json: unknown) {
-		return json as SimpleResponse & { failedStep?: BlueprintImportStep | null; platformName?: string; targetInstanceId?: number; report?: BlueprintImportReport | null };
+		return json as SimpleResponse & { failedStep?: BlueprintImportStep | null; platformName?: string; targetInstanceId?: number; report?: BlueprintImportReport | null; outcomeUnknown?: boolean };
 	},
 };
 
@@ -662,11 +685,13 @@ export class GetPlatformTreeRequest {
 				forceName: { type: "string" },
 				hosts: { type: "array", items: { type: "object" } },
 				unassignedInstances: { type: "array", items: { type: "object" } },
+				fileProblems: { type: "array", items: { type: "object" } },
 			},
-			required: ["revision", "generatedAt", "forceName", "hosts", "unassignedInstances"],
+			required: ["revision", "generatedAt", "forceName", "hosts", "unassignedInstances", "fileProblems"],
 		} as JsonSchema,
 		fromJSON(json: unknown) {
-			return json as { revision: number; generatedAt: number; forceName: string; hosts: unknown[]; unassignedInstances: unknown[] };
+			return json as { revision: number; generatedAt: number; forceName: string; hosts: unknown[]; unassignedInstances: unknown[];
+				fileProblems: FileProblemModel[] };
 		},
 	};
 }
@@ -1096,6 +1121,24 @@ export class InstanceListPlatformsRequest {
 	};
 }
 
+/** The places of a server and what its force has unlocked. */
+export class SpaceLocationsRequest {
+	declare ["constructor"]: typeof SpaceLocationsRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "controller" as const;
+	static dst = "instance" as const;
+	static jsonSchema: JsonSchema = { type: "object", properties: {}, additionalProperties: false };
+	static fromJSON() { return new SpaceLocationsRequest(); }
+
+	static Response = {
+		jsonSchema: { type: "object", properties: { locations: { type: "array", items: { type: "object", properties: {
+			name: { type: "string" }, unlocked: { type: "boolean" }, planet: { type: "boolean" } }, required: ["name", "unlocked", "planet"] } } },
+			required: ["locations"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as { locations: Array<{ name: string; unlocked: boolean; planet: boolean }> }; },
+	};
+}
+
 const RESOLVED_TARGET_SCHEMA: JsonSchema = {
 	type: "object",
 	properties: {
@@ -1454,6 +1497,7 @@ export class ImportOperationCompleteEvent {
 			error: { type: ["string", "null"] },
 			failedStage: { type: ["string", "null"] },
 			cleanupFailed: { type: "boolean" },
+			// Accept and ignore this retired field while servers of 0.13.0-beta.5 can still send it.
 			destinationPreserved: { type: "boolean" },
 			durationTicks: { type: ["integer", "null"] },
 			entityCount: { type: ["integer", "null"] },
@@ -1471,13 +1515,12 @@ export class ImportOperationCompleteEvent {
 	error: string | null;
 	failedStage: string | null;
 	cleanupFailed: boolean;
-	destinationPreserved: boolean;
 	durationTicks: number | null;
 	entityCount: number | null;
 	metrics: Record<string, unknown> | null;
 	validation: ValidationResult | null;
 
-	constructor(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; destinationPreserved?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
+	constructor(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
 		this.operationId = json.operationId;
 		this.platformName = json.platformName;
 		this.instanceId = json.instanceId;
@@ -1485,17 +1528,19 @@ export class ImportOperationCompleteEvent {
 		this.error = json.error ?? null;
 		this.failedStage = json.failedStage ?? null;
 		this.cleanupFailed = json.cleanupFailed === true;
-		this.destinationPreserved = json.destinationPreserved === true;
 		this.durationTicks = json.durationTicks ?? null;
 		this.entityCount = json.entityCount ?? null;
 		this.metrics = json.metrics ?? null;
 		this.validation = json.validation ?? null;
 	}
 
-	static fromJSON(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; destinationPreserved?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
+	static fromJSON(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
 		return new ImportOperationCompleteEvent(json);
 	}
 }
+
+const ARRIVAL_WARNINGS_SCHEMA: JsonSchema = { type: "array", items: { type: "object", properties: {
+	code: { type: "string" }, count: { type: "integer" }, text: { type: "string" } }, required: ["code", "count", "text"] } };
 
 export class DestinationTransferGateRequest {
 	declare ["constructor"]: typeof DestinationTransferGateRequest;
@@ -1519,9 +1564,27 @@ export class DestinationTransferGateRequest {
 	static fromJSON(json: { transferId: string; action: "verify" | "go_live" | "discard"; passengers?: PassengerManifestEntry[] }) { return new DestinationTransferGateRequest(json); }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" },
-			lineage: LINEAGE_SCHEMA, generation: { type: "integer", minimum: 1 }, localCopy: { type: "boolean" }, arrivalName: { type: "string" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse & { lineage?: string; generation?: number; localCopy?: boolean; arrivalName?: string }; },
+			lineage: LINEAGE_SCHEMA, generation: { type: "integer", minimum: 1 }, localCopy: { type: "boolean" }, arrivalName: { type: "string" }, warnings: ARRIVAL_WARNINGS_SCHEMA }, required: ["success"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as SimpleResponse & { lineage?: string; generation?: number; localCopy?: boolean; arrivalName?: string; warnings?: ArrivalWarning[] }; },
 	};
+}
+
+/** What the game found out some ticks after a release. A request and not an event: the server keeps it until the controller has it. */
+export class ArrivalWarningsRequest {
+	declare ["constructor"]: typeof ArrivalWarningsRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "instance" as const;
+	static dst = "controller" as const;
+	static jsonSchema: JsonSchema = {
+		type: "object", properties: { transferId: { type: "string" }, warnings: ARRIVAL_WARNINGS_SCHEMA },
+		required: ["transferId", "warnings"], additionalProperties: false,
+	};
+	transferId: string;
+	warnings: ArrivalWarning[];
+	constructor(json: { transferId: string; warnings: ArrivalWarning[] }) { this.transferId = json.transferId; this.warnings = json.warnings; }
+	static fromJSON(json: { transferId: string; warnings: ArrivalWarning[] }) { return new ArrivalWarningsRequest(json); }
+	static Response = SIMPLE_RESPONSE;
 }
 
 export class DeleteSourcePlatformRequest {
@@ -1721,12 +1784,13 @@ export class GetTransactionLogRequest {
 	static fromJSON(json: { transferId: string }) { return new GetTransactionLogRequest(json); }
 
 	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, transferId: { type: "string" }, events: { type: "array" }, detailRetained: { type: "boolean" }, transferInfo: { type: ["object", "null"] }, summary: { type: ["object", "null"] }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
+		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, transferId: { type: "string" }, events: { type: "array" }, detailRetained: { type: "boolean" }, detailUnreadable: { type: "string" }, transferInfo: { type: ["object", "null"] }, summary: { type: ["object", "null"] }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
 		fromJSON(json: unknown) {
 			return json as SimpleResponse & {
 				transferId?: string;
 				events?: TransactionLogEntryModel[];
 				detailRetained?: boolean;
+				detailUnreadable?: string;
 				transferInfo?: Record<string, unknown> | null;
 				summary?: Record<string, unknown> | null;
 			};

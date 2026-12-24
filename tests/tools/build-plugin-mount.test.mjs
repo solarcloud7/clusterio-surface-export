@@ -112,7 +112,7 @@ test("lint and unit tests see the full checkout with isolated plugin dependencie
 
 test("cluster_pause builds in the same container flow with the surface_export dependency volume", { skip }, t => {
 	const plugin = "/repo/plugins/cluster_pause", deps = "/repo/docker/seed-data/external_plugins/surface_export";
-	for (const [target, script] of [["lint", "npm run lint"], ["test", "npm test"], ["node", "npm run build:node"]]) {
+	for (const [target, script] of [["lint", "npm run lint"], ["test", "timeout -k 5 300 npm test"], ["node", "npm run build:node"]]) {
 		const result = run(t, target, false, { plugin: "cluster_pause" });
 		assert.equal(result.status, 0, result.stderr || result.stdout);
 		assert.deepEqual(result.calls.map(args => args[0]), ["version", "run"]);

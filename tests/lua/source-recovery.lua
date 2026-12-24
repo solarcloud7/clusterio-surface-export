@@ -135,6 +135,8 @@ env.storage.surface_export_passengers = {[5] = {state = "returned", job_id = "jo
     [6] = {state = "returned", job_id = "job-other", platform_index = 3, platform_uid = "boot-b:16"}}
 env.storage.surface_export_arrivals = {pat = {["returned:job-old"] = {platform_index = 3, platform_uid = "boot-b:16", items = {}}}}
 env.storage.surface_export_lineages = {[3] = {lineage = "lineage:boot-b:16", generation = 1, surface_index = 8, hub_unit_number = 16}}
+env.storage.surface_export_route_picks = {["player:3"] = {platform_uid = "boot-b:16", servers = {vulcanus = "4"}},
+    ["player:4"] = {platform_uid = "boot-b:17", servers = {vulcanus = "5"}}}
 local rollback = {verdict = "rollback_other", adopt = true, lineage = "lineage:boot-b:16", generation = 1, adoptGeneration = 3,
     holderInstanceId = 2, holderGeneration = 2}
 locks[3] ={kind = "transfer", phase = "pre_commit", transfer_job_id = "job-old", surface_index = 8, resolution_request_id = "req-delete",
@@ -148,7 +150,11 @@ assert(env.storage.surface_export_passengers[5].platform_uid == accepted.platfor
     and env.storage.surface_export_arrivals.pat["returned:job-old"].platform_uid == accepted.platformUid,
     "passenger records of the adopted transfer follow the new identity")
 assert(env.storage.surface_export_passengers[6].platform_uid == "boot-b:16", "other transfers keep their identity")
-env.storage.surface_export_passengers, env.storage.surface_export_arrivals = nil, nil
+local picks = env.storage.surface_export_route_picks
+assert(picks["player:3"].platform_uid == accepted.platformUid and picks["player:3"].servers.vulcanus == "4",
+    "a restored ship forgot the server that was chosen for its stop")
+assert(picks["player:4"].platform_uid == "boot-b:17", "another ship's chosen server changed owner")
+env.storage.surface_export_passengers, env.storage.surface_export_arrivals, env.storage.surface_export_route_picks = nil, nil, nil
 assert(accepted.accepted and not platform.hidden, "save-game policy did not accept the restored source")
 assert(recovery.finish().success)
 assert(not recovery.matches(platform, "boot-b:16"), "old identity can address an accepted restoration")
@@ -172,6 +178,44 @@ locks[3].hub_closed, locks[3].hub_deliveries = nil, nil
 recovery.startup()
 assert(locks[3].hub_closed.limit == 40 and locks[3].hub_deliveries)
 print("PASS a hub that an older version left at work on a protected ship is stopped at startup")
+
+for _, paused in ipairs({false, true}) do
+    platform.paused, locks[3].original_paused = paused, nil
+    recovery.startup()
+    assert(platform.paused == true and locks[3].original_paused == paused, "a ship that an older version locked flies on, or forgets that it was paused")
+    recovery.startup()
+    assert(platform.paused == true and locks[3].original_paused == paused, "the second start took the lock's own pause for the ship's")
+end
+platform.paused, locks[3].original_paused, locks[3].surface_index = false, nil, 9
+recovery.startup()
+assert(platform.paused == false and locks[3].original_paused == nil, "a lock of another ship paused this one")
+platform.paused, locks[3].surface_index = nil, 8
+print("PASS a ship that an older version locked is paused at startup and remembers its own pause")
+
+-- A startup that raises an error stops the whole server, and the next start fails the same way.
+do
+    local lines, lock_platform = {}, lock_api.lock_platform
+    env.log = function(message) lines[#lines + 1] = message end
+    for index = 4, 6 do
+        force.platforms[index] = {valid = true, index = index, name = "Ship " .. index, force = force, surface = {valid = true, index = 20 + index}}
+    end
+    for _, broken in ipairs({function() return false, "the reason" end, function() error("the reason") end}) do
+        locks[4], locks[5], locks[6] = nil, nil, nil
+        lock_api.lock_platform = function(p, ...) if p.index == 5 then return broken() end return lock_platform(p, ...) end
+        recovery.startup()
+        assert(locks[4] and locks[6] and not locks[5], "one ship that could not be locked left another one free")
+        assert(table.concat(lines, "\n"):find("Ship 5.*the reason"), "the log does not name the ship and the reason")
+        local begun = recovery.begin("broken-boot", "journal-a", true, "plugin_history", false)
+        assert(not begun.success and begun.error:find("Ship 5", 1, true) and not begun.platforms and env.storage.source_recovery_ready == false,
+            "the server went on to release ships although one was never protected")
+    end
+    lock_api.lock_platform = lock_platform
+    recovery.startup()
+    assert(locks[5] and recovery.begin("next-boot-2", "journal-a", true, "plugin_history", false).success, "a later start that locks every ship is still refused")
+    for index = 4, 6 do force.platforms[index], locks[index] = nil, nil end
+    env.log = function() end
+end
+print("PASS one ship that cannot be locked at startup leaves no other ship free, and the server stays protected")
 
 local unlock_force = {platforms = {}, set_surface_hidden = function() end}
 local unlock_platform = {valid = true, index = 3, surface = {valid = true, index = 8},
@@ -298,6 +342,20 @@ assert(locks[3] == preserved_lock and env.storage.surface_export_transfer_receip
     "metadata pruning changed transfer authority")
 print("PASS complete roster prunes only absent platform metadata")
 
+-- It disappeared after the start and before the check, for example because a player had deleted it. No start could ever finish.
+do
+    local sent, resolving = {kind = "transfer", phase = "pre_commit", transfer_job_id = "job-gone"}, {kind = "quarantine"}
+    locks[97], locks[98], locks[99] = resolving, sent, {kind = "startup", surface_index = 99}
+    local begun = recovery.begin("ship-gone", "journal-a", true)
+    assert(begun.success and #begun.platforms == 1 and begun.platforms[1].platformIndex == 3)
+    assert(recovery.reconcile(3, accepted.platformUid, nil, false, normal("lineage:boot-b:16", 3)).success)
+    local done = recovery.finish()
+    assert(done.success, "a ship that no longer exists keeps the server closed: " .. tostring(done.error))
+    assert(locks[98] == sent and locks[97] == resolving, "a transfer or an administrator may still ask for these")
+    locks[97], locks[98] = nil, nil
+end
+print("PASS a ship that disappeared before the startup check does not keep the server closed")
+
 do
     local failures = {}
     local function check(label, fn)
@@ -363,12 +421,13 @@ end
 print("PASS source mutations require copy and job identity, independent of display names")
 
 local gui_uid, started = "copy-a", 0
-local gui_platform={valid=true,index=3,name="renamed",force={name="player"}}
+local gui_platform={valid=true,index=3,name="renamed",force={name="player"},space_location={name="gateway"}}
 local gui_force={platforms={[3]=gui_platform}}
 local gui_player={index=1,print=function() end,gui={screen={}}}
-local gui_env=setmetatable({game={forces={player=gui_force}},storage={}},{__index=_G})
+local gui_env=setmetatable({game={forces={player=gui_force}},storage={source_recovery_ready=true}},{__index=_G})
 gui_env.require=function(name)
     if name:find("platform-identity",1,true) then return function() return gui_uid end end
+    if name:find("transfer-refusal",1,true) then return assert(loadfile(root.."core/transfer-refusal.lua","t",gui_env))() end
     if name:find("gateway-guard",1,true) then return {evaluate=function() return {allowed=true} end,
         guard_and_transfer=function(opts) return {started=opts.start_fn()} end} end
     if name:find("passenger-transit",1,true) then return {park=function() return {} end,assign_job=function() end,return_parked=function() end} end

@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { coercePlatformIndex, getErrorMessage } from "../helpers.js";
+import { reportSave, unreadableFile, type ControllerFileState } from "./controller-files.js";
 import type { ActiveTransfer, IControllerPlugin } from "./controller-types.js";
 import { hasRecordedOutcome, isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import type { TimingRecord } from "../shared/timing.js";
 import { createOperationRecord } from "./operation-record.js";
-import { TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
+import { GATEWAY_PREFIX } from "../shared/dto.js";
+import { shownError, TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
 
 export type TransferStartResult = {
 	success: boolean; error?: string; transferId?: string; message?: string;
@@ -12,7 +14,8 @@ export type TransferStartResult = {
 };
 
 type AdmissionHost = Pick<IControllerPlugin, "controller" | "logger" | "txLogger" | "gatewayConfig" | "platformTree"
-	| "activeTransfers" | "pendingTransfers" | "recoveryReservations" | "isInstanceOnline" | "clusterPauseRefusal" | "autoPauseRefusal">;
+	| "activeTransfers" | "pendingTransfers" | "recoveryReservations" | "isInstanceOnline" | "clusterPauseRefusal" | "autoPauseRefusal">
+	& ControllerFileState;
 
 export class TransferAdmission {
 	readonly requestQueue: TransferRequestQueue;
@@ -48,8 +51,30 @@ export class TransferAdmission {
 				busy.push(...(this.plugin.recoveryReservations?.keys() || []));
 				return busy;
 			},
+			waiting: (entry, instanceId) => this.explainWait(entry.operation, instanceId),
 			error: error => this.plugin.logger.error(`Transfer queue: ${getErrorMessage(error)}`),
+			save: write => reportSave(this.plugin, "transferQueue", write),
 		});
+	}
+
+	/** The queue looks ten times per second, so only a change is sent. */
+	private explainWait(waiting: ActiveTransfer, instanceId?: number) {
+		// The page has its own notice for a queue that cannot be saved. Another reason beside it would be wrong.
+		const reason = instanceId === undefined ? undefined : this.busyReason(waiting, instanceId);
+		if (waiting.queueReason === reason) return;
+		waiting.queueReason = reason;
+		this.updateTransfer(waiting);
+	}
+
+	private busyReason(waiting: ActiveTransfer, instanceId: number): string {
+		const here = (transfer: { sourceInstanceId: number; targetInstanceId: number }) =>
+			transfer.sourceInstanceId === instanceId || transfer.targetInstanceId === instanceId;
+		const operations = [...this.plugin.activeTransfers.values()].filter(operation => !isAdmissionSettled(operation));
+		const ahead = operations.slice(0, operations.indexOf(waiting));
+		const ship = operations.find(operation => here(operation) && operation.status !== "queued")?.platformName
+			?? [...this.plugin.pendingTransfers?.values() ?? []].find(here)?.sourcePlatformName ?? ahead.find(here)?.platformName;
+		return `Server "${this.plugin.platformTree.resolveInstanceName(instanceId) ?? instanceId}" ${
+			this.plugin.recoveryReservations?.has(instanceId) ? "has started and still checks its platforms" : ship ? `is busy with "${ship}"` : "is busy"}.`;
 	}
 
 	release(id: string) {
@@ -63,6 +88,28 @@ export class TransferAdmission {
 	linkRefusal(sourceInstanceId: number, targetInstanceId: number): string | null {
 		const gateways = this.plugin.gatewayConfig;
 		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId) : "Gateway links are not loaded yet; retry in a moment.";
+	}
+
+	/** The queue journal has its own check: only that file shows whether an export was already sent. */
+	unreadableFileRefusal(): string | null {
+		return unreadableFile(this.plugin, "openTransfers") ?? unreadableFile(this.plugin, "platformHistories");
+	}
+
+	/** The source checks the ship again before it locks it, so a list that cannot be read refuses nothing here. */
+	private async shipRefusal(request: QueuedTransferRequest): Promise<string | null> {
+		const { platforms } = await this.plugin.platformTree.requestInstancePlatforms(request.sourceInstanceId, request.forceName || "player");
+		const refusal = platforms.find(platform => platform.platformIndex === request.sourcePlatformIndex)?.transferRefusal;
+		return typeof refusal === "string" && refusal ? refusal : null;
+	}
+
+	/** The destination checks the place again before it creates a ship, so an answer that cannot be read refuses nothing here. */
+	private async lockedPlaceRefusal(targetInstanceId: number, place: string | null | undefined): Promise<string | null> {
+		// The destination unlocks the Gateway by itself.
+		if (!place || place.startsWith(GATEWAY_PREFIX)) return null;
+		const location = await this.plugin.platformTree.findSpaceLocation(targetInstanceId, place);
+		if (!location || location.planet || location.unlocked) return null;
+		return `"${place}" is not unlocked on server "${this.plugin.platformTree.resolveInstanceName(targetInstanceId) ?? targetInstanceId}", `
+			+ "so a ship cannot arrive there. Choose another place, or unlock it on that server first.";
 	}
 
 	async admit(request: QueuedTransferRequest): Promise<TransferStartResult> {
@@ -88,6 +135,10 @@ export class TransferAdmission {
 			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
 			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
 		}
+		if (!this.requestQueue.find(request)) {
+			const refusal = await this.shipRefusal(request) ?? await this.lockedPlaceRefusal(target.id, request.targetPlanet);
+			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
+		}
 		const existing = this.requestQueue.find(request);
 		if (existing) {
 			if (request.sourcePlatformUid && existing.request.sourcePlatformUid !== request.sourcePlatformUid) {
@@ -102,6 +153,8 @@ export class TransferAdmission {
 		}
 		const pausedSinceCheck = this.plugin.clusterPauseRefusal?.([source.id, target.id]);
 		if (pausedSinceCheck) return reject(`${pausedSinceCheck} Nothing was locked or exported.`);
+		const unreadable = this.requestQueue.admissionError ?? this.unreadableFileRefusal();
+		if (unreadable) return reject(`${unreadable} Nothing was locked or exported.`);
 		const unlinked = this.linkRefusal(source.id, target.id);
 		if (unlinked) return reject(`${unlinked} Nothing was locked or exported.`);
 		if ([...this.plugin.activeTransfers.values()].some(operation => operation.sourceInstanceId === source.id
@@ -134,7 +187,8 @@ export class TransferAdmission {
 			const span = this.queueWaits.get(observationId);
 			if (span) this.plugin.txLogger.clock(observationId).stop(span, "failed");
 			this.queueWaits.delete(observationId);
-			operation.status = "failed"; operation.error = getErrorMessage(error); operation.failedAt = Date.now();
+			this.plugin.logger.error(`Transfer ${observationId} was not queued: ${getErrorMessage(error)}`);
+			operation.status = "failed"; operation.error = shownError(error); operation.failedAt = Date.now();
 			this.updateTransfer(operation);
 			await this.plugin.txLogger.persistTransactionLog(observationId);
 			return { success: false, error: operation.error };

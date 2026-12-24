@@ -47,11 +47,11 @@ export function assertRejection(fault) {
 		assert.equal(a.available, a.mode !== "missing");
 	}
 	const [right, swap, missing] = fault.attempts;
-	assert.match(right.mismatch, /^LuaEntity\.pickup_from_right_lane on burner-inserter #\d+ differs: payload=true live=false$/);
+	assert.match(right.mismatch, /^burner-inserter at \(-?\d+\.\d, -?\d+\.\d\) differs in its pickup from the right lane: original yes, copy no$/);
 	assert.deepEqual(swap.rounds, [3, 7]);
-	assert.match(swap.mismatch, /^LuaItemStack\.ammo slot_(47 differs: payload=7 live=3|48 differs: payload=3 live=7)$/);
-	assert.match(missing.mismatch, /^LuaItemStack\.ammo unreadable: .*injected magazine read failure$/);
-	assert.match(fault.mismatch, /^LuaEntity\.pickup_from_left_lane on burner-inserter #\d+ differs: payload=false live=true$/);
+	assert.match(swap.mismatch, /^steel-chest at \(-?\d+\.\d, -?\d+\.\d\) differs in its magazine in slot (47 \(rounds\): original 7, copy 3|48 \(rounds\): original 3, copy 7)$/);
+	assert.match(missing.mismatch, /^The magazines of steel-chest at \(-?\d+\.\d, -?\d+\.\d\) could not be read\. The server log gives the reason\.$/);
+	assert.match(fault.mismatch, /^burner-inserter at \(-?\d+\.\d, -?\d+\.\d\) differs in its pickup from the left lane: original no, copy yes$/);
 }
 
 // The verdict consumes only physical readings, receipt observations and fixture expectations.

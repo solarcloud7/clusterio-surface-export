@@ -6,6 +6,7 @@ package.preload["modules/surface_export/core/deserializer"] = function()
     restore_entity_state = function() end,
   }
 end
+package.preload["modules/surface_export/utils/machine-text"] = function() return dofile(root .. "utils/machine-text.lua") end
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name) return name end }
 end
@@ -110,6 +111,7 @@ test("a machine that cannot be created is counted with its items and named fluid
   assert(losses.entity_count == 1 and losses.total_items == 10 and losses.items.coal == 6 and losses.items.stone == 4)
   assert(losses.total_fluids == 13.5 and losses.fluids.water == 12.5 and losses.fluids.unknown == 1 and losses.fluids.steam == nil)
   assert(losses.entities[1].items == 10 and losses.entities[1].fluids == 13.5)
+  assert(job.first_loss == "chemical-plant at (1.0, 2.0)")
 end)
 
 print(string.format("%d belt orientation check tests passed", passed))

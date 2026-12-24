@@ -22,7 +22,7 @@ under npm's `beta` tag. Its compatibility table lists the Clusterio version it w
 Clusterio range, the Factorio Space Age version, the `surfexp_gateways` mod version and
 the clusterio-docker image. The `0.11.0` betas require the `2.0.0-alpha.27`
 prerelease and do not load on Clusterio 2.0; the `0.12.0` betas run on Clusterio 2.0 and are
-not supported on the alphas; the `0.13.0` betas require Clusterio 2.1 and do not install on
+not supported on the alphas; the `0.13.0` betas require Clusterio 2.1 (2.1.2 after `0.13.0-beta.5`) and do not install on
 2.0. Every release is published by the
 [release workflow](https://github.com/solarcloud7/clusterio-surface-export/actions/workflows/ci.yml)
 from a `v*` tag once its tests pass. The same run packs the archive, publishes it and
