@@ -357,6 +357,7 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 		if not alerted then log("[Gateway] Route hold alert failed: " .. tostring(alert_error)) end
 	end
 	Receipts.put("destination_live", transfer_id, {
+		platform_name = platform.name,
 		transfer_id = transfer_id, platform_index = hold.platform_index,
 		surface_index = hold.surface_index, force_name = hold.force_name, tick = game.tick,
 		platform_uid = hold.platform_uid, job_id = hold.job_id,

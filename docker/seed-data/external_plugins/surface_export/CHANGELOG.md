@@ -4,6 +4,10 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- Platform Transfer Complete replaces the export notice. With a compatible Chat Relay controller, the destination’s configured Discord route announces the actual ship name by default. Turn this event off in Chat Relay to keep ship names private. The old export preference does not control the new notice.
+
 ## 0.13.0-beta.5
 
 - Update both servers together. This version and the earlier betas refuse each other's transfers, because the older one

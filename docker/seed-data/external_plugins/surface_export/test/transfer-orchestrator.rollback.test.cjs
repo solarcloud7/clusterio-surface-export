@@ -1320,10 +1320,16 @@ for (const replayCarriesManifest of [false]) {
 			if (msg.constructor.name === "DestinationTransferGateRequest" && msg.action === "go_live") {
 				goLive.push(msg.passengers);
 				if (goLive.length === 1) return {success: false, error: "activation refused"};
+				return {success: true, arrivalName: "Odyssey #1"};
 			}
 			return {success: true};
 		});
 		t.after(() => h.orch.stop());
+		const arrivals = [];
+		h.plugin.removePendingTransfer = (id, name) => {
+			arrivals.push([id, name]);
+			h.plugin.pendingTransfers.delete(id);
+		};
 		const start = await h.orch.transferPlatform("1:export_1", 2);
 		await h.orch.handleTransferValidation({transferId: start.transferId, success: true});
 		const transfer = onlyTransfer(h.activeTransfers);
@@ -1333,6 +1339,7 @@ for (const replayCarriesManifest of [false]) {
 		assert.equal(transfer.status, "completed");
 		assert.equal(deletes, 2);
 		assert.deepEqual(goLive, [passengers, passengers]);
+		assert.deepEqual(arrivals, [[start.transferId, "Odyssey #1"]]);
 		assert.equal(h.calls.importSends, 1);
 	});
 }

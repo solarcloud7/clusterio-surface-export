@@ -1029,6 +1029,9 @@ export class InstancePlugin {
 			try {
 				const response = JSON.parse(await this.lua.destinationTransferGate(request.transferId, request.action, request.passengers));
 				if (response.success !== true) return { success: false, error: String(response.error || "Destination gate refused") };
+				if (request.action === "go_live" && typeof response.result?.platform_name === "string") {
+					return { success: true, arrivalName: response.result.platform_name };
+				}
 				if (request.action !== "verify") return { success: true };
 				const reply: ReturnType<typeof messages.DestinationTransferGateRequest.Response.fromJSON> = { success: true };
 				if (isLineage(response.lineage) && isGeneration(response.generation)) { reply.lineage = response.lineage; reply.generation = response.generation; }

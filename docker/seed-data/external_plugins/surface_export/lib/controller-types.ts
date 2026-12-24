@@ -144,8 +144,8 @@ export interface IControllerPlugin {
 	};
 	pendingTransfers?: Map<string, PendingTransferIntent>;
 	persistPendingTransfer(intent: PendingTransferIntent): void;
-	persistPendingTransfers(requiredTransferId?: string): Promise<void>;
-	removePendingTransfer(transferId: string): void;
+	persistPendingTransfers(requiredTransferId?: string): Promise<boolean>;
+	removePendingTransfer(transferId: string, arrivalName?: string): Promise<void>;
 	isInstanceOnline(instanceId: number): boolean;
 	autoPauseRefusal(instanceId: number, role: "source" | "destination"): Promise<string | null>;
 	clusterPauseRefusal?(instanceIds: number[]): string | null;

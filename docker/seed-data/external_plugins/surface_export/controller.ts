@@ -4,6 +4,7 @@ import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./lib/timing.js";
 import fs from "fs/promises";
 import path from "path";
+import { PlatformArrivals } from "./lib/chat-relay.js";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import { GatewayConfig } from "./lib/gateway-config.js";
@@ -327,7 +328,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async onShutdown() {
-		this.publishExport = undefined;
+		this.chatRelay.stop();
 		if (this.recoveryTimer) clearInterval(this.recoveryTimer);
 		this.orchestrator.stop();
 		this.gatewayConfig?.stop();
@@ -375,26 +376,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (this.gatewayConfig) await this.pushGateways(this.gatewayConfig, "Passenger carry refresh");
 	}
 
-	// Payload retention can be as low as one. Keep recent delivery attempts separate
-	// so a late push or recovery read cannot announce an evicted snapshot again.
-	private readonly announcedExports = new Set<string>();
-	private publishExport?: (source: InstanceRecord, name: string, data: Record<string, never>) => Promise<void>;
-
-	readonly chatRelayV1 = {
-		events: [{
-			name: "export_finished",
-			label: "Surface export finished",
-			description: "Announce when the controller saves a space platform export.",
-			message: "Surface export finished",
-			sample: {},
-		}],
-		subscribe: (emit: NonNullable<ControllerPlugin["publishExport"]>) => {
-			this.publishExport = emit;
-			return () => {
-				if (this.publishExport === emit) this.publishExport = undefined;
-			};
-		},
-	};
+	readonly chatRelay = new PlatformArrivals();
 
 	async receivePlatformExport(event: messages.PlatformExportEvent, src: lib.Address) {
 		// Clusterio checks that the sending host owns src. Bind the payload to that address
@@ -439,26 +421,8 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (Number.isFinite(maxStorage) && this.platformStorage.size > maxStorage) {
 				this.cleanupOldExports(maxStorage);
 			}
-			const publish = this.publishExport;
-			const source = publish && this.c.instances.get(event.instanceId);
-			const host = source?.config.get("instance.assigned_host");
-			const saved = await timed("Artifact storage write", "inclusive", () => this.persistStorage());
+			await timed("Artifact storage write", "inclusive", () => this.persistStorage());
 			this.subscriptions.queueTreeBroadcast("player");
-			if (saved && publish && source && this.platformStorage.has(canonicalExportId)) {
-				// Never put user-provided platform names, artifact data or paths on Discord.
-				void Promise.resolve().then(() => {
-					if (publish !== this.publishExport || this.c.instances.get(event.instanceId) !== source
-						|| source.status !== "running" || source.config.get("instance.is_template")
-						|| !source.config.get("surface_export.load_plugin") || host == null
-						|| source.config.get("instance.assigned_host") !== host || !this.c.hosts.get(host)?.connected) return;
-					if (this.announcedExports.has(canonicalExportId)) return;
-					this.announcedExports.add(canonicalExportId);
-					if (this.announcedExports.size > 1024) {
-						this.announcedExports.delete(this.announcedExports.values().next().value!);
-					}
-					return publish(source, "export_finished", {});
-				}).catch(() => this.logger.warn("Surface export announcement unavailable"));
-			}
 		} catch (err: unknown) {
 			this.logger.error(`Error handling platform export: ${getErrorMessage(err)}`);
 		}
@@ -1099,9 +1063,11 @@ export class ControllerPlugin implements IControllerPlugin {
 			}
 			const payload = JSON.stringify(Array.from(this.pendingTransfers.values()), null, 2);
 			await enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload));
+			return true;
 		} catch (err: unknown) {
 			this.logger.error(`Failed to persist pending transfers: ${getErrorMessage(err)}`);
 			if (requiredTransferId) throw err;
+			return false;
 		}
 	}
 
@@ -1112,10 +1078,15 @@ export class ControllerPlugin implements IControllerPlugin {
 		void this.persistPendingTransfers();
 	}
 
-	removePendingTransfer(transferId: string): void {
-		if (this.pendingTransfers.delete(transferId)) {
-			this.clusterPauseHoldsChanged();
-			void this.persistPendingTransfers();
+	async removePendingTransfer(transferId: string, arrivalName?: string): Promise<void> {
+		const intent = this.pendingTransfers.get(transferId);
+		if (!intent) return;
+		this.pendingTransfers.delete(transferId);
+		this.clusterPauseHoldsChanged();
+		// Only the caller that retires a durable recovery intent can announce its arrival.
+		const saved = await this.persistPendingTransfers();
+		if (saved && arrivalName) {
+			this.chatRelay.announce(this.c, intent, arrivalName, () => this.logger.warn("Platform arrival notice unavailable"));
 		}
 	}
 

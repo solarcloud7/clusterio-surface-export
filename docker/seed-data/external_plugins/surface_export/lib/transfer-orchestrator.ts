@@ -159,10 +159,12 @@ export class TransferOrchestrator {
 				delete transfer.observedDurationMs;
 				const current = transfer;
 				const recovery = (async () => {
-					const { sourceResolved } = rollback
+					const outcome: { sourceResolved: boolean; arrivalName?: string } = rollback
 						? await this.recoverRollback(intent, current)
 						: await this.handleValidationSuccess(intent.transferId, current);
-					if (sourceResolved) this.plugin.removePendingTransfer(intent.transferId);
+					if (outcome.sourceResolved) {
+						await this.plugin.removePendingTransfer(intent.transferId, outcome.arrivalName);
+					}
 				})();
 				this.settlingTransfers.set(intent.transferId, recovery);
 				try { await recovery; } finally { this.settlingTransfers.delete(intent.transferId); }
@@ -827,14 +829,11 @@ export class TransferOrchestrator {
 		}
 
 		try {
-			let sourceResolved;
-			if (event.success) {
-				({ sourceResolved } = await this.handleValidationSuccess(event.transferId, transfer));
-			} else {
-				({ sourceResolved } = await this.handleValidationFailure(event.transferId, transfer, event.validation));
-			}
-			if (sourceResolved) {
-				this.plugin.removePendingTransfer(event.transferId);
+			const outcome: { sourceResolved: boolean; arrivalName?: string } = event.success
+				? await this.handleValidationSuccess(event.transferId, transfer)
+				: await this.handleValidationFailure(event.transferId, transfer, event.validation);
+			if (outcome.sourceResolved) {
+				await this.plugin.removePendingTransfer(event.transferId, outcome.arrivalName);
 			}
 			this.pruneOldTransfers();
 		} catch (err: unknown) {
@@ -943,7 +942,7 @@ export class TransferOrchestrator {
 				await this.txLogger.persistTransactionLog(transferId);
 				await this.plugin.persistStorage();
 				this.subscriptions.queueTreeBroadcast(transfer.forceName || "player");
-				return { sourceResolved: true };
+				return { sourceResolved: true, arrivalName: activated.arrivalName };
 			}
 			return failed(`Source deletion not confirmed; destination remains held: ${deleteResponse.error}`);
 		} catch (error) {
