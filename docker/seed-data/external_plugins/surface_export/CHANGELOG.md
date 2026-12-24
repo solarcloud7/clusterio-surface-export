@@ -4,32 +4,52 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.5
 
-- Update both servers together. This version and 0.13.0-beta.4 refuse each other's transfers, because beta.4 would skip
-  the new comparisons without saying so. Export files from earlier versions can still be imported.
+- Update both servers together. This version and the earlier betas refuse each other's transfers, because the older one
+  would skip the new comparisons without saying so. Export files from earlier betas can still be imported here. Those
+  betas refuse files exported by this one.
 - A transfer is now refused when a wire, a link or a machine setting that a blueprint keeps differs on the copy, or
-  when damage on a machine was lost. That includes recipes, circuit conditions and every kind of combinator. Values
-  that a circuit is changing at that moment, such as a power switch it holds, and circuit memory are still restored
-  without a comparison.
+  when damage on a machine was lost. That includes recipes, circuit conditions and every kind of combinator. The refusal
+  names the first difference, and the destination's server log lists up to 20.
+  Still restored without a comparison: values that a circuit is changing at that moment, such as a power switch it
+  holds, whether a circuit sets a machine's recipe, circuit memory and the flight schedule. The hub and machines that
+  heal themselves may arrive with less damage.
 - A dock or other container that shows another machine's contents keeps the inventory a player chose, also while
   nothing is docked.
-- When a transfer stops after its export, the player who started it gets a message in the game.
-- A transfer, import or blueprint build for a server number that does not exist is refused at once.
+- When a transfer started in the game stops because its finished export cannot be read, or because sending it gave no
+  clear result, everyone on that server sees a message that says what to do with the ship. Before, only the server log
+  said so.
+- A transfer, import or blueprint build for a server number that does not exist is always refused.
+  `/transfer-platform`, imports and blueprint builds used to try the number as a server name and as a host number too, so
+  a ship could arrive on a server nobody chose.
 - The Gateways page says so when the ships of a server cannot be read, with the reason.
 - The transfer history shows "Not recorded" for missing cargo counts and "Start unavailable" for a missing start
-  time. It used to show 0 and the current time.
-- A damaged file of stored exports is reported and kept. It used to load as empty and was then overwritten.
-- Metrics name each stage at which a transfer can fail.
-- Recovery does not start while the controller's record of past transfers cannot be read. It used to continue as if
-  no transfer had ever happened.
-- Saves no longer keep every past transfer check, and an import no longer writes a log line for each machine.
+  time. It used to show 0, and the time of saving or the current time.
+- The in-game transfer history also lists exports and imports that were running when the server restarted.
+- A file of stored exports with unexpected content is reported and kept, like one that cannot be read at all. It used to
+  load as empty or incomplete and was then overwritten. Until it is repaired, new stored exports are lost when the
+  controller restarts.
+- While the controller's record of past transfers cannot be read, recovery is blocked on every server that starts, and
+  its ships stay protected. Repair the file, then restart the controller and those servers. Recovery used to go on with
+  only the transfers whose details were still kept.
+- When the game does not confirm the instance settings at startup, the server log reports an error and says what to do.
+  The game may then still use the settings of its save, including debug mode. It used to be a short warning.
+- Metrics now also name the failure stages `setup`, `entities`, `cargo_integrity`, `destination_hold` and `other`. These
+  used to count as `none`. A failure before the ship reaches the destination still does.
+- Saves no longer keep the results of the last 100 transfer checks, and an import no longer writes log lines for each
+  crafting machine, beacon module and wired machine.
 - A player who joins during a transfer can no longer fall out of sync over the timings in the in-game transfer history.
   Those timings are now only in the web transaction log.
 - The experimental instance setting `surface_export.sectioned_codec` is removed. A desired-state file that still sets
   it is refused by `reconcile.mjs`.
 - Removed: the "Preview logs" button and the map's debug panel, `/test-entity`, `/test-entity-at`, `/step-tick`,
-  `/export-sync-mode`, `/test-clear`, and remote functions that only tests used.
+  `/export-sync-mode` and `/test-clear`.
+- Removed remote functions of `surface_export`: `get_export`, `get_source_transfer_lock_state` and `destination_hold`
+  (the `_json` form of these three stays), `list_exports_json`, `clear_old_exports`, `lock_platform_for_transfer`,
+  `reapply_gateway_locks`, `get_planet_directory`, `get_planet_directory_json`, `test_import_entity`,
+  `timing_selftest`, `no_tick_sync_selftest`, `no_tick_sync_selftest_json`, `clone_platform_json`,
+  `selection_lab_drive_json` and `lifecycle_leftovers`.
 
 ## 0.13.0-beta.4
 
