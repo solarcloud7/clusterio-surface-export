@@ -26,8 +26,8 @@ after the transfer was completed. See
 [completed with a warning](../admins/recovery.md#when-a-transfer-completed-with-a-warning).
 
 **Queued**, **Waiting** and **No progress observed** are not terminal failures.
-A **Queued** transfer names the server it waits for and, if known, the platform that this
-server is busy with. If it cannot start because the controller cannot save its queue, the
+If a **Queued** transfer waits for a server, it says which one and why: the server is busy
+with another platform, or it has started and still checks its platforms. If it cannot start because the controller cannot save its queue, the
 page says so and names the file. The transfer starts by itself after an administrator has
 solved the problem.
 **Status unavailable** means the controller cannot confirm current work. It does

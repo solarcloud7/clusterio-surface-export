@@ -41,8 +41,8 @@ destination. You can choose another location.
 A location that is not a planet, such as the edge of the solar system, must be unlocked on
 the destination. Otherwise the transfer is refused before the platform is locked, and the
 message names the location and the server. Choose another one, or unlock it there first.
-If the destination cannot answer at that moment, it refuses the platform when it arrives,
-and the original goes on.
+If the destination cannot answer at that moment, it checks the location when the platform
+arrives. If the location is locked, the platform is refused there and the original goes on.
 
 A planet does not have to be unlocked on the destination, but that server must offer it. The
 Gateway is always available, because the plugin unlocks it on every server when it starts.
@@ -56,8 +56,7 @@ Gateway is always available, because the plugin unlocks it on every server when 
    **Start Transfer** once.
 4. Follow the platform on the route. A queued platform waits near the source;
    movement and status labels show the operation's progress.
-5. Open **Transaction Logs** and select the operation to inspect its result. A queued
-   transfer names what it waits for.
+5. Open **Transaction Logs** and select the operation to inspect its result.
 
 The dialog closes when the transfer is accepted. If it is refused, the dialog says why, and
 you can choose another destination or location. You can also close the dialog before the
@@ -91,10 +90,10 @@ example "Delta", appears at the top right, just left of the research and minimap
 column.
 A platform whose next stop is a planet unavailable on this server flies to the
 Gateway by itself, transfers to the server that has that planet and continues to it
-there. This needs a linked server that has the planet and is online, and the planet
-must be researched on this server. If more than one linked server has the planet, add
-the stop in the **Cluster route** panel beside the hub's window, under the server you
-want. If the other server has not researched the planet, the platform transfers and then
+there. This needs exactly one linked server to have the planet, that server to be
+online, and the planet to be researched on this server. If more than one linked server has
+the planet, add the stop in the **Cluster route** panel beside the hub's window, under the
+server you want, or stop at the Gateway and choose the server there. If the other server has not researched the planet, the platform transfers and then
 waits at that server's Gateway with an alert saying so. Otherwise the platform waits with
 a map alert giving the reason. It is checked again when a Gateway update arrives or a research
 finishes on this server, and leaves then if the reason has cleared, for example when
