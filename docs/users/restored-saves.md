@@ -117,6 +117,20 @@ Administrators choose one setting for the whole cluster:
   holds a platform's latest trip confirms it no longer has it, the restored copy is
   adopted automatically. Duplicates are still quarantined.
 
+## Restore a platform from its stored copy
+
+An administrator can create a platform again from a snapshot or from a downloaded
+export file. The steps are in
+[backups and recovery](../admins/recovery.md#restore-an-available-snapshot).
+
+- **The result is a new platform.** It has no travel history. The original, if it
+  still exists, is not touched, so everything aboard can exist twice.
+- **It arrives paused.** Look at it before you unpause it.
+- **It is as old as the stored copy.** Everything that happened after the export is
+  missing.
+- **Stops that the server does not have are left out of the flight schedule.**
+- **Export files of older versions work too**, such as those of `0.13.0-beta.3`.
+
 ## Limits
 
 - Surface Export does not rebuild a platform that no save contains. To recover a
