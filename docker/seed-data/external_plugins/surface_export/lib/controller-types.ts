@@ -168,6 +168,7 @@ export interface IControllerPlugin {
 		buildPlatformTree: (forceName?: string) => Promise<{ hosts: unknown[]; unassignedInstances: unknown[] }>;
 		resolveTargetInstance: (id: number) => { id: number; instance: unknown } | null;
 		requestInstancePlatforms: (instanceId: number, forceName?: string) => Promise<{ platforms: Array<Record<string, unknown>>; autoPause?: boolean; tickPaused?: boolean | null; error: string | null }>;
+		findSpaceLocation: (instanceId: number, name: string) => Promise<{ name: string; unlocked: boolean; planet: boolean } | null>;
 	};
 	activeTransfers: Map<string, ActiveTransfer>;
 	surfaceExportSubscriptions: Map<{ send: (event: unknown) => void; user: { checkPermission: (permission: string) => void } }, SubscriptionState>;

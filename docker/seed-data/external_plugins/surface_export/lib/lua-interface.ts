@@ -217,6 +217,10 @@ export class LuaInterface {
 		return parsed as Record<string, unknown>[];
 	}
 
+	async spaceLocations(): Promise<ReturnType<typeof import("../messages.js").SpaceLocationsRequest.Response.fromJSON>> {
+		return JSON.parse(await this.host.sendRcon(`/sc rcon.print(remote.call("surface_export", "space_locations"))`));
+	}
+
 	async importPlatformChunked(
 		targetName: string,
 		forceName: string,

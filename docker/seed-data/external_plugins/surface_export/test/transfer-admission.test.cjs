@@ -1,0 +1,95 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { messages, pageRequest, sendFromPage, server, transferCluster } = require("./controller-harness.cjs");
+const { InstancePlugin } = require("../dist/node/instance.js");
+const { readImportReport } = require("../dist/node/lib/import-report.js");
+const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
+
+const PLACES = [{ name: "nauvis", unlocked: true, planet: true }, { name: "aquilo", unlocked: false, planet: true },
+	{ name: "solar-system-edge", unlocked: false, planet: false }, { name: "shattered-planet", unlocked: true, planet: false },
+	{ name: "surfexp_gateway_hub", unlocked: false, planet: false }];
+const to = targetPlanet => new messages.StartPlatformTransferRequest({ ...pageRequest(3), targetPlanet });
+
+/** Nothing on either server was changed, and no transfer waits. */
+function assertUntouched({ world }) {
+	assert.deepEqual(["ExportPlatformRequest", "ImportPlatformRequest", "UnlockSourcePlatformRequest"].map(world.count), [0, 0, 0]);
+	assert.equal(world.controller.plugin.orchestrator.requestQueue.entries.size, 0);
+}
+
+test("a place that is locked on the destination refuses the transfer before the ship is locked, and names the place and the server", async t => {
+	const cluster = await transferCluster(t);
+	cluster.world.locations = PLACES;
+	const controller = await cluster.start();
+	const answer = await controller.request(to("solar-system-edge"));
+	assert.equal(answer.success, false);
+	assert.match(answer.error, /"solar-system-edge".*not unlocked.*"server 2"/);
+	assert.match(answer.error, /Choose another place/);
+	assertUntouched(cluster);
+});
+
+for (const [what, place] of [["a planet that nobody there has unlocked", "aquilo"], ["an unlocked place", "shattered-planet"],
+	["the Gateway, which the destination unlocks by itself", "surfexp_gateway_hub"], ["a place that the destination does not list", "mod-moon"], ["no place", null]]) {
+	test(`a transfer to ${what} is accepted`, async t => {
+		const cluster = await transferCluster(t);
+		cluster.world.locations = PLACES;
+		const answer = await (await cluster.start()).request(to(place));
+		assert.equal(answer.success, true, answer.error);
+	});
+}
+
+test("a destination that cannot say what is unlocked is not reported as locked, and the reason is in the log", async t => {
+	const cluster = await transferCluster(t);
+	const controller = await cluster.start();
+	const answer = await controller.request(to("solar-system-edge"));
+	assert.equal(answer.success, true, answer.error);
+	assert.ok(controller.log.some(({ level, message }) => level === "warn" && /Unrecognized request/.test(message)));
+});
+
+test("the server reads its places from the game", async () => {
+	const asked = [];
+	const plugin = Object.create(InstancePlugin.prototype);
+	plugin.lua = new LuaInterface({ sendRcon: async command => { asked.push(command); return `${JSON.stringify({ locations: PLACES })}\n`; } }, { info() {} });
+	assert.deepEqual(messages.SpaceLocationsRequest.Response.fromJSON(await plugin.handleSpaceLocationsRequest()), { locations: PLACES });
+	assert.deepEqual(asked, ['/sc rcon.print(remote.call("surface_export", "space_locations"))']);
+	plugin.lua = new LuaInterface({ sendRcon: async () => "Cannot execute command. Error: Unknown interface function: space_locations" }, { info() {} });
+	await assert.rejects(plugin.handleSpaceLocationsRequest());
+});
+
+// The answer of the game when an import stops before a ship exists, as finish_setup_failure in module/core/import-pipeline.lua sends it.
+const reason = "The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.";
+const refusedByTheGame = { job_id: "import", platform_name: "ship 3", success: false, failed_stage: "setup", error: reason,
+	validation: { success: false, failedStage: "setup", mismatchDetails: reason }, transfer_id: "1:job", source_instance_id: 1 };
+
+for (const [how, refuse] of [
+	["reported by the server", ({ controller }) => controller.request(new messages.TransferValidationEvent(readImportReport(refusedByTheGame, 2).event), server(2))],
+	["read by the controller, because the report was lost", async ({ controller, world }) => {
+		world.result = refusedByTheGame;
+		controller.plugin.orchestrator.observationDue.set("1:job", 0);
+		await controller.plugin.orchestrator.observeJobs();
+	}],
+]) {
+	test(`a place that the destination refuses later releases the original: ${how}`, async t => {
+		const { world, start } = await transferCluster(t);
+		const controller = await start();
+		await sendFromPage(controller, "1:job");
+		assert.equal(world.count("ImportPlatformRequest"), 1);
+		await refuse({ controller, world });
+		const { status, sourceRollback, error } = controller.plugin.activeTransfers.get("1:job");
+		assert.deepEqual([status, sourceRollback, error, world.sourceState], ["failed", "succeeded", reason, "unlocked"]);
+		assert.deepEqual(["UnlockSourcePlatformRequest", "DeleteSourcePlatformRequest", "DestinationTransferGateRequest"].map(world.count), [1, 0, 0]);
+		assert.equal(controller.plugin.pendingTransfers.size, 0);
+	});
+}
+
+test("a place that the destination refuses at once releases the original", async t => {
+	const { world, start } = await transferCluster(t);
+	const answer = world.answer;
+	world.answer = async (instanceId, message) => message instanceof messages.ImportPlatformRequest
+		? { success: false, error: reason } : answer(instanceId, message);
+	const controller = await start();
+	await sendFromPage(controller, "1:job");
+	assert.deepEqual([controller.plugin.activeTransfers.get("1:job").status, world.sourceState], ["failed", "unlocked"]);
+	assert.deepEqual(["UnlockSourcePlatformRequest", "DeleteSourcePlatformRequest"].map(world.count), [1, 0]);
+});

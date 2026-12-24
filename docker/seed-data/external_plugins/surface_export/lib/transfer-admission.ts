@@ -5,6 +5,7 @@ import type { ActiveTransfer, IControllerPlugin } from "./controller-types.js";
 import { hasRecordedOutcome, isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import type { TimingRecord } from "../shared/timing.js";
 import { createOperationRecord } from "./operation-record.js";
+import { GATEWAY_PREFIX } from "../shared/dto.js";
 import { shownError, TransferRequestQueue, type QueueEntry, type QueuedTransferRequest } from "./transfer-request-queue.js";
 
 export type TransferStartResult = {
@@ -73,6 +74,16 @@ export class TransferAdmission {
 		return unreadableFile(this.plugin, "openTransfers") ?? unreadableFile(this.plugin, "platformHistories");
 	}
 
+	/** The destination checks the place again before it creates a ship, so an answer that cannot be read refuses nothing here. */
+	private async lockedPlaceRefusal(targetInstanceId: number, place: string | null | undefined): Promise<string | null> {
+		// The destination unlocks the Gateway by itself.
+		if (!place || place.startsWith(GATEWAY_PREFIX)) return null;
+		const location = await this.plugin.platformTree.findSpaceLocation(targetInstanceId, place);
+		if (!location || location.planet || location.unlocked) return null;
+		return `"${place}" is not unlocked on server "${this.plugin.platformTree.resolveInstanceName(targetInstanceId) ?? targetInstanceId}", `
+			+ "so a ship cannot arrive there. Choose another place, or unlock it on that server first.";
+	}
+
 	async admit(request: QueuedTransferRequest): Promise<TransferStartResult> {
 		const reject = async (error: string) => {
 			const id = `request:${randomUUID()}`;
@@ -94,6 +105,10 @@ export class TransferAdmission {
 		if (clusterPaused) return reject(`${clusterPaused} Nothing was locked or exported.`);
 		for (const [instanceId, role] of [[source.id, "source"], [target.id, "destination"]] as const) {
 			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
+			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
+		}
+		if (!this.requestQueue.find(request)) {
+			const refusal = await this.lockedPlaceRefusal(target.id, request.targetPlanet);
 			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
 		}
 		const existing = this.requestQueue.find(request);

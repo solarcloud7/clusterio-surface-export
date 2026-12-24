@@ -186,6 +186,7 @@ export const plugin = {
 		messages.TransferPlatformRequest,
 		messages.StartPlatformTransferRequest,
 		messages.InstanceListPlatformsRequest,
+		messages.SpaceLocationsRequest,
 		messages.TransferValidationEvent,
 		messages.ImportOperationCompleteEvent,
 		messages.DeleteSourcePlatformRequest,

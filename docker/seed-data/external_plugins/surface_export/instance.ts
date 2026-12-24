@@ -161,6 +161,7 @@ export class InstancePlugin {
 		this.i.handle(messages.GetSourceTransferLockStateRequest, this.handleGetSourceTransferLockState.bind(this));
 		this.link.handle(messages.TransferStatusUpdate, this.handleTransferStatusUpdate.bind(this));
 		this.link.handle(messages.InstanceListPlatformsRequest, this.handleInstanceListPlatformsRequest.bind(this));
+		this.i.handle(messages.SpaceLocationsRequest, this.handleSpaceLocationsRequest.bind(this));
 		this.link.handle(messages.PushGatewayConfigRequest, this.handlePushGatewayConfig.bind(this));
 		this.i.handle(messages.LineagePresenceRequest, this.handleLineagePresenceRequest.bind(this));
 		this.i.handle(messages.LineageCandidatesRequest, this.handleLineageCandidatesRequest.bind(this));
@@ -962,6 +963,10 @@ export class InstancePlugin {
 			platformError,
 			recovery: this.recoveryStatus,
 		};
+	}
+
+	async handleSpaceLocationsRequest() {
+		return this.lua.spaceLocations();
 	}
 
 	async handleImportCompleteValidation(data: Record<string, unknown>) {

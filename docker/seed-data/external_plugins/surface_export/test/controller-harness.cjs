@@ -77,15 +77,22 @@ function shipExport(jobId, platformIndex, lineage) {
 		exportData: { platform_name: `ship ${platformIndex}`, platform: { name: `ship ${platformIndex}`, force: "player" }, entities: [], lineage, generation: 0 } });
 }
 
-/** Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2, `result` what it has kept about the import. */
+/**
+ * Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2, `result` what it has kept about the import.
+ * `locations` are the places server 2 knows. Without them it is a server that cannot answer that question.
+ */
 function servers() {
-	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit" };
+	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit", locations: null };
 	world.count = name => world.sent.filter(entry => entry.name === name).length;
 	world.answer = async (instanceId, message) => {
 		const name = message.constructor.name;
 		world.sent.push({ instanceId, name, action: message.action, operationId: message.operationId });
 		if (message instanceof messages.InstanceListPlatformsRequest) {
 			return { autoPause: false, tickPaused: false, platforms: [{ platformIndex: 3, platformName: "ship 3", platformUid: "boot:3", forceName: "player" }] };
+		}
+		if (message.constructor.name === "SpaceLocationsRequest") {
+			if (!world.locations) throw new Error("Unrecognized request surface_export:SpaceLocationsRequest");
+			return { locations: world.locations };
 		}
 		if (message instanceof messages.LineagePresenceRequest) return { success: true, lineages: message.lineages.map(lineage => ({ lineage, present: false })) };
 		if (message instanceof messages.ImportPlatformRequest) {

@@ -1,4 +1,4 @@
-import type { HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
+import type { HostNodeModel, PlatformModel, InstanceNodeModel, SpaceLocationsRequest } from "../messages.js";
 import type { IControllerPlugin } from "./controller-types.js";
 import { fileProblems } from "./controller-files.js";
 import { getErrorMessage } from "../helpers.js";
@@ -65,6 +65,17 @@ export class PlatformTree {
 				platforms: [],
 				error: getErrorMessage(err),
 			};
+		}
+	}
+
+	/** Null when the server does not list the place, or when it cannot say. */
+	async findSpaceLocation(instanceId: number, name: string) {
+		try {
+			const { locations }: ReturnType<typeof SpaceLocationsRequest.Response.fromJSON> = await this.plugin.controller.sendTo({ instanceId }, new this.messages.SpaceLocationsRequest());
+			return locations.find(location => location.name === name) ?? null;
+		} catch (err: unknown) {
+			this.plugin.logger.warn(`Instance ${instanceId} did not say which places are unlocked: ${getErrorMessage(err)}`);
+			return null;
 		}
 	}
 

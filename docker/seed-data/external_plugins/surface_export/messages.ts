@@ -1103,6 +1103,24 @@ export class InstanceListPlatformsRequest {
 	};
 }
 
+/** The places of a server and what its force has unlocked. */
+export class SpaceLocationsRequest {
+	declare ["constructor"]: typeof SpaceLocationsRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "controller" as const;
+	static dst = "instance" as const;
+	static jsonSchema: JsonSchema = { type: "object", properties: {}, additionalProperties: false };
+	static fromJSON() { return new SpaceLocationsRequest(); }
+
+	static Response = {
+		jsonSchema: { type: "object", properties: { locations: { type: "array", items: { type: "object", properties: {
+			name: { type: "string" }, unlocked: { type: "boolean" }, planet: { type: "boolean" } }, required: ["name", "unlocked", "planet"] } } },
+			required: ["locations"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as { locations: Array<{ name: string; unlocked: boolean; planet: boolean }> }; },
+	};
+}
+
 const RESOLVED_TARGET_SCHEMA: JsonSchema = {
 	type: "object",
 	properties: {
