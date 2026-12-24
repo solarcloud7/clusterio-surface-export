@@ -4,7 +4,7 @@ import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./lib/timing.js";
 import fs from "fs/promises";
 import path from "path";
-import { PlatformArrivals } from "./lib/chat-relay.js";
+import { PlatformArrivals, watchDestination } from "./lib/chat-relay.js";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import { GatewayConfig } from "./lib/gateway-config.js";
@@ -1078,7 +1078,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		void this.persistPendingTransfers();
 	}
 
-	async removePendingTransfer(transferId: string, arrivalName?: string): Promise<void> {
+	async removePendingTransfer(transferId: string, arrivalName?: string, current?: () => boolean): Promise<void> {
 		const intent = this.pendingTransfers.get(transferId);
 		if (!intent) return;
 		this.pendingTransfers.delete(transferId);
@@ -1086,7 +1086,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		// Only the caller that retires a durable recovery intent can announce its arrival.
 		const retired = this.persistPendingTransfers();
 		if (arrivalName) {
-			void this.chatRelay.announce(this.c, intent, arrivalName, retired)
+			void this.chatRelay.announce(this.c, intent, arrivalName, retired, current ?? watchDestination(this.c, intent.targetInstanceId))
 				.catch(() => this.logger.warn("Platform arrival notice unavailable"));
 		}
 		await retired;

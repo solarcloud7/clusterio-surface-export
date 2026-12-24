@@ -1,3 +1,4 @@
+import { watchDestination } from "./chat-relay.js";
 import { TransferAdmission, type TransferStartResult } from "./transfer-admission.js";
 import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./timing.js";
@@ -159,11 +160,11 @@ export class TransferOrchestrator {
 				delete transfer.observedDurationMs;
 				const current = transfer;
 				const recovery = (async () => {
-					const outcome: { sourceResolved: boolean; arrivalName?: string } = rollback
+					const outcome: { sourceResolved: boolean; arrivalName?: string; current?: () => boolean } = rollback
 						? await this.recoverRollback(intent, current)
 						: await this.handleValidationSuccess(intent.transferId, current);
 					if (outcome.sourceResolved) {
-						await this.plugin.removePendingTransfer(intent.transferId, outcome.arrivalName);
+						await this.plugin.removePendingTransfer(intent.transferId, outcome.arrivalName, outcome.current);
 					}
 				})();
 				this.settlingTransfers.set(intent.transferId, recovery);
@@ -829,11 +830,11 @@ export class TransferOrchestrator {
 		}
 
 		try {
-			const outcome: { sourceResolved: boolean; arrivalName?: string } = event.success
+			const outcome: { sourceResolved: boolean; arrivalName?: string; current?: () => boolean } = event.success
 				? await this.handleValidationSuccess(event.transferId, transfer)
 				: await this.handleValidationFailure(event.transferId, transfer, event.validation);
 			if (outcome.sourceResolved) {
-				await this.plugin.removePendingTransfer(event.transferId, outcome.arrivalName);
+				await this.plugin.removePendingTransfer(event.transferId, outcome.arrivalName, outcome.current);
 			}
 			this.pruneOldTransfers();
 		} catch (err: unknown) {
@@ -924,6 +925,7 @@ export class TransferOrchestrator {
 					try { await this.plugin.lineageRegistry.commitTransfer(commit); }
 					catch (error) { return failed(`Source deleted; lineage registry not updated: ${getErrorMessage(error)}`); }
 				}
+				const current = watchDestination(this.plugin.controller, transfer.targetInstanceId);
 				const activated = await gate("go_live", transfer.passengers);
 				if (!activated.success) return failed(`Source deleted; destination activation not confirmed: ${activated.error}`);
 				const cleanupMs = this.txLogger.endPhase(transferId, "cleanup");
@@ -942,7 +944,7 @@ export class TransferOrchestrator {
 				await this.txLogger.persistTransactionLog(transferId);
 				await this.plugin.persistStorage();
 				this.subscriptions.queueTreeBroadcast(transfer.forceName || "player");
-				return { sourceResolved: true, arrivalName: activated.arrivalName };
+				return { sourceResolved: true, arrivalName: activated.arrivalName, current };
 			}
 			return failed(`Source deletion not confirmed; destination remains held: ${deleteResponse.error}`);
 		} catch (error) {

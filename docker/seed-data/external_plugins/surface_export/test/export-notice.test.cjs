@@ -97,6 +97,7 @@ test("rollback, missing names, unsafe names, failed persistence and inactive des
 		() => undefined,
 		() => "https://example.invalid",
 		() => "[color=red][/color]",
+		() => "[co[color]lor=red]",
 		() => "[co\u200Blor=red]",
 		() => "\u200d",
 		({plugin}) => {plugin.pendingTransfersPath = path.dirname(plugin.storagePath); return "Ship";},

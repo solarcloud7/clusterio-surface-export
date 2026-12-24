@@ -1326,7 +1326,12 @@ for (const replayCarriesManifest of [false]) {
 		});
 		t.after(() => h.orch.stop());
 		const arrivals = [];
-		h.plugin.removePendingTransfer = (id, name) => {
+		const record = {config: {get: () => 8}};
+		h.plugin.controller.instances = new Map([[2, record]]);
+		h.plugin.removePendingTransfer = (id, name, current) => {
+			assert.equal(current(), true);
+			h.plugin.controller.instances.set(2, {...record});
+			assert.equal(current(), false);
 			arrivals.push([id, name]);
 			h.plugin.pendingTransfers.delete(id);
 		};
