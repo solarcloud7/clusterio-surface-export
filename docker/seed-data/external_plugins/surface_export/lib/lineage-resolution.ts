@@ -62,6 +62,8 @@ const RELEASE_ACTIONS: readonly ResolutionAction[] = ["keep_this", "adopt", "new
 const STEPS_BEFORE_DELETION = new Set(["admitted", "snapshot", "delete"]);
 const ABANDONABLE_STEPS = new Set(["admitted", "snapshot", "delete", "abandon", "minted"]);
 
+const UNFINISHED = "This resolution is not finished; after that, retry it with the same request ID.";
+
 function factsOf(candidate: ResolutionCandidate): PlatformFacts {
 	return {
 		platformIndex: candidate.platformIndex, platformUid: candidate.platformUid, hadIdentity: candidate.hadIdentity,
@@ -204,6 +206,16 @@ export class LineageResolver {
 		return run.finally(() => this.running.delete(requestId));
 	}
 
+	private async update(mutate: Parameters<LineageRegistry["update"]>[0], next: string): Promise<void> {
+		try { await this.registry.update(mutate); }
+		catch (error: unknown) {
+			// Only a failed write has a code. The other errors are refusals written for people.
+			if (typeof (error as NodeJS.ErrnoException).code !== "string") throw error;
+			this.host.logger.warn(`Platform resolution could not be saved: ${getErrorMessage(error)}`);
+			throw new Error(`${fileProblemText("platformHistories", "unsaved")} ${next}`);
+		}
+	}
+
 	private get storedExportsUnreadable() { return this.host.storageLoadError !== null; }
 
 	private refuse(request: ResolveRequest, error: string): ResolveResult {
@@ -289,7 +301,7 @@ export class LineageResolver {
 			step: "admitted", status: "in_progress", error: null, createdAt: now, updatedAt: now,
 		};
 		const protectedIndexes = protectedSourceIndexes(instanceId, this.host.pendingTransfers.values(), this.host.activeTransfers.values());
-		await this.registry.update((draft, resolutions) => {
+		await this.update((draft, resolutions) => {
 			if (resolutions.has(requestId)) throw new Error("This request ID already belongs to another resolution");
 			const current = lineage ? draft.get(lineage) ?? null : null;
 			if (JSON.stringify(current) !== record.registrySnapshot) throw new Error("The lineage registry changed; refresh and choose again");
@@ -306,14 +318,14 @@ export class LineageResolver {
 				if (other.includes(-1) || other.includes(deleteTarget.platformIndex)) throw new Error("An unresolved transfer owns the other copy");
 			}
 			resolutions.set(requestId, record);
-		});
+		}, "Nothing was changed; choose again after that.");
 		this.host.logger.info(`Platform resolution ${requestId} admitted: ${action} for instance ${instanceId} platform ${platformIndex}`);
 		return this.resume(record);
 	}
 
 	private async save(record: ResolutionRecord, changes: Partial<ResolutionRecord>): Promise<ResolutionRecord> {
 		const next = { ...record, ...changes, updatedAt: Date.now() };
-		await this.registry.update((_draft, resolutions) => { resolutions.set(record.requestId, next); });
+		await this.update((_draft, resolutions) => { resolutions.set(record.requestId, next); }, UNFINISHED);
 		return next;
 	}
 
@@ -338,7 +350,7 @@ export class LineageResolver {
 	private async commitRegistry(record: ResolutionRecord, instanceId: number, generation: number, lineage: string): Promise<string | null> {
 		const marker = `resolution:${record.requestId}`;
 		let refusal: string | null = null;
-		await this.registry.update((draft, resolutions) => {
+		await this.update((draft, resolutions) => {
 			const current = draft.get(lineage);
 			const done = current && current.lastExportId === marker && current.instanceId === instanceId && current.generation === generation;
 			if (!done && JSON.stringify(current ?? null) !== record.registrySnapshot) {
@@ -350,7 +362,7 @@ export class LineageResolver {
 					lastExportId: marker, updatedAt: Date.now(), source: "resolution" });
 			}
 			resolutions.set(record.requestId, { ...record, lineage, step: "committed", updatedAt: Date.now() });
-		});
+		}, UNFINISHED);
 		return refusal;
 	}
 
@@ -457,6 +469,7 @@ export class LineageResolver {
 		const instanceId = record.deleteInstanceId!;
 		const exportId = `${instanceId}:${record.jobId}`;
 		const deadline = Date.now() + this.options.snapshotWaitMs;
+		let exported = false;
 		for (;;) {
 			const snapshot = this.host.snapshotState(exportId);
 			if (snapshot === "saved") return this.save(record, { snapshotExportId: exportId, step: "delete", error: null });
@@ -465,6 +478,7 @@ export class LineageResolver {
 				try {
 					const batch = await this.host.send(instanceId, new this.messages.JobsStatusRequest([{ jobId: record.jobId! }]));
 					const status = Array.isArray(batch?.jobs) ? batch.jobs.find((job: { jobId?: string }) => job.jobId === record.jobId) : undefined;
+					exported = status?.state === "completed";
 					if (status?.state === "failed" || status?.state === "interrupted") {
 						return this.abandonRecord(record, `The snapshot ${status.state} (${status.error || "export failed"}); nothing was deleted`);
 					}
@@ -475,7 +489,11 @@ export class LineageResolver {
 					this.host.logger.warn(`Resolution ${record.requestId} snapshot status unavailable: ${getErrorMessage(error)}`);
 				}
 			}
-			if (Date.now() >= deadline) return "Waiting for the snapshot to be stored; retry with the same request ID";
+			if (Date.now() >= deadline) {
+				return exported && snapshot === "missing"
+					? "The server has made the snapshot, but the controller did not receive it. Retry with the same request ID; if that does not help, abandon this request and delete the copy again"
+					: "Waiting for the snapshot to be stored; retry with the same request ID";
+			}
 			await new Promise(resolve => setTimeout(resolve, this.options.pollMs));
 		}
 	}

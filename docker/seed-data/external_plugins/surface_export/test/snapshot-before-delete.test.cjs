@@ -17,7 +17,7 @@ const ACTIONS = { stale_copy: 1, keep_other: 1, keep_this: 2 };
 
 function servers(action) {
 	const deleted = [], locked = new Set(), asked = [];
-	const world = { deleted, locked, asked, deliver: null, deleteReply: () => ({ success: true, passengers: [] }), restoreReply: null, beforeDelete: null };
+	const world = { deleted, locked, asked, deliver: null, jobState: "running", deleteReply: () => ({ success: true, passengers: [] }), restoreReply: null, beforeDelete: null };
 	world.answer = async (instanceId, message) => {
 		asked.push(`${instanceId}:${message.constructor.name}:${message.step ?? ""}`);
 		if (message instanceof messages.InstanceListPlatformsRequest) return { platforms: [] };
@@ -31,7 +31,7 @@ function servers(action) {
 				platformIndex: 9, platformUid: "h:9", platformName: "ship", forceName: "player", passengers: 0 })) };
 		}
 		if (message instanceof messages.JobsStatusRequest) {
-			return { version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(job => ({ ...job, state: "running" })) };
+			return { version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(job => ({ ...job, state: world.jobState })) };
 		}
 		if (message instanceof messages.DeleteSourcePlatformRequest) {
 			await world.beforeDelete?.(instanceId, message);
@@ -215,4 +215,47 @@ test("a deletion that the server has already begun is finished even when the sna
 	const result = await controller.resolve();
 	assert.equal(result.status, "completed", result.error);
 	assert.deepEqual(world.deleted, [1]);
+});
+
+test("a disk that is full for every file leaves the copy protected and says what to do, and the same request ends it", async t => {
+	const { db, world, start } = await cluster(t, "keep_this");
+	const controller = await start();
+	const { deliver } = world;
+	world.deliver = event => { db.onWrite(EXPORTS, diskFull, diskFull); return deliver(event); };
+	const result = await controller.resolve();
+	assert.deepEqual(world.deleted, []);
+	assert.equal(result.success, false);
+	assert.match(result.error, new RegExp(REGISTRY));
+	assert.match(result.error, /free space/);
+	assert.match(result.error, /same request ID/);
+	assert.doesNotMatch(result.error, /ENOSPC/, "the raw error belongs in the log");
+	assert.ok(controller.log.some(({ message }) => message.includes("ENOSPC")), "the raw error is missing in the log");
+	db.onWrite(EXPORTS, atomicOverwriteFile);
+	assert.equal((await controller.resolve()).status, "failed");
+	assert.deepEqual([...world.locked], [], "the ship on server 2 stayed locked after the repair");
+	assert.deepEqual(world.deleted, []);
+});
+
+test("a deletion that the full disk refuses at the start changes nothing and names the file", async t => {
+	const { db, world, start } = await cluster(t, "keep_this");
+	const controller = await start();
+	db.onWrite(REGISTRY, diskFull);
+	const result = await controller.resolve();
+	assert.match(result.error, new RegExp(REGISTRY));
+	assert.doesNotMatch(result.error, /ENOSPC/);
+	assert.deepEqual([world.deleted, [...world.locked]], [[], []]);
+	db.onWrite(REGISTRY, atomicOverwriteFile);
+	assert.equal((await controller.resolve()).status, "completed");
+});
+
+test("a finished snapshot that never reached the controller does not ask for retries without end", async t => {
+	const { world, start } = await cluster(t, "keep_this");
+	const controller = await start();
+	world.deliver = null;
+	world.jobState = "completed";
+	const result = await controller.resolve();
+	assert.deepEqual([result.status, result.step], ["in_progress", "snapshot"]);
+	assert.match(result.error, /abandon/, "only an abandoned request gives the copy its protection back");
+	assert.equal((await controller.abandon()).status, "failed");
+	assert.deepEqual([world.deleted, [...world.locked]], [[], []]);
 });

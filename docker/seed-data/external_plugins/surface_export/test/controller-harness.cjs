@@ -26,9 +26,9 @@ async function database(t) {
 		json: async name => JSON.parse(await fs.readFile(file(name), "utf8")),
 		// Every write queued so far has ended, also those that nobody waits for.
 		written: name => enqueueWrite(file(name), async () => {}),
-		// Fails or holds the writes of one file. Every other file is written as usual.
-		onWrite: (name, writer) => setOutputFileWriterForTest((target, data) =>
-			target === file(name) ? writer(target, data) : atomicOverwriteFile(target, data)),
+		// Fails or holds the writes of one file. Every other file is written as usual, or by `others`.
+		onWrite: (name, writer, others = atomicOverwriteFile) => setOutputFileWriterForTest((target, data) =>
+			(target === file(name) ? writer : others)(target, data)),
 	};
 }
 

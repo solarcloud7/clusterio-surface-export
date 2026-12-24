@@ -134,6 +134,10 @@ deletions are refused. A deletion that had begun waits: repair the file and rest
 the controller, then submit the same request ID again, or abandon it. A deletion that
 continues later checks again that its snapshot is stored.
 
+If the disk is so full that the controller cannot save the progress of the deletion
+either, the copy stays protected. Free some space, then submit the same request ID
+again.
+
 The deletion itself uses the transfer source-deletion path, which records the source
 retirement and a deletion receipt. A copy that was already retired by a transfer is
 deleted under that transfer's retirement.
