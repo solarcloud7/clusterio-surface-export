@@ -217,6 +217,11 @@ end)
 
 package.preload["modules/surface_export/utils/game-utils"] = function() return { ACTIVATABLE_ENTITY_TYPES = {} } end
 package.preload["modules/surface_export/core/deserializer"] = function() return Deserializer end
+local sent = {}
+package.preload["modules/clusterio/api"] = function()
+  return { send_json = function(channel, message) sent[#sent + 1] = { channel = channel, message = message } end }
+end
+package.preload["modules/surface_export/core/arrival-warnings"] = function() return dofile(root .. "core/arrival-warnings.lua") end
 package.preload["modules/surface_export/import_phases/furnace_progress"] = function()
   return dofile(root .. "import_phases/furnace_progress.lua")
 end
@@ -420,12 +425,17 @@ end)
 test("a furnace whose progress or bonus is lost is named in the log with its position", function()
   local function lost(what, change, active)
     local f = furnace()
-    f.saved.bonus_progress, f.bonus_progress, logs = 0.4, 0, {}
+    f.saved.bonus_progress, f.bonus_progress, logs, sent = 0.4, 0, {}, {}
     f.restore(active ~= false)
+    storage.pending_furnace_progress[2] = { entity = f, recipe = "steel", quality = "normal", progress = 0.75, bonus = 0.4, stopped = active == false }
     Active.service_pending_progress()
     f = change(f) or f
     Active.service_pending_progress()
     assert(not storage.pending_furnace_progress and table.concat(logs, "\n"):find("electric-furnace at (3.0, 7.0)", 1, true), what .. ": " .. table.concat(logs, "\n"))
+    assert(#sent == 1 and sent[1].channel == "surface_export_arrival_warnings" and sent[1].message.transfer_id == "transfer", what .. ": " .. #sent .. " messages")
+    local list = sent[1].message.warnings
+    assert(#list == 1 and list[1].code == "furnace_progress" and list[1].count == 1, "an upload has no original, so only the transfer's furnace counts")
+    assert(list[1].text == "The progress of the craft or the productivity bonus of electric-furnace at (3.0, 7.0) could not be put back. No items are missing.", list[1].text)
   end
   lost("it never started", function() game.tick = 500 end)
   lost("it started something else", function(f) f.started = "copper-plate" end)

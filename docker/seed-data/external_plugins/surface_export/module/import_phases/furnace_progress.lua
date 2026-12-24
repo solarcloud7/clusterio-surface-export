@@ -1,4 +1,5 @@
 local MachineText = require("modules/surface_export/utils/machine-text")
+local ArrivalWarnings = require("modules/surface_export/core/arrival-warnings")
 local FurnaceProgress = {}
 local START_TIMEOUT = 300
 
@@ -67,8 +68,11 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
     }
 end
 
-local function lost(record, reason)
+local function lose(record, losses, reason)
     log(string.format("[Import] The progress or productivity bonus of %s was lost: %s", MachineText.name(record.entity), reason))
+    if not record.transfer_id then return end
+    losses[record.transfer_id] = losses[record.transfer_id] or {}
+    table.insert(losses[record.transfer_id], record.entity)
 end
 
 local function put_back(record)
@@ -84,7 +88,7 @@ local function put_back(record)
         "the game kept other values")
 end
 
-local function waiting(record)
+local function waiting(record, losses)
     local entity = record.entity
     if not (entity and entity.valid) then return false end
     if record.transfer_id and (storage.destination_holds or {})[record.transfer_id] then
@@ -92,39 +96,40 @@ local function waiting(record)
         return true
     end
     if record.stopped then
-        lost(record, "a script keeps it switched off")
+        lose(record, losses, "a script keeps it switched off")
         return false
     end
     -- Startup recovery can pause this service for longer than the entire start window.
     record.deadline = record.deadline or (game.tick + START_TIMEOUT)
     if not entity.is_crafting() then
         if game.tick < record.deadline then return true end
-        lost(record, string.format("it did not start %s within %d ticks", tostring(record.recipe), START_TIMEOUT))
+        lose(record, losses, string.format("it did not start %s within %d ticks", tostring(record.recipe), START_TIMEOUT))
         return false
     end
     local recipe, quality = entity.get_recipe()
     if not recipe or recipe.name ~= record.recipe or (quality and quality.name or "normal") ~= record.quality then
         -- On the original another recipe would have ended the bonus of an idle furnace too.
-        if record.progress > 0 then lost(record, string.format("it started another craft than %s (%s)", record.recipe, record.quality)) end
+        if record.progress > 0 then lose(record, losses, string.format("it started another craft than %s (%s)", record.recipe, record.quality)) end
         return false
     end
     local ok, err = pcall(put_back, record)
-    if not ok then lost(record, tostring(err)) end
+    if not ok then lose(record, losses, tostring(err)) end
     return false
 end
 
 function FurnaceProgress.process_tick()
     local pending = storage.pending_furnace_progress
     if not pending then return end
-    local keep = 0
+    local keep, losses = 0, {}
     for _, record in ipairs(pending) do
-        if waiting(record) then
+        if waiting(record, losses) then
             keep = keep + 1
             pending[keep] = record
         end
     end
     for i = #pending, keep + 1, -1 do pending[i] = nil end
     if keep == 0 then storage.pending_furnace_progress = nil end
+    for transfer_id, furnaces in pairs(losses) do ArrivalWarnings.send(transfer_id, "furnace_progress", furnaces) end
 end
 
 return FurnaceProgress

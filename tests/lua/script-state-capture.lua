@@ -32,6 +32,7 @@ local modules = {
 	["core/deserializer"] = {restore_segmented_unit_state = function() return false end},
 }
 env.require = function(name)
+	if name == "modules/clusterio/api" then return {} end
 	local short = name:match("^modules/surface_export/(.*)$")
 	return assert(short and modules[short], "unexpected module " .. name)
 end
@@ -41,6 +42,7 @@ local function load(short)
 end
 load("utils/game-utils")
 load("utils/machine-text")
+load("core/arrival-warnings")
 local SurfaceLock = load("utils/surface-lock")
 load("utils/transfer-receipts")
 load("utils/platform-lineage")
@@ -154,7 +156,7 @@ local function heated(efficiency)
 		if not beacon.disabled_by_script then return 46000 end
 		return saver and not saver.disabled_by_script and 1778 or 8889
 	end
-	local machine = entity({unit_number = 2, type = "assembling-machine", name = "biochamber", updatable = true, burner = burner})
+	local machine = entity({unit_number = 2, type = "assembling-machine", name = "biochamber", updatable = true, burner = burner, position = {x = 4.5, y = 2.5}})
 	for _, one in ipairs({beacon, saver}) do
 		local set = getmetatable(one).__newindex
 		getmetatable(one).__newindex = function(self, key, value)
@@ -194,6 +196,52 @@ do
 	assert(not beacon.disabled_by_script and machine.burner.heat == 46000, "the arrival must be released with the original's heat")
 end
 print("PASS heat above a machine's own limit survives the lock and the hold stopping its beacons")
+
+-- The original is gone by then, so the arrival goes live and its answer says what is lost.
+do
+	local w, machine, beacon = heated(true)
+	beacon.disabled_by_script = true
+	assert(DestinationHold.stage("lost", w.platform, w.force, true))
+	local hold = DestinationHold.get("lost")
+	local function battery(id, energy)
+		return setmetatable({}, {__index = {valid = true, name = "accumulator", type = "accumulator", unit_number = id, position = {x = id, y = 2.5}, energy = energy},
+			__newindex = function() if energy == "broken" then error("engine words") end end})
+	end
+	hold.burner_heat = {{entity = machine, heat = 46000}}
+	hold.stored_energy = {{entity = battery(7, "broken"), energy = 5}, {entity = battery(8, 4), energy = 5}, {entity = battery(9, 5), energy = 5}}
+	hold.temperatures = {{entity = setmetatable({}, {__index = {valid = true, name = "heat-pipe", type = "heat-pipe", position = {x = 1.5, y = -3}, temperature = 15},
+		__newindex = noop}), temperature = 900}}
+	hold.hub_deliveries = true
+	local find = w.platform.surface.find_entities_filtered
+	w.platform.surface.find_entities_filtered = function(filter)
+		if filter.name ~= "space-platform-hub" then return find(filter) end
+		return {{valid = true, name = filter.name, get_logistic_point = function() error("engine words") end}}
+	end
+	local released, answer = DestinationHold.go_live("lost")
+	assert(released and not w.platform.hidden, "a loss stopped the release of the only ship")
+	local found = {}
+	for _, warning in ipairs(answer.warnings) do
+		assert(not found[warning.code] and not warning.text:find("engine words", 1, true), warning.text)
+		found[warning.code] = warning.count .. " " .. warning.text
+	end
+	for code, start in pairs({
+		stored_charge = "2 The stored charge of accumulator at (7.0, 2.5) and 1 more machine could not be put back. ",
+		burner_heat = "1 Some heat of biochamber at (4.5, 2.5) could not be put back. ",
+		heat = "1 The heat of heat-pipe at (1.5, -3.0) could not be put back. ",
+		hub_deliveries = "1 The deliveries of the ship's hub could not be switched on again, ",
+	}) do
+		assert(found[code] and found[code]:find(start, 1, true) == 1, code .. ": " .. tostring(found[code]))
+		found[code] = nil
+	end
+	assert(not next(found), "a warning nobody expected")
+	local again, receipt = DestinationHold.go_live("lost")
+	assert(again and receipt.warnings == answer.warnings, "a repeated release forgot what is lost")
+	w = heated()
+	assert(DestinationHold.stage("healthy", w.platform, w.force, true))
+	released, answer = DestinationHold.go_live("healthy")
+	assert(released and answer.warnings == nil, "a healthy arrival carries a warning")
+end
+print("PASS the answer to a release names the charge, the heat and the deliveries that are lost")
 
 local stranded = world(true)
 SurfaceLock.activate_all(stranded.platform.surface)

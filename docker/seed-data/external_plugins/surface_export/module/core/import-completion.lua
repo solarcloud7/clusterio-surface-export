@@ -281,10 +281,7 @@ local function restore_temperatures(records, entity_map)
 		local entity = degrees and entity_map[record.entity_id]
 		if entity and entity.valid then stored[#stored + 1] = {entity = entity, temperature = degrees} end
 	end
-	local kept, refused, reason = GameUtils.write_temperature(stored)
-	if not kept then
-		log(string.format("[Import] The temperature of %d machines could not be written, first %s: %s", #refused, MachineText.name(refused[1]), tostring(reason)))
-	end
+	GameUtils.write_temperature(stored)
 	return stored
 end
 

@@ -638,8 +638,9 @@ then "Fix both first". Stopping a beacon lowers what the machines beside it can 
   this was not seen outside the offline trial. The new order covers it.
 - **Not kept.** A machine can hold more heat than an efficiency beacon allows while that
   beacon has no power. The arrival is checked with that heat, but releasing it restarts the
-  beacon, which cuts it again. The check was tested only with simulated entities. The cut
-  on release follows from the offline trial above and has no test of its own.
+  beacon, which cuts it again. Offline on 2026-12-24 a biochamber with 8,000 J beside such a
+  beacon passed the check and went live with 1,778 J. The answer to the release now names the
+  machine and its position.
 
 ## Loader, splitter and asteroid collector filters
 
@@ -869,7 +870,7 @@ recipes only again after the release. Assembling machines and rocket silos are c
   together after the release, in the tick in which the copy starts the same recipe.
 - An idle furnace keeps its bonus and adds to it when it starts the same recipe again. Another
   recipe sets it to zero. So the bonus waits for the same recipe too. If the furnace does not
-  start within 300 ticks, the bonus is lost and the log names the furnace.
+  start within 300 ticks, the bonus is lost. The log and a message to the controller name the furnace.
 - Measured on a copy: a furnace went on with progress 0.18333333333334805 and bonus
   0.23666666666665783 as on the original, a recycler with 0.6133 and 0.33, and an idle furnace got
   its 0.4 back when ore arrived 100 ticks after the release. Before, all three started at zero.

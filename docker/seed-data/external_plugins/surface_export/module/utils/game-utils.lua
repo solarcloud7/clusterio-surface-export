@@ -211,41 +211,40 @@ function GameUtils.run_beacons(beacons, running)
 end
 
 -- Writes what each machine had and reads it back, because the game can cut a value without an error. A machine that
--- the hub removed meanwhile is no loss. Returns whether all took it, those that did not, and the game's first error.
-local function put_back(rows, write)
-  local refused, reason = {}, nil
+-- the hub removed meanwhile is no loss. Returns whether all took it, the first that did not, and all of them.
+local function put_back(what, rows, write)
+  local refused, first = {}, nil
+  local function place(entity) return string.format("%s at (%.1f, %.1f)", entity.name, entity.position.x, entity.position.y) end
   for _, row in ipairs(rows) do
     if row.entity.valid then
       local ok, took = pcall(write, row.entity, row)
+      if not ok then log(string.format("[Restore] %s write failed for %s: %s", what, place(row.entity), tostring(took))) end
       if not (ok and took) then refused[#refused + 1] = row.entity end
-      if not ok then reason = reason or tostring(took) end
     end
   end
-  return #refused == 0, refused, reason
+  if refused[1] then first = place(refused[1]) end
+  return first == nil, first, refused
+end
+
+function GameUtils.write_energy(rows)
+  return put_back("Stored energy", rows, function(entity, row)
+    entity.energy = row.energy
+    return entity.energy == row.energy
+  end)
 end
 
 function GameUtils.write_temperature(rows)
-  return put_back(rows, function(entity, row)
+  return put_back("Temperature", rows, function(entity, row)
     entity.temperature = row.temperature
     return GameUtils.same_temperature(row.temperature, entity.temperature)
   end)
 end
 
--- Returns whether every machine could hold its heat, and the first that could not.
-function GameUtils.write_burner_heat(stored)
-  local first
-  local function place(entity) return string.format("%s at (%.1f, %.1f)", entity.name, entity.position.x, entity.position.y) end
-  for _, row in ipairs(stored) do
-    local entity, held = row.entity, false
-    local ok, err = pcall(function()
-      if not entity.valid then held = true return end
-      entity.burner.heat = row.heat
-      held = entity.burner.heat == row.heat
-    end)
-    if not ok then log(string.format("[Heat] Burner heat write failed for %s: %s", place(entity), tostring(err))) end
-    if not held then first = first or entity end
-  end
-  return first == nil, first and place(first)
+function GameUtils.write_burner_heat(rows)
+  return put_back("Burner heat", rows, function(entity, row)
+    entity.burner.heat = row.heat
+    return entity.burner.heat == row.heat
+  end)
 end
 
 GameUtils.BELT_ENTITY_TYPES = {

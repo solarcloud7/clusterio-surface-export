@@ -4,6 +4,8 @@ local env = setmetatable({storage = {}, game = {tick = 100}, log = function() en
 	defines = {entity_status = {working = 1, no_power = 2, low_power = 3}, wire_connector_id = {circuit_red = 1, circuit_green = 2, pole_copper = 5}}}, {__index = _G})
 local loaded = {["core/async-processor"] = {}, ["interfaces/gui/debug-controls"] = {},
 	["interfaces/gui/gateway-transfer"] = {refresh_open = function() end}, ["core/planet-route"] = {recheck = function() end}}
+local sent = {}
+loaded["modules/clusterio/api"] = {send_json = function(channel, message) sent[#sent + 1] = {channel = channel, message = message} end}
 env.require = function(name)
 	local key = name:gsub("^modules/surface_export/", "")
 	if not loaded[key] then loaded[key] = assert(loadfile(root .. key .. ".lua", "t", env))() end
@@ -184,6 +186,41 @@ do
 	a.surface.create_entity = function() error("no room") end
 	tick() tick() tick()
 	assert(ab.parameters == ar and bb.parameters == br and finished(), "a failed step left cleared rules")
+	assert(#sent == 0, "an upload has no original, so nothing is reported")
+
+	-- The answer to the release was sent before. What a circuit loses after it needs a message of its own.
+	local function transfer()
+		sent = {}
+		a, ab, ar, bb, br = start()
+		env.storage.latch_rearm_jobs[5].transfer_id = "1:7"
+		a.name = "arithmetic-combinator"
+	end
+	local function report(code, count, text)
+		assert(#sent == 1 and sent[1].channel == "surface_export_arrival_warnings" and sent[1].message.transfer_id == "1:7", "expected one message, got " .. #sent)
+		local list = sent[1].message.warnings
+		assert(#list == 1 and list[1].code == code and list[1].count == count and list[1].text:find(text, 1, true) == 1, list[1].text)
+	end
+	transfer()
+	local refusing, stored = true, nil
+	setmetatable(ab, {__index = function(_, key) if key == "parameters" then return stored end end,
+		__newindex = function(_, _, value) if value and refusing then error("engine words") end stored = value end})
+	stored, ab.parameters = ar, nil
+	stored = ar
+	tick() tick() tick()
+	report("circuit_rules", 1, "arithmetic-combinator at (1.0, 0.0) cannot get its settings back, so its circuit stays empty. The ship cannot be sent again")
+	tick(60) tick() tick(60) tick()
+	assert(#sent == 1 and not finished() and memory.pending_on_surface(5), "every try was reported, or the ship may leave without its rules")
+	refusing = false
+	tick(60) tick()
+	assert(ab.parameters == ar and finished() and #sent == 1)
+	transfer()
+	a.surface.create_entity = function() error("no room") end
+	tick() tick() tick()
+	report("circuit_memory", 1, "The circuits of the ship could not get back everything they remembered.")
+	transfer()
+	tick() tick() tick()
+	assert(finished() and #sent == 0, "a healthy arrival was reported")
+	print("PASS a circuit that stays empty after the release is reported once, with its position")
 	print("PASS circuits continue from the saved outputs and every combinator gets its rules back")
 end
 
