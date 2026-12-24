@@ -2,7 +2,9 @@ import type { Request } from "@clusterio/lib";
 import type { ControllerPlugin } from "../controller.js";
 import { getErrorMessage, parseCanonicalTransferId } from "../helpers.js";
 import * as messages from "../messages.js";
+import { fileProblemText } from "./controller-files.js";
 import { snapshotState } from "./export-storage.js";
+import { FailureLog } from "./failure-log.js";
 import type { ResolverHost } from "./lineage-resolution.js";
 import { RELEASING_RESOLUTIONS } from "../shared/lineage-resolution.js";
 import { classifyPlatform, lineageKey, type ClassifyContext, type ControllerHints, type LineageVerdict, type PlatformFacts, type Presence } from "./lineage-classifier.js";
@@ -15,6 +17,8 @@ type LineageState = Pick<ControllerPlugin, "controller" | "logger" | "lineageReg
 // Startup classification and manual resolution must use the same ownership evidence.
 // Read through the host because retention and registry loads can replace the collections.
 export class ControllerLineage implements ResolverHost {
+	private readonly failures = new FailureLog();
+
 	constructor(private readonly host: LineageState) {}
 
 	get lineageRegistry() { return this.host.lineageRegistry; }
@@ -74,7 +78,7 @@ export class ControllerLineage implements ResolverHost {
 			}
 		}
 		const presence = await this.lineagePresence(wanted);
-		return this.lineageRegistry.update(draft => {
+		const classified = this.lineageRegistry.update(draft => {
 			// A newer boot may have taken ownership while this update waited for the registry writer.
 			if (this.recoveryReservations.get(request.instanceId)?.epoch !== request.epoch) {
 				throw new Error("Recovery session changed; restart the instance");
@@ -96,6 +100,16 @@ export class ControllerLineage implements ResolverHost {
 			if (quarantined) this.logger.warn(`Instance ${request.instanceId} startup recovery: ${quarantined} platform(s) are not released by lineage classification`);
 			return { verdicts };
 		});
+		try {
+			const result = await classified;
+			this.failures.worked("save");
+			return result;
+		} catch (error: unknown) {
+			// Only a failed write has a code. The other errors are written for people.
+			if (typeof (error as NodeJS.ErrnoException).code !== "string") throw error;
+			if (this.failures.isNew("save", error)) this.logger.error(`The startup check of instance ${request.instanceId} could not be saved: ${getErrorMessage(error)}`);
+			throw new Error(`The startup check of this server is unavailable. ${fileProblemText("platformHistories", "unsaved")} After that, restart this server if it stays blocked.`);
+		}
 	}
 
 	hasLineageHistory(): boolean {

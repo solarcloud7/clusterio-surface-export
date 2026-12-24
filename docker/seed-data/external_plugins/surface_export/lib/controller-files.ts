@@ -47,6 +47,12 @@ const FILES = {
 			+ `${REPAIR} Do not replace it with an empty one: the controller would forget where the platforms are.`,
 		unsaved: `No transfer can finish, no quarantined copy can be resolved, and ${BLOCKS_SERVERS}. ${CHECK_DISK}.`,
 	},
+	playerLocations: {
+		file: "surface_export_player_locations.json", holds: "the server on which each player was last",
+		unreadable: "After each start of the controller, the first change of server of a player is not announced in the game. "
+			+ `${REPAIR} If neither is possible, move it away to start with an empty one.`,
+		unsaved: `After the next start of the controller, the first announcement for a player can be missing or wrong. ${CHECK_DISK}.`,
+	},
 } satisfies Record<string, { file: string; holds: string; unreadable: string; unsaved: string; incomplete?: string }>;
 
 export type ControllerFile = keyof typeof FILES;
@@ -61,6 +67,7 @@ export interface ControllerFileState {
 	pendingTransfersLoadError?: string | null;
 	orchestrator?: { requestQueue: { admissionError?: string } };
 	lineageRegistry?: { loadError: string | null };
+	playerTravel?: { loadError: string | null };
 	unsavedFiles?: Set<ControllerFile>;
 	subscriptions?: { queueTreeBroadcast?(forceName?: string): void };
 	lastTreeForceName?: string;
@@ -89,6 +96,7 @@ function loadError(state: ControllerFileState, name: ControllerFile): string | n
 		case "openTransfers": return state.pendingTransfersLoadError;
 		case "transferQueue": return state.orchestrator?.requestQueue.admissionError;
 		case "platformHistories": return state.lineageRegistry?.loadError;
+		case "playerLocations": return state.playerTravel?.loadError;
 	}
 }
 

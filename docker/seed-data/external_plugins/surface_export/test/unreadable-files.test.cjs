@@ -10,7 +10,8 @@ const { controlWith, registeredCommands } = require("./ctl-harness.cjs");
 const { messages, pageRequest, sendFromGame, sendFromPage, server, transferCluster, verdict } = require("./controller-harness.cjs");
 
 const EXPORTS = "surface_export_storage.json", DETAILS = "surface_export_transaction_logs.json", HISTORY = "surface_export_transaction_audit.jsonl",
-	OPEN = "surface_export_pending_transfers.json", QUEUE = "surface_export_transfer_queue.json", REGISTRY = "surface_export_lineage_registry.json";
+	OPEN = "surface_export_pending_transfers.json", QUEUE = "surface_export_transfer_queue.json", REGISTRY = "surface_export_lineage_registry.json",
+	PLAYERS = "surface_export_player_locations.json";
 const FILES = [EXPORTS, DETAILS, HISTORY, OPEN, QUEUE, REGISTRY];
 const ID = "1:job";
 
@@ -79,11 +80,21 @@ test("the page names no file while every file can be read and written", async t 
 });
 
 const disk = { full: async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); } };
+/** A server that starts claims a ship that nobody knows yet. */
+const claim = async controller => {
+	await begin(controller);
+	return controller.request(new messages.LineageClassifyRequest({ instanceId: 2, epoch: "boot-2", platforms: [{ platformIndex: 5, platformUid: "boot-2:5",
+		hadIdentity: true, lineage: "lineage:boot-2:5", generation: 0, hubUnitNumber: 5, surfaceIndex: 5, platformName: "new", forceName: "player", lockKind: "startup",
+		jobOwns: false, journalUidMatch: false, journalHubMatch: false, protected: false }] }), server(2));
+};
+const join = (controller, id) => controller.plugin.playerTravel.onPlayerEvent({ id, config: { get: () => undefined } }, { type: "join", name: "Anna" });
 const writes = {
 	[EXPORTS]: controller => sendFromGame(controller),
 	[DETAILS]: refused,
 	[OPEN]: controller => sendFromGame(controller),
 	[QUEUE]: controller => controller.request(pageRequest(3)),
+	[REGISTRY]: controller => claim(controller).catch(() => {}),
+	[PLAYERS]: controller => join(controller, 1),
 };
 for (const [name, act] of Object.entries(writes)) {
 	test(`the page names ${name} when it cannot be written`, async t => {
@@ -98,6 +109,45 @@ for (const [name, act] of Object.entries(writes)) {
 		assertNames(`${shown[0].title}. ${shown[0].description}`, name, db.dir);
 	});
 }
+
+test("a starting server is told which file could not be saved, and starts after the repair", async t => {
+	const { db, start } = await transferCluster(t);
+	const controller = await start();
+	db.onWrite(REGISTRY, disk.full);
+	await assert.rejects(claim(controller), error => { assertNames(error.message, REGISTRY, db.dir); return true; });
+	await assert.rejects(claim(controller));
+	assert.equal(controller.log.filter(({ message }) => message.includes("ENOSPC")).length, 1, "the original error belongs in the log, once");
+	db.onWrite(REGISTRY, atomicOverwriteFile);
+	assert.equal((await claim(controller)).verdicts.length, 1);
+	assert.deepEqual(await problems(controller), []);
+});
+
+test("the page names the file of the players' places when it cannot be read, and the file is kept", async t => {
+	const { db, start } = await transferCluster(t);
+	await db.write(PLAYERS, "[{");
+	const controller = await start();
+	const shown = await problems(controller);
+	assert.deepEqual(shown.map(problem => problem.file), [PLAYERS]);
+	assert.match(shown[0].title, /could not read/);
+	assertNames(`${shown[0].title}. ${shown[0].description}`, PLAYERS, db.dir);
+	assert.ok(controller.log.some(({ message }) => message.includes(db.file(PLAYERS))), "the log lacks the full path");
+	await join(controller, 1);
+	await db.written(PLAYERS);
+	assert.equal(await db.text(PLAYERS), "[{");
+	assert.equal((await begin(controller)).epoch, "boot-2", "a server does not need this file to start");
+});
+
+test("places of players that cannot be saved are one line in the log, and the notice ends when they can", async t => {
+	const { db, start } = await transferCluster(t);
+	const controller = await start();
+	db.onWrite(PLAYERS, disk.full);
+	for (const id of [1, 2, 1]) await join(controller, id);
+	assert.equal(controller.log.filter(({ message }) => message.includes("ENOSPC")).length, 1);
+	db.onWrite(PLAYERS, atomicOverwriteFile);
+	await join(controller, 2);
+	assert.deepEqual(await problems(controller), []);
+	assert.deepEqual((await db.json(PLAYERS)).locations, [["anna", 2]]);
+});
 
 test("the page names the transfer history when it cannot be written, until it can be written again", async t => {
 	const { db, start } = await transferCluster(t);

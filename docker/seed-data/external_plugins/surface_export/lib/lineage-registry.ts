@@ -69,6 +69,8 @@ export class LineageRegistry {
 	private queue: Promise<void> = Promise.resolve();
 	loadError: string | null = null;
 	fileMissing = false;
+	/** Runs each write of the file. The controller shows on the page when one fails. */
+	save = (write: () => Promise<void>): Promise<void> => write();
 
 	constructor(private readonly now: () => number = Date.now) {}
 
@@ -188,6 +190,6 @@ export class LineageRegistry {
 		const file = this.file;
 		if (!file) return;
 		const payload = JSON.stringify(resolutions.size ? { version: 1, entries: [...next], resolutions: [...resolutions] } : { version: 1, entries: [...next] });
-		await enqueueWrite(file, () => writeOutputFile(file, payload));
+		await this.save(() => enqueueWrite(file, () => writeOutputFile(file, payload)));
 	}
 }

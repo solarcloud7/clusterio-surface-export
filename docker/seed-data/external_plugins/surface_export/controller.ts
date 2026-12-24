@@ -122,7 +122,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	resolver!: LineageResolver;
 	private snapshotRequests = new Map<string, {signature: string; result: Promise<messages.SimpleResponse>}>();
 	private importCompletions = new Map<string, Promise<void>>();
-	private playerTravel!: PlayerTravel;
+	playerTravel!: PlayerTravel;
 
 	async init() {
 		this.logger.info("Surface Export controller plugin initializing...");
@@ -150,7 +150,8 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.pendingTransfers = new Map();
 		this.pendingTransfersPath = file(controllerFileName("openTransfers"));
 		this.playerTravel = new PlayerTravel(this.c, this.logger);
-		await this.playerTravel.load(file("surface_export_player_locations.json"));
+		this.playerTravel.save = write => reportSave(this, "playerLocations", write);
+		await this.playerTravel.load(file(controllerFileName("playerLocations")));
 
 		this.platformTree = new PlatformTree(this, messages);
 		this.txLogger = new TransactionLogger(this);
@@ -173,6 +174,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.RouteAlertEvent, async (event: messages.RouteAlertEvent, src: { id: number }) => routeAlerts.accept(src.id, event.alert));
 		await this.loadPendingTransfers();
 		this.lineageRegistry = new LineageRegistry();
+		this.lineageRegistry.save = write => reportSave(this, "platformHistories", write);
 		await this.lineageRegistry.load(file(LINEAGE_REGISTRY_FILENAME));
 		if (this.lineageRegistry.fileMissing && this.hasLineageHistory()) {
 			this.lineageRegistry.markUnreadable("the file is missing although completed transfers or stored exports show it was written");
