@@ -1,0 +1,246 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { InstancePlugin } = require("../dist/node/instance.js");
+const { messages, pageRequest, sendFromGame, server, transferCluster } = require("./controller-harness.cjs");
+
+const COUNTS = { itemCountMatch: true, fluidCountMatch: true };
+const METRICS = { tiles_ticks: 4, entities_ticks: 60, total_ticks: 300, tiles_placed: 40, entities_created: 12, belt_items_restored: 7,
+	phase_ticks: [{ name: "tiles", start_tick: 0, end_tick: 4 }] };
+// What the game keeps and sends for an upload. It gives no verdict for a plain upload that went well.
+const UPLOADS = {
+	"a good plain upload": {},
+	"a belt failure": { success: false, failed_stage: "belts", error: "3 belts could not be restored", cleanup_failed: false,
+		validation: { ...COUNTS, success: false, failedStage: "belts", mismatchDetails: "3 belts could not be restored" } },
+	"a failed cleanup": { success: false, failed_stage: "items", error: "4 iron plates are missing", cleanup_failed: true, cleanup_error: "the platform is held",
+		validation: { itemCountMatch: false, fluidCountMatch: true, success: false, failedStage: "items", mismatchDetails: "4 iron plates are missing", cleanup_failed: true } },
+};
+const report = fields => ({ job_id: "import", platform_name: "ship 3 (2)", entity_count: 12, duration_ticks: 300, metrics: METRICS, ...fields });
+
+/** The game sends its report to its server, and the server to the controller. */
+async function sendReport(controller, data) {
+	const instance = Object.create(InstancePlugin.prototype);
+	instance.logger = { info() {}, verbose() {}, warn() {}, error() {} };
+	instance.handlePlatformStateChanged = async () => {};
+	instance.instance = { id: 2, sendTo: async (_target, message) => {
+		if (!(message instanceof messages.OperationTimingEvent)) await controller.request(message, server(2));
+	} };
+	await instance.handleImportCompleteValidation(data);
+}
+
+/** The controller asks for the result, as it does when no report came. */
+async function askForResult(controller, operationId) {
+	const { orchestrator } = controller.plugin;
+	orchestrator.observationDue.set(operationId, 0);
+	orchestrator.observer.instances.clear();
+	await orchestrator.observeJobs();
+}
+
+async function upload(controller) {
+	const reply = await controller.request(new messages.ImportUploadedExportRequest({ targetInstanceId: 2,
+		exportData: { platform_name: "ship 3", platform: { force: "player" }, entities: [] } }));
+	assert.equal(reply.success, true, reply.error);
+	assert.equal(controller.plugin.activeTransfers.get(reply.operationId).status, "awaiting_completion");
+	return reply.operationId;
+}
+
+const outcome = operation => ({ status: operation.status, error: operation.error, failedStage: operation.failedStage ?? null, platformName: operation.platformName,
+	importMetrics: operation.importMetrics, validation: operation.validationResult ?? null });
+
+for (const [name, fields] of Object.entries(UPLOADS)) test(`${name} is recorded the same when it is reported and when it is asked for`, async t => {
+	const { world, start } = await transferCluster(t);
+	const controller = await start();
+	const reported = await upload(controller), asked = await upload(controller);
+	await sendReport(controller, report({ ...fields, operation_id: reported }));
+	world.result = report({ ...fields, operation_id: asked });
+	await askForResult(controller, asked);
+	const [first, second] = [reported, asked].map(id => outcome(controller.plugin.activeTransfers.get(id)));
+	assert.deepEqual(second, first);
+	assert.equal(first.status, { "a good plain upload": "completed", "a belt failure": "failed", "a failed cleanup": "cleanup_failed" }[name]);
+	assert.equal(first.importMetrics.entities_created, 12);
+	assert.equal(first.importMetrics.total_ticks, 300);
+	if (fields.cleanup_error) assert.match(first.error, /4 iron plates are missing.*leftover platform.*the platform is held/);
+});
+
+/** Queues ship 3 from the page. The queue decides at once whether the servers are free. */
+async function queueShip(controller) {
+	const reply = await controller.request(pageRequest(3));
+	assert.equal(reply.success, true, reply.error);
+	const { requestQueue } = controller.plugin.orchestrator;
+	return { status: async () => { await requestQueue.pump(); return requestQueue.entries.get(reply.transferId)?.operation.status; } };
+}
+const holds = (controller, id) => controller.plugin.clusterPause.listHolds().filter(hold => hold.ref === id);
+
+test("a plain upload that finished while the controller was away completes, and the server is free for the queue", async t => {
+	const { world, start } = await transferCluster(t);
+	const first = await start();
+	const id = await upload(first);
+	await first.stop();
+
+	const controller = await start();
+	const ship = await queueShip(controller);
+	assert.equal(await ship.status(), "queued", "the server is taken until the result of the upload is known");
+	assert.equal(holds(controller, id).length, 1);
+	world.result = report({ operation_id: id });
+	await askForResult(controller, id);
+	assert.equal(controller.plugin.activeTransfers.get(id).status, "completed");
+	assert.deepEqual(holds(controller, id), []);
+	assert.notEqual(await ship.status(), "queued");
+});
+
+test("a transfer report is read the same both ways, and without a verdict it never counts as a success", async t => {
+	const id = "1:job", validation = { ...COUNTS, success: true };
+	const transfer = fields => report({ transfer_id: id, operation_id: id, source_instance_id: 1, success: true, validation, ...fields });
+	const { readImportReport } = require("../dist/node/lib/import-report.js");
+	const { event } = readImportReport(transfer(), 2);
+	assert.equal(event.success, true);
+	for (const [wrong, fields] of Object.entries({
+		"no counts": { validation: undefined }, "a list instead of counts": { validation: [] }, "no result": { success: undefined },
+		"a result that is not a yes or no": { success: "true" }, "different items": { validation: { ...validation, itemCountMatch: false } },
+		"counts that could not be measured": { validation: { ...validation, measurementAvailable: false } },
+	})) assert.equal(readImportReport(transfer(fields), 2).event.success, false, wrong);
+	assert.equal(readImportReport(transfer({ source_instance_id: undefined, success: undefined }), 2), null,
+		"a transfer that lost its source was read as an upload that went well");
+
+	const { world, start } = await transferCluster(t);
+	const controller = await start();
+	await sendFromGame(controller);
+	const events = [];
+	controller.plugin.orchestrator.handleTransferValidation = async sent => { events.push(sent); };
+	for (const incomplete of [{ validation: undefined }, { success: undefined }, { source_instance_id: undefined }, { transfer_id: undefined }, { transfer_id: "1:other" }]) {
+		world.result = transfer(incomplete);
+		await askForResult(controller, id);
+		assert.deepEqual(events, [], "an answer without a verdict for this transfer settles nothing");
+		assert.equal(controller.plugin.activeTransfers.get(id).status, "awaiting_validation");
+	}
+	world.result = transfer();
+	await askForResult(controller, id);
+	assert.deepEqual(events.map(sent => ({ ...sent })), [event]);
+});
+
+test("a good transfer whose report is lost on the way is never reported as failed", async () => {
+	const instance = Object.create(InstancePlugin.prototype), sent = [], errors = [];
+	instance.logger = { info() {}, verbose() {}, warn() {}, error: message => errors.push(message) };
+	instance.instance = { id: 2, sendTo: async (_target, message) => {
+		if (message instanceof messages.OperationTimingEvent) return;
+		sent.push(message.success);
+		if (sent.length === 1) throw new Error("Session Lost");
+	} };
+	await instance.handleImportCompleteValidation(report({ transfer_id: "1:job", source_instance_id: 1, success: true, validation: { ...COUNTS, success: true } }));
+	assert.deepEqual(sent, [true], "a failure would release the ship on its server while the copy waits on the destination");
+	assert.match(errors.join(), /1:job.*Session Lost/);
+});
+
+test("an upload is not settled by the report of a transfer", async t => {
+	const { world, start } = await transferCluster(t);
+	const controller = await start();
+	const id = await upload(controller);
+	world.result = report({ operation_id: id, transfer_id: "1:job", success: undefined });
+	await askForResult(controller, id);
+	assert.equal(controller.plugin.activeTransfers.get(id).status, "awaiting_completion");
+});
+
+const listed = async (controller, id) => (await controller.request(new messages.ListTransactionLogsRequest({ limit: 50 }))).filter(row => row.transferId === id);
+/** `world.jobs` answers the status checks from here on. Call it before the controller starts. */
+const answerJobs = world => {
+	const others = world.answer;
+	world.answer = (instanceId, message) => world.jobs && message instanceof messages.JobsStatusRequest ? world.jobs(message) : others(instanceId, message);
+};
+const statusReply = (message, job) => ({ version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(ref => ({ ...ref, ...job })) });
+
+test("an upload whose result no longer exists is closed as unknown, frees the server and stays closed", async t => {
+	const { db, world, start } = await transferCluster(t);
+	const first = await start();
+	const id = await upload(first);
+	const ship = await queueShip(first);
+	assert.equal(await ship.status(), "queued");
+	await askForResult(first, id);
+	assert.equal(first.plugin.activeTransfers.get(id).status, "awaiting_completion", "nobody may decide this but an administrator");
+	const freed = [];
+	first.plugin.clusterPauseHoldsChanged = () => freed.push(holds(first, id).length);
+
+	assert.deepEqual(await first.plugin.orchestrator.closeUnknownUpload(id), { success: true });
+	assert.deepEqual(holds(first, id), []);
+	assert.equal(freed.at(-1), 0, "the cluster pause is told after the server is free");
+	assert.notEqual(await ship.status(), "queued");
+	const [row] = await listed(first, id);
+	assert.equal(row.status, "unknown");
+	assert.deepEqual([row.completedAt, row.failedAt], [null, null]);
+	assert.match(row.error, /unknown whether the ship arrived/);
+	assert.equal((await first.plugin.orchestrator.closeUnknownUpload(id)).success, false);
+	await db.written("surface_export_transaction_logs.json");
+	await first.stop();
+
+	const controller = await start();
+	assert.equal(controller.plugin.activeTransfers.has(id), false);
+	assert.deepEqual(holds(controller, id), []);
+	assert.equal((await listed(controller, id))[0].status, "unknown");
+	await sendReport(controller, report({ operation_id: id }));
+	assert.equal((await listed(controller, id))[0].status, "completed", "a late report still gives the real result");
+	assert.deepEqual(holds(controller, id), []);
+});
+
+test("an upload is not closed while its result can still come", async t => {
+	const { world, start } = await transferCluster(t);
+	answerJobs(world);
+	const controller = await start();
+	const { orchestrator, activeTransfers } = controller.plugin;
+	const id = await upload(controller);
+	let job;
+	world.jobs = message => statusReply(message, job);
+	const refused = async (reason, target = id) => {
+		const before = activeTransfers.get(target)?.status;
+		const reply = await orchestrator.closeUnknownUpload(target);
+		assert.equal(reply.success, false);
+		assert.match(reply.error, reason);
+		assert.equal(activeTransfers.get(target)?.status, before);
+	};
+	for (const state of ["queued", "running", "waiting", "interrupted", "cleanup-pending"]) { job = { state }; await refused(/still working on this upload/); }
+	for (const phase of ["upload receiving", "upload admitting"]) { job = { state: "unavailable", phase }; await refused(/still working on this upload/); }
+	job = { state: "something new" };
+	await refused(/still working on this upload/);
+	for (const answer of [() => { throw new Error("Session Lost"); }, () => ({ version: 1, epoch: "boot", observedTick: 1, jobs: [] }),
+		() => ({ version: 1, observedTick: 1, jobs: [{ operationId: id, state: "unavailable" }] })]) {
+		world.jobs = answer;
+		await refused(/could not be asked/);
+	}
+	world.jobs = null;
+	controller.plugin.controller.instances.get(2).status = "stopped";
+	await refused(/could not be asked/);
+	controller.plugin.controller.instances.get(2).status = "running";
+
+	await sendFromGame(controller);
+	await refused(/Only an upload/, "1:job");
+	await refused(/no longer open/, "import:none");
+});
+
+test("a result that is still there, or arrives while the administrator closes the upload, wins", async t => {
+	const { world, start } = await transferCluster(t);
+	answerJobs(world);
+	const controller = await start();
+	const { orchestrator, activeTransfers } = controller.plugin;
+	const kept = await upload(controller);
+	world.result = report({ ...UPLOADS["a belt failure"], operation_id: kept });
+	const reply = await orchestrator.closeUnknownUpload(kept);
+	assert.equal(reply.success, false);
+	assert.match(reply.error, /still had the result/);
+	assert.equal(activeTransfers.get(kept).status, "failed");
+
+	const raced = await upload(controller);
+	world.jobs = async message => {
+		await sendReport(controller, report({ operation_id: raced }));
+		return statusReply(message, { state: "unavailable" });
+	};
+	assert.equal((await orchestrator.closeUnknownUpload(raced)).success, false);
+	assert.equal(activeTransfers.get(raced).status, "completed");
+});
+
+test("an upload to a server that was deleted can be closed", async t => {
+	const { start } = await transferCluster(t);
+	const controller = await start();
+	const id = await upload(controller);
+	controller.plugin.controller.instances.get(2).isDeleted = true;
+	assert.deepEqual(await controller.plugin.orchestrator.closeUnknownUpload(id), { success: true });
+	assert.equal((await listed(controller, id))[0].status, "unknown");
+});

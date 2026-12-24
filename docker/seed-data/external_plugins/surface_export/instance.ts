@@ -9,6 +9,7 @@ import type { ExportData, ExportResult, ImportResult } from "./messages.js";
 import { UploadUncertain } from "./lib/upload-session.js";
 import * as messages from "./messages.js";
 import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
+import { readImportReport } from "./lib/import-report.js";
 import { LuaInterface } from "./lib/lua-interface.js";
 import { parseSourceTransferLockStateJson } from "./lib/source-lock-state.js";
 import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from "./lib/source-retirement-journal.js";
@@ -893,137 +894,37 @@ export class InstancePlugin {
 
 	async handleImportCompleteValidationMeasured(data: Record<string, unknown>) {
 		this.logger.info(`Import completed for ${data.platform_name}, performing validation`);
+		if (data.metrics) this.logger.info(`Import metrics: ${JSON.stringify(data.metrics)}`);
 
-		const transferId = String(data.transfer_id || "").trim();
-		const sourceInstanceId = Number(data.source_instance_id);
-		const operationId = data.operation_id ? String(data.operation_id) : null;
-
-		const metrics = data.metrics || null;
-		if (metrics) {
-			this.logger.info(`Import metrics: ${JSON.stringify(metrics)}`);
-		}
-
-		if (!transferId || !Number.isInteger(sourceInstanceId) || sourceInstanceId <= 0) {
-			if (operationId) {
-				const importSucceeded = data.success !== false;
-				const failedStage = typeof data.failed_stage === "string" && data.failed_stage
-					? data.failed_stage
-					: null;
-				const reportedError = typeof data.error === "string" && data.error ? data.error : null;
-				const cleanupFailed = data.cleanup_failed === true;
-				const cleanupError = typeof data.cleanup_error === "string" && data.cleanup_error
-					? data.cleanup_error
-					: null;
-				const destinationPreserved = data.destination_preserved === true;
-				const reportedValidation = data.validation && typeof data.validation === "object"
-					&& !Array.isArray(data.validation)
-					? data.validation as messages.ValidationResult
-					: null;
-				const importError = importSucceeded ? null : [
-					`Import failed${failedStage ? ` at ${failedStage}` : ""}: `
-						+ `${reportedError ?? "the destination refused the import"}`,
-					cleanupFailed
-						? `destination discard FAILED — a leftover platform remains on instance ${this.i.id}: `
-							+ `${cleanupError ?? "delete_platform failed"}`
-						: null,
-					destinationPreserved
-						? "destination platform was PRESERVED"
-						: null,
-				].filter(Boolean).join("; ");
-				if (!importSucceeded) {
-					this.logger.error(`Import operation ${operationId} FAILED on ${data.platform_name}: ${importError}`);
-				}
-				try {
-					await this.i.sendTo("controller", new messages.ImportOperationCompleteEvent({
-						operationId,
-						platformName: String(data.platform_name || "Unknown"),
-						instanceId: this.i.id,
-						success: importSucceeded,
-						error: importError,
-						failedStage,
-						cleanupFailed,
-						destinationPreserved,
-						durationTicks: Number.isFinite(Number(data.duration_ticks)) ? Number(data.duration_ticks) : null,
-						entityCount: Number.isFinite(Number(data.entity_count)) ? Number(data.entity_count) : null,
-						metrics: (metrics as Record<string, unknown> | null) || null,
-						validation: reportedValidation,
-					}));
-					await this.handlePlatformStateChanged({
-						platform_name: String(data.platform_name || ""),
-						force_name: String(data.force_name || "player"),
-					});
-				} catch (emitErr: unknown) {
-					this.logger.error(`Failed to forward import operation completion for ${operationId}: ${getErrorMessage(emitErr)}`);
-				}
-				return;
-			}
+		const report = readImportReport(data, this.i.id);
+		if (!report) {
 			this.logger.warn(`Import completed but missing transfer metadata, skipping validation. Received keys: ${Object.keys(data).join(", ")}`);
 			this.logger.warn(`  transfer_id=${data.transfer_id} (type=${typeof data.transfer_id}), source_instance_id=${data.source_instance_id} (type=${typeof data.source_instance_id})`);
 			return;
 		}
 
-		try {
-			let validation: messages.ValidationResult = {
-				itemCountMatch: false,
-				fluidCountMatch: false,
-				entityCount: Number.isFinite(Number(data.entity_count)) ? Number(data.entity_count) : undefined,
-				mismatchDetails: "Validation payload not retrieved",
-			};
-			const hasValidationPayload = Boolean(data.validation && typeof data.validation === "object" && !Array.isArray(data.validation));
-			if (hasValidationPayload) {
-				const parsed = data.validation as Partial<messages.ValidationResult>;
-				validation = {
-					...parsed,
-					itemCountMatch: Boolean(parsed.itemCountMatch),
-					fluidCountMatch: Boolean(parsed.fluidCountMatch),
-				};
-			}
-			const validationSaysSuccess = validation.itemCountMatch && validation.fluidCountMatch;
-			const success = hasValidationPayload
-				&& typeof data.success === "boolean"
-				&& data.success === true
-				&& validationSaysSuccess && validation.measurementAvailable !== false;
-
-			let normalizedMetrics: Record<string, unknown> | undefined;
-			if (metrics && typeof metrics === "object") {
-				const src = metrics as Record<string, unknown>;
-				normalizedMetrics = Object.fromEntries(
-					Object.entries(src).filter(([, v]) => typeof v === "number" && Number.isFinite(v)),
-				);
-				if (Array.isArray(src.phase_spans)) normalizedMetrics.phase_spans = src.phase_spans;
-			}
-
-			await this.i.sendTo("controller", new messages.TransferValidationEvent({
-				transferId,
-				platformName: String(data.platform_name || "Unknown"),
-				sourceInstanceId,
-				success,
-				validation,
-				metrics: normalizedMetrics,
-			}));
-
-			this.logger.info(`Validation event sent for transfer ${transferId}: success=${success}`);
-
-		} catch (err: unknown) {
-			const errMsg = getErrorMessage(err);
-			this.logger.error(`Error during validation: ${errMsg}`);
-
+		// A lost report is not a verdict. The game keeps it, and the controller asks for it.
+		if (report.kind === "transfer") {
+			const { event } = report;
 			try {
-				await this.i.sendTo("controller", new messages.TransferValidationEvent({
-					transferId,
-					platformName: String(data.platform_name || "Unknown"),
-					sourceInstanceId,
-					success: false,
-					validation: {
-						itemCountMatch: false,
-						fluidCountMatch: false,
-						mismatchDetails: `Validation error: ${errMsg}`,
-					},
-				}));
-				this.logger.info(`Sent failure validation for transfer ${transferId} due to error`);
-				} catch (sendErr: unknown) {
-					this.logger.error(`Failed to send failure validation: ${getErrorMessage(sendErr)}`);
+				await this.i.sendTo("controller", new messages.TransferValidationEvent(event));
+				this.logger.info(`Validation event sent for transfer ${event.transferId}: success=${event.success}`);
+			} catch (err: unknown) {
+				this.logger.error(`Failed to send the validation of transfer ${event.transferId}; the controller asks for it: ${getErrorMessage(err)}`);
 			}
+			return;
+		}
+
+		const { event } = report;
+		if (!event.success) this.logger.error(`Import operation ${event.operationId} FAILED on ${data.platform_name}: ${event.error}`);
+		try {
+			await this.i.sendTo("controller", new messages.ImportOperationCompleteEvent(event));
+			await this.handlePlatformStateChanged({
+				platform_name: String(data.platform_name || ""),
+				force_name: String(data.force_name || "player"),
+			});
+		} catch (emitErr: unknown) {
+			this.logger.error(`Failed to forward import operation completion for ${event.operationId}: ${getErrorMessage(emitErr)}`);
 		}
 	}
 
