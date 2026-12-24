@@ -91,8 +91,9 @@ export class ControllerLineage implements ResolverHost {
 				if (verdict.claim && verdict.lineage) {
 					draft.set(verdict.lineage, { ...record, instanceId: request.instanceId, generation: 0, lastExportId: null, source: "claim" });
 				}
-				if (verdict.adopt && verdict.lineage && verdict.adoptGeneration !== undefined) {
-					draft.set(verdict.lineage, { ...record, instanceId: request.instanceId, generation: verdict.adoptGeneration, lastExportId: null, source: "resolution" });
+				if (verdict.adopt && verdict.lineage && verdict.adoptGeneration !== undefined && verdict.adoptGeneration !== entry?.generation) {
+					draft.set(verdict.lineage, { ...record, instanceId: request.instanceId, generation: verdict.adoptGeneration, lastExportId: null, source: "resolution",
+						adoption: { epoch: request.epoch, platformUid: platform.platformUid!, generation: verdict.generation!, holderInstanceId: verdict.holderInstanceId! } });
 				}
 				return verdict;
 			});

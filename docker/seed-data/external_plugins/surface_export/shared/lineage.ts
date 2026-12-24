@@ -19,6 +19,16 @@ export interface LineageEntry {
 	lastExportId: string | null;
 	updatedAt: number;
 	source: LineageSource;
+	/** Set when the start of a server took over a restored ship, until the ship moves on. */
+	adoption?: LineageAdoption;
+}
+
+/** The question that was answered. A server that lost the answer asks again, and the entry already names it as the holder. */
+export interface LineageAdoption {
+	epoch: string;
+	platformUid: string;
+	generation: number;
+	holderInstanceId: number;
 }
 
 export interface TransferCommit {
