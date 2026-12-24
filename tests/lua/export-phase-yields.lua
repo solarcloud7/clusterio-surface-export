@@ -110,7 +110,9 @@ end
 assert(events.surface_export_complete, "the finished export was not published")
 if standalone then
     assert(machine.circuit_set_recipe, "a standalone export changed a machine on the ship")
-    assert(not events.settings and events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
+    assert(events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
+    assert(events.settings and payload.verification.restore_readings.settings and not payload.verification.settings and not payload.verification.entity_flags,
+        "a standalone export keeps its readings where no transfer looks for them")
 else
     assert(events.settings and payload.verification.settings and events.belt_begin and events.belt_step and not events.belt_read,
         "a transfer must begin the staggered belt capture and step it")

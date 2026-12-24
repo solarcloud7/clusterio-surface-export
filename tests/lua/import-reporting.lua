@@ -54,6 +54,11 @@ local function told(verdict, paused)
 end
 check(told(nil) == "The platform 'test' was imported.", said[1])
 check(told({success = true}, true) == "The platform 'test' was imported. It is paused.", said[1])
+check(told({success = true, restoreReport = {differences = 2}}, true)
+    == "The platform 'test' was imported. It is paused. Differences from the file: 2. The server log lists them.", said[1])
+check(told({success = true, restoreReport = {differences = 0, notes = {"Not in the file"}}}, true)
+    == "The platform 'test' was imported. It is paused. Not everything could be compared with the file. The server log says what.", said[1])
+check(told({success = true, restoreReport = {differences = 0}}, true) == "The platform 'test' was imported. It is paused.", said[1])
 check(told({success = false, mismatchDetails = "4 iron plates are missing"}) == "The import of 'test' failed: 4 iron plates are missing", said[1])
 check(told(validation) == "The import of 'test' stopped halfway. Anything that was built is kept, hidden and paused. The server log gives the reason.", said[1])
 said, env.game.get_player = {}, function() error("the player is gone") end

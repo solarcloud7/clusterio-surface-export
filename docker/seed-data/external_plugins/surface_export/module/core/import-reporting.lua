@@ -47,9 +47,12 @@ local function tell_outcome(job, result)
 		return ImportReporting.tell_player(job, string.format("The import of '%s' failed: %s", job.platform_name,
 			result.mismatchDetails or "The server log gives the reason."))
 	end
-	local platform = job.target_platform
-	ImportReporting.tell_player(job, string.format("The platform '%s' was imported.%s", job.platform_name,
-		platform and platform.valid and platform.paused and " It is paused." or ""))
+	local platform, report = job.target_platform, result and result.restoreReport or {}
+	local compared = ""
+	if (report.differences or 0) > 0 then compared = string.format(" Differences from the file: %d. The server log lists them.", report.differences)
+	elseif report.notes then compared = " Not everything could be compared with the file. The server log says what." end
+	ImportReporting.tell_player(job, string.format("The platform '%s' was imported.%s%s", job.platform_name,
+		platform and platform.valid and platform.paused and " It is paused." or "", compared))
 end
 
 local function emit_debug_import_result(job, validation_result, duration_ticks)

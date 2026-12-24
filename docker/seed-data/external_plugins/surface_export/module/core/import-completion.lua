@@ -22,6 +22,7 @@ local PlatformIdentity = require("modules/surface_export/utils/platform-identity
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local MachineText = require("modules/surface_export/utils/machine-text")
+local RestoreReport = require("modules/surface_export/validators/restore-report")
 
 local ImportReporting = require("modules/surface_export/core/import-reporting")
 
@@ -451,6 +452,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	local is_transfer = job.transfer_id ~= nil
 	local has_platform_data = job.platform_data ~= nil
 	local has_verification = has_platform_data and job.platform_data.verification ~= nil
+	local is_restore = has_platform_data and job.platform_data._standaloneImport == true
 
 	if is_transfer and has_verification then
 		Timing.start(job.job_id, "verification_preparation")
@@ -537,6 +539,11 @@ function ImportCompletion.run_phase2(job, batch_size)
 				job.metrics.belt_shape_error and (" — payload refused: " .. job.metrics.belt_shape_error)
 					or (job.metrics.belt_restore_error and (" — restore error: " .. job.metrics.belt_restore_error) or ""))
 			log("[Import] Verdict REFUSED on belt structural anomalies: " .. tostring(job.metrics.belt_anomalies))
+		end
+		if is_restore then
+			-- The stored copy can be the last one. The ship stays, and the administrator is told what differs.
+			result.restoreReport = RestoreReport.read(job, result)
+			success, result.success, result.failedStage, result.mismatchDetails = true, true, nil, nil
 		end
 
 		Timing.stop(job.job_id, "exact_verification")
@@ -669,7 +676,10 @@ function ImportCompletion.run_phase2(job, batch_size)
 			end
 
 			local surface_index = job.target_surface and job.target_surface.valid and job.target_surface.index
-			if not job.target_platform or not job.target_platform.valid then
+			if is_restore then
+				-- Kept, hidden and held, for the administrator. The end of this function sees to that.
+				result.cleanup_failed, result.cleanup_error = true, result.mismatchDetails
+			elseif not job.target_platform or not job.target_platform.valid then
 				log("[Validation] Failed destination already invalid — nothing to discard")
 				sweep_created_logistic_groups(job, surface_index)
 			else
@@ -710,7 +720,9 @@ function ImportCompletion.run_phase2(job, batch_size)
 
 	end
 
-	if not (is_transfer and has_verification) and (job.metrics and job.metrics.belt_anomalies or 0) > 0 then
+	if is_restore and not (is_transfer and has_verification) then
+		validation_result = {success = true, restoreReport = RestoreReport.read(job)}
+	elseif not (is_transfer and has_verification) and (job.metrics and job.metrics.belt_anomalies or 0) > 0 then
 		validation_result = {
 			success = false,
 			failedStage = "belts",

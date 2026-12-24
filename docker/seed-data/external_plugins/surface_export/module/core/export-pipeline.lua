@@ -150,14 +150,14 @@ local function read_again(job, batch_size)
 	local platform = game.forces[job.force_name].platforms[job.platform_index]
 	local lock = SurfaceLock.get_lock_data(job.platform_index)
 	if (lock and lock.hub_built_tick or -1) < (job.listed_tick or 0) then return false end
-	if job.destination_instance_id then
-		local requests, err = ConstructionRequests.capture(platform.hub)
-		if not requests then
-			job.census.flag_error = err
-			return false
-		end
-		job.export_data.platform.construction_requests = requests
+	local requests, err = ConstructionRequests.capture(platform.hub)
+	if not requests and job.destination_instance_id then
+		job.census.flag_error = err
+		return false
+	elseif not requests then
+		log("[Export] " .. tostring(err))
 	end
+	job.export_data.platform.construction_requests = requests
 	job.read_speed = (job.read_speed or 1) * 2
 	log(string.format("[Export] The hub of '%s' built something while the ship was read. Reading it again, %dx as fast", platform.name, job.read_speed))
 	list_ship(job, platform)
@@ -231,14 +231,13 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	end
 
 
-	local construction_requests
-	if destination_instance_id then
-		local read_error
-		construction_requests, read_error = ConstructionRequests.capture(platform.hub)
-		if not construction_requests then
+	local construction_requests, read_error = ConstructionRequests.capture(platform.hub)
+	if not construction_requests then
+		if destination_instance_id then
 			Timing.finish(job_id, "failed")
 			return nil, read_error
 		end
+		log("[Export] " .. tostring(read_error))
 	end
 	local lock_opts = {
 		kind = (destination_instance_id or resolution) and "transfer" or "export",
@@ -459,10 +458,12 @@ end
 
 -- Of the original, to compare the copy with.
 local function read_settings(job)
-	if job.settings or not job.destination_instance_id then return end
+	if job.settings then return end
 	local read, settings = pcall(function() return ShipSettings.pack(ShipSettings.read(job.surface, job.export_data.entities)) end)
 	if read then
 		job.settings = settings
+	elseif not job.destination_instance_id then
+		log("[Export] The ship's settings could not be read, so the stored copy goes without them: " .. tostring(settings))
 	else
 		job.census.flag_error = job.census.flag_error or "The ship's settings could not be read: " .. tostring(settings)
 	end
@@ -497,11 +498,15 @@ local function prepare_completion(job, staged_belts)
 		item_counts = item_counts,
 		fluid_counts = fluid_counts,
 	}
+	-- A peer must distinguish a measured empty set from a missing hub reading.
+	local entity_flags = job.census.entity_flags or {}
+	read_settings(job) -- an export that an older version started has not read them yet
 	if job.destination_instance_id then
-		-- A peer must distinguish a measured empty set from a missing hub reading.
-		job.export_data.verification.entity_flags = job.census.entity_flags or {}
-		read_settings(job) -- an export that an older version started has not read them yet
-		job.export_data.verification.settings = job.settings
+		job.export_data.verification.entity_flags, job.export_data.verification.settings = entity_flags, job.settings
+	else
+		-- A restored ship is compared with these. A transfer looks for them in the other place, so it still
+		-- refuses this copy, and nobody can delete the original for it.
+		job.export_data.verification.restore_readings = {entity_flags = entity_flags, settings = job.settings}
 	end
 
 	job.census_verdict = SourceCargoIntegrity.verdict(job.census)

@@ -158,6 +158,11 @@ local function scenario(options)
             return not options.reject, {success = not options.reject, mismatchDetails = "injected rejection"}
         end,
     }
+    cache["validators/restore-report"] = {read = function(_, cargo)
+        assert(options.snapshot, "a transfer was treated like a restored ship")
+        mark("report")
+        return {differences = 1, cargo = cargo}
+    end}
     env.require = function(path)
         local name = path:match("^modules/surface_export/(.*)$")
         if not name then
@@ -398,7 +403,7 @@ local function scenario(options)
             print("PASS failed quarantine retains job references and stops completion replay")
             return
         end
-        assert(not job.completion_interrupted or options.evacuation,
+        assert(not job.completion_interrupted or options.evacuation or options.keeps == "held",
             job.completion_interrupted and job.completion_interrupted.error)
         if not env.storage.async_jobs.test then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
@@ -427,6 +432,22 @@ local function scenario(options)
         assert(a and b and a < b, first .. " must precede " .. second)
     end
     assert(#eventTicks("publish") == 1, "completion must publish exactly once")
+    if options.keeps then
+        assert(#eventTicks("discard") == 0 and job.target_platform.valid, "a restored ship was deleted, and its stored copy can be the last one")
+        local verdict = result.validation
+        assert(verdict.success == (options.keeps == "live") and verdict.restoreReport.differences == 1, tostring(verdict.mismatchDetails))
+        if options.keeps == "live" then
+            assert(not verdict.mismatchDetails and not verdict.failedStage)
+            assert(#eventTicks("release") == (options.standalone and 0 or 1), "a restored ship stayed held")
+            assert(eventTicks("report")[1] == eventTicks("activate")[1] and (options.standalone or verdict.restoreReport.cargo), "the ship ran before it was compared")
+            if not options.standalone then before("report", "activate") end
+        else
+            assert(verdict.cleanup_failed and verdict.cleanup_error == verdict.mismatchDetails and #eventTicks("release") == 0)
+            assert(job.target_platform.paused and job.target_platform.hidden and job.completion_interrupted, "a ship that stopped halfway is not held")
+        end
+        print("PASS " .. options.label)
+        return
+    end
     if not options.standalone then
         before("fluids", "validate")
         assert(#eventTicks("hub_cargo") == 1 and eventTicks("hub_cargo")[1] == eventTicks("validate")[1],
@@ -577,6 +598,11 @@ scenario({label = "a beacon stopped on the original stays stopped", largeInvento
 scenario({label = "heat above what an efficiency beacon allows is kept while that beacon had no power", largeInventory = true, beacons = "starved"})
 scenario({label = "standalone with retained import identity", standalone = true, identity = true})
 scenario({label = "validated standalone snapshot", snapshot = true})
+scenario({label = "a restored ship with other amounts is kept and compared", snapshot = true, reject = true, keeps = "live"})
+scenario({label = "a restored ship with a turned belt is kept and compared", snapshot = true, orientationFailure = true, keeps = "live"})
+scenario({label = "a restored ship whose belts failed is kept and compared", snapshot = true, beltFailure = true, keeps = "live"})
+scenario({label = "a restored ship without amounts in its file is kept and compared", snapshot = true, standalone = true, beltFailure = true, keeps = "live"})
+scenario({label = "a restored ship that cannot be switched on is kept and held", snapshot = true, activationFailure = true, keeps = "held"})
 scenario({label = "validation rejection", reject = true})
 scenario({label = "diagnostic failure still discards", reject = true, blackBoxFailure = true})
 for _, mode in ipairs({"refused", "throw", "missing"}) do

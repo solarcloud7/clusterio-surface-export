@@ -212,7 +212,11 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 
 	if parsed_data._standaloneImport then
 		platform_data._standaloneImport = true
+		local amounts = type(platform_data.verification) == "table" and platform_data.verification or {}
 		local validate_snapshot = parsed_data._restoreSnapshot or platform_data._transferId or parsed_data._transferId
+			or (type(amounts.item_counts) == "table" and type(amounts.fluid_counts) == "table"
+				-- Only a transfer needs a flight schedule. A file without one must still come back.
+				and type(platform_data.platform) == "table" and PlatformSchedule.validate_transfer_payload(platform_data.platform.schedule))
 		platform_data._sourceInstanceId = nil
 		parsed_data._sourceInstanceId = nil
 		platform_data._operationId = parsed_data._operationId
@@ -611,7 +615,7 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 		ConstructionRequests.restore(job)
 	elseif not job.hub_mapped then
 		Timing.scope(job.job_id, "hub_mapping", PlatformHubMapping.process, job)
-		if job.transfer_id and not job.platform_data._standaloneImport and ConstructionRequests.restore(job) then
+		if job.transfer_id and ConstructionRequests.restore(job) then
 			return false
 		end
 	end

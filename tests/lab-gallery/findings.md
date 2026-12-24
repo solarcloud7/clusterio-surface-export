@@ -1030,11 +1030,34 @@ Measured offline in Factorio 2.1.25:
 - **The game does not need it.** A script put new ships at a locked planet (Vulcanus,
   Aquilo), at the locked `solar-system-edge`, `shattered-planet` and Gateway. No error,
   the place stayed locked, and the four ships read again 126 ticks later were still
-  there. A ship can also be created at a locked planet, but not at the edge of the solar
-  system, locked or not. So the refusal follows the decision, not a limit of the game.
+  there. A ship can also be created at a locked planet. At the locked edge of the solar
+  system the game refuses that: "Given space location is not a planet." The import creates
+  the ship elsewhere and moves it, so the refusal follows the decision, not a limit of the game.
 - **The Gateway can be locked again.** `reset_technology_effects` locks every place that
   only a script had unlocked, and a new force starts with nothing unlocked. Before, the
   next arrival unlocked the Gateway again. So an arrival there is not refused for this.
+
+## Restored ships
+
+A ship that comes back from a stored copy or a file is compared with it by the
+[restore report](../../docker/seed-data/external_plugins/surface_export/module/validators/restore-report.lua)
+in the tick in which everything is in place. Owner decision: a ship that differs is kept, because
+the stored copy can be the last one. For this, an export without a transfer now reads the same
+settings and flags as a transfer. They are stored as `restore_readings`, so a transfer never
+accepts such a copy as proof that the original may go.
+
+Measured offline on 2026-12-24 in Factorio 2.1.25 with The COMMON man 2.5 (15,250 entities), three
+exports with and three without the extra readings, in turn, in one game:
+
+| | Without | With |
+|---|---:|---:|
+| Ticks from start to end | 1,892 | 1,892 |
+| Longest single tick | 0.9 to 1.3 s | 1.4 to 1.8 s |
+| Script time of all ticks | 5.0 to 5.8 s | 6.4 to 6.9 s |
+| Stored copy | 0.71 MB | 1.77 MB |
+
+A transfer of the same ship stores 1.77 MB too. The settings are read in the tick that also reads
+the ship a last time, so that they belong to the same moment.
 
 ## Items with their own contents
 
