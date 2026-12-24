@@ -634,13 +634,14 @@ export class InstancePlugin {
 		}
 		this.logger.error(`Transfer failed: ${transferResponse.error}`);
 
-
+		let released = false;
 		if (transferResponse.safeToUnlockSource === true) {
 			if (Number.isInteger(platformIndex)) {
 				const unlockResult = String(await this.lua.unlockPlatform(platformIndex, undefined, exportId)).trim();
+				released = unlockResult.startsWith("SUCCESS") || isBenignUnlockError(unlockResult);
 				if (unlockResult.startsWith("SUCCESS")) {
 					this.logger.info(`Source platform ${platformIndex} unlocked after refused transfer`);
-				} else if (isBenignUnlockError(unlockResult)) {
+				} else if (released) {
 					this.logger.info(`Source platform ${platformIndex} was already unlocked (${unlockResult})`);
 				} else {
 					this.logger.error(`Unlock after refused transfer did NOT succeed (${unlockResult}); `
@@ -649,12 +650,16 @@ export class InstancePlugin {
 			} else {
 				this.logger.warn("Cannot unlock after failed transfer — no valid platform_index available");
 			}
+		} else {
+			// The controller may have cancelled the transfer and released the platform itself. Only the game knows.
+			released = (await this.handleGetSourceTransferLockState({ transferId: exportId, platformIndex, platformName })).state === "unlocked";
 		}
 
 		const refusal = transferResponse.error || "the controller gave no reason";
 		await this.reportRouteTransferFailure(exportId, refusal);
-		if (transferResponse.safeToUnlockSource !== true) return;
-		await this.printTransferFailure(`Platform '${platformName}' aborted transfer: ${refusal}`);
+		await this.printTransferFailure(released ? `Platform '${platformName}' aborted transfer: ${refusal}`
+			: `The transfer of platform '${platformName}' stopped: ${refusal.replace(/[.\s]+$/, "")}. The platform stays locked. `
+				+ "An administrator has to find out where it is before it can fly again (docs/admins/recovery.md).");
 	}
 
 	private async printTransferFailure(message: string) {

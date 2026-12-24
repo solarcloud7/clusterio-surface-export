@@ -32,15 +32,40 @@ test("a refused transfer hands its failure to the planet route after the source 
 	assert.deepEqual(order[1], ["route", "job-7", error]);
 });
 
-test("a failure that keeps the source locked still hands its reason to the planet route, without unlocking or printing", async () => {
-	for (const response of [
-		{ success: false, safeToUnlockSource: false, error: "import failed on the destination" },
-		{ success: false, error: "controller exception while transferring" },
+test("a failure that keeps the source locked is told to the players and to the planet route, and unlocks nothing", async () => {
+	for (const [response, state] of [
+		[{ success: false, safeToUnlockSource: false, error: "import failed on the destination" }, "committed"],
+		[{ success: false, error: "controller exception while transferring." }, "pre_commit"],
+		[{ success: false, error: "controller exception while transferring." }, null],
 	]) {
 		const { plugin, order } = sourcePlugin(response);
+		if (state) plugin.lua.getSourceTransferLockState = async () => JSON.stringify({ state });
 		await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
-		assert.deepEqual(order, [["route", "job-7", response.error]]);
+		assert.deepEqual(order.map(entry => entry[0]), ["route", "print"]);
+		assert.deepEqual(order[0], ["route", "job-7", response.error]);
+		assert.match(order[1][1], /^The transfer of platform 'Hauler' stopped: (import failed on the destination|controller exception while transferring)\. The platform stays locked/);
+		assert.doesNotMatch(order[1][1], /unlock-platform/, "nobody has shown that the destination has no copy");
 	}
+});
+
+test("a ship that the controller has already released is not called locked", async () => {
+	const { plugin, order } = sourcePlugin({ success: false, error: "The destination refused the import" });
+	const asked = [];
+	plugin.lua.getSourceTransferLockState = async (...args) => { asked.push(args.slice(0, 2)); return JSON.stringify({ state: "unlocked" }); };
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(asked, [["job-7", 7]]);
+	assert.deepEqual(order.at(-1), ["print", "Platform 'Hauler' aborted transfer: The destination refused the import"]);
+});
+
+test("a ship whose release was refused in the game is called locked", async () => {
+	const { plugin, order } = sourcePlugin({ success: false, safeToUnlockSource: true, error: "offline" });
+	plugin.lua.unlockPlatform = async () => "ERROR:Unlock refused: platform location unavailable; protection retained";
+	await plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.match(order.at(-1)[1], /offline\. The platform stays locked/);
+	const free = sourcePlugin({ success: false, safeToUnlockSource: true, error: "offline" });
+	free.plugin.lua.unlockPlatform = async () => "ERROR:platform_not_locked: Platform not locked: index 7";
+	await free.plugin.startControllerTransfer("job-7", 5, 7, "Hauler");
+	assert.deepEqual(free.order.at(-1), ["print", "Platform 'Hauler' aborted transfer: offline"]);
 });
 
 test("a started transfer reports nothing to the planet route", async () => {
