@@ -5,6 +5,7 @@ local modules = {
 	["modules/surface_export/utils/game-utils"] = {platform_has_hub = function() return true end},
 	["modules/surface_export/core/source-recovery"] = {platform_uid = function() return "uid-1" end},
 	["modules/surface_export/utils/platform-lineage"] = {get = function() return "lineage-1", 1 end},
+	["modules/surface_export/core/transfer-refusal"] = assert(loadfile(root .. "core/transfer-refusal.lua"))(),
 }
 local platform = {
 	valid = true, index = 3, name = "Ship", speed = 1.5, state = 1, space_location = nil,
@@ -23,4 +24,7 @@ local rows = list_platforms("player")
 assert(#rows == 1 and rows[1].current_target == "vulcanus" and rows[1].state == "on_the_path" and rows[1].speed == 1.5,
 	"an in-flight platform is listed with where it is going, its state and its speed")
 
-print("PASS a platform listing shows an in-flight platform's destination, state and speed")
+assert(rows[1].transfer_refusal:find("flying", 1, true), "the list does not say that this platform cannot be sent now")
+platform.space_location = {valid = true, name = "vulcanus"}
+assert(list_platforms("player")[1].transfer_refusal == nil, "a parked platform was listed as one that cannot be sent")
+print("PASS a platform listing shows an in-flight platform's destination, state and speed, and why it cannot be sent")

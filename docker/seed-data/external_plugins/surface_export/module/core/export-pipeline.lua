@@ -14,6 +14,7 @@ local PayloadEncoder = require("modules/surface_export/utils/payload-encoder")
 local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
+local transfer_refusal = require("modules/surface_export/core/transfer-refusal")
 local clusterio_api = require("modules/clusterio/api")
 local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local JobResults = require("modules/surface_export/core/job-results")
@@ -180,6 +181,8 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	if not (platform.valid and platform.surface and platform.surface.valid) then return nil, "Platform surface not valid" end
 	local uid = SourceRecovery.platform_uid(platform)
 	if not uid or (expected_uid and expected_uid ~= uid) then return nil, "Source platform identity changed or is unavailable" end
+	local refusal = destination_instance_id and transfer_refusal(platform)
+	if refusal then return nil, refusal end
 
 	local safe_name = platform.name:gsub("[^%w%-]", "-")
 

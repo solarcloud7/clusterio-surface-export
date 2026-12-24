@@ -1,0 +1,29 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const { InstancePlugin } = require(path.join(__dirname, "..", "dist", "node", "instance.js"));
+
+const refusal = "Platform 'Ship: one' is flying. Wait until it has stopped at a planet or at the Gateway, then send it again.";
+function instance(lua) {
+	const plugin = Object.create(InstancePlugin.prototype);
+	plugin.logger = { info() {}, error() {} };
+	plugin.lua = lua;
+	return plugin;
+}
+
+test("a refused transfer reports the game's own reason, and is not taken for an unknown outcome", async () => {
+	const plugin = instance({ exportPlatform: async () => `EXPORT_FAILED:${refusal}\n` });
+	assert.deepEqual(await plugin.exportPlatform(3, "player", 2, "operation", "uid"), { success: false, error: refusal });
+	assert.deepEqual(await plugin.exportPlatform(3, "player", null), { success: false, error: `Export failed - ${refusal}` },
+		"a download still says that an export failed");
+});
+
+test("the platform list says which platforms may not be sent", async () => {
+	const plugin = instance({ listPlatformsJson: async () => [
+		{ platform_index: 3, platform_name: "Ship: one", transfer_refusal: refusal }, { platform_index: 4, platform_name: "Two" },
+	] });
+	assert.deepEqual((await plugin.listPlatforms("player")).map(platform => platform.transferRefusal), [refusal, null]);
+});

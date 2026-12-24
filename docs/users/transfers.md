@@ -7,6 +7,20 @@ permissions. Start with a disposable platform before transferring a valuable one
 Both servers need the same plugin version, the same mods and the same research. A
 transfer never changes a server's research.
 
+## Which platforms can be sent
+
+A platform can be sent while it has stopped at a planet or at the Gateway. It may be
+paused, wait for fuel or have no route.
+
+A flying platform is refused before anything on it changes. It flies on to its next stop
+with its cargo. Wait until it has stopped, then send it again. A platform that was paused
+between two stops has to be unpaused first.
+
+This applies to the dashboard, `clusterioctl`, the window in the game and all commands.
+The game shows the reason at once. For a transfer from the dashboard or `clusterioctl`,
+open **Transaction Logs**. A flying platform can still be exported as a copy, because the
+original stays where it is.
+
 ## Use the web map
 
 1. Open **Surface Export → Gateways** in the Clusterio web interface.

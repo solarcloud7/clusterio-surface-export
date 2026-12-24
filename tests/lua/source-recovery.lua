@@ -363,12 +363,13 @@ end
 print("PASS source mutations require copy and job identity, independent of display names")
 
 local gui_uid, started = "copy-a", 0
-local gui_platform={valid=true,index=3,name="renamed",force={name="player"}}
+local gui_platform={valid=true,index=3,name="renamed",force={name="player"},space_location={name="gateway"}}
 local gui_force={platforms={[3]=gui_platform}}
 local gui_player={index=1,print=function() end,gui={screen={}}}
 local gui_env=setmetatable({game={forces={player=gui_force}},storage={}},{__index=_G})
 gui_env.require=function(name)
     if name:find("platform-identity",1,true) then return function() return gui_uid end end
+    if name:find("transfer-refusal",1,true) then return dofile(root.."core/transfer-refusal.lua") end
     if name:find("gateway-guard",1,true) then return {evaluate=function() return {allowed=true} end,
         guard_and_transfer=function(opts) return {started=opts.start_fn()} end} end
     if name:find("passenger-transit",1,true) then return {park=function() return {} end,assign_job=function() end,return_parked=function() end} end

@@ -6,6 +6,7 @@ GatewayGuard.REASON = {
 	OK = "ok",
 	NOT_DOCKED = "not_docked",
 	IN_FLIGHT = "in_flight",
+	REFUSED = "refused",
 }
 
 function GatewayGuard.evaluate(deps)
@@ -17,6 +18,9 @@ function GatewayGuard.evaluate(deps)
 	end
 	if deps.in_flight then
 		return { allowed = false, reason = GatewayGuard.REASON.IN_FLIGHT, passenger_count = passenger_count }
+	end
+	if deps.refusal then
+		return { allowed = false, reason = GatewayGuard.REASON.REFUSED, refusal = deps.refusal, passenger_count = passenger_count }
 	end
 	return { allowed = true, reason = GatewayGuard.REASON.OK, passenger_count = passenger_count }
 end
@@ -30,6 +34,7 @@ function GatewayGuard.guard_and_transfer(deps)
 			allowed = false,
 			reason = decision.reason,
 			passenger_count = decision.passenger_count,
+			start_err = decision.refusal,
 		}
 	end
 

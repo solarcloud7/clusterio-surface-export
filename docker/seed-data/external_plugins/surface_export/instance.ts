@@ -673,6 +673,7 @@ export class InstancePlugin {
 			if (exportResult.toUpperCase().startsWith("EXPORT_FAILED")) {
 				const parts = exportResult.split(":");
 				const reason = parts.length > 1 ? parts.slice(1).join(":").trim() : "";
+				if (hasTargetInstance && reason) return { success: false, error: reason };
 				return { success: false, error: reason ? `Export failed - ${reason}` : "Export failed" };
 			}
 
@@ -736,6 +737,7 @@ export class InstancePlugin {
 			currentTarget: platform.current_target ?? null,
 			speed: typeof platform.speed === "number" ? platform.speed : 0,
 			state: platform.state ?? null,
+			transferRefusal: platform.transfer_refusal ?? null,
 		}));
 	}
 

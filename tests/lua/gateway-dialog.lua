@@ -39,7 +39,8 @@ end
 
 local parked, locked = "surfexp_gateway_hub", false
 local gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
-local platform = {valid = true, index = 7, name = "Ship", force = {name = "player"}}
+local platform = {valid = true, index = 7, name = "Ship", force = {name = "player"}, space_location = {name = "surfexp_gateway_hub"}}
+local transfer_refusal = assert(loadfile(root .. "core/transfer-refusal.lua"))()
 local force = {name = "player", platforms = {[7] = platform}}
 platform.surface = {platform = platform}
 local started = {}
@@ -58,6 +59,7 @@ local env = setmetatable({
 }, {__index = _G})
 env.require = function(name)
 	if name:find("platform-identity", 1, true) then return function(p) return "uid:" .. p.index end end
+	if name:find("transfer-refusal", 1, true) then return transfer_refusal end
 	if name:find("gateway-guard", 1, true) then
 		return {REASON = {IN_FLIGHT = "in_flight", NOT_DOCKED = "not_docked"},
 			evaluate = function(opts) return {allowed = opts.docked and not opts.in_flight, passenger_count = #opts.aboard_players} end,
@@ -178,11 +180,12 @@ trigger_env.require = function(name)
 		return {is_locked = function() return false end, lock_platform = function() return true end,
 			get_lock_data = function() return {} end, DEFAULT_TRANSFER_LOCK_TTL_TICKS = 1}
 	end
+	if name:find("transfer-refusal", 1, true) then return transfer_refusal end
 	if name:find("core/gateway", 1, true) then return {collect_passengers = function() return {}, 0 end} end
 	return {send_json = function() end}
 end
 local Trigger = assert(loadfile(root .. "core/transfer-trigger.lua", "t", trigger_env))()
-local trigger_force = {name = "player", platforms = {[7] = {valid = true, index = 7, name = "Ship"}}}
+local trigger_force = {name = "player", platforms = {[7] = platform}}
 assert(Trigger.start(trigger_force, 7, 22, "surfexp_gateway_hub", "vulcanus") == "job-route")
 assert(queued[4] == 22 and queued[5] == "surfexp_gateway_hub" and queued[9] == "vulcanus",
 	"the transfer trigger hands the route stop to the export")

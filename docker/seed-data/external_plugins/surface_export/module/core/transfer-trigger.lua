@@ -1,6 +1,7 @@
 local AsyncProcessor = require("modules/surface_export/core/async-processor")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local Gateway = require("modules/surface_export/core/gateway")
+local transfer_refusal = require("modules/surface_export/core/transfer-refusal")
 local clusterio_api = require("modules/clusterio/api")
 
 local TransferTrigger = {}
@@ -21,7 +22,8 @@ function TransferTrigger.start(force, platform_index, dest_instance_id, gateway_
 	if SurfaceLock.is_locked(platform.index) then
 		return nil, string.format("Platform '%s' (index %s) is already locked/transferring", platform_name, tostring(platform.index))
 	end
-
+	local refusal = transfer_refusal(platform)
+	if refusal then return nil, refusal end
 
 	local aboard_players, aboard_characters = Gateway.collect_passengers(platform)
 	local connected = {}
