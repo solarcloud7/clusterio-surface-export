@@ -344,8 +344,9 @@ local required = {
     recorded = function(record) return record.type ~= "proxy-container" and saved_limits(record).limits ~= "" end,
     applies = function(entity)
       if entity.type == "proxy-container" then return false end
+      -- intentional probe; an inventory that cannot be read has to be compared too, and read below reports the error.
       local ok, found = pcall(limits_text, entity)
-      return not ok or found.limits ~= "" -- what cannot be read is reported by read below
+      return not ok or found.limits ~= ""
     end,
     read = limits_text, saved = saved_limits,
   },

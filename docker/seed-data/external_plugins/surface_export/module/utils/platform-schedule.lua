@@ -20,7 +20,7 @@ function PlatformSchedule.capture(platform, hub_entity)
 	local schedule_platform = platform
 
 	if hub_entity and hub_entity.valid then
-		-- intentional probe; failure expected (best-effort preference for the hub's platform view),
+		-- intentional probe; the hub's own platform is preferred, and the given one serves as well.
 		local ok_hub_platform, hub_platform = pcall(function()
 			return hub_entity.platform
 		end)

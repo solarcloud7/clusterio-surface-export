@@ -107,6 +107,18 @@ function ActiveStateRestoration.has_resource_in_mining_area(entity)
     return found
 end
 
+-- A drill can wait for many ticks, so a failed read is logged once.
+local function read_drill(rec, member)
+    local ok, value = pcall(function() return rec.entity[member] end)
+    if ok then return value end
+    rec.unread = rec.unread or {}
+    if not rec.unread[member] then
+        log(string.format("[Import] %s of %s could not be read, so its mining progress waits: %s",
+            member, MachineText.name(rec.entity), tostring(value)))
+        rec.unread[member] = true
+    end
+end
+
 function ActiveStateRestoration.service_pending_mining_progress()
     local pending = storage.pending_mining_progress
     if not pending or #pending == 0 then return end
@@ -118,8 +130,7 @@ function ActiveStateRestoration.service_pending_mining_progress()
             log(string.format("[Import] deferred mining_progress DROPPED: entity invalid (captured %s)",
                 tostring(rec.mining_progress)))
         else
-            local ok, bound = pcall(function() return rec.entity.mining_target ~= nil end)
-            if ok and bound then
+            if read_drill(rec, "mining_target") ~= nil then
                 for _, field in ipairs({ "mining_progress", "bonus_mining_progress" }) do
                     if rec[field] then
                         local w_ok, w_err = pcall(function() rec.entity[field] = rec[field] end)
@@ -130,8 +141,7 @@ function ActiveStateRestoration.service_pending_mining_progress()
                     end
                 end
             else
-                local active_ok, is_active = pcall(function() return rec.entity.active end)
-                if active_ok and is_active == false then
+                if read_drill(rec, "active") == false then
                     if ActiveStateRestoration.has_resource_in_mining_area(rec.entity) then
                         rec.expires_tick = game.tick + budget
                         done = false
@@ -187,6 +197,8 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         
         local read_ok, is_active = pcall(function() return entity.active end)
         if not read_ok or is_active == nil then
+            log(string.format("[Import] %s stays switched off, because the game did not say whether it runs: %s",
+                MachineText.name(entity), tostring(is_active)))
             skipped_count = skipped_count + 1
             goto continue
         end

@@ -213,7 +213,7 @@ SurfaceExportModule.events = {
 				if cfg and cfg.targets and #cfg.targets > 0 then
 					local surf_idx = platform.surface.index
 					for _, player in pairs(game.connected_players) do
-						-- intentional probe; a surface_index read failure just means this player doesn't get
+						-- intentional probe; if this fails, the player's physical surface below decides alone.
 						local ok, si = pcall(function() return player.surface_index end)
 						if (ok and si == surf_idx) or player.physical_surface_index == surf_idx then
 							GameUtils.pcall_warn("[Gateway] open arrival chooser", function()

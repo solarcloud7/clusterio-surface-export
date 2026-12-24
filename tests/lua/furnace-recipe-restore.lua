@@ -331,4 +331,30 @@ test("inactive and timed-out furnaces keep the items, and a faster craft never l
   assert(f.crafting_progress == 0.9)
 end)
 
+test("a machine or drill that cannot be read is named in the log, once", function()
+  storage, game = {}, { tick = 100 }
+  local function broken(name, field, more)
+    local fields = { valid = true, name = name, type = name, position = { x = 4.5, y = -2 } }
+    for key, value in pairs(more or {}) do fields[key] = value end
+    return setmetatable({}, { __index = function(_, key)
+      if key == field then error(field .. " refused") end
+      return fields[key]
+    end })
+  end
+  local function count(text)
+    local found = 0
+    for _, message in ipairs(logs) do if message:find(text, 1, true) then found = found + 1 end end
+    return found
+  end
+  Active.restore({ { entity_id = 1, specific_data = {} } }, { broken("lab", "active") }, {})
+  assert(count("lab at (4.5, -2.0)") == 1 and count("active refused") == 1, "a machine stayed switched off without a word")
+  for _, field in ipairs({ "mining_target", "active" }) do
+    logs, storage.pending_mining_progress = {}, nil
+    Active.queue_mining_progress(broken("mining-drill", field), { mining_progress = 0.5 })
+    for _ = 1, 3 do Active.service_pending_progress() end
+    assert(#storage.pending_mining_progress == 1, "the saved progress was given up after one failed read")
+    assert(count("mining-drill at (4.5, -2.0)") == 1 and count(field .. " refused") == 1, table.concat(logs, "\n"))
+  end
+end)
+
 print(string.format("%d recipe, dump slot and furnace progress restore tests passed", passed))

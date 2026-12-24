@@ -89,7 +89,7 @@ function Gateway.collect_passengers(platform)
 	local complete = true
 	local surf_idx = platform.surface.index
 	for _, player in pairs(game.players) do
-		-- intentional probe; reading physical_surface_index can fail for an odd/transient player state,
+		-- intentional probe; an odd player state can refuse this, and complete then tells the caller that somebody may be missing.
 		local ok, psi = pcall(function() return player.physical_surface_index end)
 		if ok and psi == surf_idx then
 			players[#players + 1] = player

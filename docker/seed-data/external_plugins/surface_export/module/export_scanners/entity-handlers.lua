@@ -386,7 +386,7 @@ local function capture_vehicle(entity)
   data.enable_logistics_while_moving = GameUtils.safe_get(entity, "enable_logistics_while_moving")
   data.driver_is_gunner = GameUtils.safe_get(entity, "driver_is_gunner")
 
-  -- intentional probe; failure expected, no log
+  -- intentional probe; only cars and spidertrons have one here, no log
   local gun_success, selected_gun_index = pcall(function() return entity.selected_gun_index end)
   if gun_success and selected_gun_index then
     data.selected_gun_index = selected_gun_index
@@ -410,7 +410,7 @@ EntityHandlers["spider-vehicle"] = function(entity)
     data.autopilot_destination = entity.autopilot_destination
   end
 
-  -- intentional probe; failure expected, no log
+  -- intentional probe; only spidertrons aim by themselves, no log
   local targeting_success, auto_targeting = pcall(function() return entity.vehicle_automatic_targeting_parameters end)
   if targeting_success and auto_targeting then
     data.automatic_targeting_parameters = {
@@ -419,7 +419,7 @@ EntityHandlers["spider-vehicle"] = function(entity)
     }
   end
 
-  -- intentional probe; failure expected, no log
+  -- intentional probe; the game documents it for spidertrons only, no log
   local label_success, label = pcall(function() return entity.entity_label end)
   if label_success and label and label ~= "" then
     data.label = label
@@ -431,7 +431,7 @@ end
 EntityHandlers["combinator"] = function(entity)
   local data = {}
   
-  -- intentional probe; failure expected, no log
+  -- intentional probe; only combinators have one, no log
   local desc_success, description = pcall(function() return entity.combinator_description end)
   if desc_success and description and description ~= "" then
     data.player_description = description
@@ -447,13 +447,13 @@ EntityHandlers["turret"] = function(entity)
     inventories = InventoryScanner.extract_all_inventories(entity)
   }
   
-  -- intentional probe; failure expected, no log
+  -- intentional probe; only turrets have them, and artillery is not one, no log
   local priority_success, priority_targets = pcall(function() return entity.priority_targets end)
   if priority_success and priority_targets and #priority_targets > 0 then
     local by_slot = {}
     for slot = 1, PRIORITY_SLOT_SCAN_LIMIT do
       if #by_slot == #priority_targets then break end
-      -- intentional probe; failure expected, no log
+      -- intentional probe; the game raises an error past the last slot, no log
       local slot_ok, target_proto = pcall(function() return entity.get_priority_target(slot) end)
       if not slot_ok then break end
       if target_proto then
@@ -708,13 +708,13 @@ EntityHandlers["train-stop"] = function(entity)
   
   data.color = GameUtils.extract_color(entity)
   
-  -- intentional probe; failure expected, no log
+  -- intentional probe; only train stops have a limit, no log
   local limit_success, trains_limit = pcall(function() return entity.trains_limit end)
   if limit_success and trains_limit then
     data.manual_trains_limit = trains_limit
   end
   
-  -- intentional probe; failure expected, no log
+  -- intentional probe; only train stops have a priority, no log
   local priority_success, priority = pcall(function() return entity.train_stop_priority end)
   if priority_success and priority then
     data.priority = priority
