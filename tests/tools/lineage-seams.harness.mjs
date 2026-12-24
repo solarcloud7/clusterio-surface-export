@@ -120,6 +120,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 			const exportId = `${id}:${item.jobId}`;
 			controller.platformStorage.set(exportId, { exportId, sourceExportId: item.jobId, instanceId: id, platformIndex: item.platformIndex,
 				platformName: item.platformName, exportData: item.exportData, exportMetrics: null, timestamp: Date.now(), size: 1 });
+			await controller.persistStorage();
 		}
 	}
 
@@ -142,7 +143,7 @@ export async function createCluster({ binary, ids = [1, 2], mode = "plugin_histo
 		persistPendingTransfers: async () => {},
 		removePendingTransfer(id) { this.pendingTransfers.delete(id); },
 		autoPauseRefusal: async () => null,
-		persistStorage: async () => {},
+		storagePath: path.join(dir, "exports.json"), storageLoadError: null, consecutiveStorageWriteFailures: 0,
 		recordTransferStarted: async () => {},
 		isInstanceOnline: id => online.has(id) && !controller.recoveryReservations.has(id),
 	});
