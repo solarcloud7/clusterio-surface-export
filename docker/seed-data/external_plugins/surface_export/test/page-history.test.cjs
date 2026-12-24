@@ -169,6 +169,7 @@ test("a lost answer to the closing of an upload says that the result is unknown 
 test("closing is offered only for an upload whose result cannot be found, and only with the permission", async t => {
 	const offered = async (row, options) => (await page.open(t, "/web/TransactionLogsTab.tsx", tab({ ...open, ...row }), options)).button(CLOSE) !== undefined;
 	assert.equal(await offered({}), true);
+	assert.equal(await offered({ operationType: "transfer" }), false, "a transfer is offered to be closed");
 	assert.equal(await offered({ operationType: "transfer", status: "awaiting_validation" }), false, "a transfer stays protected until its result is known");
 	assert.equal(await offered({ jobObservation: { state: "running", message: "Lua job running" } }), false);
 	assert.equal(await offered({ jobObservation: undefined }), false);

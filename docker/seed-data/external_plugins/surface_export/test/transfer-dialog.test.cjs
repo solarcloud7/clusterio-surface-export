@@ -136,6 +136,15 @@ test("an answer that comes after somebody left the page with the open dialog is 
 	}
 });
 
+test("a second press on Start before the answer sends nothing more", async t => {
+	const plugin = waiting();
+	const shown = await dialog(t, plugin);
+	const { onClick } = shown.button(START).props;
+	await shown.settle(() => { void onClick(); void onClick(); });
+	assert.equal(plugin.answers.length, 1);
+	assert.ok(shown.button("Starting transfer…").props.disabled);
+});
+
 test("a platform that the page cannot identify is not sent and not called unknown", async t => {
 	const plugin = waiting();
 	const shown = await dialog(t, plugin, { ...ship(3), platformUid: null });
