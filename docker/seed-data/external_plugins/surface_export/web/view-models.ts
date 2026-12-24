@@ -8,7 +8,7 @@ import type {
 
 export type { JsonObject, HostNodeModel, InstanceNodeModel };
 export type { PlatformModel } from "../shared/dto.js";
-export type { ExportMetrics, ImportMetrics, PayloadMetrics, PhaseSpan, ValidationResult } from "../shared/dto.js";
+export type { ExportMetrics, ImportMetrics, PayloadMetrics, ValidationResult } from "../shared/dto.js";
 
 export type LogEvent = {
 	[key: string]: unknown;
