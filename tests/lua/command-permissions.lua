@@ -75,6 +75,33 @@ local import_open = open_to_all({["interfaces/commands/plugin-import-file.lua"] 
 assert(import_open == "plugin-import-file teleport", "an unchecked import was not noticed: " .. import_open)
 print("PASS the test notices a missing check, for all commands or for one")
 
+-- Prints what a command says to an administrator, with one stored export and one surface.
+local function hints(name)
+    local helps, lines = {}, {}
+    local env = setmetatable({log = noop, rcon = {print = function(text) lines[#lines + 1] = text end},
+        storage = {platform_exports = {["1_ship"] = {platform_name = "ship", timestamp = "now"}}},
+        game = {forces = {}, players = {}, surfaces = {{index = 1, name = "nauvis"}}}}, {__index = _G})
+    local run
+    env.commands = {add_command = function(_, help, fn) helps[1], run = help, fn end}
+    env.require = function(path)
+        if path == "modules/surface_export/interfaces/commands/base" then return load_module("interfaces/commands/base.lua", env) end
+        return setmetatable({}, {__index = function() return noop end})
+    end
+    load_module("interfaces/commands/" .. name .. ".lua", env)
+    run({name = name})
+    env.storage.platform_exports = nil
+    run({name = name})
+    assert(#lines > 1, name .. " printed nothing")
+    return helps[1] .. " " .. table.concat(lines, " ")
+end
+local registered = commands_of()
+for _, name in ipairs({"list-exports", "list-surfaces"}) do
+    local text = hints(name)
+    assert(not text:find("Command error", 1, true), text)
+    for word in text:gmatch("%f[%w]%l+%-%l[%l%-]*") do assert(registered[word], "/" .. name .. " names the command " .. word .. ", which does not exist") end
+end
+print("PASS the hints of the two lists name only commands that exist")
+
 local function clears_history(admin, edits)
     local cleared = 0
     local history = {clear = function() cleared = cleared + 1 end}

@@ -59,6 +59,7 @@ function ImportCompletion.interrupt(job, err)
 		result.status, result.complete, result.error = "interrupted", false, tostring(err)
 	end
 	Timing.finish(job.job_id, "interrupted")
+	ImportReporting.tell_stopped(job)
 end
 
 local function copy_counts(counts)

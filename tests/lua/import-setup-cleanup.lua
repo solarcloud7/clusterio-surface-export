@@ -61,7 +61,7 @@ local function fixture(fault, deletion, real_gateway)
     modules['utils/util'] = {sum_items = function()
         if fault == "totals" then error("injected totals error") end; return 0
     end, sum_fluids = function() return 0 end}
-    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['core/import-completion']=true,
+    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['core/import-completion']=true,['core/import-reporting']=true,
         ['utils/transfer-receipts']=true,['core/async-processor']=true,['core/job-results']=true,['core/job-status']=true,['core/gateway']=true}
     env.require = function(path)
         if path == 'modules/clusterio/api' then return {events={on_server_startup='startup',on_instance_updated='updated'},send_json=noop} end
@@ -286,6 +286,42 @@ for _,sectional in ipairs({false,true}) do
         'an unavailable planet left the import without a verdict')
 end
 print('PASS a locked place refuses the import before a ship is created, and no import unlocks a place')
+
+for _,sectional in ipairs({false,true}) do
+    local f=fixture(nil,'success')
+    local pipeline,reason=f.load('core/import-pipeline'),nil
+    if sectional then
+        local pending={type='import',job_id='import_7',started_tick=1,platform_name='fixture',force_name='plaer',setup_pending=true,decoded_data=payload()}
+        f.env.storage.async_jobs.import_7=pending
+        pipeline.process_setup(pending)
+        reason=(f.env.storage.async_job_results.import_7 or {}).error
+    else
+        reason=select(2,pipeline.queue(payload(),'fixture','plaer','RCON'))
+    end
+    assert(f.stats()==0 and next(f.env.storage.async_jobs)==nil,'the ship went to another force')
+    assert(reason=="There is no force 'plaer' on the destination server. Check the name of the force and import again.",tostring(reason))
+end
+print('PASS a force that does not exist refuses the import')
+
+-- The player who typed the command. Every import gets one answer, also when the leftover is removed later.
+local function ask_in_game(fault,deletion)
+    local f,said=fixture(fault,deletion),{}
+    f.env.game.get_player=function(index) return index==4 and {print=function(text) said[#said+1]=text end} or nil end
+    local input=payload()
+    input._requestedBy=4
+    f.load('core/import-pipeline').queue(input,'fixture','player','RCON')
+    return f,said
+end
+local _,said=ask_in_game('starter','success')
+assert(#said==1 and said[1]:find("The import of 'fixture' failed: Failed to apply starter pack: ",1,true)==1,tostring(said[1]))
+f,said=ask_in_game('starter','false')
+assert(#said==1 and said[1]=="The import of 'fixture' stopped halfway. Anything that was built is kept, hidden and paused. The server log gives the reason.",tostring(said[1]))
+f.allow();_,job=next(f.env.storage.async_jobs);f.env.game.tick=job.setup_cleanup.next_tick;f.load('core/async-processor').process_tick()
+assert(not f.env.storage.async_jobs[job.job_id] and #said==1,'the player got two answers')
+f,said=ask_in_game(nil,'success')
+_,job=next(f.env.storage.async_jobs)
+assert(#said==0 and job.requested_by==4,'the import forgot who asked for it')
+print('PASS a player who started an import in the game is told once when it fails or stops')
 
 local relay=fixture(nil,'success')
 local exported

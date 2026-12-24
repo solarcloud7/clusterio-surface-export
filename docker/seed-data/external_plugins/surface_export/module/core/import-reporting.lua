@@ -25,6 +25,33 @@ local function scan_surface_with_registry(surface)
 end
 
 
+-- Tells the player who started this import in the game how it ended, once. Other imports are followed on the web interface.
+function ImportReporting.tell_player(job, text)
+	local player_index = job.requested_by
+	if type(player_index) ~= "number" then return end
+	job.requested_by = nil
+	GameUtils.pcall_warn("[Import] Telling the player who asked", function()
+		local player = game.get_player(player_index)
+		if player then player.print(text) end
+	end)
+end
+
+function ImportReporting.tell_stopped(job)
+	ImportReporting.tell_player(job, string.format("The import of '%s' stopped halfway. Anything that was built is kept, hidden and paused. The server log gives the reason.",
+		tostring(job.platform_name)))
+end
+
+local function tell_outcome(job, result)
+	if result and result.cleanup_failed then return ImportReporting.tell_stopped(job) end
+	if result and result.success ~= true then
+		return ImportReporting.tell_player(job, string.format("The import of '%s' failed: %s", job.platform_name,
+			result.mismatchDetails or "The server log gives the reason."))
+	end
+	local platform = job.target_platform
+	ImportReporting.tell_player(job, string.format("The platform '%s' was imported.%s", job.platform_name,
+		platform and platform.valid and platform.paused and " It is paused." or ""))
+end
+
 local function emit_debug_import_result(job, validation_result, duration_ticks)
 	if not job.transfer_id then return end
 	local ok, err = pcall(function()
@@ -228,7 +255,7 @@ function ImportReporting.publish(job, validation_result, duration_ticks)
 		storage.async_job_results[job.job_id].completion = event_payload
 		clusterio_api.send_json("surface_export_import_complete", event_payload)
 	end
-
+	tell_outcome(job, validation_result)
 end
 
 return ImportReporting

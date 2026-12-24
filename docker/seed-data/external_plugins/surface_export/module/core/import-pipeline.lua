@@ -13,6 +13,7 @@ local VersionCompat = require("modules/surface_export/utils/version-compat")
 local Gateway = require("modules/surface_export/core/gateway")
 local ImportTarget = require("modules/surface_export/core/import-target")
 local ImportCompletion = require("modules/surface_export/core/import-completion")
+local ImportReporting = require("modules/surface_export/core/import-reporting")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
 local JobResults = require("modules/surface_export/core/job-results")
@@ -38,6 +39,7 @@ local function finish_setup_failure(job, reason)
 	if clusterio_api and clusterio_api.send_json then
 		clusterio_api.send_json("surface_export_import_complete", completion)
 	end
+	ImportReporting.tell_player(job, string.format("The import of '%s' failed: %s", tostring(job.platform_name), reason))
 end
 
 function ImportPipeline.process_setup_cleanup(job)
@@ -169,7 +171,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			requester=requester_name, started_tick=game.tick, setup_pending=true,
 			section_decoder=decoder, section_envelope=parsed_data, receive_timing=receive_timing,
 			transfer_id=parsed_data._transferId, source_instance_id=parsed_data._sourceInstanceId,
-			operation_id=parsed_data._operationId,
+			operation_id=parsed_data._operationId, requested_by=parsed_data._requestedBy,
 		}
 		return job_id
 	end
@@ -260,7 +262,11 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	Timing.stop(job_id, "compatibility_checks")
 	Timing.start(job_id, "platform_preparation")
 	Timing.start(job_id, "platform_naming", "execution", "platform_preparation")
-	local force = game.forces[force_name] or game.forces.player
+	local force = game.forces[force_name]
+	if not force then
+		return refuse_before_creation(string.format("There is no force '%s' on the destination server. Check the name of the force and import again.",
+			tostring(force_name)), "platform_naming")
+	end
 
 	local name_was_missing = false
 	if not new_platform_name or new_platform_name == "" then
@@ -344,6 +350,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 	setup_job.platform_name, setup_job.force_name = new_platform.name, force.name
 	setup_job.target_platform, setup_job.target_surface = new_platform, new_platform.surface
 	setup_job.transfer_id, setup_job.operation_id = transfer_id, operation_id
+	setup_job.requested_by = setup_job.requested_by or parsed_data._requestedBy
 	storage.async_jobs[job_id] = setup_job
 	local function prepare_platform()
 		Timing.start(job_id, "starter_pack", "execution", "platform_preparation")
@@ -475,6 +482,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			platform_name = new_platform.name,
 			force_name = force_name,
 			requester = requester_name,
+			requested_by = setup_job.requested_by,
 			started_tick = pending_job and pending_job.started_tick or game.tick,
 			last_step_tick = pending_job and pending_job.last_step_tick or nil,
 
