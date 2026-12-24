@@ -7,7 +7,7 @@ import type { SnapshotState } from "./export-storage.js";
 import { stackOf } from "./failure-log.js";
 import { getErrorMessage } from "../helpers.js";
 import type { LineageEntry, LineageVerdict, PlatformFacts, ResolutionCandidate } from "../shared/lineage.js";
-import { resolutionActions, type ConflictEntry, type PublicResolutionRecord, type ResolutionAction, type ResolutionRecord } from "../shared/lineage-resolution.js";
+import { RELEASING_RESOLUTIONS, resolutionActions, type ConflictEntry, type PublicResolutionRecord, type ResolutionAction, type ResolutionRecord } from "../shared/lineage-resolution.js";
 import type { ActiveTransfer, PendingTransferIntent, StoredExport } from "./controller-types.js";
 
 export interface ResolverHost {
@@ -68,7 +68,6 @@ type Messages = typeof import("../messages.js");
 type ApplyStep = "prepare_delete" | "retarget" | "authorize" | "mint" | "release" | "restore";
 
 const DELETE_ACTIONS: readonly ResolutionAction[] = ["stale_copy", "keep_other", "keep_this"];
-const RELEASE_ACTIONS: readonly ResolutionAction[] = ["keep_this", "adopt", "new_platform", "release"];
 const STEPS_BEFORE_DELETION = new Set(["admitted", "snapshot", "delete"]);
 const ABANDONABLE_STEPS = new Set(["admitted", "snapshot", "delete", "abandon", "minted"]);
 
@@ -426,7 +425,7 @@ export class LineageResolver {
 			this.host.logger.warn(`Platform resolution ${record.requestId} abandoned: ${record.error}`);
 			return this.save(record, { status: "failed", step: "failed" });
 		}
-		if (record.step === "admitted" && RELEASE_ACTIONS.includes(record.action) && !record.authorized) {
+		if (record.step === "admitted" && RELEASING_RESOLUTIONS.has(record.action) && !record.authorized) {
 			const outcome = await this.apply(record.instanceId, record, "authorize", record.platformIndex, record.platformUid);
 			if ("pending" in outcome) return outcome.pending!;
 			if (!outcome.reply?.success) return this.fail(record, outcome.reply?.error || "The copy could not be authorized for release");
