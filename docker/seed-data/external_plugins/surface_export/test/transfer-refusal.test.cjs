@@ -9,7 +9,8 @@ const { InstancePlugin } = require(path.join(__dirname, "..", "dist", "node", "i
 const refusal = "Platform 'Ship: one' is flying. Wait until it has stopped at a planet or at the Gateway, then send it again.";
 function instance(lua) {
 	const plugin = Object.create(InstancePlugin.prototype);
-	plugin.logger = { info() {}, error() {} };
+	plugin.logged = [];
+	plugin.logger = { info: message => plugin.logged.push(message), error() {} };
 	plugin.lua = lua;
 	return plugin;
 }
@@ -26,6 +27,8 @@ test("a refusal that names a platform with a line break in its name is not taken
 	assert.deepEqual(await plugin.exportPlatform(3, "player", 2, "operation", "uid"), { success: false, error: refusal.replace("Ship: one", "Ship one") });
 	const started = instance({ exportPlatform: async () => "a line of another mod\n004_Ship_epoch\n" });
 	assert.deepEqual(await started.exportPlatform(3, "player", 2, "operation", "uid"), { success: true, exportId: "004_Ship_epoch" });
+	assert.ok(started.logged.includes("Export queued: 004_Ship_epoch"), "the game has only accepted the export");
+	assert.doesNotMatch(started.logged.join("\n"), /completed/i);
 });
 
 test("the platform list says which platforms may not be sent", async () => {

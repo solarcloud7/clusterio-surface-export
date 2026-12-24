@@ -67,6 +67,7 @@ export class InstancePlugin {
 	private appliedPlanets: string[] | null = null;
 	private planetReportTimer: ReturnType<typeof setTimeout> | null = null;
 	private planetReportFailures = 0;
+	private planetReportProblem?: string;
 	private planetReportGeneration = 0;
 	private blueprintImportRunning = false;
 	private async withTiming<T>(jobId: string, exportId: string | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
@@ -522,16 +523,21 @@ export class InstancePlugin {
 		this.cancelPlanetReport();
 		const generation = this.planetReportGeneration;
 		void this.pullGatewayConfig().then(() => {
-			if (generation === this.planetReportGeneration) this.planetReportFailures = 0;
+			if (generation !== this.planetReportGeneration) return;
+			this.planetReportFailures = 0;
+			this.planetReportProblem = undefined;
 		}, (err: unknown) => {
 			if (generation !== this.planetReportGeneration || !this.appliedPlanets) return;
 			this.planetReportFailures += 1;
-			const delayMs = retryPause(this.planetReportFailures);
-			this.logger.warn(`Reporting this server's planets to the controller failed (attempt ${this.planetReportFailures}); the controller may not have this server's planets, and other servers then see none here. Retrying in ${delayMs / 1000}s: ${getErrorMessage(err)}`);
+			const problem = getErrorMessage(err);
+			if (problem !== this.planetReportProblem) {
+				this.planetReportProblem = problem;
+				this.logger.warn(`Reporting this server's planets to the controller failed; the controller may not have this server's planets, and other servers then see none here. It is repeated until it works: ${problem}`);
+			}
 			this.planetReportTimer = setTimeout(() => {
 				this.planetReportTimer = null;
 				if (generation === this.planetReportGeneration && this.appliedPlanets) this.reportAppliedPlanets();
-			}, delayMs);
+			}, retryPause(this.planetReportFailures));
 		});
 	}
 
@@ -742,7 +748,7 @@ export class InstancePlugin {
 			if (this.isInvalidExportId(exportId)) {
 				return { success: false, admissionUncertain: true, error: "Export admission unconfirmed - invalid export_id returned" };
 			}
-			this.logger.info(`Export completed with ID: ${exportId}`);
+			this.logger.info(`Export queued: ${exportId}`);
 
 			return { success: true, exportId };
 		} catch (err: unknown) {
