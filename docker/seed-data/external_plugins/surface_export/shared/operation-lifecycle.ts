@@ -16,6 +16,11 @@ export function hasRecordedOutcome(status?: string | null): boolean {
 	return ["completed", "failed", "error", "cleanup_failed"].includes(status ?? "");
 }
 
+/** Nothing more will happen by itself. An upload that was closed as unknown is over, but has no outcome, so a late result still counts. */
+export function isOperationOver(status?: string | null): boolean {
+	return hasRecordedOutcome(status) || status === "unknown";
+}
+
 export function isAdmissionSettled(operation: OperationState): boolean {
 	return hasRecordedOutcome(operation.status) && !operation.timingPendingRecovery;
 }

@@ -369,6 +369,7 @@ export class TransactionLogger {
 		if (["failed", "error", "cleanup_failed"].includes(status)) {
 			return "FAILED";
 		}
+		if (status === "unknown") return "UNKNOWN";
 		return "IN_PROGRESS";
 	}
 
@@ -606,12 +607,9 @@ export class TransactionLogger {
 		const arrivalWarnings = [...previous, ...added], savedAt = Date.now();
 		if (detail) {
 			Object.assign(detail, { savedAt, transferInfo: { ...detail.transferInfo, arrivalWarnings }, summary: { ...detail.summary, arrivalWarnings } });
-			// Events under an ID that is not active would hide the saved details from the page.
-			const temporary = !transactionLogs.has(transferId);
-			if (temporary) transactionLogs.set(transferId, detail.events ?? []);
+			if (!transactionLogs.has(transferId)) transactionLogs.set(transferId, [...detail.events ?? []]);
 			this.logArrivalWarnings(transferId, added);
 			detail.events = [...transactionLogs.get(transferId)!];
-			if (temporary) transactionLogs.delete(transferId);
 		}
 		if (row) await this.plugin.recordAuditRow({ ...row, savedAt, arrivalWarnings });
 		if (detail && !this.plugin.transactionLogLoadError) {

@@ -25,6 +25,7 @@ const CASES = [
 		request: { targetInstanceId: 2, exportData: {}, restoreExportId: "1:job", restoreRequestId: "4f1c", forceName: "player",
 			platformName: "Raven copy", targetPlanet: null },
 	},
+	{ name: "close-upload", args: { operationId: "import_1" }, Request: messages.CloseUnknownUploadRequest, request: { operationId: "import_1" } },
 ];
 
 async function run(t, { name, args }, answer) {

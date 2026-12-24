@@ -3,7 +3,7 @@ import type * as messages from "../messages.js";
 import type { IControllerPlugin } from "./controller-types.js";
 import type { LineageRegistry } from "./lineage-registry.js";
 
-type Host = Pick<IControllerPlugin, "controller" | "platformTree" | "platformStorage" | "activeTransfers">
+type Host = Pick<IControllerPlugin, "controller" | "platformTree" | "platformStorage" | "activeTransfers" | "auditIndex">
 	& { logger: Pick<lib.Logger, "audit">; lineageRegistry: LineageRegistry };
 type Answer = { success?: boolean; outcomeUnknown?: boolean; refused?: boolean; status?: string };
 type Work<Request, Response> = (request: Request) => Promise<Response>;
@@ -85,5 +85,9 @@ export function logUserActions(host: Host) {
 				: "about a quarantined ship"}${operation(request.requestId)}`;
 			// An abandoned decision ends as failed. A completed one was too late to abandon.
 		}, work, answer => answer.status === "failed"),
+		closeUpload: <Response extends Answer>(work: Work<messages.CloseUnknownUploadRequest, Response>) => logged(request => {
+			const known = host.activeTransfers.get(request.operationId) ?? host.auditIndex.get(request.operationId);
+			return `close of the upload of ${ship(known?.platformName)}${known ? ` to ${server(known.targetInstanceId)}` : ""} without its result${operation(request.operationId)}`;
+		}, work),
 	};
 }

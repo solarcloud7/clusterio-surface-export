@@ -53,7 +53,7 @@ export const plugin = {
 		{
 			name: PERMISSIONS.RECOVERY_RESOLVE,
 			title: "Resolve Surface Export platform conflicts",
-			description: "Allows keeping, adopting, releasing or deleting copies of a platform that startup recovery quarantined.",
+			description: "Allows keeping, adopting, releasing or deleting copies of a platform that startup recovery quarantined, and closing an upload whose result no longer exists.",
 		},
 		{
 			name: PERMISSIONS.VIEW_LOGS,
@@ -213,6 +213,7 @@ export const plugin = {
 		messages.ListLineageConflictsRequest,
 		messages.ResolvePlatformLineageRequest,
 		messages.AbandonPlatformResolutionRequest,
+		messages.CloseUnknownUploadRequest,
 		messages.LineageCandidatesRequest,
 		messages.ApplyLineageResolutionRequest,
 		messages.GetInstanceRosterRequest,

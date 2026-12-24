@@ -277,6 +277,29 @@ uncertain submission; do not invent another ID merely because the reply was lost
 Restore requires transfer permission. The surrounding web history and snapshot
 listing require their respective read permissions.
 
+## Close an upload without a result
+
+An uploaded or restored ship can stay on "Finishing" although its server no longer has
+the result, for example because the upload never reached it, or because many later jobs
+pushed the result out. Until then the server counts as busy: its waiting transfers do not
+start, and the cluster pause waits for it.
+
+Look on the destination server first whether the ship arrived. Then close the upload on
+its operation page, or with the operation ID that `list-transfers` shows:
+
+```text
+clusterioctl surface-export close-upload <operationId>
+```
+
+This needs the `surface_export.recovery.resolve` permission. The controller asks the
+server once more. It closes the upload only when the server answers that it neither works
+on the upload nor has a result, or when the server was deleted. If the server cannot
+answer, start it and try again. A result that is still there is recorded instead.
+
+The history then shows the upload as unknown, not as completed or failed. Nothing on the
+server is changed. If the result arrives later after all, it is recorded. A transfer
+cannot be closed this way, because its ships stay protected until the result is known.
+
 ## Investigate unresolved cleanup
 
 Preserve both worlds, the transaction diagnostic, controller data and the instance

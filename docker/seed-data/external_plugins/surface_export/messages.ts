@@ -322,6 +322,23 @@ export class LineageCandidatesRequest {
 	};
 }
 
+/** Closes an upload that waits for a result nobody has any more. The history keeps it as "unknown", and a late result is still accepted. */
+export class CloseUnknownUploadRequest {
+	declare ["constructor"]: typeof CloseUnknownUploadRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static permission = PERMISSIONS.RECOVERY_RESOLVE;
+	static jsonSchema: JsonSchema = {
+		type: "object", properties: { operationId: { type: "string", minLength: 1, maxLength: 200 } }, required: ["operationId"], additionalProperties: false,
+	};
+	operationId: string;
+	constructor(json: { operationId: string }) { this.operationId = json.operationId; }
+	static fromJSON(json: { operationId: string }) { return new CloseUnknownUploadRequest(json); }
+	static Response = SIMPLE_RESPONSE;
+}
+
 type ApplyStep = "prepare_delete" | "retarget" | "authorize" | "mint" | "release" | "restore";
 type ApplyJson = { requestId: string; step: ApplyStep; platformIndex: number; platformUid: string; token: string;
 	lineage?: string | null; generation?: number | null; exportId?: string | null; refreshIdentity?: boolean };

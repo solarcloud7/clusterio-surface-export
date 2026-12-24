@@ -40,6 +40,8 @@ const REQUIRED = {
 	// Decide which copy of a ship stays
 	ResolvePlatformLineageRequest: RECOVERY,
 	AbandonPlatformResolutionRequest: RECOVERY,
+	// Decide that nobody waits for the result of an upload any more
+	CloseUnknownUploadRequest: RECOVERY,
 };
 
 const sentByUsers = registered => registered.filter(message => [message.src].flat().includes("control"));

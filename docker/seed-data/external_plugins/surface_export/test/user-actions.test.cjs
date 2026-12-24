@@ -89,6 +89,20 @@ test("an abandoned decision names the ship and the server", async t => {
 	assert.match(lines()[1], /^User "anna": abandon of the decision "release" about the quarantined ship "Lost" \(platform 7\) on "server 1" \(1\), operation "req-00000001": /);
 });
 
+test("closing an upload without its result names the ship and the server", async t => {
+	const { controller, lines } = await cluster(t);
+	const { operationId } = await controller.request(new messages.ImportUploadedExportRequest({ targetInstanceId: 2, exportData: upload }));
+	const close = id => controller.request(new messages.CloseUnknownUploadRequest({ operationId: id }));
+	assert.deepEqual(await close(operationId), { success: true });
+	assert.equal((await close(operationId)).success, false);
+	assert.equal((await close("import_none")).success, false);
+	assert.deepEqual(lines().slice(1), [
+		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": accepted`,
+		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": did not succeed`,
+		'User "anna": close of the upload of a ship without a known name without its result, operation "import_none": did not succeed',
+	]);
+});
+
 test("a decision that stopped halfway is not called refused or failed", async t => {
 	const { db, world, controller, lines } = await cluster(t);
 	world.special = message => {

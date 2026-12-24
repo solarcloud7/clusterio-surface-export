@@ -83,6 +83,19 @@ surfaceExportCommands.add(new Command({
 }));
 
 surfaceExportCommands.add(new Command({
+	definition: ["close-upload <operationId>",
+		"Close an upload that waits for a result nobody has any more; look on its server first whether the ship arrived",
+		(yargs: YargsLike) => {
+			yargs.positional("operationId", { type: "string", describe: "Operation ID of the upload, shown by list-transfers" });
+		}],
+	handler: async (args: { operationId: string }, control: ControlLike) => {
+		const response = await control.sendTo("controller", new messages.CloseUnknownUploadRequest({ operationId: args.operationId })) as messages.SimpleResponse;
+		if (!response.success) throw new Error(response.error || "The upload was not closed, and the controller gave no reason");
+		control.output.result(response, () => console.log(JSON.stringify(response)));
+	},
+}));
+
+surfaceExportCommands.add(new Command({
 	definition: ["list", "List stored platform exports"],
 	handler: async function(_args: Record<string, unknown>, control: ControlLike) {
 		const entries = await control.sendTo("controller", new messages.ListExportsRequest()) as messages.StoredExportSummaryModel[];

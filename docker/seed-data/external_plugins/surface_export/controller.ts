@@ -220,6 +220,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.ListLineageConflictsRequest, this.handleListLineageConflictsRequest.bind(this));
 		this.c.handle(messages.ResolvePlatformLineageRequest, byUser.decide(this.handleResolvePlatformLineageRequest.bind(this)));
 		this.c.handle(messages.AbandonPlatformResolutionRequest, byUser.abandonDecision(this.handleAbandonPlatformResolutionRequest.bind(this)));
+		this.c.handle(messages.CloseUnknownUploadRequest, byUser.closeUpload(request => this.orchestrator.closeUnknownUpload(request.operationId)));
 		this.c.handle(messages.GetInstanceRosterRequest, this.handleGetInstanceRosterRequest.bind(this));
 
 		this.clusterPause = new ClusterPauseParticipant(this, this.logger);
@@ -896,7 +897,12 @@ export class ControllerPlugin implements IControllerPlugin {
 				sourceInstanceId: -1,
 				sourceInstanceName: "Uploaded JSON",
 				targetInstanceId: Number.isInteger(Number(event.instanceId)) ? Number(event.instanceId) : -1,
+				startedAt: retained?.transferInfo.startedAt,
 			});
+			if (retained) {
+				operation.arrivalWarnings = retained.transferInfo.arrivalWarnings ?? undefined;
+				if (retained.events && !this.transactionLogs.has(operationId)) this.transactionLogs.set(operationId, [...retained.events]);
+			}
 			this.txLogger.logTransactionEvent(operation.transferId, "import_recovered",
 				"Recovered import operation record from completion callback", {});
 		}
@@ -1009,9 +1015,10 @@ export class ControllerPlugin implements IControllerPlugin {
 			};
 		}
 
-		if (this.transactionLogs.has(transferId)) {
+		const transfer = this.activeTransfers.get(transferId);
+		const persistedLog = this.persistedTransactionLogs.find(log => log.transferId === transferId);
+		if (this.transactionLogs.has(transferId) && (transfer || !persistedLog)) {
 			const events = this.transactionLogs.get(transferId);
-			const transfer = this.activeTransfers.get(transferId);
 
 			return {
 				success: true,
@@ -1024,7 +1031,6 @@ export class ControllerPlugin implements IControllerPlugin {
 			};
 		}
 
-		const persistedLog = this.persistedTransactionLogs.find(log => log.transferId === transferId);
 		if (persistedLog) {
 			return {
 				success: true,

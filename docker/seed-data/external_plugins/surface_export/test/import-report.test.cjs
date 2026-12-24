@@ -177,13 +177,14 @@ test("an upload whose result no longer exists is closed as unknown, frees the se
 	const freed = [];
 	first.plugin.clusterPauseHoldsChanged = () => freed.push(holds(first, id).length);
 
-	assert.deepEqual(await first.plugin.orchestrator.closeUnknownUpload(id), { success: true });
+	assert.deepEqual(await first.request(new messages.CloseUnknownUploadRequest({ operationId: id })), { success: true });
 	assert.deepEqual(holds(first, id), []);
 	assert.equal(freed.at(-1), 0, "the cluster pause is told after the server is free");
 	assert.notEqual(await ship.status(), "queued");
 	const [row] = await listed(first, id);
 	assert.equal(row.status, "unknown");
 	assert.deepEqual([row.completedAt, row.failedAt], [null, null]);
+	assert.equal((await first.request(new messages.GetTransactionLogRequest({ transferId: id }))).summary.result, "UNKNOWN");
 	assert.match(row.error, /unknown whether the ship arrived/);
 	assert.equal((await first.plugin.orchestrator.closeUnknownUpload(id)).success, false);
 	await db.written("surface_export_transaction_logs.json");
@@ -194,7 +195,11 @@ test("an upload whose result no longer exists is closed as unknown, frees the se
 	assert.deepEqual(holds(controller, id), []);
 	assert.equal((await listed(controller, id))[0].status, "unknown");
 	await sendReport(controller, report({ operation_id: id }));
-	assert.equal((await listed(controller, id))[0].status, "completed", "a late report still gives the real result");
+	const late = (await controller.request(new messages.ListTransactionLogsRequest({ limit: 50 }))).filter(entry => entry.transferId.startsWith(id));
+	assert.deepEqual(late.map(entry => [entry.transferId, entry.status, entry.startedAt]), [[id, "completed", row.startedAt]], "a late report still gives the real result");
+	const { events } = await controller.request(new messages.GetTransactionLogRequest({ transferId: id }));
+	assert.deepEqual(events.slice(-3).map(event => event.eventType), ["import_closed_unknown", "import_recovered", "import_completed"]);
+	assert.deepEqual([...controller.plugin.auditIndex.keys()].filter(key => key.startsWith(id)), [id]);
 	assert.deepEqual(holds(controller, id), []);
 });
 

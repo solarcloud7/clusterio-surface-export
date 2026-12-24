@@ -33,7 +33,11 @@ async function arrived(t, warnings = null) {
 	const controller = await cluster.start();
 	await sendFromGame(controller);
 	return { ...cluster, controller, release: () => controller.request(verdict(true), server(2)),
-		restart: async () => { await cluster.world.controller.stop(); return cluster.start(); },
+		restart: async () => {
+			for (const name of ["surface_export_pending_transfers.json", DETAILS]) await cluster.db.written(name);
+			await cluster.world.controller.stop();
+			return cluster.start();
+		},
 		lines: async () => (await cluster.db.text(LIST)).trim().split("\n").length };
 }
 
@@ -65,6 +69,7 @@ test("a restart between an early report and the release does not lose the report
 	const after = await restart();
 	await after.plugin.orchestrator.recoverPendingTransfers();
 	await after.request(verdict(true), server(2));
+	assert.equal(after.plugin.activeTransfers.get("1:job").error, null);
 	assert.deepEqual(await shown(after), everywhere(circuit, heat));
 });
 
