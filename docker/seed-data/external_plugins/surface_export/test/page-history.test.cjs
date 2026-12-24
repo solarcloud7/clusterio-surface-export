@@ -182,3 +182,51 @@ test("the time of a closed upload does not run on", async () => {
 	for (const now of [5000, 900000]) assert.equal(duration({ ...row, status: "unknown" }, now), 2000);
 	assert.equal(duration({ ...row, status: "awaiting_completion" }, 5000), 4000);
 });
+
+/** Ends an upload with what the game reports about a restored platform, and opens it on the page. */
+async function restored(t, restoreReport, { counts = true, ...result } = {}) {
+	const { start } = await transferCluster(t);
+	const controller = await start();
+	const id = await lostUpload(controller);
+	const shown = await history(t, controller);
+	await controller.request(new messages.ImportOperationCompleteEvent({ operationId: id, platformName: "Hauler", instanceId: 2, success: true, error: null,
+		failedStage: null, cleanupFailed: false, durationTicks: 300, entityCount: 1, metrics: null,
+		validation: { success: true, itemCountMatch: counts, fluidCountMatch: true, restoreReport }, ...result }), server(2));
+	await shown.look();
+	return { ...shown, comparison: () => shown.find(props => props["data-testid"] === "restore-comparison")?.textContent.replaceAll(/\s+/g, " ").trim() };
+}
+const NOTE = "Not in the file, so not compared: the flight schedule.";
+
+test("a restored platform without a difference is called the same as its stored copy", async t => {
+	const shown = await restored(t, { differences: 0 });
+	assert.equal(shown.comparison(), "The restored platform is the same as its stored copy.");
+	assert.match(shown.detail(), /Imported and verified/);
+	assert.equal(shown.tone(), "success");
+});
+
+test("a restored platform that could not be compared completely is not called the same", async t => {
+	const shown = await restored(t, { differences: 0, notes: [NOTE] });
+	assert.equal(shown.comparison(), `No difference was found, but not everything could be compared. ${NOTE}`);
+});
+
+test("a restored platform that differs is called kept, and every difference and every gap is listed", async t => {
+	const lines = [...Array.from({ length: 20 }, (_, i) => `lab at (${i}, 2) is missing`), "and 3 more"];
+	for (const counts of [true, false]) {
+		const shown = await restored(t, { differences: 23, lines, notes: [NOTE] }, { counts });
+		assert.equal(shown.comparison(), ["The restored platform differs from its stored copy in 23 places. It was kept.", ...lines, NOTE].join(" "));
+		assert.match(shown.detail(), /Completed with differences/);
+		assert.doesNotMatch(shown.detail(), /verified|failure/);
+		assert.equal(shown.tone(), "warning");
+	}
+	assert.match((await restored(t, { differences: 1, lines: ["lab at (1, 2) is missing"] })).comparison(), /in 1 place\. It was kept\. lab at \(1, 2\) is missing$/);
+});
+
+test("a restored platform that could not be prepared still lists what differs, and one without a report claims nothing", async t => {
+	const error = "The restored platform could not be prepared. It was kept, hidden and paused. Look at the server log.";
+	const kept = await restored(t, { differences: 1, lines: ["lab at (1, 2) is missing"] }, { success: false, cleanupFailed: true, error });
+	assert.match(kept.detail(), /It was kept, hidden and paused.*lab at \(1, 2\) is missing/);
+	assert.equal(kept.tone(), "error");
+	const shown = await restored(t, undefined);
+	assert.equal(shown.comparison(), undefined);
+	assert.doesNotMatch(shown.detail(), /stored copy/);
+});

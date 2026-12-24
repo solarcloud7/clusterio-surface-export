@@ -9,6 +9,7 @@ import AuditTable, { auditLabel } from "./AuditTable.js";
 import TimingTable from "./TimingTable.js";
 import EntityAudit, { entityAuditLabel } from "./EntityAudit.js";
 import CloseUpload from "./CloseUpload.js";
+import RestoreComparison from "./RestoreComparison.js";
 import type { OperationTiming } from "../../shared/timing.js";
 import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../../messages.js";
@@ -113,6 +114,7 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 					</div>}
 					{failure != null && <div className="se-outcome-stage">Failed stage: <strong>{String(failure)}</strong></div>}
 					{reason && <div>{String(reason)}</div>}
+					<RestoreComparison report={model.validation.restoreReport} />
 					{row.arrivalWarnings?.length ? <div data-testid="arrival-warnings">This could not be put back after the arrival:
 						<ul className="se-outcome-list">{row.arrivalWarnings.map(({ code, text }) => <li key={`${code}:${text}`}>{text}</li>)}</ul></div> : null}
 					{model.entities.failure && <Button className="se-outcome-inspect" size="small" onClick={() => setActiveTab("entities")}>Inspect entity evidence</Button>}

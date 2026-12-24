@@ -90,17 +90,19 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 				: recovery === "attempted" ? "Rollback attempted; outcome not recorded" : null;
 	const verified = validation.success === true && items.state === "passed" && fluids.state === "passed";
 	const auditFailed = validation.success === false || items.state === "mismatch" || fluids.state === "mismatch";
+	// A restored platform is kept although it differs, because its stored copy can be the last one.
+	const keptWithDifferences = status === "completed" && Number(record(validation.restoreReport).differences) > 0;
 	const recorded = { status, arrivalWarnings: row.arrivalWarnings }, warned = completedWithWarning(recorded);
 	const verb = operation === "import" ? "Imported" : "Arrived";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
 		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`
 			: status === "completed" ? operation === "export" ? "Export stored"
-				: auditFailed ? "Completed; audit reported a failure" : warned ? statusLabel(recorded)
+				: keptWithDifferences ? "Completed with differences" : auditFailed ? "Completed; audit reported a failure" : warned ? statusLabel(recorded)
 					: verified ? `${verb} and verified` : "Completed; audit evidence unavailable"
 				: statusLabel(recorded);
 	const tone = ["failed", "error", "cleanup_failed"].includes(status) || (status === "completed" && validation.success === false)
-		|| items.state === "mismatch" || fluids.state === "mismatch" ? "error"
-		: warned ? "warning" : status === "completed" && (verified || operation === "export") ? "success" : "info";
+		|| (!keptWithDifferences && (items.state === "mismatch" || fluids.state === "mismatch")) ? "error"
+		: keptWithDifferences || warned ? "warning" : status === "completed" && (verified || operation === "export") ? "success" : "info";
 	const reconciliation = record(validation.fluidReconciliation);
 	const aggregates = record(reconciliation.highTempAggregates ?? validation.highTempAggregates);
 	// Display the recorded reconciliation verdict, never infer it from a similar total.
