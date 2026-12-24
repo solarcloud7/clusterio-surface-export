@@ -259,7 +259,13 @@ names all of them.
 2. Open its transaction details and choose **Restore from snapshot** if available.
 3. Review the snapshot date, platform name, destination and warning about an
    existing copy. Confirm once.
-4. Follow the new import operation and inspect its validation and recovery result.
+4. Follow the new import operation. When it is finished, it lists what differs between
+   the restored platform and its stored copy. The server's log has the same list.
+
+The platform stays in any case, because the stored copy can be the last one. If it could
+not be prepared, the operation says so, and the platform is kept, hidden and paused. The
+server's log has the reason. A file of an older version holds fewer readings. What it
+lacks is named once and is not a loss.
 
 An expired, missing or unreadable payload disables the action with an explanation.
 Diagnostic files without a supported replay payload cannot be imported. The

@@ -50,7 +50,9 @@ export function readImportReport(report: Fields, instanceId: number): ImportRepo
 	const success = report.success !== false;
 	const failedStage = text(report.failed_stage);
 	const cleanupFailed = report.cleanup_failed === true;
-	const error = success ? null : [
+	// Only a game that keeps a restored ship on purpose compares it with its stored copy. "Leftover" would invite somebody to delete it.
+	const error = success ? null : cleanupFailed && validation?.restoreReport
+		? "The restored platform could not be prepared. It was kept, hidden and paused. Look at the server log." : [
 		`Import failed${failedStage ? ` at ${failedStage}` : ""}: ${text(report.error) ?? "the destination refused the import"}`,
 		cleanupFailed ? `destination discard FAILED — a leftover platform remains on instance ${instanceId}: `
 			+ `${text(report.cleanup_error) ?? "delete_platform failed"}` : null,

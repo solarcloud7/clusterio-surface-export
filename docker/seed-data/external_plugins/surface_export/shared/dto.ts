@@ -324,6 +324,8 @@ export interface ValidationResult {
 	gatewayParked?: boolean;
 	cleanup_failed?: boolean;
 	cleanup_error?: string;
+	/** A restored platform compared with its stored copy. `lines` name the first differences, `notes` what could not be compared. */
+	restoreReport?: { differences: number; lines?: string[]; notes?: string[] };
 	inventoryOverflowLosses?: {
 		total: number;
 		items: Record<string, number>;

@@ -63,6 +63,29 @@ for (const [name, fields] of Object.entries(UPLOADS)) test(`${name} is recorded 
 	if (fields.cleanup_error) assert.match(first.error, /4 iron plates are missing.*leftover platform.*the platform is held/);
 });
 
+// A stored copy can be the last one, so the game keeps a restored ship that it could not prepare, and compares it with the copy.
+const COMPARED = { differences: 1, lines: ["iron-plate: 12 in the stored copy, 8 on the ship"], notes: ["Not in the file, so not compared: the flight schedule."] };
+const broken = "Destination preparation failed: __level__/modules/surface_export/core/destination-hold.lua:12: attempt to index nil";
+for (const [what, ids] of [["a restored transfer", id => ({ operation_id: id, transfer_id: id })], ["a restored download", id => ({ operation_id: id })]]) {
+	test(`${what} that was kept on purpose is not called a leftover, and its comparison stays with it`, async t => {
+		const { start } = await transferCluster(t);
+		const controller = await start();
+		const kept = await upload(controller), good = await upload(controller);
+		await sendReport(controller, report({ ...ids(kept), success: false, failed_stage: "destination_hold", error: broken, cleanup_failed: true, cleanup_error: broken,
+			validation: { success: false, failedStage: "destination_hold", mismatchDetails: broken, cleanup_failed: true, cleanup_error: broken, restoreReport: COMPARED } }));
+		await sendReport(controller, report({ ...ids(good), success: true, validation: { success: true, restoreReport: COMPARED } }));
+		const { status, error, validationResult } = controller.plugin.activeTransfers.get(kept);
+		assert.equal(status, "cleanup_failed");
+		assert.equal(error, "The restored platform could not be prepared. It was kept, hidden and paused. Look at the server log.");
+		assert.equal(validationResult.mismatchDetails, broken);
+		assert.equal(controller.plugin.activeTransfers.get(good).status, "completed");
+		for (const id of [kept, good]) {
+			const { summary } = await controller.request(new messages.GetTransactionLogRequest({ transferId: id }));
+			assert.deepEqual(summary.validation.restoreReport, COMPARED);
+		}
+	});
+}
+
 // The game checks a restored copy like a transfer, under the name of the upload. It has no source server.
 const RESTORED = { "a good restored copy": { success: true, validation: { ...COUNTS, success: true } },
 	"a restored copy with a loss": { ...UPLOADS["a failed cleanup"], cleanup_failed: false }, "a restored copy that could not be removed": UPLOADS["a failed cleanup"] };
