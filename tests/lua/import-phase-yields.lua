@@ -163,6 +163,9 @@ local function scenario(options)
         mark("report")
         return {differences = 1, cargo = cargo}
     end}
+    if options.hubRequests then
+        cache["core/construction-requests"] = {restore = function() mark("hub_requests") end, relist = noop}
+    end
     env.require = function(path)
         local name = path:match("^modules/surface_export/(.*)$")
         if not name then
@@ -442,6 +445,7 @@ local function scenario(options)
             assert(#eventTicks("release") == (options.standalone and 0 or 1), "a restored ship stayed held")
             assert(eventTicks("report")[1] == eventTicks("activate")[1] and (options.standalone or verdict.restoreReport.cargo), "the ship ran before it was compared")
             if not options.standalone then before("report", "activate") end
+            assert(not options.hubRequests or #eventTicks("hub_requests") == 1, "the hub of a restored ship asks again for what a player had cancelled")
         else
             assert(verdict.cleanup_failed and verdict.cleanup_error == verdict.mismatchDetails and #eventTicks("release") == 0)
             assert(job.target_platform.paused and job.target_platform.hidden and job.completion_interrupted, "a ship that stopped halfway is not held")
@@ -600,6 +604,7 @@ scenario({label = "heat above what an efficiency beacon allows is kept while tha
 scenario({label = "standalone with retained import identity", standalone = true, identity = true})
 scenario({label = "validated standalone snapshot", snapshot = true})
 scenario({label = "a restored ship with other amounts is kept and compared", snapshot = true, reject = true, keeps = "live"})
+scenario({label = "a restored ship keeps what its hub no longer asks for", snapshot = true, hubRequests = true, keeps = "live"})
 scenario({label = "a restored ship with a turned belt is kept and compared", snapshot = true, orientationFailure = true, keeps = "live"})
 scenario({label = "a restored ship whose belts failed is kept and compared", snapshot = true, beltFailure = true, keeps = "live"})
 scenario({label = "a restored ship without amounts in its file is kept and compared", snapshot = true, standalone = true, beltFailure = true, keeps = "live"})
