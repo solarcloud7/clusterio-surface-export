@@ -201,6 +201,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request))));
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
 		this.c.handle(messages.ImportOperationCompleteEvent, this.handleImportOperationCompleteEvent.bind(this));
+		this.c.handle(messages.ArrivalWarningsRequest, this.handleArrivalWarningsRequest.bind(this));
 		this.c.handle(messages.GetPlatformTreeRequest, this.handleGetPlatformTreeRequest.bind(this));
 		this.c.handle(messages.ListTransactionLogsRequest, this.handleListTransactionLogsRequest.bind(this));
 		this.c.handle(messages.GetTransactionLogRequest, this.handleGetTransactionLog.bind(this));
@@ -943,6 +944,11 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.orchestrator.pruneOldTransfers();
 	}
 
+	async handleArrivalWarningsRequest(request: messages.ArrivalWarningsRequest, source: { id: number }): Promise<messages.SimpleResponse> {
+		if (await this.txLogger.recordArrivalWarnings(request.transferId, source.id, request.warnings)) return { success: true };
+		return { success: false, error: unreadableFile(this, "transferDetails") ?? unreadableFile(this, "transferHistory") ?? "The history cannot be read." };
+	}
+
 	async handleGetPlatformTreeRequest(request: { forceName?: string }) {
 		const forceName = request.forceName || "player";
 		this.lastTreeForceName = forceName;
@@ -1053,6 +1059,7 @@ export class ControllerPlugin implements IControllerPlugin {
 					completedAt: auditRow.completedAt,
 					failedAt: auditRow.failedAt,
 					error: auditRow.error,
+					arrivalWarnings: auditRow.arrivalWarnings,
 				},
 				summary: null,
 			};

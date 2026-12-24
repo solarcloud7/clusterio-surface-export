@@ -987,6 +987,7 @@ export class TransferOrchestrator {
 				const activated = await gate("go_live", transfer.passengers);
 				if (!activated.success) return failed(`Source deleted; destination activation not confirmed: ${activated.error}`);
 				const cleanupMs = this.txLogger.endPhase(transferId, "cleanup");
+				if (activated.warnings) this.txLogger.addArrivalWarnings(transfer, activated.warnings);
 				transfer.status = "completed";
 				transfer.timingPendingRecovery = false;
 				transfer.awaitingLateVerdict = false;

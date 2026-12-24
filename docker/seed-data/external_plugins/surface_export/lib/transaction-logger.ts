@@ -7,6 +7,8 @@ import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
 import { TimingClock } from "./timing.js";
+import { MAX_ARRIVAL_WARNINGS, newArrivalWarnings } from "./arrival-warnings.js";
+import type { ArrivalWarning } from "../shared/dto.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../shared/recovery.js";
@@ -298,6 +300,7 @@ export class TransactionLogger {
 			completedAt: transfer.completedAt || null,
 			failedAt: transfer.failedAt || null,
 			error: transfer.error || null,
+			arrivalWarnings: transfer.arrivalWarnings,
 		};
 	}
 
@@ -326,6 +329,7 @@ export class TransactionLogger {
 			sourceRollback: info.sourceRollback,
 			lateDestinationCleanup: info.lateDestinationCleanup,
 			jobObservation: transfer.jobObservation,
+			arrivalWarnings: info.arrivalWarnings,
 			transferId,
 			operationType: info.operationType,
 			exportId: info.exportId || null,
@@ -424,6 +428,7 @@ export class TransactionLogger {
 			failedAt: info.failedAt,
 			lastEventAt,
 			error: info.error || null,
+			arrivalWarnings: info.arrivalWarnings,
 		};
 	}
 
@@ -444,6 +449,7 @@ export class TransactionLogger {
 			sourceRestored: info.sourceRestored,
 			sourceRollback: info.sourceRollback,
 			lateDestinationCleanup: info.lateDestinationCleanup,
+			arrivalWarnings: info.arrivalWarnings ?? undefined,
 			...(info.observedDurationMs !== undefined ? { observedDurationMs: info.observedDurationMs } : {}),
 			startedAt: info.startedAt || null,
 			completedAt: info.completedAt || null,
@@ -494,6 +500,7 @@ export class TransactionLogger {
 					}
 					if (existing.sourceRestored === undefined) existing.sourceRestored = transferInfo.sourceRestored;
 					if (existing.sourceRollback === undefined) existing.sourceRollback = transferInfo.sourceRollback;
+					existing.arrivalWarnings ??= transferInfo.arrivalWarnings ?? undefined;
 					if (existing.lateDestinationCleanup === undefined) {
 						existing.lateDestinationCleanup = transferInfo.lateDestinationCleanup;
 					}
@@ -549,6 +556,70 @@ export class TransactionLogger {
 		events.push(event);
 		this.plugin.logger.info(`[Transaction ${transferId}] +${elapsedMs}ms ${eventType}: ${message}`);
 		this.plugin.subscriptions.emitLogUpdate(transferId, event);
+	}
+
+	/** Adds the warnings to the transfer and to its events. The same warning counts once. */
+	addArrivalWarnings(transfer: ActiveTransfer, reported: ArrivalWarning[]): boolean {
+		const known = transfer.arrivalWarnings ?? [];
+		const added = this.acceptableWarnings(transfer.transferId, known, reported);
+		if (!added.length) return false;
+		transfer.arrivalWarnings = [...known, ...added];
+		this.logArrivalWarnings(transfer.transferId, added);
+		return true;
+	}
+
+	private acceptableWarnings(transferId: string, known: ArrivalWarning[], reported: ArrivalWarning[]) {
+		const added = newArrivalWarnings(known, reported), room = MAX_ARRIVAL_WARNINGS - known.length;
+		if (added.length > room && this.failures.isNew(`warnings of ${transferId}`, "full")) {
+			this.plugin.logger.warn(`Transfer ${transferId} has more than ${MAX_ARRIVAL_WARNINGS} warnings. Its history keeps the first ${MAX_ARRIVAL_WARNINGS}, the log of its server names all.`);
+		}
+		return added.slice(0, Math.max(0, room));
+	}
+
+	private logArrivalWarnings(transferId: string, warnings: ArrivalWarning[]) {
+		for (const { code, count, text } of warnings) this.logTransactionEvent(transferId, "arrival_warning", text, { code, count });
+	}
+
+	/**
+	 * Some ticks after the release a server reports more that it could not put back. The transfer can still wait for the answer
+	 * to its release, be finished, or have only its line in the list left. False when a history that cannot be read may hold it.
+	 */
+	async recordArrivalWarnings(transferId: string, instanceId: number, reported: ArrivalWarning[]): Promise<boolean> {
+		const { activeTransfers, persistedTransactionLogs, auditIndex, transactionLogs } = this.plugin;
+		const active = activeTransfers.get(transferId);
+		const detail = persistedTransactionLogs.find(log => log.transferId === transferId), row = auditIndex.get(transferId);
+		const known = active ?? detail?.transferInfo ?? row;
+		if (!known) return !unreadableFile(this.plugin, "transferDetails") && !unreadableFile(this.plugin, "transferHistory");
+		if (known.targetInstanceId !== instanceId) {
+			this.plugin.logger.warn(`Ignoring warnings about transfer ${transferId} from another server (${instanceId})`);
+			return true;
+		}
+		if (active) {
+			if (!this.addArrivalWarnings(active, reported)) return true;
+			await this.persistTransactionLog(transferId, hasRecordedOutcome(active.status));
+			this.plugin.subscriptions.emitTransferUpdate(active);
+			return true;
+		}
+		const previous = known.arrivalWarnings ?? row?.arrivalWarnings ?? [];
+		const added = this.acceptableWarnings(transferId, previous, reported);
+		if (!added.length) return true;
+		const arrivalWarnings = [...previous, ...added], savedAt = Date.now();
+		if (detail) {
+			Object.assign(detail, { savedAt, transferInfo: { ...detail.transferInfo, arrivalWarnings }, summary: { ...detail.summary, arrivalWarnings } });
+			// Events under an ID that is not active would hide the saved details from the page.
+			const temporary = !transactionLogs.has(transferId);
+			if (temporary) transactionLogs.set(transferId, detail.events ?? []);
+			this.logArrivalWarnings(transferId, added);
+			detail.events = [...transactionLogs.get(transferId)!];
+			if (temporary) transactionLogs.delete(transferId);
+		}
+		if (row) await this.plugin.recordAuditRow({ ...row, savedAt, arrivalWarnings });
+		if (detail && !this.plugin.transactionLogLoadError) {
+			await this.writeDetails().catch(error => {
+				if (this.failures.isNew("details", error)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(error)}`);
+			});
+		}
+		return true;
 	}
 
 	startPhase(transferId: string, phaseName: string) {

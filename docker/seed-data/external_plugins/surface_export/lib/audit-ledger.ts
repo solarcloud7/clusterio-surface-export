@@ -22,6 +22,7 @@ type RowInput = {
 	eventCount: number;
 	lastEventAt: number | null;
 	info: {
+		arrivalWarnings?: AuditRow["arrivalWarnings"] | null;
 		lateDestinationCleanup?: boolean | null;
 		timingPendingRecovery?: boolean | null;
 		sourceRestored?: boolean;
@@ -84,6 +85,7 @@ export function buildAuditRow(input: RowInput): AuditRow {
 	if (typeof info.sourceRestored === "boolean") row.sourceRestored = info.sourceRestored;
 	if (info.sourceRollback) row.sourceRollback = info.sourceRollback;
 	if (typeof info.lateDestinationCleanup === "boolean") row.lateDestinationCleanup = info.lateDestinationCleanup;
+	if (info.arrivalWarnings?.length) row.arrivalWarnings = info.arrivalWarnings;
 	return row;
 }
 

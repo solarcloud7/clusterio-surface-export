@@ -80,10 +80,10 @@ function shipExport(jobId, platformIndex, lineage) {
 /**
  * Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2, `result` what it has kept about the import.
  * `locations` are the places server 2 knows. Without them it is a server that cannot answer that question.
- * `refusal` is why server 1 does not let the ship leave.
+ * `refusal` is why server 1 does not let the ship leave, `warnings` what server 2 could not put back at the release.
  */
 function servers() {
-	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit", locations: null, refusal: null };
+	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit", locations: null, refusal: null, warnings: null };
 	world.count = name => world.sent.filter(entry => entry.name === name).length;
 	world.answer = async (instanceId, message) => {
 		const name = message.constructor.name;
@@ -102,7 +102,8 @@ function servers() {
 			return { success: true, jobId: "import", epoch: "boot" };
 		}
 		if (message instanceof messages.DestinationTransferGateRequest) {
-			return world.hold?.transferId === message.transferId ? { success: true, ...world.hold } : { success: false, error: "No verified destination hold" };
+			if (world.hold?.transferId !== message.transferId) return { success: false, error: "No verified destination hold" };
+			return message.action === "go_live" ? { success: true, ...(world.warnings ? { warnings: world.warnings } : {}) } : { success: true, ...world.hold };
 		}
 		if (message instanceof messages.GetSourceTransferLockStateRequest) return { state: world.sourceState, transferId: message.transferId };
 		if (message instanceof messages.DeleteSourcePlatformRequest) return { success: true, passengers: [] };

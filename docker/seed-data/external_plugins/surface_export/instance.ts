@@ -10,6 +10,8 @@ import { UploadUncertain } from "./lib/upload-session.js";
 import * as messages from "./messages.js";
 import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, isSessionLostError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
 import { readImportReport } from "./lib/import-report.js";
+import { readArrivalWarnings } from "./lib/arrival-warnings.js";
+import { FailureLog } from "./lib/failure-log.js";
 import { LuaInterface } from "./lib/lua-interface.js";
 import { parseSourceTransferLockStateJson } from "./lib/source-lock-state.js";
 import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from "./lib/source-retirement-journal.js";
@@ -146,6 +148,8 @@ export class InstancePlugin {
 		this.i.server.handle("surface_teleport_roster_request", this.handleTeleportRosterRequest.bind(this));
 
 		this.i.server.handle("surface_route_alert", this.handleRouteAlert.bind(this));
+
+		this.i.server.handle("surface_export_arrival_warnings", this.handleArrivalWarnings.bind(this));
 
 		this.i.handle(messages.ExportPlatformRequest, this.handleExportPlatformRequest.bind(this));
 		this.i.handle(messages.ReadEntityEvidenceRequest, request => readEntityEvidence(this.instance.path("script-output"), request));
@@ -466,6 +470,39 @@ export class InstancePlugin {
 		}
 	}
 
+	private unsentWarnings?: Set<{ transferId: string; warnings: messages.ArrivalWarning[] }>;
+	private sendingWarnings?: Promise<void>;
+	private warningFailures?: FailureLog;
+
+	/** The game says this once. Until the controller has it, the server keeps it. */
+	async handleArrivalWarnings(data: { transfer_id?: unknown; warnings?: unknown }): Promise<void> {
+		const warnings = readArrivalWarnings(data?.warnings);
+		if (typeof data?.transfer_id !== "string" || !warnings.length) {
+			this.logger.warn(`Ignoring malformed arrival warnings from Lua: ${JSON.stringify(data)}`);
+			return;
+		}
+		(this.unsentWarnings ??= new Set()).add({ transferId: data.transfer_id, warnings });
+		await this.sendArrivalWarnings();
+	}
+
+	/** One round after the other: a report that arrives during a round, or a connection that returns, starts the next. */
+	private sendArrivalWarnings(): Promise<void> {
+		const failures = this.warningFailures ??= new FailureLog();
+		return this.sendingWarnings = (this.sendingWarnings ?? Promise.resolve()).then(async () => {
+			for (const report of [...this.unsentWarnings ?? []]) {
+				try {
+					const answer = await this.i.sendTo("controller", new messages.ArrivalWarningsRequest(report));
+					if (!answer.success) throw new Error(answer.error || "the controller gave no reason");
+					this.unsentWarnings?.delete(report);
+					failures.worked("warnings");
+				} catch (err: unknown) {
+					if (failures.isNew("warnings", err)) this.logger.warn("What transfer "
+						+ `${report.transferId} could not put back is not in the history yet; it is sent again when the controller returns: ${getErrorMessage(err)}`);
+				}
+			}
+		});
+	}
+
 	async handleTeleportRosterRequest(): Promise<void> {
 		try {
 			const resp = (await this.link.sendTo(
@@ -525,6 +562,7 @@ export class InstancePlugin {
 		if (controllerBack) {
 			this.startupCheckFailures = 0;
 			this.endStartupPause?.();
+			if (this.unsentWarnings?.size) void this.sendArrivalWarnings();
 		}
 		if (event !== "connect" || !this.appliedPlanets) return;
 		this.planetReportFailures = 0;
@@ -1011,7 +1049,10 @@ export class InstancePlugin {
 			try {
 				const response = JSON.parse(await this.lua.destinationTransferGate(request.transferId, request.action, request.passengers));
 				if (response.success !== true) return { success: false, error: String(response.error || "Destination gate refused") };
-				if (request.action !== "verify") return { success: true };
+				if (request.action !== "verify") {
+					const warnings = readArrivalWarnings(response.result?.warnings);
+					return warnings.length ? { success: true, warnings } : { success: true };
+				}
 				const reply: ReturnType<typeof messages.DestinationTransferGateRequest.Response.fromJSON> = { success: true };
 				if (isLineage(response.lineage) && isGeneration(response.generation)) { reply.lineage = response.lineage; reply.generation = response.generation; }
 				if (response.localCopy === true) reply.localCopy = true;

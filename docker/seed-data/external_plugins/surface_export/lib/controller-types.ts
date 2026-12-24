@@ -1,6 +1,7 @@
 import type { Controller } from "@clusterio/controller";
 import type { ImportOperationCompleteEvent, PlatformExportEvent } from "../messages.js";
 import type {
+	ArrivalWarning,
 	AuditRow,
 	ExportMetrics,
 	ImportMetrics,
@@ -37,6 +38,7 @@ export interface PhaseRecord {
 }
 
 export interface ActiveTransfer {
+	arrivalWarnings?: ArrivalWarning[];
 	platformUid?: string;
 	lineage?: string | null;
 	lineageGeneration?: number | null;
@@ -199,6 +201,7 @@ export interface IControllerPlugin {
 		getLastEventTimestamp(transferId: string): number | null;
 		/** `profile` false writes the detail store only: no audit row and no timing span. */
 		persistTransactionLog(transferId: string, profile?: boolean): Promise<void>;
+		addArrivalWarnings(transfer: ActiveTransfer, reported: ArrivalWarning[]): boolean;
 		archiveRecycledTransferId(transferId: string, startedAt: number | null | undefined): Promise<void>;
 		startPhase(transferId: string, phaseName: string): void;
 		endPhase(transferId: string, phaseName: string): number;

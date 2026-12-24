@@ -240,6 +240,19 @@ Stop the controller, repair the file or restore it from a backup, then start the
 controller. The unfinished transfers continue. Restart any server whose startup was
 blocked. Do not delete the file: the controller would then forget the open transfers.
 
+## When a transfer completed with a warning
+
+Some things can only be put back after the original is gone, for example heat, stored
+charge or the memory of circuits. When that fails, the transfer is still completed: the
+ship and its cargo have arrived. **Transaction Logs** keeps a warning with the transfer
+that names what is missing and the first machine it concerns.
+
+Circuits and furnaces finish some ticks after the arrival, so a warning can appear on a
+transfer that was already completed. If the controller is away at that moment, the server
+sends the warning when the connection returns. A server that stops before that has the
+warning only in its own log. A transfer keeps at most 20 warnings, and the server's log
+names all of them.
+
 ## Restore an available snapshot
 
 1. Preserve the failed operation and inspect the source and destination worlds.

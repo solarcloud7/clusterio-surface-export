@@ -191,6 +191,7 @@ export const plugin = {
 		messages.ImportOperationCompleteEvent,
 		messages.DeleteSourcePlatformRequest,
 		messages.DestinationTransferGateRequest,
+		messages.ArrivalWarningsRequest,
 		messages.UnlockSourcePlatformRequest,
 		messages.GetSourceTransferLockStateRequest,
 		messages.TransferStatusUpdate,

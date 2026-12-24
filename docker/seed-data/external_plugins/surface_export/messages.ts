@@ -1,4 +1,5 @@
 import type {
+	ArrivalWarning,
 	PlatformModel,
 	StoredExportSummaryModel,
 	TransactionLogEntryModel,
@@ -14,6 +15,7 @@ import type {
 import type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type {
+	ArrivalWarning,
 	HostNodeModel,
 	InstanceNodeModel,
 	PlatformModel,
@@ -1522,6 +1524,9 @@ export class ImportOperationCompleteEvent {
 	}
 }
 
+const ARRIVAL_WARNINGS_SCHEMA: JsonSchema = { type: "array", items: { type: "object", properties: {
+	code: { type: "string" }, count: { type: "integer" }, text: { type: "string" } }, required: ["code", "count", "text"] } };
+
 export class DestinationTransferGateRequest {
 	declare ["constructor"]: typeof DestinationTransferGateRequest;
 	static plugin = PLUGIN_NAME;
@@ -1544,9 +1549,27 @@ export class DestinationTransferGateRequest {
 	static fromJSON(json: { transferId: string; action: "verify" | "go_live" | "discard"; passengers?: PassengerManifestEntry[] }) { return new DestinationTransferGateRequest(json); }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" },
-			lineage: LINEAGE_SCHEMA, generation: { type: "integer", minimum: 1 }, localCopy: { type: "boolean" } }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse & { lineage?: string; generation?: number; localCopy?: boolean }; },
+			lineage: LINEAGE_SCHEMA, generation: { type: "integer", minimum: 1 }, localCopy: { type: "boolean" }, warnings: ARRIVAL_WARNINGS_SCHEMA }, required: ["success"] } as JsonSchema,
+		fromJSON(json: unknown) { return json as SimpleResponse & { lineage?: string; generation?: number; localCopy?: boolean; warnings?: ArrivalWarning[] }; },
 	};
+}
+
+/** What the game found out some ticks after a release. A request and not an event: the server keeps it until the controller has it. */
+export class ArrivalWarningsRequest {
+	declare ["constructor"]: typeof ArrivalWarningsRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "instance" as const;
+	static dst = "controller" as const;
+	static jsonSchema: JsonSchema = {
+		type: "object", properties: { transferId: { type: "string" }, warnings: ARRIVAL_WARNINGS_SCHEMA },
+		required: ["transferId", "warnings"], additionalProperties: false,
+	};
+	transferId: string;
+	warnings: ArrivalWarning[];
+	constructor(json: { transferId: string; warnings: ArrivalWarning[] }) { this.transferId = json.transferId; this.warnings = json.warnings; }
+	static fromJSON(json: { transferId: string; warnings: ArrivalWarning[] }) { return new ArrivalWarningsRequest(json); }
+	static Response = SIMPLE_RESPONSE;
 }
 
 export class DeleteSourcePlatformRequest {

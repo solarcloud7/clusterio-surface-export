@@ -35,7 +35,15 @@ export interface PassengerManifestEntry {
 	items?: Record<string, unknown>[];
 }
 
+/** Something that could not be put back on the arrived ship after the original was gone. `code` never changes, `text` is a sentence for administrators. */
+export interface ArrivalWarning {
+	code: string;
+	count: number;
+	text: string;
+}
 export interface TransferSummaryModel {
+	/** Missing when nothing was lost. The status stays "completed". */
+	arrivalWarnings?: ArrivalWarning[];
 	lateDestinationCleanup?: boolean;
 	sourceRollback?: import("./recovery.js").SourceRollback;
 	timingPendingRecovery?: boolean;
@@ -140,6 +148,7 @@ export interface HostNodeModel {
 export type AuditRowKind = "start" | "terminal";
 
 export interface AuditRow {
+	arrivalWarnings?: ArrivalWarning[];
 	lineage?: string;
 	lineageGeneration?: number;
 	lateDestinationCleanup?: boolean;
