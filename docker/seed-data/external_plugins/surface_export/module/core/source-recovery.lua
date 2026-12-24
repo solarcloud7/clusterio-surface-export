@@ -178,7 +178,11 @@ function Recovery.clear_notice(platform_index)
 end
 
 function Recovery.fresh_identity(platform, retired_export_id)
-	local new_uid = storage.source_recovery_epoch .. ":" .. tostring(platform.hub.unit_number)
+	local old_uid, new_uid = identity(platform), storage.source_recovery_epoch .. ":" .. tostring(platform.hub.unit_number)
+	-- It is still the same ship, so the servers chosen for its stops stay with it.
+	for _, pick in pairs(storage.surface_export_route_picks or {}) do
+		if pick.platform_uid == old_uid then pick.platform_uid = new_uid end
+	end
 	storage.source_recovery_identities = storage.source_recovery_identities or {}
 	storage.source_recovery_identities[platform.index] = {uid = new_uid, surface_index = platform.surface.index,
 		hub_unit_number = platform.hub.unit_number}
@@ -300,7 +304,6 @@ function Recovery.reconcile(platform_index, uid, retired_export_id, unresolved_s
 				or not (PlatformLineage.valid_generation(verdict.adoptGeneration) and verdict.adoptGeneration > generation) then
 				return quarantine(platform_index, platform, uid, "reconcile_error", verdict)
 			end
-			local new_uid = storage.source_recovery_epoch .. ":" .. tostring(platform.hub.unit_number)
 			local recorded, record_err = PlatformLineage.record(platform, current, verdict.adoptGeneration)
 			if not recorded then
 				local refused = quarantine(platform_index, platform, uid, "reconcile_error", verdict)
@@ -313,16 +316,7 @@ function Recovery.reconcile(platform_index, uid, retired_export_id, unresolved_s
 				refused.error = err
 				return refused
 			end
-			storage.source_recovery_identities = storage.source_recovery_identities or {}
-			storage.source_recovery_identities[platform_index] = {uid = new_uid, surface_index = platform.surface.index,
-				hub_unit_number = platform.hub.unit_number}
-			for _, passenger in pairs(storage.surface_export_passengers or {}) do
-				if passenger.job_id == retired_export_id and passenger.platform_index == platform_index then passenger.platform_uid = new_uid end
-			end
-			for _, by_player in pairs(storage.surface_export_arrivals or {}) do
-				local returned = by_player["returned:" .. retired_export_id]
-				if returned and returned.platform_index == platform_index then returned.platform_uid = new_uid end
-			end
+			local new_uid = Recovery.fresh_identity(platform, retired_export_id)
 			local notice = record_notice(platform_index, platform, new_uid, "accepted", verdict.verdict, verdict, retired_export_id)
 			return {success = true, accepted = true, platformUid = new_uid, notice = notice}
 		end

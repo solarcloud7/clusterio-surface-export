@@ -135,6 +135,8 @@ env.storage.surface_export_passengers = {[5] = {state = "returned", job_id = "jo
     [6] = {state = "returned", job_id = "job-other", platform_index = 3, platform_uid = "boot-b:16"}}
 env.storage.surface_export_arrivals = {pat = {["returned:job-old"] = {platform_index = 3, platform_uid = "boot-b:16", items = {}}}}
 env.storage.surface_export_lineages = {[3] = {lineage = "lineage:boot-b:16", generation = 1, surface_index = 8, hub_unit_number = 16}}
+env.storage.surface_export_route_picks = {["player:3"] = {platform_uid = "boot-b:16", servers = {vulcanus = "4"}},
+    ["player:4"] = {platform_uid = "boot-b:17", servers = {vulcanus = "5"}}}
 local rollback = {verdict = "rollback_other", adopt = true, lineage = "lineage:boot-b:16", generation = 1, adoptGeneration = 3,
     holderInstanceId = 2, holderGeneration = 2}
 locks[3] ={kind = "transfer", phase = "pre_commit", transfer_job_id = "job-old", surface_index = 8, resolution_request_id = "req-delete",
@@ -148,7 +150,11 @@ assert(env.storage.surface_export_passengers[5].platform_uid == accepted.platfor
     and env.storage.surface_export_arrivals.pat["returned:job-old"].platform_uid == accepted.platformUid,
     "passenger records of the adopted transfer follow the new identity")
 assert(env.storage.surface_export_passengers[6].platform_uid == "boot-b:16", "other transfers keep their identity")
-env.storage.surface_export_passengers, env.storage.surface_export_arrivals = nil, nil
+local picks = env.storage.surface_export_route_picks
+assert(picks["player:3"].platform_uid == accepted.platformUid and picks["player:3"].servers.vulcanus == "4",
+    "a restored ship forgot the server that was chosen for its stop")
+assert(picks["player:4"].platform_uid == "boot-b:17", "another ship's chosen server changed owner")
+env.storage.surface_export_passengers, env.storage.surface_export_arrivals, env.storage.surface_export_route_picks = nil, nil, nil
 assert(accepted.accepted and not platform.hidden, "save-game policy did not accept the restored source")
 assert(recovery.finish().success)
 assert(not recovery.matches(platform, "boot-b:16"), "old identity can address an accepted restoration")
