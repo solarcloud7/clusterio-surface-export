@@ -116,7 +116,7 @@ test("an administrator closes an upload whose result is gone, and it is over wit
 		assert.match(view.detail(), /Result unknown.*unknown whether the ship arrived.*Duration : Not recorded/);
 		assert.doesNotMatch(view.detail(), /Elapsed|Status unavailable|completed|failed/i);
 		assert.equal(view.tone(), "info");
-		assert.equal(view.button(CLOSE), undefined);
+		assert.ok(!view.button(CLOSE), "the button is offered");
 	}
 	const filter = value => shown.settle(() => shown.find(props => props["aria-label"] === "Outcome filter").props.onChange(value));
 	for (const [value, listed] of [["active", false], ["completed", false], ["attention", true]]) {
@@ -145,7 +145,7 @@ test("a refusal to close an upload is shown, and the upload stays open", async t
 	assert.equal(level, "error");
 	assert.match(content, /not closed.*could not be asked for the result\. Start the server/);
 	assert.match(shown.detail(), /Finishing/);
-	assert.notEqual(shown.button(CLOSE), undefined);
+	assert.ok(shown.button(CLOSE), "the button is gone");
 });
 
 const open = { transferId: "import_1", platformName: "Hauler", operationType: "import", status: "awaiting_completion", targetInstanceId: 2, targetInstanceName: "Vulcanus",

@@ -108,7 +108,7 @@ test("after a lost answer to a change of the links the page says that the result
 	assert.match(content, /unknown/);
 	assert.doesNotMatch(content, /not saved|refused/i);
 	assert.equal(shown.asked.links, before + 1, "the links were not read again");
-	assert.equal(shown.button("Save 1 link change"), undefined, "a change that was saved is still offered for saving");
+	assert.ok(!shown.button("Save 1 link change"), "a change that was saved is still offered for saving");
 	assert.deepEqual(shown.lines(), ["link:1|2"]);
 });
 
