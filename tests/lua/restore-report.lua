@@ -120,6 +120,9 @@ check("every turned belt is listed once, with and without stored settings", func
     local settings = job.platform_data.verification.settings
     settings.combinations[2] = {direction = "4"}
     for id = 501, 507 do settings.machines["entity_" .. id], live_settings["entity_" .. id] = 2, {direction = "12"} end
+    -- The game leaves out the direction north: one belt faced it before, another does now.
+    settings.machines.entity_506, job.entities_to_create[#job.entities_to_create - 1].direction = nil, nil
+    live_settings.entity_507, job.entity_map[507].direction = nil, 0
     local report = RestoreReport.read(job, cargo())
     has(report, "transport-belt at (12.5, 0.5) faces another way than in the stored copy")
     assert(report.differences == 7 and #report.lines == 7, text(report))

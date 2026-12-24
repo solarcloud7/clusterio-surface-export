@@ -123,8 +123,8 @@ local function compare_settings(add, add_uncounted, job, records, packed, missin
   local live = ShipSettings.read(job.target_surface, records, job.entity_map)
   -- These are in the list already. A blueprint calls the two ends of an underground belt its type.
   for key in pairs(turned) do
-    local wanted, found = packed.combinations[machines[key]], live[key]
-    if wanted and found then found.direction, found.type = wanted.direction, wanted.type end
+    local wanted, found = packed.combinations[machines[key]] or {}, live[key] or {}
+    live[key], found.direction, found.type = found, wanted.direction, wanted.type
   end
   local found, unusable = ShipSettings.differences(packed, live, records, job.logistic_groups)
   if unusable then error(found[1], 0) end
