@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { coercePlatformIndex, getErrorMessage } from "../helpers.js";
+import { fileProblemText } from "./controller-files.js";
 import type { ActiveTransfer, IControllerPlugin } from "./controller-types.js";
 import { hasRecordedOutcome, isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import type { TimingRecord } from "../shared/timing.js";
@@ -12,7 +13,8 @@ export type TransferStartResult = {
 };
 
 type AdmissionHost = Pick<IControllerPlugin, "controller" | "logger" | "txLogger" | "gatewayConfig" | "platformTree"
-	| "activeTransfers" | "pendingTransfers" | "recoveryReservations" | "isInstanceOnline" | "clusterPauseRefusal" | "autoPauseRefusal">;
+	| "activeTransfers" | "pendingTransfers" | "recoveryReservations" | "isInstanceOnline" | "clusterPauseRefusal" | "autoPauseRefusal">
+	& { pendingTransfersLoadError?: string | null };
 
 export class TransferAdmission {
 	readonly requestQueue: TransferRequestQueue;
@@ -65,6 +67,10 @@ export class TransferAdmission {
 		return gateways ? gateways.transferRefusal(sourceInstanceId, targetInstanceId) : "Gateway links are not loaded yet; retry in a moment.";
 	}
 
+	openTransfersRefusal(): string | null {
+		return this.plugin.pendingTransfersLoadError ? fileProblemText("openTransfers", "unreadable") : null;
+	}
+
 	async admit(request: QueuedTransferRequest): Promise<TransferStartResult> {
 		const reject = async (error: string) => {
 			const id = `request:${randomUUID()}`;
@@ -102,6 +108,8 @@ export class TransferAdmission {
 		}
 		const pausedSinceCheck = this.plugin.clusterPauseRefusal?.([source.id, target.id]);
 		if (pausedSinceCheck) return reject(`${pausedSinceCheck} Nothing was locked or exported.`);
+		const openTransfersUnknown = this.openTransfersRefusal();
+		if (openTransfersUnknown) return reject(`${openTransfersUnknown} Nothing was locked or exported.`);
 		const unlinked = this.linkRefusal(source.id, target.id);
 		if (unlinked) return reject(`${unlinked} Nothing was locked or exported.`);
 		if ([...this.plugin.activeTransfers.values()].some(operation => operation.sourceInstanceId === source.id

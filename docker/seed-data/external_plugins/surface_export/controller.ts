@@ -22,6 +22,7 @@ import { TransactionLogger } from "./lib/transaction-logger.js";
 import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
+import { controllerFileName, fileProblemText } from "./lib/controller-files.js";
 import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
 import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
@@ -140,7 +141,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
 		this.pendingTransfers = new Map();
-		this.pendingTransfersPath = file("surface_export_pending_transfers.json");
+		this.pendingTransfersPath = file(controllerFileName("openTransfers"));
 		this.playerTravel = new PlayerTravel(this.c, this.logger);
 		await this.playerTravel.load(file("surface_export_player_locations.json"));
 
@@ -297,6 +298,9 @@ export class ControllerPlugin implements IControllerPlugin {
 		const known = this.lineageRegistry?.listResolutions().some(record => record.requestId === request.requestId);
 		const clusterPaused = known ? null : this.clusterPauseRefusal([request.instanceId]);
 		if (clusterPaused) return { success: false, error: `${clusterPaused} Nothing was resolved.` };
+		if (!known && this.pendingTransfersLoadError) {
+			return { success: false, error: `${fileProblemText("openTransfers", "unreadable")} Nothing was resolved.` };
+		}
 		const result = await this.resolver.resolve(request);
 		this.subscriptions?.queueTreeBroadcast(this.lastTreeForceName || "player");
 		return result;
@@ -1089,13 +1093,15 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (code === "ENOENT") {
 				return;
 			}
-			this.logger.error(`Failed to load pending transfers: ${getErrorMessage(err)}`);
+			this.logger.error(`Failed to load pending transfers from ${this.pendingTransfersPath}: ${getErrorMessage(err)}. `
+				+ "The file is kept as it is and never written; new transfers are refused until it is repaired and the controller restarted.");
 			this.pendingTransfersLoadError = getErrorMessage(err);
 		}
 	}
 
 	async persistPendingTransfers(requiredTransferId?: string) {
 		try {
+			if (this.pendingTransfersLoadError) throw new Error(fileProblemText("openTransfers", "unreadable"));
 			if (requiredTransferId && !this.pendingTransfers.has(requiredTransferId)) {
 				throw new Error(`Recovery intent unavailable for ${requiredTransferId}`);
 			}

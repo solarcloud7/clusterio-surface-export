@@ -324,6 +324,9 @@ export class TransferOrchestrator {
 			return {success: false, safeToUnlockSource: false,
 				error: `Export ${transferId} already belongs to a handoff.${existingTransfer?.validationResult?.destinationPreserved ? " Its destination was PRESERVED." : ""} Create a NEW export, or use Restore from snapshot for deliberate recovery.`};
 		}
+		// The readable queue journal showed above that this export was never handed to a destination, so its source may be released.
+		const openTransfersUnknown = this.admission.openTransfersRefusal();
+		if (openTransfersUnknown) return { success: false, safeToUnlockSource: true, error: `${openTransfersUnknown} The source platform is unchanged.` };
 		if ([exportData.instanceId, targetInstanceId].some(id => this.plugin.recoveryReservations?.has(id))) {
 			return { success: false, error: "Instance is reconciling its loaded save; retry after recovery completes",
 				safeToUnlockSource: !this.plugin.recoveryReservations?.has(exportData.instanceId) };
@@ -760,6 +763,15 @@ export class TransferOrchestrator {
 
 	private async handleTransferValidationMeasured(event: TransferValidationEvent) {
 		const settled = this.plugin.activeTransfers.get(event.transferId);
+		const openTransfersUnknown = this.admission.openTransfersRefusal();
+		if (settled && openTransfersUnknown && (settled.awaitingLateVerdict || settled.status === "awaiting_validation")) {
+			// Without its saved entry a verdict can neither delete nor release. The destination repeats it after the repair.
+			if (settled.error === openTransfersUnknown) return;
+			settled.error = openTransfersUnknown;
+			this.logger.warn(`Transfer ${event.transferId} waits with both platforms protected: ${openTransfersUnknown}`);
+			this.updateTransfer(settled);
+			return;
+		}
 		if (settled?.awaitingLateVerdict) {
 			settled.awaitingLateVerdict = false;
 			settled.status = "awaiting_validation";

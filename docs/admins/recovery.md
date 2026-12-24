@@ -174,6 +174,24 @@ copy that save game mode accepted is not listed. An offline instance is unverifi
 not empty, and a server whose startup recovery is blocked shows its error above the
 list.
 
+## When the list of open transfers cannot be read
+
+`surface_export_pending_transfers.json` in the controller's database directory lists
+the transfers that are not finished. It says which server owns their platforms. If
+the controller cannot read it at startup:
+
+- The file is never written, so it stays as it was found. A missing file is not
+  damage; it means that no transfer has run yet.
+- New transfers are refused, and the message names the file. A platform that was sent
+  from the game is released again on its server, and the reason is printed there.
+- Unfinished transfers wait. Neither copy is deleted or released.
+- Quarantined copies cannot be resolved, and a server that starts stays blocked.
+- Downloads, uploads and snapshot restores still work.
+
+Stop the controller, repair the file or restore it from a backup, then start the
+controller. The unfinished transfers continue. Restart any server whose startup was
+blocked. Do not delete the file: the controller would then forget the open transfers.
+
 ## Restore an available snapshot
 
 1. Preserve the failed operation and inspect the source and destination worlds.
