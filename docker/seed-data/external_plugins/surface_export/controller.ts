@@ -1068,6 +1068,7 @@ export class ControllerPlugin implements IControllerPlugin {
 					failedAt: auditRow.failedAt,
 					error: auditRow.error,
 					arrivalWarnings: auditRow.arrivalWarnings,
+					restoreIssue: auditRow.restoreIssue,
 				},
 				summary: null,
 			};

@@ -64,6 +64,8 @@ export function summaryFromTransferInfo(transferInfo: JsonObject | null, lastEve
 			? { jobObservation: transferInfo.jobObservation as TransferSummary["jobObservation"] } : {}),
 		...(Array.isArray(transferInfo.arrivalWarnings)
 			? { arrivalWarnings: transferInfo.arrivalWarnings as TransferSummary["arrivalWarnings"] } : {}),
+		...(transferInfo.restoreIssue === "differences"
+			? { restoreIssue: transferInfo.restoreIssue } : {}),
 		...(["active", "persisted"].includes(String(transferInfo.registrySource))
 			? { registrySource: transferInfo.registrySource as TransferSummary["registrySource"] } : {}),
 		operationType: getString(transferInfo, "operationType", "transfer") as TransferSummary["operationType"],

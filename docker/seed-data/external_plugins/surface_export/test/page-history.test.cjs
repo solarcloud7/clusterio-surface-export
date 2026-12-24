@@ -205,7 +205,7 @@ test("the time of a closed upload does not run on", async () => {
 
 /** Ends an upload with what the game reports about a restored platform, and opens it on the page. */
 async function restored(t, restoreReport, { counts = true, ...result } = {}) {
-	const { start } = await transferCluster(t);
+	const { start, db, world } = await transferCluster(t);
 	const controller = await start();
 	const id = await lostUpload(controller);
 	const shown = await history(t, controller);
@@ -213,7 +213,7 @@ async function restored(t, restoreReport, { counts = true, ...result } = {}) {
 		failedStage: null, cleanupFailed: false, durationTicks: 300, entityCount: 1, metrics: null,
 		validation: { success: true, itemCountMatch: counts, fluidCountMatch: true, restoreReport }, ...result }), server(2));
 	await shown.look();
-	return { ...shown, comparison: () => shown.find(props => props["data-testid"] === "restore-comparison")?.textContent.replaceAll(/\s+/g, " ").trim() };
+	return { ...shown, id, start, db, world, comparison: () => shown.find(props => props["data-testid"] === "restore-comparison")?.textContent.replaceAll(/\s+/g, " ").trim() };
 }
 const NOTE = "Not in the file, so not compared: the flight schedule.";
 
@@ -235,11 +235,55 @@ test("a restored platform that differs is called kept, and every difference and 
 		const shown = await restored(t, { differences: 23, lines, notes: [NOTE] }, { counts });
 		assert.equal(shown.comparison(), ["The restored platform differs from its stored copy in 23 places. It was kept.", ...lines, NOTE].join(" "));
 		assert.match(shown.detail(), /Completed with differences/);
+		await checkOutcome(shown, shown.id, /Completed with differences/, true);
 		assert.doesNotMatch(shown.detail(), /verified|failure/);
 		assert.equal(shown.tone(), "warning");
 	}
 	assert.match((await restored(t, { differences: 1, lines: ["lab at (1, 2) is missing"] })).comparison(), /in 1 place\. It was kept\. lab at \(1, 2\) is missing$/);
 });
+
+for (const [report, label] of [
+	[{ differences: 1, lines: ["lab missing"], notes: [NOTE] }, /Completed with differences/],
+]) {
+	test(`the list knows ${label.source} before opening the report, even after restart and detail expiry`, async t => {
+		const { id, db, world, start } = await restored(t, report);
+		const details = "surface_export_transaction_logs.json", ledger = "surface_export_transaction_audit.jsonl";
+		for (const name of [details, ledger, "surface_export_pending_transfers.json"]) await db.written(name);
+		await world.controller.stop();
+		const logs = await db.json(details), audit = await db.text(ledger);
+		const saved = logs.find(entry => entry.transferId === id);
+		assert.deepEqual(saved.summary.validation.restoreReport, report);
+		// Older records have the comparison only in the detail. No summary flag can be assumed.
+		delete saved.transferInfo.restoreIssue;
+		await db.write(details, logs);
+		await db.write(ledger, audit.trim().split("\n").map(line => {
+			const row = JSON.parse(line);
+			delete row.restoreIssue;
+			return JSON.stringify(row) + "\n";
+		}).join(""));
+		for (const expired of [false, true]) {
+			if (expired) {
+				await db.write(details, []);
+				await db.write(ledger, audit);
+			}
+			const controller = await start();
+			const list = await controller.request(new messages.ListTransactionLogsRequest({ limit: 100 }));
+			const row = list.find(entry => entry.transferId === id);
+			assert.equal(row.status, "completed");
+			const { statusLabel, matchesOutcome } = await page.load("/web/logs/evidence.ts");
+			assert.match(statusLabel(row), label);
+			assert.equal(matchesOutcome(row, "attention"), true);
+			const shown = await history(t, controller);
+			await shown.look();
+			assert.equal(shown.plugin.getState().logDetails[id].detailRetained === false, expired);
+			await checkOutcome(shown, id, label, true);
+			assert.equal(shown.tone(), "warning");
+			assert.doesNotMatch(shown.detail(), /verified/);
+			if (expired) assert.match(shown.detail(), /expired/);
+			await world.controller.stop();
+		}
+	});
+}
 
 test("a restored platform that could not be prepared still lists what differs, and one without a report claims nothing", async t => {
 	const error = "The restored platform could not be prepared. It was kept, hidden and paused. Look at the server log.";

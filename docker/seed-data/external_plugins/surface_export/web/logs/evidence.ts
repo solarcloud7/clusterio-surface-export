@@ -1,5 +1,6 @@
 import type { JsonObject, LogDetail, TransferSummary } from "../view-models.js";
 import type { EntityEvidence } from "../../shared/entity-evidence.js";
+import { restoreIssue } from "../../shared/dto.js";
 import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
 import { isOperationOver as terminal } from "../../shared/operation-lifecycle.js";
@@ -14,9 +15,10 @@ export function countMap(value: unknown): Record<string, number> | null {
 	return entries.every(([, n]) => typeof n === "number" && Number.isFinite(n) && n >= 0)
 		? Object.fromEntries(entries) as Record<string, number> : null;
 }
-type Outcome = Pick<TransferSummary, "status" | "arrivalWarnings">;
+type Outcome = Pick<TransferSummary, "status" | "arrivalWarnings" | "restoreIssue">;
 export function completionWarning(row: Outcome) {
 	if (row.status !== "completed") return;
+	if (row.restoreIssue === "differences") return "Completed with differences";
 	if (row.arrivalWarnings?.length) return "Completed with a warning";
 }
 // Completion describes the operation, attention describes the evidence. A row can qualify for both.
@@ -98,18 +100,19 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const verified = validation.success === true && items.state === "passed" && fluids.state === "passed";
 	const auditFailed = validation.success === false || items.state === "mismatch" || fluids.state === "mismatch";
 	// A restored platform is kept although it differs, because its stored copy can be the last one.
-	const keptWithDifferences = status === "completed" && Number(record(validation.restoreReport).differences) > 0;
-	const recorded = { status, arrivalWarnings: row.arrivalWarnings }, warned = completionWarning(recorded);
+	const recorded = { status, arrivalWarnings: row.arrivalWarnings, restoreIssue: row.restoreIssue ?? restoreIssue(validation.restoreReport) };
+	const warning = completionWarning(recorded);
+	const keptWithDifferences = status === "completed" && recorded.restoreIssue === "differences";
 	const verb = operation === "import" ? "Imported" : "Arrived";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
 		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`
 			: status === "completed" ? operation === "export" ? "Export stored"
-				: keptWithDifferences ? "Completed with differences" : auditFailed ? "Completed; audit reported a failure" : warned ? statusLabel(recorded)
-					: verified ? `${verb} and verified` : "Completed; audit evidence unavailable"
+				: auditFailed && !keptWithDifferences ? "Completed; audit reported a failure"
+					: warning ?? (verified ? `${verb} and verified` : "Completed; audit evidence unavailable")
 				: statusLabel(recorded);
 	const tone = ["failed", "error", "cleanup_failed"].includes(status) || (status === "completed" && validation.success === false)
 		|| (!keptWithDifferences && (items.state === "mismatch" || fluids.state === "mismatch")) ? "error"
-		: keptWithDifferences || warned ? "warning" : status === "completed" && (verified || operation === "export") ? "success" : "info";
+		: warning ? "warning" : status === "completed" && (verified || operation === "export") ? "success" : "info";
 	const reconciliation = record(validation.fluidReconciliation);
 	const aggregates = record(reconciliation.highTempAggregates ?? validation.highTempAggregates);
 	// Display the recorded reconciliation verdict, never infer it from a similar total.

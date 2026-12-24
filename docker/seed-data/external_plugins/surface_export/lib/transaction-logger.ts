@@ -8,7 +8,7 @@ import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
 import { TimingClock } from "./timing.js";
 import { MAX_ARRIVAL_WARNINGS, newArrivalWarnings } from "./arrival-warnings.js";
-import type { ArrivalWarning } from "../shared/dto.js";
+import { restoreIssue, type ArrivalWarning } from "../shared/dto.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../shared/recovery.js";
@@ -301,6 +301,7 @@ export class TransactionLogger {
 			failedAt: transfer.failedAt || null,
 			error: transfer.error || null,
 			arrivalWarnings: transfer.arrivalWarnings,
+			restoreIssue: restoreIssue(transfer.validationResult?.restoreReport),
 		};
 	}
 
@@ -332,6 +333,7 @@ export class TransactionLogger {
 			lateDestinationCleanup: info.lateDestinationCleanup,
 			jobObservation: transfer.jobObservation,
 			arrivalWarnings: info.arrivalWarnings,
+			restoreIssue: info.restoreIssue,
 			transferId,
 			operationType: info.operationType,
 			exportId: info.exportId || null,
@@ -453,6 +455,7 @@ export class TransactionLogger {
 			sourceRollback: info.sourceRollback,
 			lateDestinationCleanup: info.lateDestinationCleanup,
 			arrivalWarnings: info.arrivalWarnings ?? undefined,
+			restoreIssue: info.restoreIssue,
 			...(info.observedDurationMs !== undefined ? { observedDurationMs: info.observedDurationMs } : {}),
 			startedAt: info.startedAt || null,
 			completedAt: info.completedAt || null,
@@ -504,6 +507,7 @@ export class TransactionLogger {
 					if (existing.sourceRestored === undefined) existing.sourceRestored = transferInfo.sourceRestored;
 					if (existing.sourceRollback === undefined) existing.sourceRollback = transferInfo.sourceRollback;
 					existing.arrivalWarnings ??= transferInfo.arrivalWarnings ?? undefined;
+					existing.restoreIssue ??= transferInfo.restoreIssue;
 					if (existing.lateDestinationCleanup === undefined) {
 						existing.lateDestinationCleanup = transferInfo.lateDestinationCleanup;
 					}
@@ -803,6 +807,10 @@ export class TransactionLogger {
 			}
 			this.plugin.persistedTransactionLogs = logs;
    for (const entry of logs) {
+    // Logs written before history carried the finding still have it in retained detail.
+    if (entry.transferInfo && entry.summary?.validation?.restoreReport) {
+     entry.transferInfo.restoreIssue ??= restoreIssue(entry.summary.validation.restoreReport);
+    }
     if (entry.summary?.timing?.v !== 1) continue;
     entry.summary.timing.records = entry.summary.timing.records.map((record: TimingRecord) => record.status === "running"
      ? { ...record, status: "interrupted", endMs: null, executionMs: null, error: "Controller restarted before a finish was recorded" }

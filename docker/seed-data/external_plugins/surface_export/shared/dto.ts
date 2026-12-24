@@ -41,7 +41,17 @@ export interface ArrivalWarning {
 	count: number;
 	text: string;
 }
+/** Only the finding survives detail expiry. Absence is not evidence of a match. */
+export type RestoreIssue = "differences";
+
+export function restoreIssue(report: unknown): RestoreIssue | undefined {
+	if (report == null) return;
+	const { differences } = report as { differences?: number };
+	if (typeof differences === "number" && Number.isSafeInteger(differences) && differences > 0) return "differences";
+}
+
 export interface TransferSummaryModel {
+	restoreIssue?: RestoreIssue;
 	/** Missing when nothing was lost. The status stays "completed". */
 	arrivalWarnings?: ArrivalWarning[];
 	lateDestinationCleanup?: boolean;
@@ -150,6 +160,7 @@ export interface HostNodeModel {
 export type AuditRowKind = "start" | "terminal";
 
 export interface AuditRow {
+	restoreIssue?: RestoreIssue;
 	arrivalWarnings?: ArrivalWarning[];
 	lineage?: string;
 	lineageGeneration?: number;

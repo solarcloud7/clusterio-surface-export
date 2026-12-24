@@ -98,7 +98,9 @@ export interface StoredExport {
 
 export interface PersistedTransactionLog {
 	transferId: string;
-	transferInfo: { [K in keyof ActiveTransfer]?: ActiveTransfer[K] | null } & { status: string; sourceRestored?: boolean };
+	transferInfo: { [K in keyof ActiveTransfer]?: ActiveTransfer[K] | null } & {
+		status: string; sourceRestored?: boolean; restoreIssue?: TransferSummaryModel["restoreIssue"];
+	};
 	summary: Record<string, unknown> & {
 		validation?: ValidationResult | null;
 		sourceVerification?: ActiveTransfer["sourceVerification"] | null;
