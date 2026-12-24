@@ -5,6 +5,12 @@ local json = assert(loadfile(root .. "core/json.lua"))()
 local noop = function() end
 local real = {["core/import-reporting"] = true, ["core/import-pipeline"] = true, ["core/job-results"] = true, ["utils/phase-recorder"] = true}
 local stub, loaded = setmetatable({}, {__index = function() return noop end}), {}
+-- What the pipeline asks before it creates the platform of an upload.
+local given = {
+	["utils/version-compat"] = {parse = noop, runtime_bucket = noop, migrate = function(data) return data end, check_payload_schema = function() return true end},
+	["utils/platform-schedule"] = {validate_transfer_payload = function() return true end},
+	["core/import-target"] = {resolve = function() return "nauvis" end},
+}
 local sent
 storage, game, script = {async_jobs = {}, async_job_results = {}}, {tick = 310, forces = {}}, {active_mods = {}}
 log = noop
@@ -14,7 +20,7 @@ require = function(name)
 		sent = event
 	end} end
 	local key = name:match("^modules/surface_export/(.*)$")
-	if not real[key] then return stub end
+	if not real[key] then return given[key] or stub end
 	loaded[key] = loaded[key] or assert(loadfile(root .. key .. ".lua"))()
 	return loaded[key]
 end
@@ -53,3 +59,17 @@ local setup = {job_id = "import_setup", operation_id = "import:upload", platform
 	setup_cleanup = {error = "the schedule was refused", platform_index = 3, surface_index = 8}}
 assert(pipeline.process_setup_cleanup(setup), "the setup failure was not reported")
 print_report("failed setup", sent, storage.async_job_results.import_setup.completion)
+
+-- The pipeline names a restored copy itself: the name of the upload also becomes the name of the transfer.
+local copy = {valid = true, name = "ship", index = 4, surface = {valid = true, index = 9}}
+copy.apply_starter_pack = function() copy.valid = false error("the hub was refused", 0) end
+game.forces.player = {name = "player", platforms = {}, create_space_platform = function() return copy end}
+storage.async_job_id_counter = 0
+pipeline.queue({_standaloneImport = true, _restoreSnapshot = true, _operationId = "import:upload", _transferId = "1:job", _sourceInstanceId = 1,
+	platform = {}, verification = {item_counts = {}, fluid_counts = {}}}, "ship", "player", "RCON")
+print_report("failed setup of a restored copy", sent, storage.async_job_results.import_1.completion)
+local names = {transfer_id = sent.transfer_id, operation_id = sent.operation_id, source_instance_id = sent.source_instance_id}
+reporting.publish({job_id = "import_1", transfer_id = names.transfer_id, operation_id = names.operation_id, source_instance_id = names.source_instance_id,
+	platform_name = "ship", force_name = "enemy", total_entities = 12, started_tick = 10, metrics = {entities_created = 12}},
+	{success = true, itemCountMatch = true, fluidCountMatch = true}, 300)
+print_report("good restored copy", sent, storage.async_job_results.import_1.completion)

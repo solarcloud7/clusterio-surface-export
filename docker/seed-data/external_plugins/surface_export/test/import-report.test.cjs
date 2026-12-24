@@ -63,6 +63,21 @@ for (const [name, fields] of Object.entries(UPLOADS)) test(`${name} is recorded 
 	if (fields.cleanup_error) assert.match(first.error, /4 iron plates are missing.*leftover platform.*the platform is held/);
 });
 
+// The game checks a restored copy like a transfer, under the name of the upload. It has no source server.
+const RESTORED = { "a good restored copy": { success: true, validation: { ...COUNTS, success: true } },
+	"a restored copy with a loss": { ...UPLOADS["a failed cleanup"], cleanup_failed: false }, "a restored copy that could not be removed": UPLOADS["a failed cleanup"] };
+for (const [name, fields] of Object.entries(RESTORED)) test(`${name} settles its upload when it is reported and when it is asked for`, async t => {
+	const { world, start } = await transferCluster(t);
+	const controller = await start();
+	const reported = await upload(controller), asked = await upload(controller);
+	await sendReport(controller, report({ ...fields, operation_id: reported, transfer_id: reported }));
+	world.result = report({ ...fields, operation_id: asked, transfer_id: asked });
+	await askForResult(controller, asked);
+	const [first, second] = [reported, asked].map(id => outcome(controller.plugin.activeTransfers.get(id)));
+	assert.deepEqual(second, first);
+	assert.equal(first.status, { "a good restored copy": "completed", "a restored copy with a loss": "failed", "a restored copy that could not be removed": "cleanup_failed" }[name]);
+});
+
 /** Queues ship 3 from the page. The queue decides at once whether the servers are free. */
 async function queueShip(controller) {
 	const reply = await controller.request(pageRequest(3));

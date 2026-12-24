@@ -19,14 +19,19 @@ export function readImportReport(report: Fields, instanceId: number): ImportRepo
 	const validation = fields(report.validation) as Partial<ValidationResult> | null;
 	const metrics = fields(report.metrics);
 
-	if (report.transfer_id) {
-		const sourceInstanceId = Number(report.source_instance_id);
+	const hasVerdict = Boolean(validation) && typeof report.success === "boolean";
+	const sourceInstanceId = Number(report.source_instance_id);
+	const hasSource = Number.isInteger(sourceInstanceId) && sourceInstanceId > 0;
+	// The game checks a restored copy like a transfer. Its transfer has the name of the upload and no source, and always a verdict.
+	const restoredCopy = !hasSource && hasVerdict && report.transfer_id === report.operation_id;
+
+	if (report.transfer_id && !restoredCopy) {
 		// Without its source it must not be read as an upload, which needs no verdict to count as completed.
-		if (!Number.isInteger(sourceInstanceId) || sourceInstanceId <= 0) return null;
+		if (!hasSource) return null;
 		const itemCountMatch = Boolean(validation?.itemCountMatch), fluidCountMatch = Boolean(validation?.fluidCountMatch);
 		return {
 			kind: "transfer",
-			hasVerdict: Boolean(validation) && typeof report.success === "boolean",
+			hasVerdict,
 			event: {
 				transferId: String(report.transfer_id).trim(), platformName, sourceInstanceId,
 				success: report.success === true && itemCountMatch && fluidCountMatch && validation?.measurementAvailable !== false,

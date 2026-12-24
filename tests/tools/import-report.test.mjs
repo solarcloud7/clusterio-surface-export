@@ -31,7 +31,8 @@ test("the report of the game about an import and the code that reads it name the
 	const run = spawnSync(binary, ["tests/lua/harness/import-report.lua"], { cwd: ROOT, encoding: "utf8", timeout: 20000 });
 	assert.equal(run.status, 0, run.stderr || run.stdout);
 	const reports = Object.fromEntries(run.stdout.trim().split("\n").map(line => JSON.parse(line)).map(({ name, report }) => [name, report]));
-	assert.deepEqual(Object.keys(reports), ["good upload", "refused upload", "good transfer", "refused transfer", "failed setup"]);
+	assert.deepEqual(Object.keys(reports), ["good upload", "refused upload", "good transfer", "refused transfer", "failed setup",
+		"failed setup of a restored copy", "good restored copy"]);
 
 	const sent = new Set(), read = new Set(), events = {};
 	for (const [name, report] of Object.entries(reports)) {
@@ -50,7 +51,9 @@ test("the report of the game about an import and the code that reads it name the
 
 	const outcome = name => events[name].find(message => "success" in message);
 	assert.deepEqual(Object.keys(reports).map(name => [name, outcome(name).success]), [["good upload", true], ["refused upload", false],
-		["good transfer", true], ["refused transfer", false], ["failed setup", false]]);
+		["good transfer", true], ["refused transfer", false], ["failed setup", false],
+		["failed setup of a restored copy", false], ["good restored copy", true]]);
+	assert.deepEqual([outcome("good restored copy").operationId, outcome("failed setup of a restored copy").operationId], ["import:upload", "import:upload"]);
 	assert.match(outcome("refused upload").error, /at items: 4 iron plates are missing.*the platform is held/);
 	assert.match(outcome("failed setup").error, /at setup: the schedule was refused/);
 	assert.deepEqual([outcome("good upload").durationTicks, outcome("good upload").entityCount], [300, 12]);
