@@ -121,8 +121,10 @@ local function scenario(options)
         service_pending_progress = noop,
         with_full_room = function(_, fill) return fill() end,
         restore_held_items_only = function() mark("held_items") end,
-        restore = function(_, map)
+        restore = function(_, map, _, transfer)
             mark("activate")
+            local original = not options.standalone and not options.snapshot and "transfer" or nil
+            assert(transfer == original, "only a transfer may be refused for a machine that stays off, because only it has an original")
             if map[2] then map[2].disabled_by_script = options.beacons == "stopped" end
             map[1].disabled_by_script = false
             if options.activationFailure then error("furnace input full") end

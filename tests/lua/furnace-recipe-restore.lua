@@ -101,9 +101,10 @@ test("a craft that was saved as text arrives as the same number", function()
     local data = record(kind)
     data.specific_data.crafting_progress = string.format("%a", 59 / 60)
     data.specific_data.bonus_progress = string.format("%a", 0.1 + 0.2)
-    rawset(copy, "bonus_progress", nil)
+    copy.bonus_progress = 0
     Deserializer.restore_entity_state(copy, data)
     assert(calls.writes.crafting_progress == 59 / 60, "the progress changed on the way")
+    assert(calls.writes.bonus_progress == 0.1 + 0.2, "the bonus changed on the way")
   end
 end)
 
@@ -410,7 +411,9 @@ test("a machine that ran on the original and stays switched off stops the transf
   end
   local healthy = lab()
   assert(restore(healthy, true, "transfer") and healthy.active)
-  assert(restore(lab("ignored"), false, "transfer"), "a machine that was off on the original stopped the transfer")
+  for _, off in ipairs({ lab("ignored"), lab(nil, "unread") }) do
+    assert(restore(off, false, "transfer"), "a machine that was off on the original stopped the transfer")
+  end
   for _, broken in ipairs({ lab("refused"), lab("ignored"), lab(nil, "unread") }) do
     local ok, err = restore(broken, true, "transfer")
     assert(not ok and err == "lab at (4.5, -2.0) ran on the original and could not be switched on again on the copy. The server log gives the reason.", tostring(err))
