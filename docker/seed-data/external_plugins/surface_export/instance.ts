@@ -2,13 +2,13 @@ import fs from "fs";
 import { readEntityEvidence } from "./lib/entity-evidence.js";
 import { randomUUID } from "node:crypto";
 import { parseLuaTiming, TIMING_MARKER, TimingClock, timingContext, timed, timedSync } from "./lib/timing.js";
-import type { Logger, ParsedFactorioOutput } from "@clusterio/lib";
+import { UnavailableError, type Logger, type ParsedFactorioOutput } from "@clusterio/lib";
 import type { Instance, InstancePluginContext } from "@clusterio/host";
 import { delay } from "./lib/delay.js";
 import type { ExportData, ExportResult, ImportResult } from "./messages.js";
 import { UploadUncertain } from "./lib/upload-session.js";
 import * as messages from "./messages.js";
-import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
+import { getErrorMessage, coercePlatformIndex, isBenignUnlockError, isSessionLostError, makeCanonicalTransferId, parseCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
 import { readImportReport } from "./lib/import-report.js";
 import { LuaInterface } from "./lib/lua-interface.js";
 import { parseSourceTransferLockStateJson } from "./lib/source-lock-state.js";
@@ -21,6 +21,7 @@ import { importBlueprint } from "./shared/blueprint-import.js";
 
 export const PLANET_REPORT_RETRY_MS = 10_000;
 export const PLANET_REPORT_MAX_RETRY_MS = 300_000;
+const retryPause = (failures: number) => Math.min(PLANET_REPORT_RETRY_MS * 2 ** (failures - 1), PLANET_REPORT_MAX_RETRY_MS);
 
 type PermissiveLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
@@ -59,6 +60,10 @@ export class InstancePlugin {
 	private retirementLoadError?: string;
 	private timingEpoch = randomUUID();
 	private recoveryStatus?: InstanceRecoveryStatus;
+	/** The running or last startup check. An event of the controller's connection ends its right to go on. */
+	private startupCheck?: { interrupted: boolean; controllerBack: boolean };
+	private startupCheckFailures = 0;
+	private endStartupPause: (() => void) | null = null;
 	private appliedPlanets: string[] | null = null;
 	private planetReportTimer: ReturnType<typeof setTimeout> | null = null;
 	private planetReportFailures = 0;
@@ -156,7 +161,7 @@ export class InstancePlugin {
 		this.appliedDebugMode = undefined;
 		this.appliedAutoPause = await this.readAppliedAutoPause();
 		void this.warnIfFrozen();
-		this.timingEpoch = randomUUID();
+		this.replaceRuntime();
 		const epoch = this.timingEpoch;
 		// Clusterio bounds onStart. Keep the variable-size roster off that hook;
 		// Lua's startup gate remains closed until reconciliation acknowledges finish.
@@ -166,6 +171,12 @@ export class InstancePlugin {
 				this.logger.error(`Source recovery startup refused; platforms remain protected. Repair the cause and restart the instance: ${getErrorMessage(error)}`);
 			}
 		});
+	}
+
+	/** Work that still waits for an answer belongs to the old runtime and must not go on. */
+	private replaceRuntime() {
+		this.timingEpoch = randomUUID();
+		this.endStartupPause?.();
 	}
 
 	private assertRecoveryRuntime(epoch: string) {
@@ -178,7 +189,7 @@ export class InstancePlugin {
 		this.assertRecoveryRuntime(epoch);
 		await this.ensureLuaConsoleUnlocked();
 		this.assertRecoveryRuntime(epoch);
-		await this.reconcileSourceRetirements(epoch);
+		await this.finishStartupCheck(epoch);
 		this.assertRecoveryRuntime(epoch);
 		await this.sendConfigurationToLua();
 		this.assertRecoveryRuntime(epoch);
@@ -193,17 +204,53 @@ export class InstancePlugin {
 		return response;
 	}
 
+	/**
+	 * Only the controller knows whether a ship of a restored save already moved to another server. Without it every ship
+	 * stays locked, and the whole check is repeated one try after the other. A refusal is not repeated: it needs a repair.
+	 */
+	private async finishStartupCheck(epoch: string): Promise<void> {
+		let logged: string | undefined;
+		this.startupCheckFailures = 0;
+		for (;;) {
+			try { return await this.reconcileSourceRetirements(epoch); }
+			catch (error) {
+				this.assertRecoveryRuntime(epoch);
+				const notReady = error instanceof UnavailableError;
+				if (!notReady && !isSessionLostError(error) && !this.startupCheck?.interrupted) throw error;
+				const reason = notReady ? getErrorMessage(error) : "the connection was lost";
+				if (reason !== logged) {
+					logged = reason;
+					this.logger.warn(`The startup check waits for the controller and starts again by itself. All platforms it has not confirmed stay locked: ${reason}`);
+				}
+				if (this.startupCheck?.controllerBack) continue;
+				this.recoveryStatus!.waitingForController = true;
+				// The returning connection ends the pause. The timer is for a controller that is connected but not ready.
+				await new Promise<void>(resolve => {
+					const timer = setTimeout(resolve, retryPause(++this.startupCheckFailures));
+					this.endStartupPause = () => { clearTimeout(timer); resolve(); };
+				});
+				this.endStartupPause = null;
+				this.assertRecoveryRuntime(epoch);
+			}
+		}
+	}
+
 	private async reconcileSourceRetirements(epoch: string): Promise<void> {
 		this.recoveryStatus = { epoch, state: "reconciling", notices: [] };
 		if (this.retirementLoadError) throw new Error(this.retirementLoadError);
+		const check = this.startupCheck = { interrupted: false, controllerBack: false };
+		const assertCurrent = () => {
+			this.assertRecoveryRuntime(epoch);
+			if (check.interrupted) throw new Error("The connection to the controller changed during the startup check");
+		};
 		const policy = await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "begin" }));
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const mode = recoveryMode(policy.mode);
 		const journal = this.retirementJournal.snapshot();
 		const call = async (action: "begin" | "reconcile" | "finish", ...args: Array<string | number | boolean | null>) => {
-			this.assertRecoveryRuntime(epoch);
+			assertCurrent();
 			const response = await this.sourceRecoveryCall(action, ...args);
-			this.assertRecoveryRuntime(epoch);
+			assertCurrent();
 			return response;
 		};
 		const begin = await call("begin", epoch, journal.id, journal.retirements.length > 0, mode, policy.allowAdoption === true);
@@ -215,7 +262,7 @@ export class InstancePlugin {
 			throw new Error("An unresolved handoff has no source platform index; platforms remain protected");
 		}
 		const classified = await this.i.sendTo("controller", new messages.LineageClassifyRequest({ instanceId: this.i.id, epoch, platforms: facts }));
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const verdicts = new Map<number, LineageVerdict>();
 		for (const verdict of classified?.verdicts ?? []) verdicts.set(verdict.platformIndex, verdict);
 		let quarantined = 0;
@@ -229,9 +276,9 @@ export class InstancePlugin {
 			if (response.notice) this.recoveryStatus.notices.push(response.notice);
 		}
 		await this.lua.uploads.initialize(epoch);
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const applied = await this.lua.configurePlanetPolicy(configuredPlanets(this.cfg("surface_export.planets")), this.cfg<string>("instance.name"), epoch);
-		this.assertRecoveryRuntime(epoch);
+		assertCurrent();
 		const finished = await call("finish");
 		await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "finish", planets: applied }));
 		this.assertRecoveryRuntime(epoch);
@@ -459,6 +506,13 @@ export class InstancePlugin {
 	}
 
 	onControllerConnectionEvent(event: string) {
+		// After a drop the controller may be gone, and after a connect it may be another one that never saw this check.
+		const controllerBack = event === "connect" || event === "resume";
+		if (this.startupCheck) Object.assign(this.startupCheck, { interrupted: true, controllerBack });
+		if (controllerBack) {
+			this.startupCheckFailures = 0;
+			this.endStartupPause?.();
+		}
 		if (event !== "connect" || !this.appliedPlanets) return;
 		this.planetReportFailures = 0;
 		this.reportAppliedPlanets();
@@ -472,7 +526,7 @@ export class InstancePlugin {
 		}, (err: unknown) => {
 			if (generation !== this.planetReportGeneration || !this.appliedPlanets) return;
 			this.planetReportFailures += 1;
-			const delayMs = Math.min(PLANET_REPORT_RETRY_MS * 2 ** (this.planetReportFailures - 1), PLANET_REPORT_MAX_RETRY_MS);
+			const delayMs = retryPause(this.planetReportFailures);
 			this.logger.warn(`Reporting this server's planets to the controller failed (attempt ${this.planetReportFailures}); the controller may not have this server's planets, and other servers then see none here. Retrying in ${delayMs / 1000}s: ${getErrorMessage(err)}`);
 			this.planetReportTimer = setTimeout(() => {
 				this.planetReportTimer = null;
@@ -496,7 +550,7 @@ export class InstancePlugin {
 	async onStop() {
 		this.forgetAppliedPlanets();
 		this.lua.uploads.stop();
-		this.timingEpoch = randomUUID(); // Invalidate work awaiting an old RCON reply.
+		this.replaceRuntime();
 		this.logger.info("Instance stopped - Surface Export plugin shutting down");
 	}
 
@@ -504,7 +558,7 @@ export class InstancePlugin {
 		this.forgetAppliedPlanets();
 		this.lua.uploads.stop();
 		// Clusterio also calls this on abrupt exit, without a preceding onStop.
-		this.timingEpoch = randomUUID();
+		this.replaceRuntime();
 	}
 
 	async handleExportComplete(data: Record<string, unknown>) {

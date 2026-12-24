@@ -178,6 +178,27 @@ copy that save game mode accepted is not listed. An offline instance is unverifi
 not empty, and a server whose startup recovery is blocked shows its error above the
 list.
 
+## When a server starts without the controller
+
+A server asks the controller at each start which of its platforms already moved to
+another server. Until it has the answer, every platform it has not confirmed stays
+locked. No platform can be exported, transferred or unlocked.
+
+If the controller stops or restarts during this check, the server waits. It repeats
+the whole check as soon as the controller is back, and otherwise after growing pauses
+of 10 seconds up to 5 minutes. No restart is needed. A platform that the controller
+confirmed before it went away can already be in use.
+
+The log of the server names the wait once:
+
+```text
+The startup check waits for the controller and starts again by itself.
+```
+
+A server that is **blocked** is different. The controller or the game refused the
+check, for example because a file is damaged. Repair the cause, then restart the
+server. The log says `Source recovery startup refused` and names the cause.
+
 ## When the controller cannot read or save a file
 
 The page names each file that the controller could not read or save, what does not

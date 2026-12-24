@@ -40,6 +40,8 @@ export interface InstanceRecoveryStatus {
 	mode?: PlatformSourceOfTruth;
 	epoch: string;
 	state: "reconciling" | "ready" | "blocked";
+	/** Every ship stays locked, and the server repeats its startup check by itself. Never set together with "blocked". */
+	waitingForController?: boolean;
 	notices: RecoveryNotice[];
 	quarantined?: number;
 	error?: string;
