@@ -259,6 +259,10 @@ function Recovery.begin(epoch, journal_id, _has_retirements, mode, allow_adoptio
 		if not present[index] then storage.source_recovery_identities[index] = nil end
 	end
 	PlatformLineage.prune(present)
+	-- A ship that disappeared since the start is not in the roster, so nothing else would ever end its startup lock.
+	for index, lock in pairs(storage.locked_platforms or {}) do
+		if lock.kind == "startup" and not find_platform(index) then storage.locked_platforms[index] = nil end
+	end
 	storage.source_recovery_journal = journal_id
 	DestinationHold.reconcile_legacy()
 	return {success = true, platforms = roster}

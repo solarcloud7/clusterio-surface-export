@@ -336,6 +336,20 @@ assert(locks[3] == preserved_lock and env.storage.surface_export_transfer_receip
     "metadata pruning changed transfer authority")
 print("PASS complete roster prunes only absent platform metadata")
 
+-- It disappeared after the start and before the check, for example because a player had deleted it. No start could ever finish.
+do
+    local sent, resolving = {kind = "transfer", phase = "pre_commit", transfer_job_id = "job-gone"}, {kind = "quarantine"}
+    locks[97], locks[98], locks[99] = resolving, sent, {kind = "startup", surface_index = 99}
+    local begun = recovery.begin("ship-gone", "journal-a", true)
+    assert(begun.success and #begun.platforms == 1 and begun.platforms[1].platformIndex == 3)
+    assert(recovery.reconcile(3, accepted.platformUid, nil, false, normal("lineage:boot-b:16", 3)).success)
+    local done = recovery.finish()
+    assert(done.success, "a ship that no longer exists keeps the server closed: " .. tostring(done.error))
+    assert(locks[98] == sent and locks[97] == resolving, "a transfer or an administrator may still ask for these")
+    locks[97], locks[98] = nil, nil
+end
+print("PASS a ship that disappeared before the startup check does not keep the server closed")
+
 do
     local failures = {}
     local function check(label, fn)
