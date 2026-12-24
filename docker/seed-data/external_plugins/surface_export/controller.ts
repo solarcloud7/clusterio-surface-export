@@ -328,7 +328,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async onShutdown() {
-		this.chatRelay.stop();
+		this.chatRelay?.stop();
 		if (this.recoveryTimer) clearInterval(this.recoveryTimer);
 		this.orchestrator.stop();
 		this.gatewayConfig?.stop();
