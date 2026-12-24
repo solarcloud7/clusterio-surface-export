@@ -3,8 +3,9 @@
 Open **Surface Export → Transaction Logs** to inspect transfers, exports and
 imports. Choose a platform from the platform list, which puts the most recently
 active platforms first, or search by platform, instance or operation ID, then select
-an operation from the list. Filters apply to the loaded history; the count shows
-that scope.
+an operation in **Recent activity**. The filters and count cover the loaded
+history. New arrivals leave the selected report open. **Clear filters** returns
+to the newest operation.
 
 ## Outcome and recovery
 
@@ -16,7 +17,10 @@ destination into a successful one.
 The overview separates entity, item and fluid evidence. Matching cargo totals do
 not prove that every entity was placed or configured correctly. An entity or belt
 restoration failure can reject a transfer while item and fluid audits pass.
-Open the matching tab for the recorded rows and any structural evidence.
+Select **Entities**, **Items** or **Fluids** to inspect the recorded rows and any
+structural evidence. **All checks** returns to the overview. A statement about
+source deletion and destination activation reflects the controller's retained
+completion event.
 Older or incomplete records may have no detailed evidence; absence is not a pass.
 
 **Completed with a warning** means that the platform and its cargo arrived, but something
@@ -43,7 +47,14 @@ arrives after all, the history shows it. See
 
 ## Timing
 
-The Timing tab separates Clusterio orchestration, instance handling and Lua work.
+Open **Timing** and choose a measured Lua stage. **Compare with** lets you
+select another loaded, finished operation of the same kind. A comparison requires
+a single matching completed measurement on the same instance, in the same role
+and stage. Each bar shows elapsed time and measured execution. The remainder can
+include gaps between batches. The measurements alone cannot tell you what caused
+a delay or whether the workloads were identical.
+
+**Recorded steps** separates Clusterio orchestration, instance handling and Lua work.
 Each waterfall uses measured milliseconds on its own local clock. Start, end and
 elapsed interval belong to that clock; bars from different processes are not
 aligned to a shared timeline.
@@ -64,10 +75,15 @@ records may have only older timestamps; they cannot reconstruct precise Lua time
 
 ## Downloads and retention
 
+Open **Files & recovery** to check the stored snapshot separately from the report.
 **Download platform** retrieves an available stored payload. **Download diagnostic
 report** includes retained audit, timing and recovery information for investigation.
-Review reports before sharing: platform names, player information and game content
+Open **Diagnostics** for the operation ID, validation evidence and event history.
+Review reports before sharing because platform names, player information and game content
 can be sensitive.
+
+With transfer permission, **Import file or blueprint** opens the same import
+dialog available from Gateways. A diagnostic report cannot restore a platform.
 
 Payload downloads and detailed logs have separate retention settings. A summary
 can remain after its payload or detailed rows are removed. An unavailable payload

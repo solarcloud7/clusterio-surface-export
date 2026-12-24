@@ -37,12 +37,15 @@ export const statusLabel = (row: Outcome) => completionWarning(row) ?? ({
 
 export function route(row: TransferSummary): string {
 	const instance = (name?: string | null, id?: number) => name || (id != null && id >= 0 ? `Instance ${id}` : "Unknown instance");
-	if (row.operationType === "import") return `Uploaded file → ${instance(row.targetInstanceName, row.targetInstanceId)}`;
+	if (row.operationType === "import") return `${row.transferId.startsWith("restore:") ? "Stored snapshot" : "Uploaded file"} → ${instance(row.targetInstanceName, row.targetInstanceId)}`;
 	if (row.operationType === "export") return `${instance(row.sourceInstanceName, row.sourceInstanceId)} → Stored export`;
 	return `${instance(row.sourceInstanceName, row.sourceInstanceId)} → ${instance(row.targetInstanceName, row.targetInstanceId)}`;
 }
 export function duration(row: TransferSummary, now: number): number | null {
-	if (row.observedDurationMs !== undefined) return row.observedDurationMs;
+	if (row.observedDurationMs !== undefined) {
+		const ms = row.observedDurationMs;
+		return ms !== null && Number.isFinite(ms) && ms >= 0 ? ms : null;
+	}
 	const end = row.completedAt ?? row.failedAt ?? (terminal(row.status) ? row.lastEventAt : now);
 	return row.startedAt != null && end != null ? Math.max(0, end - row.startedAt) : null;
 }
@@ -104,7 +107,7 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const recorded = { status, arrivalWarnings: row.arrivalWarnings, restoreIssue: row.restoreIssue ?? restoreIssue(validation.restoreReport) };
 	const warning = completionWarning(recorded);
 	const keptWithDifferences = status === "completed" && recorded.restoreIssue === "differences";
-	const checked = operation !== "import" ? "Arrived and verified"
+	const checked = operation !== "import" ? "Arrived and verified against recorded cargo checks"
 		: validation.restoreReport ? "Imported and verified against the recorded checks" : "Imported. Item and fluid counts matched";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
 		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`

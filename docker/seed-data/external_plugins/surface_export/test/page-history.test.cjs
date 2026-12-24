@@ -331,3 +331,98 @@ test("a waiting transfer names what it waits for in the list and in the opened t
 	assert.match(again.text(), /Queued/);
 	assert.doesNotMatch(again.text(), /is busy with|null/);
 });
+
+// Scalar profiler readings from seed-505/before-shared-seeds-20261219193819,
+// surface_export_transaction_logs.json entries 60 and 28. The clocks have different origins.
+const inventories = {
+	owner: "destination-lua", stage: "inventories", kind: "execution", status: "completed", id: "inventories",
+	instanceId: 469330732, ticksElapsed: 10, workTicks: 11, batchCount: 11,
+	clockId: "selected", startMs: 1464.332936, endMs: 1631.624311, executionMs: 11.940260,
+};
+const prior = { ...inventories, clockId: "prior", startMs: 1429.268175, endMs: 1516.779425, executionMs: 11.665525 };
+function pair(current = inventories, previous = [prior]) {
+	const row = { transferId: "selected", operationType: "transfer", status: "completed", startedAt: 2000 };
+	const measured = records => ({ events: [], summary: { timing: { v: 1, records } } });
+	return tab(row, {}, {
+		transferSummaries: [row, { ...row, transferId: "prior", startedAt: 1000 }],
+		logDetails: { selected: measured([current]), prior: measured(previous) },
+	});
+}
+const openReport = (shown, label) => shown.settle(() => shown.button(label).props.onClick());
+const compare = shown => shown.settle(() => shown.find(props => props["aria-label"] === "Compare with").props.onChange("prior"));
+
+test("the same 11 batches in 10 tick intervals have distinct measured durations and execution times", async t => {
+	const props = pair();
+	const loaded = [];
+	props.plugin.loadTransactionLog = async id => loaded.push(id);
+	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", props);
+	assert.deepEqual(loaded, ["selected"]);
+	await openReport(shown, "Timing");
+	await compare(shown);
+	assert.deepEqual(loaded, ["selected", "prior"]);
+	assert.match(shown.text(), /87\.511 ms elapsed.*11\.666 ms execution.*167\.291 ms elapsed.*11\.94 ms execution/);
+	assert.equal(shown.text().match(/Tick intervals 10 Ticks with work 11 Batches 11/g)?.length, 2);
+	assert.match(shown.text(), /\+79\.78 ms elapsed.*\+0\.275 ms execution/);
+	assert.match(shown.text(), /cause is unknown/);
+	await shown.settle(() => shown.find(props => props["data-transfer-id"] === "prior").props.onClick());
+	assert.match(shown.text(), /Preservation checks/);
+	await openReport(shown, "Timing");
+	assert.doesNotMatch(shown.text(), /Change from baseline|167\.291 ms/);
+});
+
+test("zero tick intervals retain measured work, and missing, ambiguous or unrelated stages yield no delta", async t => {
+	const current = { ...inventories, startMs: 2, endMs: 8, ticksElapsed: 0, executionMs: 5, workTicks: 1, batchCount: 1 };
+	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", pair(current, []));
+	await openReport(shown, "Timing");
+	await compare(shown);
+	assert.match(shown.text(), /6 ms elapsed.*5 ms execution.*Tick intervals 0/);
+	for (const patch of [{ instanceId: 2 }, { owner: "source-lua" }, { stage: "other" }, { batch: 1 },
+		{ status: "running" }, { executionMs: null }, { endMs: 0 }]) {
+		await shown.update(pair(current, [{ ...prior, ...patch }]));
+		assert.match(shown.text(), /No comparable measurement/);
+		assert.doesNotMatch(shown.text(), /Change from baseline/);
+	}
+	await shown.update(pair(current, [prior, { ...prior, clockId: "retry" }]));
+	assert.match(shown.text(), /Several stages match/);
+	assert.doesNotMatch(shown.text(), /Change from baseline/);
+	await shown.update(pair({ ...current, executionMs: undefined }));
+	assert.doesNotMatch(shown.text(), /Stage performance|Change from baseline/);
+});
+
+test("cargo, ownership and the ability to restore each need their own evidence", async t => {
+	const row = { transferId: "ship", status: "completed", operationType: "transfer", observedDurationMs: 0 };
+	const summary = { validation: { success: true, itemCountMatch: true, fluidCountMatch: true, entityCount: 10, entityTypeBreakdown: { belt: 10 } },
+		timingBoundary: "Controller observation begins after the source export was stored." };
+	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", tab(row, { summary }), { may: () => false });
+	assert.match(shown.text(), /verified against recorded cargo checks.*Duration : 0ms.*Controller.*after the source export.*Partial evidence/);
+	assert.doesNotMatch(shown.text(), /confirmed source deletion/);
+	await shown.update(tab(row, { summary, events: [{ eventType: "transfer_completed" }] }));
+	assert.match(shown.text(), /confirmed source deletion and destination activation/);
+	await openReport(shown, "Files & recovery");
+	assert.equal(shown.button("Download platform").props.disabled, true);
+	assert.equal(shown.button("Restore from snapshot").props.disabled, true);
+	assert.equal(shown.button("Download diagnostic report").props.disabled, false);
+	await shown.update(tab({ ...row, downloadable: true, restorable: true, exportId: "snapshot" }, { detailRetained: false }));
+	assert.equal(shown.button("Download platform").props.disabled, false);
+	assert.equal(shown.button("Restore from snapshot").props.disabled, true);
+	assert.match(shown.text(), /Only the available summary/);
+	assert.doesNotMatch(shown.text(), /confirmed source deletion|verified against/);
+});
+
+test("new arrivals leave the chosen report open and import uses the existing permission and dialog", async t => {
+	let opened = 0;
+	const props = { ...pair(), onOpenImport: () => { opened++; } };
+	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", props, { may: permission => permission === messages.PERMISSIONS.TRANSFER_EXPORTS });
+	await shown.click("Import file or blueprint");
+	assert.equal(opened, 1);
+	await openReport(shown, "Timing");
+	const incoming = { ...props.state.transferSummaries[0], startedAt: 3000, transferId: "incoming" };
+	await shown.update({ state: { ...props.state, transferSummaries: [incoming, ...props.state.transferSummaries] } });
+	assert.match(shown.text(), /167\.291 ms elapsed/);
+	await shown.settle(() => shown.find(p => p["aria-label"] === "Search loaded operations").props.onChange({ target: { value: "prior" } }));
+	await openReport(shown, "Timing");
+	assert.match(shown.text(), /87\.511 ms elapsed/);
+	assert.doesNotMatch(shown.text(), /167\.291 ms elapsed/);
+	const restricted = await page.open(t, "/web/TransactionLogsTab.tsx", props, { may: () => false });
+	assert.equal(Boolean(restricted.button("Import file or blueprint")), false);
+});

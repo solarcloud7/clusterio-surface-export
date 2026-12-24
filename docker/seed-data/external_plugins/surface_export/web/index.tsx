@@ -153,7 +153,7 @@ function SurfaceExportPage() {
 		tabItems.push({
 			key: "logs",
 			label: "Transaction Logs",
-			children: <TransactionLogsTab plugin={plugin} state={state} />,
+			children: <TransactionLogsTab plugin={plugin} state={state} onOpenImport={() => setImportModalOpen(true)} />,
 		});
 	}
 	tabItems.push({

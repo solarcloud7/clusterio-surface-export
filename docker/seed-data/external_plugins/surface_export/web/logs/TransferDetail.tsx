@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Collapse, Descriptions, Empty, Space, Spin, Table, Tabs, Tag, Tooltip, message as antMessage } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Collapse, Descriptions, Empty, Spin, Table, Tag, Tooltip, message as antMessage } from "antd";
+import { DownloadOutlined, RocketOutlined, RightOutlined } from "@ant-design/icons";
 import type { JsonObject, LogDetail, SurfaceExportPlugin, TransferSummary } from "../view-models.js";
 import { buildGanttRows, buildOperationCountRows, formatBytes, formatNumeric, getErrorMessage } from "../utils.js";
 import { formatMs } from "../../shared/utils.js";
@@ -16,10 +16,11 @@ import { PERMISSIONS } from "../../messages.js";
 import type { FileProblemModel } from "../../shared/dto.js";
 import type { RestoreSnapshot } from "../ImportModal.js";
 
-export default function TransferDetail({ row, detail, loading, error, queueProblem, onRetry, plugin, onRestore }: {
+export default function TransferDetail({ row, detail, loading, error, queueProblem, onRetry, plugin, onRestore, profile }: {
 	row: TransferSummary; detail?: LogDetail; loading?: boolean; error?: string; onRetry?: () => void;
 	/** Why no waiting transfer can start. */
 	queueProblem?: FileProblemModel;
+	profile?: ReactNode;
 	plugin?: SurfaceExportPlugin;
 	onRestore?: (snapshot: RestoreSnapshot) => void;
 }) {
@@ -32,15 +33,17 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 		return () => clearInterval(timer);
 	}, [row.status]);
 	const model = useMemo(() => evidence(row, detail), [row, detail]);
-	const flow = useMemo(() => buildGanttRows(model.retained ? detail?.events || [] : [], model.summary as JsonObject | null), [detail, model.summary, model.retained]);
-	const elapsed = model.summary?.totalDurationMs ?? duration(row, now);
+	const flow = useMemo(() => activeTab !== "timing" ? null : buildGanttRows(model.retained ? detail?.events || [] : [], model.summary as JsonObject | null), [activeTab, detail, model.summary, model.retained]);
+	const elapsed = row.observedDurationMs === undefined ? model.summary?.totalDurationMs ?? duration(row, now) : duration(row, now);
+	const boundary = model.retained ? detail?.summary?.timingBoundary : undefined;
+	const restoreImport = model.operation === "import" && row.transferId.startsWith("restore:");
 	const failure = model.validation.failedStage;
 	const reason = row.error || model.summary?.error || model.validation.mismatchDetails;
 	const failed = ["failed", "error"].includes(model.status);
 	const failureTitle = model.operation === "import" ? "Import failed" : model.operation === "export" ? "Export failed" : "Transfer failed";
 	const resultMissing = row.operationType === "import" && row.status === "awaiting_completion" && row.jobObservation?.state === "unavailable";
 	const canDownload = !!plugin && !!row.downloadable && !!row.exportId;
-	const unavailableReason = (!row.downloadable && row.restoreUnavailableReason) || "The stored platform export is no longer available for this operation.";
+	const unavailableReason = (!row.downloadable && row.restoreUnavailableReason) || "No downloadable platform snapshot is available for this operation.";
 	const download = async () => {
 		if (!canDownload || !plugin || !row.exportId) return;
 		setDownloading(true);
@@ -56,30 +59,58 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 		if (!canRestore || !plugin || !row.exportId || !onRestore) return;
 		onRestore({exportId: row.exportId, timestamp: row.snapshotTimestamp ?? null, platformName: row.platformName || "Unnamed platform"});
 	};
+	const confirmedArrival = model.operation === "transfer" && model.status === "completed"
+		&& model.retained && detail?.events.some(event => event.eventType === "transfer_completed");
+	const exported = model.operation === "export";
+	const label = { entities: "Entities", items: "Items", fluids: "Fluids" };
 	const overview = <>
-		<div className="se-audit-cards">
-			<button className={`se-audit-card se-audit-${model.entities.state}`} onClick={() => setActiveTab("entities")}>
-				<span className="se-card-eyebrow">Entity audit</span><strong>{entityAuditLabel(model.entities.state)}</strong>
-				<span>{model.entities.failedStage ? `Failed stage: ${model.entities.failedStage}`
-					: model.entities.census === null ? "Count not recorded" : `${formatNumeric(model.entities.census, 0)} in destination count`}</span>
-				<small>Structure and placement · Inspect entities →</small>
-			</button>
-			{(["items", "fluids"] as const).map(kind => {
-			const audit = model[kind];
-			const count = (value: number | null) => value === null ? "Not recorded" : formatNumeric(value, kind === "items" ? 0 : 4);
-			return <button key={kind} className={`se-audit-card se-audit-${audit.state}`} onClick={() => setActiveTab(kind)}>
-				<span className="se-card-eyebrow">{kind === "items" ? "Item audit" : "Fluid audit"}</span>
-				<strong>{auditLabel(audit.state)}{kind === "fluids" && model.reconciled ? " · Reconciled" : ""}</strong>
-				<span>{count(audit.expectedTotal)} <span className="se-muted">→</span> {count(audit.actualTotal)}</span>
-				<small>{audit.types === null ? "Key count unavailable" : `${audit.types} recorded keys`} · Inspect {kind} →</small>
-			</button>;
-		})}</div>
-		<p className="se-muted">Entity restoration and cargo checks are separate. Equal item and fluid totals do not prove that belt structure or entity state was restored.</p>
-		<div className="se-section-heading"><h3>Recorded stage timings</h3><Button type="link" onClick={() => setActiveTab("timing")}>View every recorded step</Button></div>
-		<TimingTable timing={model.summary?.timing as OperationTiming | undefined} rows={flow.rows} attribution={flow.attribution} compact />
+		<div className="se-section-heading"><h3>{exported ? "Recorded contents" : "Preservation checks"}</h3>
+			<span className="se-muted">{exported ? "Source" : restoreImport ? "Snapshot → Import" : model.operation === "import" ? "File → Import" : "Original → Arrival"}</span>
+		</div>
+		<div className="se-checks">
+			{(["entities", "items", "fluids"] as const).map(kind => {
+				const audit = model[kind];
+				const count = (n: number | null) => n == null ? "Not recorded" : formatNumeric(n, kind === "fluids" ? 4 : 0);
+				const summary = "census" in audit
+					? exported ? "No destination" : audit.failedStage ? `Failed stage: ${audit.failedStage}`
+						: audit.census == null ? "Count not recorded" : `${count(audit.census)} counted at destination`
+					: exported ? count(audit.expectedTotal) : `${count(audit.expectedTotal)} → ${count(audit.actualTotal)}`;
+				const verdict = kind === "entities" ? entityAuditLabel(audit.state)
+					: auditLabel(audit.state) + (kind === "fluids" && model.reconciled ? " · Reconciled" : "");
+				return <button type="button" key={kind} className={`se-check se-audit-${audit.state}`} onClick={() => setActiveTab(kind)}>
+					<strong>{label[kind]}</strong><span className="se-count">{summary}</span>
+					<span className="se-check-state">{verdict}<RightOutlined /></span>
+				</button>;
+			})}
+		</div>
+		<p className="se-explainer"><strong>What these checks cover</strong>{exported ? "An export records a snapshot. No destination was checked."
+			: "Item and fluid checks compare cargo. Equal totals alone cannot confirm entity placement, settings or wiring. Select a check to see its evidence."}</p>
+		<div className="se-overview-actions">
+			<Button onClick={() => setActiveTab("timing")}>View recorded timings</Button>
+			<Button onClick={() => setActiveTab("files")}>{canDownload ? "View snapshot" : "View file options"}</Button>
+		</div>
 	</>;
+	const files = <div className="se-files">
+		<section>
+			<h3>Platform snapshot</h3>
+			<p className="se-muted">{canDownload ? "Download the platform JSON for a later import. Restoring creates a separate copy." : unavailableReason}</p>
+			{canDownload && !canRestore && row.restoreUnavailableReason && <p>{row.restoreUnavailableReason}</p>}
+			{canDownload && <p>{row.artifactSizeBytes == null ? "Size not recorded" : formatBytes(row.artifactSizeBytes)}
+				{row.snapshotTimestamp != null && <> · Saved {new Date(row.snapshotTimestamp).toLocaleString()}</>}</p>}
+			<div className="se-file-actions"><Tooltip title={canDownload ? "Download the stored platform export" : unavailableReason}><span><Button icon={<DownloadOutlined />} disabled={!canDownload} loading={downloading} onClick={download}>Download platform</Button></span></Tooltip>
+				<Tooltip title={canRestore ? "Create a new import from this snapshot" : row.restoreUnavailableReason || (canDownload ? "Restoration requires permission to transfer exports." : unavailableReason)}><span>
+					<Button disabled={!canRestore} onClick={restore}>Restore from snapshot</Button>
+				</span></Tooltip>
+			</div>
+		</section>
+		<section>
+			<h3>Diagnostic report</h3>
+			<p className="se-muted">{detail && model.retained ? "Operation summary, recorded checks and events." : "Only the available summary will be included."} This file cannot restore a platform.</p>
+			<Button onClick={() => downloadJson(diagnosticReport(row, detail), `transfer-${row.transferId.replace(/[^\w-]+/g, "_")}.json`)}>Download diagnostic report</Button>
+		</section>
+	</div>;
 	const metrics = buildOperationCountRows(record(model.summary?.export), record(model.summary?.import));
-	const technical = <>
+	const technical = activeTab === "technical" && <>
 		<Descriptions size="small" column={1} bordered items={[
 			{ key: "id", label: "Operation ID", children: row.transferId },
 			{ key: "size", label: "Stored export size", children: row.artifactSizeBytes == null ? "Not recorded" : formatBytes(row.artifactSizeBytes) },
@@ -98,11 +129,16 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 	</>;
 	return <section className="se-transfer-detail" data-testid="transfer-detail" aria-label="Selected operation">
 		<header className="se-detail-header">
-			<Space wrap><Tag>{model.operation}</Tag>{model.isTest && <Tag color="gold">Intentional test</Tag>}</Space>
-			<h2>{row.platformName || "Unnamed platform"}</h2><p className="se-route">{route(row)}</p>
+			<div className="se-identity">
+				<span className="se-ship" aria-hidden="true"><RocketOutlined /></span>
+				<div><span className="se-kind">{restoreImport ? "Restore" : model.operation}</span> {model.isTest && <Tag color="gold">Intentional test</Tag>}
+					<h2>{row.platformName || "Unnamed platform"}</h2><p className="se-route">{route(row)}</p>
+				</div>
+			</div>
 			<Alert className="se-operation-outcome" data-testid="operation-outcome" showIcon
 				type={model.tone as "info" | "success" | "warning" | "error"} message={failed ? failureTitle : model.outcome}
 				description={<>
+					{confirmedArrival && <div>The controller confirmed source deletion and destination activation.</div>}
 					{!terminal(row.status) && row.jobObservation && <div role="status" data-testid="job-observation">
 						<strong>{row.jobObservation.message}</strong>
 						{row.jobObservation.phase && <span> · {row.jobObservation.phase}</span>}
@@ -125,28 +161,35 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 					</div>}
 					{model.status === "cleanup_failed" && <div>Inspect recorded events for arrival, discard, and cleanup outcomes.</div>}
 				</>} />
-			<div className="se-detail-meta"><span>{terminal(row.status) ? "Duration" : "Elapsed"}: <strong>{elapsed == null ? "Not recorded" : formatMs(elapsed) || "0 ms"}</strong></span>
+			<div className="se-detail-meta"><span className="se-elapsed">{terminal(row.status) ? "Duration" : "Elapsed"}: <strong>{elapsed != null && elapsed >= 0 ? formatMs(elapsed) || "Not recorded" : "Not recorded"}</strong>{elapsed != null && " · Controller"}</span>
 				<span>Started: {row.startedAt == null ? "Not recorded" : new Date(row.startedAt).toLocaleString()}</span>
 				{row.completedAt != null && <span>Completed: {new Date(row.completedAt).toLocaleString()}</span>}</div>
-			<Space wrap><Tooltip title={canDownload ? "Download the stored platform export" : unavailableReason}><span><Button icon={<DownloadOutlined />} disabled={!canDownload} loading={downloading} onClick={download}>Download platform</Button></span></Tooltip>
-				<Tooltip title={canRestore ? "Create a new import from this snapshot" : row.restoreUnavailableReason || (canDownload ? "Restoration requires permission to transfer exports." : unavailableReason)}><span>
-					<Button disabled={!canRestore} onClick={restore}>Restore from snapshot</Button>
-				</span></Tooltip>
-				<Button onClick={() => downloadJson(diagnosticReport(row, detail), `transfer-${row.transferId.replace(/[^\w-]+/g, "_")}.json`)}>Download diagnostic report</Button></Space>
+			{typeof boundary === "string" && boundary && <div className="se-boundary">{boundary}</div>}
 		</header>
-		{loading && !detail ? <div className="se-loading" role="status"><Spin /><p>Loading recorded evidence…</p></div> : error ?
-			<Alert type="error" showIcon message="Could not load operation details" description={error} action={<Button onClick={onRetry}>Retry</Button>} /> : <>
-			{detail?.detailUnreadable && <Alert type="error" showIcon message="Detailed evidence could not be read" description={detail.detailUnreadable} />}
-			{detail?.detailRetained === false && !detail.detailUnreadable && <Alert type="info" showIcon message="Detailed evidence has expired" description="The operation summary remains available. Timing and cargo measurements are no longer retained; you can still download a summary report." />}
-			{!detail && <Empty description="Detailed evidence is unavailable" />}
-			<Tabs activeKey={activeTab} onChange={setActiveTab} items={[
-				{ key: "overview", label: "Overview", children: overview },
-				{ key: "timing", label: "Timing", children: <><p className="se-muted">{String(detail?.summary?.timingBoundary || "Historical controller observation; precise boundaries may be unavailable.")}</p><TimingTable timing={model.summary?.timing as OperationTiming | undefined} rows={flow.rows} attribution={flow.attribution} /></> },
-				{ key: "items", label: "Items", children: <AuditTable model={model} kind="items" /> },
-				{ key: "entities", label: "Entities", children: <EntityAudit model={model} /> },
-				{ key: "fluids", label: "Fluids", children: <AuditTable model={model} kind="fluids" /> },
-				{ key: "technical", label: "Technical details", children: technical },
-			]} />
-		</>}
+		<nav className="se-report-nav" aria-label="Transaction report">
+			{[["overview", "Overview"], ["timing", "Timing"], ["files", "Files & recovery"], ["technical", "Diagnostics"]].map(([key, title]) =>
+				<button type="button" key={key} aria-pressed={activeTab === key || (key === "overview" && Object.hasOwn(label, activeTab))}
+					onClick={() => setActiveTab(key)}>{title}</button>)}
+		</nav>
+		<div className="se-report-body">
+			{loading && !detail ? <div className="se-loading" role="status"><Spin /><p>Loading recorded evidence…</p></div> : error ?
+				<Alert type="error" showIcon message="Could not load operation details" description={error} action={<Button onClick={onRetry}>Retry</Button>} /> : <>
+				{detail?.detailUnreadable && <Alert type="error" showIcon message="Detailed evidence could not be read" description={detail.detailUnreadable} />}
+				{detail?.detailRetained === false && !detail.detailUnreadable && <Alert type="info" showIcon message="Detailed evidence has expired" description="The operation summary remains available. Timing and cargo measurements are no longer retained; you can still download a summary report." />}
+				{!detail && activeTab !== "files" && <Empty description="Detailed evidence is unavailable" />}
+				{Object.hasOwn(label, activeTab) && <Button type="link" className="se-back" onClick={() => setActiveTab("overview")}>← All checks</Button>}
+				{activeTab === "overview" && overview}
+				{activeTab === "timing" && flow && <>
+					{profile}
+					<h3>Recorded steps</h3>
+					{!boundary && <p className="se-muted">Historical controller observation. Precise boundaries may be unavailable.</p>}
+					<TimingTable timing={model.summary?.timing as OperationTiming | undefined} rows={flow.rows} attribution={flow.attribution} />
+				</>}
+				{activeTab === "entities" && <EntityAudit model={model} />}
+				{(activeTab === "items" || activeTab === "fluids") && <AuditTable model={model} kind={activeTab} />}
+				{technical}
+			</>}
+			{activeTab === "files" && files}
+		</div>
 	</section>;
 }
