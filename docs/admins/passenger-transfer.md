@@ -9,10 +9,9 @@ outcome they are put back aboard or on the default planet.
 
 ## Requirements
 
-- Every instance and the controller must run the same plugin version. A mixed cluster
-  fails closed: for example, a source without the passenger manifest remote fails the
-  deletion response, and the transfer can stay in `cleanup_failed` until the versions
-  match.
+- Every instance and the controller must run the same plugin version. A server on
+  `0.13.0-beta.5` and one on an earlier beta refuse each other's transfers before the
+  original platform is deleted.
 - Each host needs a `publicAddress` that players can reach. The connect prompt and the
   **Join** button use that address and the instance's game port. Without it the prompt
   points at `localhost`; with no game port the **Join** button is disabled.
