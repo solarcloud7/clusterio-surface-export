@@ -581,6 +581,11 @@ local function publish_completion(job)
 	Timing.start(job.job_id, "cache_output")
 
 	if compressed then
+		local verification = job.export_data.verification
+		if verification and verification.restore_readings then
+			-- The payload holds the readings. A second copy beside it would be larger than the whole payload.
+			verification = {item_counts = verification.item_counts, fluid_counts = verification.fluid_counts}
+		end
 		ExportCache.record(export_id, {
 			compressed = true,
 			compression = "deflate",
@@ -591,7 +596,7 @@ local function publish_completion(job)
 			tick = job.export_data.tick,
 			timestamp = job.export_data.timestamp,
 			stats = job.export_data.stats,
-			verification = job.export_data.verification
+			verification = verification
 		})
 		log(string.format("[Compression] Export %s: %d bytes → %d bytes (%.1f%% reduction)",
 			export_id, #json_string, #compressed, (1 - #compressed / #json_string) * 100))

@@ -3,7 +3,7 @@ local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
 local function scenario(standalone, error_at, clone, purpose)
-local events, modules, attempts = {}, {}, 0
+local events, modules, attempts, cached = {}, {}, 0, nil
 local machine = {circuit_set_recipe = true}
 local env = setmetatable({game = {tick = 100, print = function() error("export phases must not broadcast chat") end, forces = {player = {valid = true, platforms = {[3] = {name = "fixture", hub = {get_inventory = function() return {get_contents = function() return {} end} end}}}}}}, defines = {inventory = {}},
     storage = {async_jobs = {}, async_job_results = {}, surface_export_config = {debug_mode = true},
@@ -33,7 +33,8 @@ modules["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, job_
 end, destination_hold_owns_surface = function() return false end, get_lock_data = noop}
 modules["utils/export-cache"] = {prune = function() mark("prune") end,
     record = function(_, data) mark("cache"); assert(data.payload == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
-        assert(data.purpose == purpose, "the cached export lost its resolution purpose") end}
+        assert(data.purpose == purpose, "the cached export lost its resolution purpose")
+        cached = data end}
 modules["utils/platform-schedule"] = {summarize = function() return {} end}
 modules["export_scanners/entity-scanner"] = {scan_items_on_ground = function() return {} end}
 modules["export_scanners/inventory-scanner"] = {extract_belt_items = function() mark("belt_read"); return {} end}
@@ -113,6 +114,8 @@ if standalone then
     assert(events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
     assert(events.settings and payload.verification.restore_readings.settings and not payload.verification.settings and not payload.verification.entity_flags,
         "a standalone export keeps its readings where no transfer looks for them")
+    assert(cached.verification.item_counts and cached.verification.fluid_counts and not cached.verification.restore_readings,
+        "the readings are stored twice, in the payload and beside it")
 else
     assert(events.settings and payload.verification.settings and events.belt_begin and events.belt_step and not events.belt_read,
         "a transfer must begin the staggered belt capture and step it")
