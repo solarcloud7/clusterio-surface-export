@@ -37,6 +37,7 @@ const {
 	ListTransactionLogsRequest,
 	GetTransactionLogRequest,
 	StartPlatformTransferRequest,
+	CloseUnknownUploadRequest,
 	ListLineageConflictsRequest,
 	ResolvePlatformLineageRequest,
 	AbandonPlatformResolutionRequest,
@@ -533,6 +534,10 @@ export class WebPlugin {
 
 	async startTransfer(payload: { platformName?: string; sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; targetInstanceId: number; forceName?: string; targetPlanet?: string | null }) {
 		return this.link.send(new StartPlatformTransferRequest(payload));
+	}
+
+	async closeUnknownUpload(operationId: string) {
+		return this.link.send(new CloseUnknownUploadRequest({ operationId })) as Promise<messageDefs.SimpleResponse>;
 	}
 
 	async listLineageConflicts() {

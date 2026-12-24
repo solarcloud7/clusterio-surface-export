@@ -8,8 +8,7 @@ import { quarantineRow, tripsLabel, type QuarantineCopy, type QuarantineRow } fr
 import { formatUptime, uptimeMs } from "../shared/uptime.js";
 import type { InstanceNodeModel, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import type { LineageConflictsView } from "./lineage-conflicts.js";
-import { CONTROLLER_PROBLEM, requestFailure } from "./request-failure.js";
-import { getErrorMessage } from "./utils.js";
+import { sayWhyThereIsNoAnswer } from "./request-failure.js";
 
 const VERDICT_TEXT: Record<string, string> = {
 	duplicate: "Another server holds the current copy of this platform.",
@@ -54,14 +53,6 @@ function CopyCard({ copy, instance, serverName, side, aboard, reason }: {
 		</div>
 		<div className="se-quarantine-copy-where">{where}</div>
 	</div>;
-}
-
-/** The controller did not answer the request with a result. `nextStep` is right for a request that may have been carried out. */
-function sayWhyThereIsNoAnswer(label: string, error: unknown, nextStep: string) {
-	const failure = requestFailure(error);
-	if (failure === "refused") message.error(`${label}: refused. ${getErrorMessage(error)}`, 10);
-	else if (failure === "controller") message.warning(`${label}: not finished. ${CONTROLLER_PROBLEM} ${nextStep}`, 10);
-	else message.warning(`${label}: no reply (${getErrorMessage(error, "no reply")}). ${nextStep}`, 10);
 }
 
 export default function QuarantinedPlatforms({ plugin, state, view }: {

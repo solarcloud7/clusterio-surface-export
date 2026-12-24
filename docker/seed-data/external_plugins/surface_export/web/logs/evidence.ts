@@ -2,7 +2,7 @@ import type { JsonObject, LogDetail, TransferSummary } from "../view-models.js";
 import type { EntityEvidence } from "../../shared/entity-evidence.js";
 import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
-import { hasRecordedOutcome as terminal } from "../../shared/operation-lifecycle.js";
+import { isOperationOver as terminal } from "../../shared/operation-lifecycle.js";
 export { terminal };
 
 export function record(value: unknown): JsonObject {
@@ -15,13 +15,14 @@ export function countMap(value: unknown): Record<string, number> | null {
 		? Object.fromEntries(entries) as Record<string, number> : null;
 }
 export const outcomeGroup = (status?: string) => status === "completed" ? "completed"
-	: ["failed", "error", "cleanup_failed"].includes(status || "") ? "attention" : "active";
+	: ["failed", "error", "cleanup_failed", "unknown"].includes(status || "") ? "attention" : "active";
 type Outcome = Pick<TransferSummary, "status" | "arrivalWarnings">;
 export const completedWithWarning = ({ status, arrivalWarnings }: Outcome) => status === "completed" && Boolean(arrivalWarnings?.length);
 export const statusLabel = (row: Outcome) => completedWithWarning(row) ? "Completed with a warning" : ({
 	queued: "Queued", preparing: "Preparing export",
 	completed: "Completed", failed: "Failed", error: "Error", cleanup_failed: "Cleanup needs attention",
 	transporting: "In transit", awaiting_validation: "Validating", awaiting_completion: "Finishing", in_progress: "In progress",
+	unknown: "Result unknown",
 }[row.status || ""] || row.status || "Unknown");
 
 export function route(row: TransferSummary): string {

@@ -8,6 +8,7 @@ import { diagnosticReport, downloadJson, duration, evidence, record, route, term
 import AuditTable, { auditLabel } from "./AuditTable.js";
 import TimingTable from "./TimingTable.js";
 import EntityAudit, { entityAuditLabel } from "./EntityAudit.js";
+import CloseUpload from "./CloseUpload.js";
 import type { OperationTiming } from "../../shared/timing.js";
 import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../../messages.js";
@@ -36,6 +37,7 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 	const reason = row.error || model.summary?.error || model.validation.mismatchDetails;
 	const failed = ["failed", "error"].includes(model.status);
 	const failureTitle = model.operation === "import" ? "Import failed" : model.operation === "export" ? "Export failed" : "Transfer failed";
+	const resultMissing = row.operationType === "import" && row.status === "awaiting_completion" && row.jobObservation?.state === "unavailable";
 	const canDownload = !!plugin && !!row.downloadable && !!row.exportId;
 	const unavailableReason = (!row.downloadable && row.restoreUnavailableReason) || "The stored platform export is no longer available for this operation.";
 	const download = async () => {
@@ -105,6 +107,7 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 						{row.jobObservation.phase && <span> · {row.jobObservation.phase}</span>}
 						{row.jobObservation.observedTick != null && <div className="se-muted">Observed at simulation tick {row.jobObservation.observedTick}.</div>}
 					</div>}
+					{resultMissing && plugin && <CloseUpload row={row} plugin={plugin} />}
 					{row.status === "queued" && queueProblem && <div role="status" data-testid="queue-problem">
 						<strong>This transfer cannot leave the queue. {queueProblem.title}.</strong> {queueProblem.description}
 					</div>}

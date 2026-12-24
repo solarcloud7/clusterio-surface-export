@@ -98,7 +98,7 @@ async function standIns() {
 async function startPage({ libraries = false } = {}) {
 	const { createServer } = await import("vite");
 	const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "se-page-"));
-	const modules = { "@clusterio/web_ui": `export const useAccount = () => ({ hasPermission: () => true }), useDefaultModPack = () => undefined, useModPacks = () => [new Map()],
+	const modules = { "@clusterio/web_ui": `export const account = {}, useAccount = () => account, useDefaultModPack = () => undefined, useModPacks = () => [new Map()],
 		useExportPrototypeMetadata = () => undefined, FactorioIcon = () => null, ControlContext = undefined, PageHeader = () => null, PageLayout = () => null;` };
 	if (!libraries) { const code = await standIns(); for (const library of LIBRARIES) modules[library] = code; }
 	const vite = await createServer({ root, configFile: false, logLevel: "error", appType: "custom", cacheDir,
@@ -135,9 +135,10 @@ async function startPage({ libraries = false } = {}) {
 			return plugin;
 		},
 		close: async () => { await vite.close(); await fs.rm(cacheDir, { recursive: true, force: true }); },
-		/** Shows one component and lets a test use it as a person does. */
-		async open(t, file, props) {
+		/** Shows one component and lets a test use it as a person does. `may` says which permissions that person has. */
+		async open(t, file, props, { may = () => true } = {}) {
 			installBrowser();
+			(await vite.ssrLoadModule("@clusterio/web_ui")).account.hasPermission = may;
 			const { act, createElement } = await import("react");
 			const { createRoot } = await import("react-dom/client");
 			const { said, questions, canvas } = await vite.ssrLoadModule("antd");

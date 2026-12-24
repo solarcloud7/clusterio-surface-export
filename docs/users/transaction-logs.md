@@ -33,6 +33,13 @@ solved the problem.
 not establish that the work stopped or that resubmission is safe. Unresolved
 cleanup may continue to reserve the participating instances.
 
+An upload can stay on **Status unavailable** because its server no longer has the result.
+An administrator can then press **Close without a result**. Look on the destination first
+whether the platform arrived. The upload then shows **Result unknown**, which is neither
+completed nor failed, and waiting transfers of that server can start. If the result
+arrives after all, the history shows it. See
+[close an upload without a result](../admins/recovery.md#close-an-upload-without-a-result).
+
 ## Timing
 
 The Timing tab separates Clusterio orchestration, instance handling and Lua work.

@@ -4,6 +4,7 @@
 
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const { InternalServerError, PermissionError, SessionLost } = require("@clusterio/lib");
 const { messages, sendFromGame, server, transferCluster, verdict } = require("./controller-harness.cjs");
 const { startPage } = require("./page-harness.cjs");
 
@@ -82,4 +83,102 @@ test("warnings stay visible when the details have expired, and only a completed 
 		assert.doesNotMatch(shown.text(), /Completed with a warning/);
 		assert.ok(shown.text().includes(heat.text), `a warning of a transfer that is ${status} is hidden`);
 	}
+});
+
+const CLOSE = "Close without a result";
+/** An upload that server 2 knows nothing about, as after the loss of its result. */
+async function lostUpload(controller) {
+	const { operationId } = await controller.request(new messages.ImportUploadedExportRequest({ targetInstanceId: 2,
+		exportData: { platform_name: "Hauler", platform: { force: "player" }, entities: [] } }));
+	const { orchestrator } = controller.plugin;
+	orchestrator.observationDue.set(operationId, 0);
+	await orchestrator.observeJobs();
+	return operationId;
+}
+const words = node => (Array.isArray(node) ? node.map(words).join("") : node?.props ? words(node.props.children) : node == null || node === false ? "" : String(node));
+
+test("an administrator closes an upload whose result is gone, and it is over without being called completed or failed", async t => {
+	const { start } = await transferCluster(t);
+	const controller = await start();
+	const id = await lostUpload(controller);
+	const shown = await history(t, controller);
+	assert.match(shown.detail(), /Finishing Status unavailable.*Elapsed/);
+
+	await shown.click(CLOSE);
+	assert.equal(controller.plugin.activeTransfers.get(id).status, "awaiting_completion", "it was closed before the administrator confirmed");
+	assert.match(words(shown.questions[0].content), /Look at the platforms of server 2 first.*Hauler/);
+	await shown.settle(() => shown.questions[0].onOk());
+	await shown.look();
+	assert.equal(shown.said.at(-1).level, "success");
+	const again = await history(t, controller);
+	for (const view of [shown, again]) {
+		assert.match(view.row(id), /Result unknown.*Duration unavailable/);
+		assert.match(view.detail(), /Result unknown.*unknown whether the ship arrived.*Duration : Not recorded/);
+		assert.doesNotMatch(view.detail(), /Elapsed|Status unavailable|completed|failed/i);
+		assert.equal(view.tone(), "info");
+		assert.equal(view.button(CLOSE), undefined);
+	}
+	const filter = value => shown.settle(() => shown.find(props => props["aria-label"] === "Outcome filter").props.onChange(value));
+	for (const [value, listed] of [["active", false], ["completed", false], ["attention", true]]) {
+		await filter(value);
+		assert.equal(shown.row(id) !== "", listed, value);
+	}
+
+	await controller.request(new messages.ImportOperationCompleteEvent({ operationId: id, platformName: "Hauler", instanceId: 2, success: true, error: null,
+		failedStage: null, cleanupFailed: false, durationTicks: 300, entityCount: 1, metrics: null, validation: null }), server(2));
+	await filter("all");
+	await shown.look();
+	assert.match(shown.row(id), /Completed/, "a result that comes late after all is shown");
+	assert.doesNotMatch(shown.detail(), /unknown/i);
+});
+
+test("a refusal to close an upload is shown, and the upload stays open", async t => {
+	const { start } = await transferCluster(t);
+	const controller = await start();
+	await lostUpload(controller);
+	const shown = await history(t, controller);
+	controller.plugin.controller.instances.get(2).status = "stopped";
+	await shown.click(CLOSE);
+	await shown.settle(() => shown.questions[0].onOk());
+	await shown.look();
+	const { level, content } = shown.said.at(-1);
+	assert.equal(level, "error");
+	assert.match(content, /not closed.*could not be asked for the result\. Start the server/);
+	assert.match(shown.detail(), /Finishing/);
+	assert.notEqual(shown.button(CLOSE), undefined);
+});
+
+const open = { transferId: "import_1", platformName: "Hauler", operationType: "import", status: "awaiting_completion", targetInstanceId: 2, targetInstanceName: "Vulcanus",
+	jobObservation: { state: "unavailable", message: "Status unavailable" } };
+
+test("a lost answer to the closing of an upload says that the result is unknown and where to look", async t => {
+	for (const [error, level, text] of [[new SessionLost("Session Lost"), "warning", /no reply.*Look at the upload/], [new InternalServerError("Cannot read"), "warning", /controller had a problem.*Look at the upload/],
+		[new PermissionError("Permission denied"), "error", /refused.*Permission denied/]]) {
+		const props = tab(open);
+		props.plugin.closeUnknownUpload = async () => { throw error; };
+		const shown = await page.open(t, "/web/TransactionLogsTab.tsx", props);
+		await shown.click(CLOSE);
+		await shown.settle(() => shown.questions[0].onOk());
+		assert.equal(shown.said.length, 1);
+		assert.equal(shown.said[0].level, level);
+		assert.match(shown.said[0].content, text);
+		assert.doesNotMatch(shown.said[0].content, /Cannot read/, "the raw error belongs in the log");
+	}
+});
+
+test("closing is offered only for an upload whose result cannot be found, and only with the permission", async t => {
+	const offered = async (row, options) => (await page.open(t, "/web/TransactionLogsTab.tsx", tab({ ...open, ...row }), options)).button(CLOSE) !== undefined;
+	assert.equal(await offered({}), true);
+	assert.equal(await offered({ operationType: "transfer", status: "awaiting_validation" }), false, "a transfer stays protected until its result is known");
+	assert.equal(await offered({ jobObservation: { state: "running", message: "Lua job running" } }), false);
+	assert.equal(await offered({ jobObservation: undefined }), false);
+	assert.equal(await offered({ status: "completed" }), false);
+	assert.equal(await offered({}, { may: permission => permission !== messages.PERMISSIONS.RECOVERY_RESOLVE }), false);
+});
+
+test("the time of a closed upload does not run on", async () => {
+	const { duration } = await page.load("/web/logs/evidence.ts");
+	const row = { transferId: "import_1", startedAt: 1000, lastEventAt: 3000 };
+	for (const now of [5000, 900000]) assert.equal(duration({ ...row, status: "unknown" }, now), 2000);
+	assert.equal(duration({ ...row, status: "awaiting_completion" }, 5000), 4000);
 });

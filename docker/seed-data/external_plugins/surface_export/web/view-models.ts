@@ -82,6 +82,7 @@ export type SurfaceExportPlugin = {
 	importBlueprint(payload: import("../messages.js").ImportBlueprintOptions): Promise<JsonObject>;
 	startTransfer(payload: JsonObject): Promise<JsonObject>;
 	loadTransactionLog(transferId: string): Promise<void>;
+	closeUnknownUpload(operationId: string): Promise<import("../messages.js").SimpleResponse>;
 	refreshSnapshots?(): Promise<void>;
 	getGatewayLinks?(): Promise<import("../shared/dto.js").GatewayListingResponse>;
 	setGatewayLinks?(payload: { link: import("../shared/gateway-links.js").GatewayLinkPair[]; unlink: import("../shared/gateway-links.js").GatewayLinkPair[] }):
