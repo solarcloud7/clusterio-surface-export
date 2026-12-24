@@ -59,11 +59,14 @@ export class TransferAdmission {
 
 	/** The queue looks ten times per second, so only a change is sent. */
 	private explainWait(waiting: ActiveTransfer, instanceId: number) {
-		const others = [...this.plugin.activeTransfers.values()].filter(operation => operation !== waiting && !isAdmissionSettled(operation)
-			&& (operation.sourceInstanceId === instanceId || operation.targetInstanceId === instanceId));
-		const other = others.find(operation => operation.status !== "queued") ?? others[0];
+		const here = (transfer: { sourceInstanceId: number; targetInstanceId: number }) =>
+			transfer.sourceInstanceId === instanceId || transfer.targetInstanceId === instanceId;
+		const operations = [...this.plugin.activeTransfers.values()].filter(operation => !isAdmissionSettled(operation));
+		const ahead = operations.slice(0, operations.indexOf(waiting));
+		const ship = operations.find(operation => here(operation) && operation.status !== "queued")?.platformName
+			?? [...this.plugin.pendingTransfers?.values() ?? []].find(here)?.sourcePlatformName ?? ahead.find(here)?.platformName;
 		const reason = `Server "${this.plugin.platformTree.resolveInstanceName(instanceId) ?? instanceId}" ${
-			this.plugin.recoveryReservations?.has(instanceId) ? "has started and still checks its platforms" : other ? `is busy with "${other.platformName}"` : "is busy"}.`;
+			this.plugin.recoveryReservations?.has(instanceId) ? "has started and still checks its platforms" : ship ? `is busy with "${ship}"` : "is busy"}.`;
 		if (waiting.queueReason === reason) return;
 		waiting.queueReason = reason;
 		this.updateTransfer(waiting);

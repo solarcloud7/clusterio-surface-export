@@ -116,6 +116,28 @@ test("a waiting transfer says which server and which ship it waits for, once for
 	assert.equal(sent.filter(([ship, , text]) => ship === 5 && text).length, 2);
 });
 
+test("a waiting transfer never names one that is queued behind it", async t => {
+	const { start } = await transferCluster(t);
+	const { plugin, request } = await start();
+	const { requestQueue } = plugin.orchestrator;
+	requestQueue.hooks.busyInstances = () => [1];
+	const ids = [];
+	for (const ship of [4, 5]) ids.push((await request(pageRequest(ship))).transferId);
+	const waits = async () => {
+		await requestQueue.pump();
+		const rows = await request(new messages.ListTransactionLogsRequest());
+		return ids.map(id => rows.find(row => row.transferId === id).queueReason);
+	};
+	assert.deepEqual(await waits(), ['Server "server 1" is busy.', 'Server "server 1" is busy with "Platform #4".']);
+	const imported = await request(new messages.ImportUploadedExportRequest({ targetInstanceId: 1,
+		exportData: { platform_name: "uploaded ship", platform: { force: "player" }, entities: [] } }));
+	assert.deepEqual(await waits(), Array(2).fill('Server "server 1" is busy with "uploaded ship".'), "it started later, but it runs");
+	plugin.activeTransfers.delete(imported.operationId);
+	// Its two servers stay reserved until it is recovered, although its own record has ended.
+	plugin.pendingTransfers.set("1:old", { transferId: "1:old", sourceInstanceId: 1, targetInstanceId: 2, sourcePlatformName: "old ship" });
+	assert.deepEqual(await waits(), Array(2).fill('Server "server 1" is busy with "old ship".'));
+});
+
 // The answer of the game when an import stops before a ship exists, as finish_setup_failure in module/core/import-pipeline.lua sends it.
 const reason = "The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.";
 const refusedByTheGame = { job_id: "import", platform_name: "ship 3", success: false, failed_stage: "setup", error: reason,
