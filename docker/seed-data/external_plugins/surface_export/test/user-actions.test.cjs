@@ -89,6 +89,18 @@ test("an abandoned decision names the ship and the server", async t => {
 	assert.match(lines()[1], /^User "anna": abandon of the decision "release" about the quarantined ship "Lost" \(platform 7\) on "server 1" \(1\), operation "req-00000001": /);
 });
 
+test("a decision that stopped halfway is not called refused or failed", async t => {
+	const { db, world, controller, lines } = await cluster(t);
+	world.special = message => {
+		if (!(message instanceof messages.ApplyLineageResolutionRequest)) return null;
+		db.onWrite("surface_export_lineage_registry.json", async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); });
+		return { success: true, platformUid: "boot:7" };
+	};
+	const answer = await controller.request(decide());
+	assert.deepEqual([answer.success, answer.status], [false, "in_progress"]);
+	assert.match(lines()[0], /operation "req-00000001": not finished$/);
+});
+
 test("the log says under which number a queued transfer continues", async t => {
 	const { controller, lines } = await cluster(t);
 	await sendFromPage(controller, "1:job");

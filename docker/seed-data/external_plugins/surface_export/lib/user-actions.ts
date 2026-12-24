@@ -5,7 +5,7 @@ import type { LineageRegistry } from "./lineage-registry.js";
 
 type Host = Pick<IControllerPlugin, "controller" | "platformTree" | "platformStorage" | "activeTransfers">
 	& { logger: Pick<lib.Logger, "audit">; lineageRegistry: LineageRegistry };
-type Answer = { success?: boolean; outcomeUnknown?: boolean };
+type Answer = { success?: boolean; outcomeUnknown?: boolean; refused?: boolean; status?: string };
 type Work<Request, Response> = (request: Request) => Promise<Response>;
 
 /** For names and numbers that a request or a ship brings along: one line, whatever is in them, and not longer than a name. */
@@ -41,7 +41,8 @@ export function logUserActions(host: Host) {
 			let answer: Response;
 			try { answer = await work(request); }
 			catch (error) { write("did not succeed"); throw error; }
-			write(answer.outcomeUnknown ? "the result is unknown" : answer.success ? "accepted" : "did not succeed", answer);
+			write(answer.outcomeUnknown ? "the result is unknown" : answer.success ? "accepted"
+				: answer.status === "in_progress" && !answer.refused ? "not finished" : "did not succeed", answer);
 			return answer;
 		};
 
