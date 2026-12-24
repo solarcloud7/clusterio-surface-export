@@ -10,6 +10,7 @@ local WORDS = {
   upgrade_target = "upgrade order", to_be_deconstructed = "removal order",
   limits = "inventory limits", packs = "started science packs",
   name = "platform name", damaged_tiles = "floor damage", weight = "floor weight",
+  crafting_progress = "craft progress", bonus_progress = "productivity bonus",
   currently_burning = "burning fuel", remaining_burning_fuel = "remaining fuel", heat = "stored heat",
 }
 local function gone(record) return MachineText.name(record) .. " is missing from the copy", true end
@@ -357,6 +358,16 @@ local required = {
     saved = function(record) return packs_text(record.specific_data.started_packs) end,
   },
   {
+    -- The progress of a furnace comes back after the release, when its craft has started again.
+    key = "craft", what = "running craft", fields = {"crafting_progress", "bonus_progress"},
+    applies = function(owner) return GameUtils.CRAFT_TYPES[owner.type] end,
+    read = GameUtils.read_craft,
+    saved = function(record)
+      return {crafting_progress = record.specific_data.crafting_progress, bonus_progress = record.specific_data.bonus_progress}
+    end,
+    shown = tonumber,
+  },
+  {
     key = "platform", what = "name or floor", fields = {"name", "damaged_tiles", "weight"},
     applies = function(owner) return owner.type == "space-platform-hub" end,
     read = function(entity)
@@ -419,7 +430,8 @@ local function check_required(kind, entity, record, source, capture, heat)
     if saved and saved[field] ~= wanted then return MachineText.not_saved(record, what), false end
     if live[field] == nil then return MachineText.unread(record, what, "the game returned nothing"), true end
     if live[field] ~= wanted and not (kind.accepts and kind.accepts(field, wanted, live[field], entity)) then
-      return MachineText.differs(record, what, wanted, live[field]), false
+      local shown = kind.shown or function(value) return value end
+      return MachineText.differs(record, what, shown(wanted), shown(live[field])), false
     end
   end
 end

@@ -313,8 +313,9 @@ do
  -- The lock stopped the beacons, which cut the heat. The heat from before it counts.
  local hot={heat=1778,remaining_burning_fuel=0}
  local lock_heat={before=46000,locked=1778}
- local chamber={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='assembling-machine',name='biochamber',unit_number=9,burner=hot}
- local saved={entity_id=9,type=chamber.type,name=chamber.name,position={x=11.5,y=0.5},specific_data={burner={remaining_burning_fuel=0,heat=46000}}}
+ local chamber={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='assembling-machine',name='biochamber',unit_number=9,burner=hot,crafting_progress=0,bonus_progress=0}
+ local saved={entity_id=9,type=chamber.type,name=chamber.name,position={x=11.5,y=0.5},
+  specific_data={burner={remaining_burning_fuel=0,heat=46000},crafting_progress='0x0p+0',bonus_progress='0x0p+0'}}
  local taken={}
  assert(not flags.capture_source(chamber,saved,taken,lock_heat) and taken.entity_9.burner.heat==46000)
  hot.heat=46000;assert(not flags.check_destination({saved},{[9]=chamber},taken))
@@ -413,6 +414,55 @@ do
 end
 do
  local flags=loadmod('validators/entity-flags')
+ local utils=loadmod('utils/game-utils')
+ for _,kind in ipairs({'assembling-machine','rocket-silo'}) do
+  local function machine(progress,bonus)
+   return {valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type=kind,name='maker',
+    crafting_progress=progress,bonus_progress=bonus}
+  end
+  -- A fraction the game's own JSON changes, and one that %.17g changes.
+  local original=machine(59/60,0.1+0.2)
+  local record={entity_id=2,type=kind,name='maker',position={x=33.5,y=14.5},specific_data=utils.read_craft(original)}
+  assert(type(record.specific_data.crafting_progress)=='string','a fraction the game would round travelled as a number')
+  local readings={}
+  assert(not flags.capture_source(original,record,readings))
+  local function check(copy) return flags.check_destination({record},{[2]=copy},readings) end
+  assert(not check(machine(59/60,0.1+0.2)),'a healthy craft was refused')
+  local detail,unknown=check(machine(0,0.1+0.2))
+  assert(detail:find('maker at (33.5, 14.5) differs in its craft progress: original 0.98333333333333328, copy 0',1,true) and not unknown,detail)
+  assert(check(machine(59/60,0)):find('differs in its productivity bonus: original 0.30000000000000004, copy 0',1,true))
+  assert(check(machine(59/60,0.3)),'a bonus that differs in its last digit was approved')
+  detail,unknown=check(machine(nil,0))
+  assert(detail:find('could not be read',1,true) and unknown,'an unread craft was approved')
+  readings.entity_2.craft.bonus_progress=nil
+  detail,unknown=check(machine(59/60,0.1+0.2))
+  assert(detail:find("The productivity bonus of maker at (33.5, 14.5) is missing from the original's readings",1,true) and unknown,detail)
+  readings.entity_2.craft=nil
+  detail,unknown=check(machine(59/60,0.1+0.2))
+  assert(detail and unknown,'a craft nobody measured on the original was approved')
+  for _,saved in ipairs({{},{crafting_progress=59/60,bonus_progress=0.3},{crafting_progress=record.specific_data.crafting_progress}}) do
+   record.specific_data=saved
+   assert(flags.capture_source(original,record,{}):find('was not saved',1,true),'a craft the saved ship lacks was approved')
+  end
+  -- An idle machine has a reading too.
+  record.specific_data=utils.read_craft(machine(0,0))
+  readings={};assert(not flags.capture_source(machine(0,0),record,readings) and not check(machine(0,0)))
+  assert(check(machine(0.5,0)),'a craft the original never had was approved')
+  -- Measured: a running machine can read a bonus a hair below zero, and the game refuses to write that.
+  original=machine(0.5,-2.54e-13)
+  record.specific_data=utils.read_craft(original)
+  assert(tonumber(record.specific_data.bonus_progress)==0)
+  readings={};assert(not flags.capture_source(original,record,readings) and not check(machine(0.5,0)) and not check(machine(0.5,-0.0)),
+   'a healthy ship was refused for a bonus just below zero')
+ end
+ local furnace={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='furnace',name='furnace',crafting_progress=0.5,bonus_progress=0.5}
+ local readings={}
+ assert(not flags.capture_source(furnace,{entity_id=2,type='furnace',name='furnace',specific_data={crafting_progress=0.5}},readings) and not next(readings),
+  'a furnace starts its craft again after the release, so its progress cannot be compared')
+ print('PASS a running craft and its bonus arrive exactly, or refuse the transfer')
+end
+do
+ local flags=loadmod('validators/entity-flags')
  local store={valid=true,get_logistic_point=noop,get_upgrade_target=noop,to_be_deconstructed=noop,get_max_inventory_index=none,type='accumulator',name='accumulator',energy=3998050.0000001662}
  local record={entity_id=6,type=store.type,name=store.name,position={x=10,y=12},specific_data={energy=store.energy}}
  local readings={}
@@ -458,7 +508,7 @@ do
  local current,measured=compat.PAYLOAD_SCHEMA_VERSION,{construction_requests={}}
  assert(accepts(current,{},measured)=='transfer' and accepts(current,nil,measured)=='file' and accepts(current,{},{})=='file')
  assert(accepts(current,{},measured,true)=='file','a ship without a reading of its settings may be deleted')
- for _,older in ipairs({'2.0.0','3.0.0'}) do
+ for _,older in ipairs({'2.0.0','3.0.0','3.1.0'}) do
   assert(accepts(older,{},measured)=='file','an older export can be imported but cannot authorize source deletion')
  end
  assert(accepts('2.15.0',{},measured)=='neither' and accepts(nil,{},measured)=='neither')
@@ -778,7 +828,8 @@ print('PASS a repeat read of the same entity adds its cargo')
 -- Drive actual run_phase2 through expected-count adjustments and actual validator.
 -- Stop at the first step after a passed or failed verdict, to exclude activation and other mocked boundaries.
 local stub=setmetatable({},{__index=function()return noop end})
-for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','utils/platform-schedule','export_scanners/entity-scanner','core/gateway','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
+cache['utils/platform-schedule']=setmetatable({},{__index=stub})
+for _,name in ipairs({'import_phases/entity_state_restoration','import_phases/belt_restoration','import_phases/belt_batches','import_phases/active_state_restoration','import_phases/circuit_memory','import_phases/platform_hub_mapping','utils/debug-export','export_scanners/entity-scanner','core/gateway','utils/phase-recorder','utils/transaction-history','core/job-results'})do cache[name]=stub end
 cache['import_phases/active_state_restoration']=setmetatable({with_full_room=function(_,fill)return fill()end},{__index=stub})
 cache['core/deserializer']={new_item_state_session=function()return {applied=0,declined=0,failed=0}end,release_item_state_session=noop}
 local fluid_result={count=0}
@@ -800,7 +851,7 @@ local function run(label,items,fluids,fel,iol,rejected,expected_success)
   entity.get_fluid=function()return {name='water',temperature=15,amount=5}end
  end
  fluid_result={count=0,write_rejected=rejected}
- local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,first_loss=fel and 'lab at (1.5, 2.5)',inventory_overflow_losses=iol}
+ local job={job_id='probe',transfer_id='review',started_tick=90,metrics={},entity_map={},entities_to_create={},platform_name='review',total_entities=1,target_surface=surface,imported_schedule={current=2},platform_data={verification={item_counts=items or {['iron-plate']=5},fluid_counts=fluids or {}}},failed_entity_losses=fel,first_loss=fel and 'lab at (1.5, 2.5)',inventory_overflow_losses=iol}
  job.platform_data.platform={construction_requests={enabled=false,size=0,zeros={}}}
  job.target_platform={valid=true,hub={request_missing_construction_materials=false,get_requester_point=function()return {sections={}}end}}
  captured,boundary=nil,nil
@@ -826,5 +877,11 @@ run('dump slot surplus does not cover another shortage',{['iron-plate']=12},nil,
 run('unadjusted fluid shortage rejects',nil,{['water@15.0C']=10},nil,nil,nil,false)
 run('rejected fluid write rejected',nil,{['water@15.0C']=10},nil,nil,{water=5},false)
 run('failed empty entity rejects',nil,nil,{entity_count=1,items={},total_items=0},nil,nil,false)
+cache['utils/platform-schedule'].check=function(platform,expected)
+ assert(platform.valid and expected.current==2,'the schedule was not compared with what the import meant to write')
+ return 'The flight schedule of the copy differs',true
+end
+run('a schedule that did not arrive rejects',nil,nil,nil,nil,nil,false)
+assert(captured.mismatchDetails=='The flight schedule of the copy differs' and captured.measurementAvailable==false)
 print('All cargo-integrity regressions passed; no live state was changed.')
 

@@ -399,6 +399,7 @@ export const expectedState = {
 	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
+	craft: [1, 0.25], schedule: [1, "nauvis 1 1000000, vulcanus 0 0"],
 	started_pack: [0.375, "rare"], work_orders: [["fast-inserter rare", false], ["none", true], ["none", true], true, ["express-transport-belt normal", false], ["none", true]],
 	limits: [40, 12], damaged_tiles: ["34,-9 12.500"], covered_floor: ["concrete", "space-platform-foundation", "empty-space", "empty-space"],
 	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
@@ -480,6 +481,18 @@ const losses = [
 	{ field: "pavedRefusal", key: "sx_gallery_paved", name: "coveredFoundation", transfer: "lost-covered-foundation",
 		before: "space-platform-foundation", after: "empty-space",
 		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its floor weight: original \d+, copy \d+$/ },
+	{ field: "craftRefusal", key: "sx_gallery_craft", name: "craftProgress", transfer: "lost-craft",
+		before: 1, after: 0.5,
+		refusal: /^assembling-machine-3 at \(29\.5, 17\.5\) differs in its craft progress: original 1, copy 0\.5$/ },
+	{ field: "bonusRefusal", key: "sx_gallery_bonus", name: "craftBonus", transfer: "lost-bonus",
+		before: 0.25, after: 0,
+		refusal: /^assembling-machine-3 at \(29\.5, 17\.5\) differs in its productivity bonus: original 0\.25, copy 0$/ },
+	{ field: "stopRefusal", key: "sx_gallery_stop", name: "currentStop", transfer: "lost-current-stop",
+		before: 1, after: 2,
+		refusal: /^The flight schedule of the copy differs in its current stop: original 1, copy 2$/ },
+	{ field: "stopsRefusal", key: "sx_gallery_stops", name: "scheduleStops", transfer: "lost-stop",
+		before: 2, after: 1,
+		refusal: /^The flight schedule of the copy differs in its list of stops\. The server log shows both\.$/ },
 ];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.

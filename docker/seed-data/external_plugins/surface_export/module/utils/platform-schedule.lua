@@ -77,14 +77,13 @@ function PlatformSchedule.capture(platform, hub_entity)
 		return nil, "Failed to clone schedule interrupts: " .. interrupts_err
 	end
 
-	local current = 1
-	local ok_current, current_or_err = pcall(function()
+	-- An empty schedule has the current stop 1 too, so anything below that is not an answer.
+	local ok_current, current = pcall(function()
 		return schedule.current
 	end)
-	if not ok_current then
-		log(string.format("[PlatformSchedule] read schedule.current failed: %s", tostring(current_or_err)))
-	elseif type(current_or_err) == "number" and current_or_err >= 1 then
-		current = current_or_err
+	if not ok_current or type(current) ~= "number" or current < 1 then
+		log("[Schedule] The current stop could not be read: " .. tostring(current))
+		return nil, "The current stop could not be read. The server log gives the reason."
 	end
 
 	local group = nil
@@ -115,13 +114,11 @@ function PlatformSchedule.validate_transfer_payload(schedule_payload)
 	if type(schedule_payload.interrupts) ~= "table" then
 		return false, "platform.schedule.interrupts must be an array table"
 	end
-	if schedule_payload.current ~= nil then
-		if type(schedule_payload.current) ~= "number" then
-			return false, "platform.schedule.current must be a number when provided"
-		end
-		if schedule_payload.current < 1 then
-			return false, "platform.schedule.current must be >= 1"
-		end
+	if type(schedule_payload.current) ~= "number" then
+		return false, "platform.schedule.current must be a number"
+	end
+	if schedule_payload.current < 1 then
+		return false, "platform.schedule.current must be >= 1"
 	end
 	return true, nil
 end
@@ -257,6 +254,41 @@ function PlatformSchedule.apply(platform, schedule_payload)
 	end
 
 	return true, nil
+end
+
+local function same(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+	for key, value in pairs(a) do
+		if not same(value, b[key]) then return false end
+	end
+	for key in pairs(b) do
+		if a[key] == nil then return false end
+	end
+	return true
+end
+
+-- expected: what the import meant to write, without the stops that it leaves out on purpose.
+function PlatformSchedule.check(platform, expected)
+	if not expected then return "The saved ship has no flight schedule. Send the ship again.", true end
+	local live, capture_err = PlatformSchedule.capture(platform)
+	if not live then
+		log("[Schedule] The schedule of the copy could not be read: " .. tostring(capture_err))
+		return "The flight schedule of the copy could not be read. The server log gives the reason.", true
+	end
+	local differs = "The flight schedule of the copy differs in its "
+	if live.current ~= expected.current then
+		return string.format("%scurrent stop: original %s, copy %s", differs, tostring(expected.current), tostring(live.current)), false
+	end
+	if live.group ~= expected.group then
+		return string.format("%sgroup: original %s, copy %s", differs, expected.group or "none", live.group or "none"), false
+	end
+	for field, what in pairs({records = "list of stops", interrupts = "interrupts"}) do
+		if not same(live[field], expected[field]) then
+			log(string.format("[Schedule] %s: original %s, copy %s", field,
+				tostring(Util.encode_json_compat(expected[field])), tostring(Util.encode_json_compat(live[field]))))
+			return differs .. what .. ". The server log shows both.", false
+		end
+	end
 end
 
 function PlatformSchedule.current_record(schedule)

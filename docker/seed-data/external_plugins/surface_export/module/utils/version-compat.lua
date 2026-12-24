@@ -1,10 +1,10 @@
 local VersionCompat = {}
 
 -- Change this whenever a payload carries something an older server would drop without saying so.
-VersionCompat.PAYLOAD_SCHEMA_VERSION = "3.1.0"
--- What earlier versions wrote: up to 0.13.0-beta.3, and 0.13.0-beta.4. It can be imported as a file, but
--- it lacks readings of the original to compare with, so it cannot authorize deleting one.
-local IMPORTABLE = {["2.0.0"] = true, ["3.0.0"] = true}
+VersionCompat.PAYLOAD_SCHEMA_VERSION = "3.2.0"
+-- What earlier versions wrote: up to 0.13.0-beta.3, then 0.13.0-beta.4 and 0.13.0-beta.5. It can be imported
+-- as a file, but it lacks readings of the original to compare with, so it cannot authorize deleting one.
+local IMPORTABLE = {["2.0.0"] = true, ["3.0.0"] = true, ["3.1.0"] = true}
 
 function VersionCompat.check_payload_schema(payload, transferring)
   local got = payload and payload.schema_version

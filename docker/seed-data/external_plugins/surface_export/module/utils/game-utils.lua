@@ -62,6 +62,18 @@ function GameUtils.read_started_packs(lab)
   return packs
 end
 
+GameUtils.CRAFT_TYPES = { ["assembling-machine"] = true, ["rocket-silo"] = true }
+
+-- The craft that is running travels as text too. %a names every number exactly. The digits of %.17g do not
+-- always lead back to the same number in the game. A bonus that was just paid out can be a hair below zero,
+-- and the game refuses to write that.
+function GameUtils.read_craft(machine)
+  return {
+    crafting_progress = string.format("%a", math.max(0, machine.crafting_progress)),
+    bonus_progress = string.format("%a", math.max(0, machine.bonus_progress)),
+  }
+end
+
 function GameUtils.round_position(position, precision)
   precision = precision or 1
   local multiplier = 10 ^ precision

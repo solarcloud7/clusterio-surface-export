@@ -20,6 +20,7 @@ local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local JobResults = require("modules/surface_export/core/job-results")
 local PlatformIdentity = require("modules/surface_export/utils/platform-identity")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
+local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local MachineText = require("modules/surface_export/utils/machine-text")
 
 local ImportReporting = require("modules/surface_export/core/import-reporting")
@@ -470,6 +471,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				job.platform_data.verification.entity_flags, job.logistic_groups)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			detail = detail or job.lost_order
+			if not detail then detail, unknown = PlatformSchedule.check(job.target_platform, job.imported_schedule) end
 			if not detail then
 				local read, found, unread = pcall(function()
 					return ShipSettings.differences(job.platform_data.verification.settings,

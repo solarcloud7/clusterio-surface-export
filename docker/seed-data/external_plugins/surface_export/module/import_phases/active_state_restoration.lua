@@ -169,6 +169,14 @@ function ActiveStateRestoration.service_pending_progress()
     FurnaceProgress.process_tick()
 end
 
+-- An uploaded ship keeps the machine switched off. A transfer still has its original.
+local function not_switched_on(entity, transfer_id, reason)
+    log(string.format("[Import] %s stays switched off: %s", MachineText.name(entity), tostring(reason)))
+    if transfer_id then
+        error(MachineText.name(entity) .. " ran on the original and could not be switched on again on the copy. The server log gives the reason.", 0)
+    end
+end
+
 function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_states, transfer_id)
     log("[Import] Restoring original active states (final step)...")
     frozen_states = frozen_states or {}
@@ -197,20 +205,22 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         
         local read_ok, is_active = pcall(function() return entity.active end)
         if not read_ok or is_active == nil then
-            log(string.format("[Import] %s stays switched off, because the game did not say whether it runs: %s",
-                MachineText.name(entity), tostring(is_active)))
+            not_switched_on(entity, was_active and transfer_id, "the game did not say whether it runs: " .. tostring(is_active))
             skipped_count = skipped_count + 1
             goto continue
         end
 
         if was_active then
             if not is_active then
-                local wake_ok, wake_err = pcall(function() entity.disabled_by_script = false end)
-                if wake_ok then
+                -- Whether it runs now also depends on power and circuits, so ask for the switch itself.
+                local wake_ok, still_off = pcall(function()
+                    entity.disabled_by_script = false
+                    return entity.disabled_by_script
+                end)
+                if wake_ok and still_off == false then
                     activated_count = activated_count + 1
                 else
-                    log(string.format("[Import] activate failed for '%s': %s",
-                        tostring(entity.name), tostring(wake_err)))
+                    not_switched_on(entity, transfer_id, still_off)
                 end
             end
 

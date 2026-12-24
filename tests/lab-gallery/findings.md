@@ -787,6 +787,55 @@ on 2026-12-23:
 **Limits.** The red bar was saved only for chests. The hub and the asteroid collector have one too. A
 script's insert obeys it, so it is set after the inventory is filled.
 
+## Running crafts, heat and the flight schedule
+
+These were written to the copy but never compared. Measured offline on 2.1.25 on 2026-12-24, with
+the plugin's own code in a private copy of the reference save.
+
+**Heat moves on a locked and on a held ship.** Nothing stops it, and it does not depend on the
+ship being paused or hidden. A reactor at 900 degrees with ten pipes between 18 and 45 behaved the
+same under the lock and under the hold:
+
+| Ticks | Reactor | First pipe | Last pipe |
+|---|---|---|---|
+| 0 | 900 | 18 | 45 |
+| 126 | 632.8 | 606.8 | 157.8 |
+| 247 | 513.7 | 505.0 | 352.9 |
+
+A nearly balanced line of a reactor and 20 pipes still changed by up to 8.16 degrees within 301
+ticks. That fell to 0.06 after 2,111 ticks. Only a pipe or reactor without a neighbour kept its
+value exactly. An exact comparison would refuse nearly every ship with a hot reactor, so heat is
+not compared. The owner decides whether a difference is accepted. Without one, the import could
+write the heat again in the tick of the final check, as it does for accumulators. A reading sent
+as `%a` text came back exactly in 4,000 of 4,000 trials.
+
+**A craft keeps its progress and its bonus while a script stops the machine**, also when modules,
+beacons and ingredients are added. Only a change of recipe resets both. A circuit may choose
+recipes only again after the release. Assembling machines and rocket silos are compared exactly:
+
+- Native JSON changes about 15% of such fractions, and `%.17g` text led back to another number in
+  8,748 of 59,520 trials. `%a` text was right in all 59,520, so both values travel as `%a` text.
+- 7 to 11 of the 485 machines on the reference ships had a bonus just below zero, such as
+  -2.5e-13. The game refuses to write a negative one. It counts as zero, or a healthy ship would
+  be refused.
+- Machines that wait with a full output, at exactly 1, stay there while they are stopped.
+- An idle furnace ignores both writes. Its progress returns after the release. The bonus of a
+  furnace is lost.
+
+**The schedule** reads back as it was written, also with stops that an interrupt added, and a
+paused ship does not move on. The game reads the current stop of an empty schedule as 1, so
+anything lower means that the read failed. The copy is compared with what the import meant to
+write. The import leaves out Gateway stops and stops this server does not have.
+
+**Switching machines on again** worked on all 16,443 entities of the reference save.
+
+The complete export, import and final check ran offline from one platform to another in the same
+world. All four ships of the reference save and a ship with a hot reactor, running machines and
+furnaces reached the hold. The largest has 15,250 entities. With one change on the copy each, 20
+of the 22 loss cases of the Gallery were refused with the expected words. The other two need a
+second server: the original's name and its named lists are already taken in the same world. The
+Gallery has not run these cases yet.
+
 ## Differences the ledger cannot hold
 
 Owner decision, 2026-12-22, on two differences between the original and the arrival of
@@ -968,5 +1017,6 @@ The payload had a new version for every kind of reading added since December 8, 
 `0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, written
 when an export starts, so an export that began before an update keeps its old version. A
 `2.0.0` export can still be imported as a file. It cannot authorize deleting an original.
-`0.13.0-beta.4` writes `3.0.0`. The next version writes `3.1.0`, because it compares wires and
-settings that beta.4 would skip without saying so.
+`0.13.0-beta.4` writes `3.0.0`. `0.13.0-beta.5` writes `3.1.0`, because it compares wires and
+settings that beta.4 would skip without saying so. The next version writes `3.2.0`: it compares running
+crafts, and an export of beta.5 has no reading of them.

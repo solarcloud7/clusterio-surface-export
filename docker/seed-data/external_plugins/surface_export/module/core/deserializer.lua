@@ -187,10 +187,11 @@ local function restore_placed_stack(stack, item, item_state)
 end
 
 local SIMPLE_RESTORE_RULES = {
-  { field = "crafting_progress", safecall = true, types = { ["assembling-machine"] = true, ["rocket-silo"] = true } },
+  { field = "crafting_progress", number = true, safecall = true,
+    types = { ["assembling-machine"] = true, ["rocket-silo"] = true } },
   { field = "result_quality", safecall = true, types = { ["assembling-machine"] = true } },
   { field = "character_corpse_death_cause", safecall = true, types = { ["character-corpse"] = true } },
-  { field = "bonus_progress", safecall = true },
+  { field = "bonus_progress", number = true, safecall = true },
   { field = "player_description", prop = "combinator_description", safecall = true },
   { field = "ignore_unprioritised_targets", present = true, safecall = true, no_entity_guard = true },
   { field = "use_filters", present = true },
@@ -240,6 +241,7 @@ end
 local function apply_simple_restore_rules(entity, data)
   for _, rule in ipairs(SIMPLE_RESTORE_RULES) do
     local value = data[rule.field]
+    if rule.number then value = tonumber(value) end
     local has_value = value ~= nil and (rule.present or value ~= false)
     local prop = rule.prop or rule.field
     local applies

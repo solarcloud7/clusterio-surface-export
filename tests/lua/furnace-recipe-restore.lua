@@ -95,6 +95,18 @@ test("a rocket silo still gets its recipe and crafting progress", function()
   assert(silo.recipe == "rocket-part" and calls.writes.crafting_progress == 0.75)
 end)
 
+test("a craft that was saved as text arrives as the same number", function()
+  for _, kind in ipairs({ "assembling-machine", "rocket-silo" }) do
+    local copy, calls = machine(kind)
+    local data = record(kind)
+    data.specific_data.crafting_progress = string.format("%a", 59 / 60)
+    data.specific_data.bonus_progress = string.format("%a", 0.1 + 0.2)
+    rawset(copy, "bonus_progress", nil)
+    Deserializer.restore_entity_state(copy, data)
+    assert(calls.writes.crafting_progress == 59 / 60, "the progress changed on the way")
+  end
+end)
+
 -- Dump slots: the game refuses script writes to them, so their contents go back into the recipe's slots.
 local function item(name) return { name = name } end
 local crushing = {
@@ -211,8 +223,27 @@ local Active = dofile(root .. "import_phases/active_state_restoration.lua")
 local scanner = require("modules/surface_export/export_scanners/inventory-scanner")
 scanner.extract_all_inventories = function() return {} end
 scanner.extract_fluidboxes = function() return {} end
-require("modules/surface_export/utils/game-utils").QUALITY_NORMAL = "normal"
+do
+  local utils = require("modules/surface_export/utils/game-utils")
+  local real = assert(loadfile(root .. "utils/game-utils.lua", "t", setmetatable({ require = function() return {} end }, { __index = _G })))()
+  utils.QUALITY_NORMAL, utils.ENERGY_STORAGE_TYPES = "normal", {}
+  utils.CRAFT_TYPES, utils.read_craft, utils.safe_get = real.CRAFT_TYPES, real.read_craft, function(entity, key) return entity[key] end
+end
 local handlers = dofile(root .. "export_scanners/entity-handlers.lua")
+
+test("an assembling machine and a rocket silo save their craft as text, and a furnace as a number", function()
+  local source = { crafting_progress = 59 / 60, bonus_progress = 0, position = { x = 1, y = 2 }, get_recipe = function() end }
+  for _, kind in ipairs({ "assembling-machine", "rocket-silo", "furnace" }) do
+    source.type, source.name = kind, kind
+    local saved = handlers.handle_entity(source, kind)
+    if kind == "furnace" then
+      assert(saved.crafting_progress == 59 / 60 and saved.bonus_progress == nil)
+    else
+      assert(type(saved.crafting_progress) == "string" and tonumber(saved.crafting_progress) == 59 / 60, kind)
+      assert(tonumber(saved.bonus_progress) == 0, "an empty bonus must be saved too")
+    end
+  end
+end)
 
 local function furnace(quality)
   storage, game = {}, { tick = 100 }
@@ -354,6 +385,37 @@ test("a machine or drill that cannot be read is named in the log, once", functio
     for _ = 1, 3 do Active.service_pending_progress() end
     assert(#storage.pending_mining_progress == 1, "the saved progress was given up after one failed read")
     assert(count("mining-drill at (4.5, -2.0)") == 1 and count(field .. " refused") == 1, table.concat(logs, "\n"))
+  end
+end)
+
+test("a machine that ran on the original and stays switched off stops the transfer", function()
+  storage, game = {}, { tick = 100 }
+  local function lab(write, read)
+    local off = true
+    return setmetatable({}, { __index = function(_, key)
+      if key == "active" then
+        if read then error("active refused") end
+        return not off
+      end
+      if key == "disabled_by_script" then return off end
+      return ({ valid = true, name = "lab", type = "lab", position = { x = 4.5, y = -2 } })[key]
+    end, __newindex = function(_, _, value)
+      if write == "refused" then error("write refused") end
+      if write ~= "ignored" then off = value end
+    end })
+  end
+  local function restore(entity, ran, transfer)
+    logs = {}
+    return pcall(Active.restore, { { entity_id = 1, specific_data = {} } }, { entity }, { ran }, transfer)
+  end
+  local healthy = lab()
+  assert(restore(healthy, true, "transfer") and healthy.active)
+  assert(restore(lab("ignored"), false, "transfer"), "a machine that was off on the original stopped the transfer")
+  for _, broken in ipairs({ lab("refused"), lab("ignored"), lab(nil, "unread") }) do
+    local ok, err = restore(broken, true, "transfer")
+    assert(not ok and err == "lab at (4.5, -2.0) ran on the original and could not be switched on again on the copy. The server log gives the reason.", tostring(err))
+    assert(table.concat(logs, "\n"):find("lab at (4.5, -2.0)", 1, true), "the log does not name the machine")
+    assert(restore(broken, true), "an uploaded ship was refused after it was built")
   end
 end)
 

@@ -52,7 +52,7 @@ local function scenario(options)
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
     cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
-        ENERGY_STORAGE_TYPES = {accumulator = true},
+        ENERGY_STORAGE_TYPES = {accumulator = true}, CRAFT_TYPES = GameUtils.CRAFT_TYPES, read_craft = GameUtils.read_craft,
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {

@@ -78,10 +78,14 @@ function EntityHandlers.extract_common_state(entity, data)
     data.temperature = temperature
   end
 
-  -- intentional probe; failure expected on entities without bonus production, no log
-  local bp_ok, bonus_progress = pcall(function() return entity.bonus_progress end)
-  if bp_ok and bonus_progress and bonus_progress > 0 then
-    data.bonus_progress = bonus_progress
+  if GameUtils.CRAFT_TYPES[entity.type] then
+    for field, value in pairs(GameUtils.read_craft(entity)) do data[field] = value end
+  else
+    -- intentional probe; failure expected on entities without bonus production, no log
+    local bp_ok, bonus_progress = pcall(function() return entity.bonus_progress end)
+    if bp_ok and bonus_progress and bonus_progress > 0 then
+      data.bonus_progress = bonus_progress
+    end
   end
 
   if entity.type == "character-corpse" then
