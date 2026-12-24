@@ -31,6 +31,7 @@ test("the Linux part finds every test that needs Lua or a POSIX shell, and a cha
 	for (const name of ["tests/tools/probe-transfer.test.mjs", "tests/lab-gallery/clone-fixture.test.mjs", "tests/tools/lineage-carry.test.mjs",
 		"tests/tools/lineage-seams.test.mjs", "tests/tools/transaction-log-tools.test.mjs", online]) assert.ok(found.includes(name), name);
 	for (const file of [...found, "tools/clusterio/online-players.mjs", "tools/clusterio/run-lua.mjs", "tools/shared/remote-cluster.mjs",
+		"tools/shared/cluster-instances.mjs", "tools/shared/cluster-transport.mjs", "tools/shared/cluster-paths.json",
 		"tools/tests/skipped-tests.mjs"]) {
 		assert.ok(selectChecks([file]).includes("lua"), file);
 	}

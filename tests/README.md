@@ -147,7 +147,7 @@ Some repository tests start Lua or a POSIX shell and skip themselves without it,
 on Windows. The Lua group runs these in a Linux container.
 [skipped-tests.mjs](../tools/tests/skipped-tests.mjs) finds them by their content, so a
 new one needs no entry in a list. A change to one of them, or to a file in
-`tools/clusterio/` or `tools/surface-export/`, selects the Lua group.
+`tools/clusterio/`, `tools/shared/` or `tools/surface-export/`, selects the Lua group.
 
 The same file lists every accepted reason to skip a repository test, and what runs that
 test instead. Any other skipped test fails the run, also when PowerShell is missing.

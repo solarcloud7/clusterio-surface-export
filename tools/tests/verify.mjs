@@ -35,8 +35,8 @@ export function selectChecks(files, all = false) {
 	// These tools generate Lua or shell commands that the native Node suite may skip.
 	const inLinux = linuxTests();
 	const crossRuntime = files.some(file => inLinux.includes(file))
-		|| touches(/^tests\/(lab-gallery\/|tools\/.*\.harness\.mjs$)|^tools\/(surface-export|clusterio)\//)
-		|| touches(/^tools\/(tests\/(run-lua-tests\.ps1|skipped-tests\.mjs)|shared\/(cluster-utils\.ps1|remote-cluster\.mjs))$/);
+		|| touches(/^tests\/(lab-gallery\/|tools\/.*\.harness\.mjs$)|^tools\/(surface-export|clusterio|shared)\//)
+		|| touches(/^tools\/tests\/(run-lua-tests\.ps1|skipped-tests\.mjs)$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
 	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage(-text)?)|shared\/verification-(run|evidence))\.mjs$/) ||
