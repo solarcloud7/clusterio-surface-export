@@ -874,6 +874,9 @@ recipes only again after the release. Assembling machines and rocket silos are c
 - Measured on a copy: a furnace went on with progress 0.18333333333334805 and bonus
   0.23666666666665783 as on the original, a recycler with 0.6133 and 0.33, and an idle furnace got
   its 0.4 back when ore arrived 100 ticks after the release. Before, all three started at zero.
+- A furnace whose output is full keeps both as well. One with 100 iron plates in its output waited at
+  progress 1 with bonus 0.4 on the original, and did the same from the first tick after the release.
+  So did a recycler. Only furnaces without ingredients had to wait for their bonus.
 - The ten furnaces on the reference ships had no bonus.
 - **Not solved.** A recycler that holds more than one stack of a product is refused. With 125
   concrete, 125 steel plates and 125 copper plates in its output, the copy took 101, 100 and 100. An
@@ -889,8 +892,8 @@ write. The import leaves out Gateway stops and stops this server does not have.
 
 The complete export, import and final check ran offline from one platform to another in the same
 world. All four ships of the reference save and a ship with a hot reactor, running machines and
-furnaces reached the hold. The largest has 15,250 entities. With one change on the copy each, 20
-of the 22 loss cases of the Gallery were refused with the expected words. The other two need a
+furnaces reached the hold. The largest has 15,250 entities. With one change on the copy each, 21
+of the 23 loss cases of the Gallery were refused with the expected words. The other two need a
 second server: the original's name and its named lists are already taken in the same world. The
 Gallery has not run these cases yet.
 

@@ -1204,7 +1204,7 @@
 			"class": "LuaEntity",
 			"attribute": "temperature",
 			"disposition": "track",
-			"reason": "Stored heat and the work already done on a craft (agent's call, 2026-12-22, under the owner's rule that everything must match. The owner can overrule it)"
+			"reason": "Owner, 2026-12-24: read the heat of the whole original in one tick, write and compare it on the copy in the tick of the final check, and write it again when the copy goes live. Heat that moved is no excuse. Only the rounding of the game's own write is allowed"
 		},
 		{
 			"class": "LuaEntity",
