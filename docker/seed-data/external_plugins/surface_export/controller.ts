@@ -30,6 +30,7 @@ import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } fr
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
+import { logUserActions } from "./lib/user-actions.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
 import { hasRecordedOutcome } from "./shared/operation-lifecycle.js";
@@ -180,19 +181,20 @@ export class ControllerPlugin implements IControllerPlugin {
 				...this.persistedTransactionLogs.map(log => log.transferId)]);
 		this.orchestrator.restoreImportObservations();
 
+		const byUser = logUserActions(this);
 		this.c.handle(messages.OperationTimingEvent, async (event: messages.OperationTimingEvent) => {
 			this.txLogger.acceptTiming(event.record);
 		});
 		this.c.handle(messages.PlatformExportEvent, this.receivePlatformExport.bind(this));
 		this.c.handle(messages.ListExportsRequest, this.handleListExportsRequest.bind(this));
-		this.c.handle(messages.GetStoredExportRequest, this.handleGetStoredExportRequest.bind(this));
-		this.c.handle(messages.ImportUploadedExportRequest, this.handleImportUploadedExportRequest.bind(this));
-		this.c.handle(messages.ImportBlueprintRequest, this.handleImportBlueprintRequest.bind(this));
-		this.c.handle(messages.ExportPlatformForDownloadRequest, this.handleExportPlatformForDownloadRequest.bind(this));
-		this.c.handle(messages.TransferPlatformRequest, (request: messages.TransferPlatformRequest) =>
-			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request)));
-		this.c.handle(messages.StartPlatformTransferRequest, (request: messages.StartPlatformTransferRequest) =>
-			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request)));
+		this.c.handle(messages.GetStoredExportRequest, byUser.downloadExport(this.handleGetStoredExportRequest.bind(this)));
+		this.c.handle(messages.ImportUploadedExportRequest, byUser.importOrRestore(this.handleImportUploadedExportRequest.bind(this)));
+		this.c.handle(messages.ImportBlueprintRequest, byUser.buildBlueprint(this.handleImportBlueprintRequest.bind(this)));
+		this.c.handle(messages.ExportPlatformForDownloadRequest, byUser.downloadShip(this.handleExportPlatformForDownloadRequest.bind(this)));
+		this.c.handle(messages.TransferPlatformRequest, byUser.transferExport(request =>
+			this.trackAdmission(() => this.orchestrator.handleTransferPlatformRequest(request))));
+		this.c.handle(messages.StartPlatformTransferRequest, byUser.startTransfer(request =>
+			this.trackAdmission(() => this.orchestrator.handleStartPlatformTransferRequest(request))));
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
 		this.c.handle(messages.ImportOperationCompleteEvent, this.handleImportOperationCompleteEvent.bind(this));
 		this.c.handle(messages.GetPlatformTreeRequest, this.handleGetPlatformTreeRequest.bind(this));
@@ -201,18 +203,18 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.SetSurfaceExportSubscriptionRequest, this.subscriptions.handleSetSurfaceExportSubscriptionRequest.bind(this.subscriptions));
 		this.c.handle(messages.PlatformStateChangedEvent, this.handlePlatformStateChanged.bind(this));
 		this.c.handle(messages.GetGatewaysRequest, gateways.handleGetGatewaysRequest.bind(gateways));
-		this.c.handle(messages.SetGatewayLinkRequest, async (request: messages.SetGatewayLinkRequest) => {
+		this.c.handle(messages.SetGatewayLinkRequest, byUser.changeLinks(async request => {
 			const result = await gateways.handleSetGatewayLinkRequest(request);
 			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 			return result;
-		});
+		}));
 		this.c.handle(messages.GetGatewayConfigRequest, gateways.handleGetGatewayConfigRequest.bind(gateways));
 		this.c.handle(messages.RecoveryPolicyRequest, this.handleRecoveryPolicyRequest.bind(this));
 		this.c.handle(messages.LineageClassifyRequest, this.handleLineageClassifyRequest.bind(this));
 		this.resolver = this.createResolver();
 		this.c.handle(messages.ListLineageConflictsRequest, this.handleListLineageConflictsRequest.bind(this));
-		this.c.handle(messages.ResolvePlatformLineageRequest, this.handleResolvePlatformLineageRequest.bind(this));
-		this.c.handle(messages.AbandonPlatformResolutionRequest, this.handleAbandonPlatformResolutionRequest.bind(this));
+		this.c.handle(messages.ResolvePlatformLineageRequest, byUser.decide(this.handleResolvePlatformLineageRequest.bind(this)));
+		this.c.handle(messages.AbandonPlatformResolutionRequest, byUser.abandonDecision(this.handleAbandonPlatformResolutionRequest.bind(this)));
 		this.c.handle(messages.GetInstanceRosterRequest, this.handleGetInstanceRosterRequest.bind(this));
 
 		this.clusterPause = new ClusterPauseParticipant(this, this.logger);
@@ -829,7 +831,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				const error = exportResponse?.error || "Export failed";
 				operation.error = error;
 				await this.failOperation(operation, "export_failed", `Export request failed: ${error}`, { error, exportRequestMs });
-				return { success: false, error };
+				return { success: false, operationId: operation.transferId, error };
 			}
 			const waitForStoreStartMs = performance.now();
 
@@ -863,7 +865,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			}
 			operation.error = errMsg;
 			await this.failOperation(operation, "export_failed", `Export failed: ${errMsg}`, { error: errMsg });
-			return { success: false, error: errMsg };
+			return { success: false, operationId: operation.transferId, error: errMsg };
 		}
 	}
 

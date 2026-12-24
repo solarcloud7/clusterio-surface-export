@@ -85,6 +85,7 @@ export async function retireQueueAuditRow(state: ControllerAuditState, queueId: 
 	if (!marker) return;
 	state.auditIndex.delete(queueId);
 	state.auditRevisions.delete(queueId);
+	state.logger.info(`Queued transfer ${queueId} continues as transfer ${canonicalId}`);
 	try {
 		await append(state, { ...marker, savedAt: Date.now(), supersededBy: canonicalId });
 	} catch (err: unknown) {

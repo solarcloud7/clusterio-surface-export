@@ -209,8 +209,6 @@ export class GatewayConfig {
 			return { success: false, error: getErrorMessage(err) };
 		}
 		if (!changed.length) return { success: true };
-		this.logger.info("Gateway links changed by an administrator: " + changed.map(([a, b]) =>
-			`${actions.get(linkKey(a, b))}ed ${this.instanceName(a)} (instance ${a}) and ${this.instanceName(b)} (instance ${b})`).join("; "));
 		const failures: string[] = [];
 		for (const instanceId of [...new Set(changed.flat())].sort((x, y) => x - y)) {
 			const error = await this.pushGatewayConfigToInstance(instanceId);
