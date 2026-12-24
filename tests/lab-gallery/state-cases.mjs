@@ -57,7 +57,8 @@ function prepareState(cluster, pin, record) {
 // into slots, because an insert obeys the closed storage. The hub may only place the inserter, which then has to
 // arrive. The arrived ship does the rest. Cargo needs about 500 ticks to reach the planet.
 // The reactor without fuel is hot and its pipes are cold when a transfer starts. The heat flows from machine to
-// machine while the ship is read one entity per tick, and none may be gained or lost.
+// machine while the ship is read one entity per tick, and none may be gained or lost. The furnace is in the middle
+// of a craft and has collected a quarter of a free item. Its input has room for the plates that the craft has taken.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
@@ -80,6 +81,7 @@ const beaconProbe = `
 	local swapped,switch=at("assembling-machine-3",5.5,-4.5),at("power-switch",12,5)
 	local reactor=at("nuclear-reactor",35.5,0.5) local degrees=10*reactor.temperature
 	for x=38.5,57.5 do degrees=degrees+at("heat-pipe",x,0.5).temperature end
+	local furnace=at("stone-furnace",41,-2) if create then furnace.insert{name="coal",count=50} furnace.insert{name="iron-plate",count=60} end
 	if create then
 		s.create_entity{name="entity-ghost",inner_name="stone-wall",position={11.5,-4.5},force="player"} switch.power_switch_state=false
 		swapped.disabled_by_script=true
@@ -134,13 +136,15 @@ const beaconProbe = `
 	held[7]="belt "..memory[4].get_signal({type="item",name="iron-plate"},defines.wire_connector_id.combinator_input_red).." health "..belt.health
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
 		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
-	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature}`.replace(/\s+/g, " ");
+	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature,bonus=furnace.bonus_progress}`.replace(/\s+/g, " ");
 
 // A reactor holds ten times the heat of a pipe for each degree.
 const reactorHeat = 10 * 900 + 20 * 15;
 const heatUp = `for _,p in pairs(game.forces.player.platforms) do if p.name=="${generatorShip}" then
 	for _,e in pairs(p.surface.find_entities_filtered{name={"nuclear-reactor","heat-pipe"}}) do e.temperature=e.name=="nuclear-reactor" and 900 or 15 end
-	return {ok=true} end end`.replace(/\s+/g, " ");
+	local f=p.surface.find_entity("stone-furnace",{41,-2}) f.insert{name="iron-plate",count=100}
+	f.get_inventory(defines.inventory.crafter_input)[1].count=60 f.bonus_progress=0.25
+	return {ok=f.is_crafting() and f.bonus_progress==0.25} end end`.replace(/\s+/g, " ");
 
 const busyHub = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then p=x end end
@@ -534,7 +538,7 @@ export const openWork = ["assembling-machine-1 1", "returned 0", "modules 0", "u
 export const finishedWork = ["assembling-machine-2 1", "returned 1", "modules 1", "unused 0", "tungsten 100", "placed 1", "planned 1"];
 
 // Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one. So does
-// the heat of a reactor and its pipes, which only spreads.
+// the heat of a reactor and its pipes, which only spreads, and the bonus of a furnace.
 function checkBeacons(beacons) {
 	assert.ok(beacons, "Missing beacon cases");
 	const { armed, before, refused, moved } = beacons;
@@ -555,6 +559,9 @@ function checkBeacons(beacons) {
 		if (after.heat !== 46000) throw new StateMismatch("burner_fuel", 46000, after.heat, where);
 		assert.ok(Number.isFinite(after.degrees) && after.reactor < 890, "The reactor did not cool");
 		if (Math.abs(after.degrees - reactorHeat) > 0.001) throw new StateMismatch("temperature", reactorHeat, after.degrees, where);
+		// It only grows, by the research of the world the furnace is in.
+		assert.ok(Number.isFinite(after.bonus), "Missing furnace bonus");
+		if (after.bonus < 0.25) throw new StateMismatch("bonus_progress", 0.25, after.bonus, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
 		assert.equal(after.memory?.length, 9, "Missing circuit memory");
 		if (!isDeepStrictEqual(after.memory, before.memory)) throw new StateMismatch("circuit_memory", before.memory, after.memory, where);

@@ -364,6 +364,78 @@ test("inactive and timed-out furnaces keep the items, and a faster craft never l
   assert(f.crafting_progress == 0.9)
 end)
 
+test("a furnace gets its collected bonus back together with its progress", function()
+  local function run(progress, bonus, started)
+    local f = furnace("rare")
+    f.saved.bonus_progress, f.bonus_progress = 0.4, 0
+    f.restore(true)
+    storage.destination_holds = { transfer = {} }
+    f.started, f.started_quality = started or "steel", "rare"
+    f.crafting_progress, f.bonus_progress = progress, bonus
+    Active.service_pending_progress()
+    assert(f.crafting_progress == progress and f.bonus_progress == bonus, "a held furnace was changed")
+    storage.destination_holds.transfer = nil
+    Active.service_pending_progress()
+    assert(not storage.pending_furnace_progress)
+    return f
+  end
+  local f = run(0.01, 0.005)
+  assert(f.crafting_progress == 0.75 and f.bonus_progress == 0.4, "the work the copy did in place of the original's counted twice")
+  -- The copy got further than the original was. Only what it collected after that point is added.
+  f = run(0.8, 0.4)
+  assert(f.crafting_progress == 0.8 and math.abs(f.bonus_progress - 0.425) < 1e-12, "the bonus is " .. f.bonus_progress)
+  f = run(0.01, 0.005, "copper-plate")
+  assert(f.crafting_progress == 0.01 and f.bonus_progress == 0.005, "another recipe got the bonus")
+end)
+
+test("an idle furnace gets its collected bonus back when it starts the same recipe again", function()
+  local function idle(recipe)
+    local f = furnace()
+    local source = { type = "furnace", name = "electric-furnace", crafting_progress = 0, bonus_progress = 0.4, position = { x = 1, y = 2 },
+      get_recipe = function() return recipe and { name = "steel" }, recipe and { name = "rare" } end,
+      previous_recipe = not recipe and { name = { name = "steel" }, quality = { name = "rare" } } or nil }
+    for key in pairs(f.saved) do f.saved[key] = nil end
+    for key, value in pairs(handlers.handle_entity(source, "furnace")) do f.saved[key] = value end
+    f.bonus_progress = 0
+    f.restore(true)
+    assert(f.count == 5, "an idle furnace got ingredients it never had")
+    return f
+  end
+  for _, recipe in ipairs({ false, true }) do
+    local f = idle(recipe)
+    Active.service_pending_progress()
+    assert(f.bonus_progress == 0)
+    f.started, f.started_quality, f.crafting_progress, f.bonus_progress = "steel", "rare", 0.01, 0.005
+    game.tick = game.tick + 200
+    Active.service_pending_progress()
+    assert(f.crafting_progress == 0.01 and math.abs(f.bonus_progress - 0.405) < 1e-12, "the bonus is " .. f.bonus_progress)
+  end
+  local f = idle()
+  f.started, f.crafting_progress, f.bonus_progress = "copper-plate", 0.01, 0
+  logs = {}
+  Active.service_pending_progress()
+  assert(f.bonus_progress == 0 and #logs == 0, "another recipe ends a bonus on the original too")
+end)
+
+test("a furnace whose progress or bonus is lost is named in the log with its position", function()
+  local function lost(what, change, active)
+    local f = furnace()
+    f.saved.bonus_progress, f.bonus_progress, logs = 0.4, 0, {}
+    f.restore(active ~= false)
+    Active.service_pending_progress()
+    f = change(f) or f
+    Active.service_pending_progress()
+    assert(not storage.pending_furnace_progress and table.concat(logs, "\n"):find("electric-furnace at (3.0, 7.0)", 1, true), what .. ": " .. table.concat(logs, "\n"))
+  end
+  lost("it never started", function() game.tick = 500 end)
+  lost("it started something else", function(f) f.started = "copper-plate" end)
+  lost("a script keeps it stopped", function() end, false)
+  lost("the game cut the bonus", function(f)
+    f.started, f.crafting_progress, f.bonus_progress = "steel", 0.01, nil
+    setmetatable(f, { __index = function(_, key) if key == "bonus_progress" then return 0 end end, __newindex = function() end })
+  end)
+end)
+
 test("a machine or drill that cannot be read is named in the log, once", function()
   storage, game = {}, { tick = 100 }
   local function broken(name, field, more)

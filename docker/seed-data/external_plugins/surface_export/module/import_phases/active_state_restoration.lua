@@ -252,7 +252,7 @@ function ActiveStateRestoration.restore(entities_to_create, entity_map, frozen_s
         if sd and sd.mining_progress and entity.type == "mining-drill" then
             ActiveStateRestoration.queue_mining_progress(entity, sd)
         end
-        if entity.type == "furnace" and sd and sd.recipe and (sd.crafting_progress or 0) > 0 then
+        if entity.type == "furnace" and sd and ((sd.recipe and sd.crafting_progress or 0) > 0 or (sd.bonus_progress or 0) > 0) then
             FurnaceProgress.restore(entity, sd, was_active, transfer_id)
         end
         

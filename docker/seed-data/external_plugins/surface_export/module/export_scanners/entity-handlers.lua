@@ -158,6 +158,9 @@ EntityHandlers["furnace"] = function(entity)
       })
     end
   end
+  -- An idle furnace keeps its bonus until it starts another recipe.
+  local last = not recipe and (entity.bonus_progress or 0) > 0 and entity.previous_recipe
+  if last then data.bonus_recipe = { name = last.name.name, quality = last.quality and last.quality.name } end
   return data
 end
 

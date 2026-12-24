@@ -863,8 +863,21 @@ recipes only again after the release. Assembling machines and rocket silos are c
   -2.5e-13. The game refuses to write a negative one. It counts as zero, or a healthy ship would
   be refused.
 - Machines that wait with a full output, at exactly 1, stay there while they are stopped.
-- An idle furnace ignores both writes. Its progress returns after the release. The bonus of a
-  furnace is lost.
+- An idle furnace ignores both writes, without an error, also when it is stopped with ingredients
+  inside. It accepts them while it crafts, and when it has a recipe but no fuel. The order of the
+  two writes does not matter, and both read back exactly. So the progress and the bonus return
+  together after the release, in the tick in which the copy starts the same recipe.
+- An idle furnace keeps its bonus and adds to it when it starts the same recipe again. Another
+  recipe sets it to zero. So the bonus waits for the same recipe too. If the furnace does not
+  start within 300 ticks, the bonus is lost and the log names the furnace.
+- Measured on a copy: a furnace went on with progress 0.18333333333334805 and bonus
+  0.23666666666665783 as on the original, a recycler with 0.6133 and 0.33, and an idle furnace got
+  its 0.4 back when ore arrived 100 ticks after the release. Before, all three started at zero.
+- The ten furnaces on the reference ships had no bonus.
+- **Not solved.** A recycler that holds more than one stack of a product is refused. With 125
+  concrete, 125 steel plates and 125 copper plates in its output, the copy took 101, 100 and 100. An
+  idle recycler has no recipe and takes one stack. The original stays. The same goes for a furnace
+  whose input is full while it crafts. The plates that the craft has taken have no room on the copy.
 
 **The schedule** reads back as it was written, also with stops that an interrupt added, and a
 paused ship does not move on. The game reads the current stop of an empty schedule as 1, so
