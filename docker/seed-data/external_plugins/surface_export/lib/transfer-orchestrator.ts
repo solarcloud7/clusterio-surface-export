@@ -1,4 +1,5 @@
-import { unreadableFile } from "./controller-files.js";
+import { fileProblemText, unreadableFile } from "./controller-files.js";
+import { FailureLog, stackOf } from "./failure-log.js";
 import { TransferAdmission, type TransferStartResult } from "./transfer-admission.js";
 import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./timing.js";
@@ -47,6 +48,7 @@ export class TransferOrchestrator {
 	private exportReads = new Map<string, {epoch: string; error?: string}>();
 	private rollbackRetries = new Map<string, { dueAt: number; delayMs: number }>();
 	private stopped = false;
+	private readonly failures = new FailureLog();
 
 	stop() {
 		this.stopped = true;
@@ -115,7 +117,7 @@ export class TransferOrchestrator {
 	}
 
 	async recoverPendingTransfers() {
-		void this.observeJobs().catch(error => this.logger.error(`Job observation failed: ${getErrorMessage(error)}`));
+		void this.observeInBackground();
 		if (this.recoveryRunning) return;
 		this.recoveryRunning = true;
 		try {
@@ -615,10 +617,18 @@ export class TransferOrchestrator {
 
 			current.validationTimeout = null;
 			this.observationDue.set(transferId, performance.now());
-			try { await this.observeJobs(); }
-			catch (error) { this.logger.error(`Job observation failed: ${getErrorMessage(error)}`); }
+			await this.observeInBackground();
 		}, timeoutMs);
 		transfer.validationTimeout.unref?.();
+	}
+
+	private async observeInBackground() {
+		try {
+			await this.observeJobs();
+			this.failures.worked("observe");
+		} catch (error) {
+			if (this.failures.isNew("observe", error)) this.logger.error(`Job observation failed: ${stackOf(error)}`);
+		}
 	}
 
 	async observeJobs(): Promise<void> {
@@ -982,7 +992,13 @@ export class TransferOrchestrator {
 				if (Array.isArray(replayed)) transfer.passengers = replayed as PassengerManifestEntry[];
 				if (commit) {
 					try { await this.plugin.lineageRegistry.commitTransfer(commit); }
-					catch (error) { return failed(`Source deleted; lineage registry not updated: ${getErrorMessage(error)}`); }
+					catch (error) {
+						const what = `platform history of ${transferId}`;
+						if (this.failures.isNew(what, error)) this.logger.error(`The ${what} was not saved: ${stackOf(error)}`);
+						return failed(typeof (error as { code?: unknown }).code === "string"
+							? `The original was deleted and the arrived ship still waits. ${fileProblemText("platformHistories", "unsaved")}`
+							: `Source deleted; lineage registry not updated: ${getErrorMessage(error)}`);
+					}
 				}
 				const activated = await gate("go_live", transfer.passengers);
 				if (!activated.success) return failed(`Source deleted; destination activation not confirmed: ${activated.error}`);
@@ -1174,7 +1190,7 @@ export class TransferOrchestrator {
 		} catch (error) {
 			if (entry.operation.transferId !== entry.id) entry.operation.timingPendingRecovery = true;
 			entry.operation.status = this.interruptedSources.has(entry.operation.transferId) ? "preparing" : "error";
-			this.logger.error(`Transfer ${entry.id} stopped: ${getErrorMessage(error)}`);
+			this.logger.error(`Transfer ${entry.id} stopped: ${stackOf(error)}`);
 			entry.operation.error = shownError(error);
 			if (!entry.operation.timingPendingRecovery) entry.operation.failedAt = Date.now();
 			this.txLogger.logTransactionEvent(entry.operation.transferId, "queue_error", entry.operation.error, {});

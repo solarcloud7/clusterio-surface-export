@@ -1500,6 +1500,42 @@ test("a refused discard during pre-delete rollback keeps both copies protected",
 	assert.equal(h.calls.unlockRouteTaken, 0, "the source was unlocked while the destination copy survived");
 });
 
+test("a full disk after the deletion is told in plain words, and the raw error is one line in the log", async () => {
+	const h = lineageHarness(), errors = [];
+	h.plugin.logger.error = message => errors.push(message);
+	h.plugin.lineageRegistry.commitTransfer = async () => {
+		throw Object.assign(new Error(`ENOSPC: no space left on device, open '/data/registry.${require("node:crypto").randomBytes(8).toString("hex")}.tmp.json'`), { code: "ENOSPC" });
+	};
+	const result = await h.orch.transferPlatform("1:full-disk", 2);
+	const transfer = onlyTransfer(h.activeTransfers);
+	clearTimeout(transfer.validationTimeout);
+	await h.orch.handleTransferValidation({ transferId: result.transferId, success: true });
+	assert.equal(transfer.status, "cleanup_failed");
+	assert.match(transfer.error, /original.*deleted.*could not save surface_export_lineage_registry\.json/);
+	assert.doesNotMatch(transfer.error, /ENOSPC|\/data/);
+	h.plugin.pendingTransfers = new Map([[result.transferId, h.calls.pendingPersisted]]);
+	for (let i = 0; i < 3; i++) await h.orch.recoverPendingTransfers();
+	assert.equal(errors.length, 1, errors.join("\n"));
+	assert.match(errors[0], /1:full-disk.*ENOSPC/);
+});
+
+test("an unexpected error while jobs are checked or a queued transfer runs is logged with its stack, a repeated one once", async t => {
+	const h = makeHarness(() => ({ success: true }), msg => { throw new TypeError(`mistake in ${msg.constructor.name}`); });
+	t.after(() => h.orch.stop());
+	const errors = [];
+	h.plugin.logger.error = message => errors.push(message);
+	const observeJobs = h.orch.observeJobs;
+	h.orch.observeJobs = async () => { throw new TypeError("the check is broken"); };
+	for (let i = 0; i < 3; i++) { await h.orch.recoverPendingTransfers(); await new Promise(resolve => setImmediate(resolve)); }
+	assert.equal(errors.length, 1, errors.join("\n"));
+	assert.match(errors[0], /^Job observation failed: TypeError: the check is broken\n\s+at /);
+	h.orch.observeJobs = observeJobs;
+	h.orch.handleStartPlatformTransferRequestMeasured = async () => { throw new TypeError("the start is broken"); };
+	await queueFromDashboard(h);
+	assert.equal(errors.length, 2, errors.join("\n"));
+	assert.match(errors[1], /^Transfer request:\S+ stopped: TypeError: the start is broken\n\s+at /);
+});
+
 test("a registry write that fails after deletion keeps the hold and the intent, and recovery finishes the commit", async () => {
 	const h = lineageHarness();
 	let failCommit = true;
