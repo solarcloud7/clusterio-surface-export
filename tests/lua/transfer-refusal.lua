@@ -99,7 +99,9 @@ end
 local function copied(ship)
 	for way in pairs(world().copies) do
 		local w = world(ship)
+		if ship.force and way == "a clone" then goto next end -- clones only ships of the player force
 		assert(w.copies[way]() and next(w.env.storage.async_jobs), way .. " refused a ship that stays here")
+		::next::
 	end
 end
 
@@ -126,3 +128,8 @@ for _, ship in ipairs({
 	copied(ship)
 end
 print("PASS a flying ship is refused in every way before it is touched, also paused or without a route, and can still be copied")
+
+refused({force = "enemy"}, "Only platforms of the force 'player' can be sent")
+refused({force = "enemy", flying = true, state = states.on_the_path}, "force")
+copied({force = "enemy"})
+print("PASS a ship of another force is refused in every way before it is touched, and can still be exported")

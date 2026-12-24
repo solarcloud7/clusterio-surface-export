@@ -8,7 +8,7 @@ local modules = {
 	["modules/surface_export/core/transfer-refusal"] = assert(loadfile(root .. "core/transfer-refusal.lua"))(),
 }
 local platform = {
-	valid = true, index = 3, name = "Ship", speed = 1.5, state = 1, space_location = nil,
+	valid = true, index = 3, name = "Ship", force = {name = "player"}, speed = 1.5, state = 1, space_location = nil,
 	surface = {valid = true, index = 9, name = "platform-3", find_entities_filtered = function() return {} end},
 	schedule = {current = 1, records = {{station = "vulcanus"}}},
 }

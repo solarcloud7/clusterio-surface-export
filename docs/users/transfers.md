@@ -16,9 +16,14 @@ A flying platform is refused before anything on it changes. It flies on to its n
 with its cargo. Wait until it has stopped, then send it again. A platform that was paused
 between two stops has to be unpaused first.
 
+Only platforms of the normal force `player` can be sent. Other forces are not supported,
+because the other server gives every arrival to `player`. Such a platform is refused and
+stays as it is. Without mods or commands that create forces, every platform belongs to
+`player`.
+
 This applies to the dashboard, `clusterioctl`, the window in the game and all commands.
 The game shows the reason at once. For a transfer from the dashboard or `clusterioctl`,
-open **Transaction Logs**. A flying platform can still be exported as a copy, because the
+open **Transaction Logs**. A refused platform can still be exported as a copy, because the
 original stays where it is.
 
 While a platform is sent or exported it is paused, so it cannot leave its stop. If the
