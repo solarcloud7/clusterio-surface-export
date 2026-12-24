@@ -63,6 +63,20 @@ test("a long error is truncated and says so", async () => {
 	assert.equal(short.errorTruncated, undefined, "the flag must not appear when nothing was cut");
 });
 
+for (const [what, cut] of Object.entries({ "a cut-off line": '{"transferId":"1:cut","pla', "a file that ends without content after a power cut": "\0\0\0\0", "an empty file": "" })) {
+	test(`the row after ${what} is read at the next start`, async t => {
+		const file = ledgerPath(t, "cut");
+		await appendAuditRow(file, row("1:001"));
+		await fsp.appendFile(file, cut);
+		await appendAuditRow(file, row("1:002"));
+		await appendAuditRow(file, row("1:003"));
+		const { rows, skipped } = await loadAuditLedger(file);
+		assert.deepEqual(rows.map(entry => entry.transferId), ["1:001", "1:002", "1:003"]);
+		assert.equal(skipped.length, cut ? 1 : 0);
+		assert.equal((await fsp.readFile(file, "utf8")).includes("\n\n"), false);
+	});
+}
+
 const {
 	generationPath,
 } = require(path.join(distNode, "lib", "audit-ledger.js"));
