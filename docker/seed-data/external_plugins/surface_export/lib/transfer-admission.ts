@@ -51,9 +51,22 @@ export class TransferAdmission {
 				busy.push(...(this.plugin.recoveryReservations?.keys() || []));
 				return busy;
 			},
+			waiting: (entry, instanceId) => this.explainWait(entry.operation, instanceId),
 			error: error => this.plugin.logger.error(`Transfer queue: ${getErrorMessage(error)}`),
 			save: write => reportSave(this.plugin, "transferQueue", write),
 		});
+	}
+
+	/** The queue looks ten times per second, so only a change is sent. */
+	private explainWait(waiting: ActiveTransfer, instanceId: number) {
+		const others = [...this.plugin.activeTransfers.values()].filter(operation => operation !== waiting && !isAdmissionSettled(operation)
+			&& (operation.sourceInstanceId === instanceId || operation.targetInstanceId === instanceId));
+		const other = others.find(operation => operation.status !== "queued") ?? others[0];
+		const reason = `Server "${this.plugin.platformTree.resolveInstanceName(instanceId) ?? instanceId}" ${
+			this.plugin.recoveryReservations?.has(instanceId) ? "has started and still checks its platforms" : other ? `is busy with "${other.platformName}"` : "is busy"}.`;
+		if (waiting.queueReason === reason) return;
+		waiting.queueReason = reason;
+		this.updateTransfer(waiting);
 	}
 
 	release(id: string) {

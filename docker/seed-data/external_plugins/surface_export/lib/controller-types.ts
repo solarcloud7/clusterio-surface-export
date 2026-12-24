@@ -49,6 +49,7 @@ export interface ActiveTransfer {
 	jobObservation?: JobObservation;
 	awaitingLateVerdict?: boolean;
 	queuedRequestId?: string;
+	queueReason?: string;
 	timingPendingRecovery?: boolean;
 	timing?: OperationTiming;
 	observedDurationMs?: number;

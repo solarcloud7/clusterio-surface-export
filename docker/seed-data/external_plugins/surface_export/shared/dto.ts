@@ -50,6 +50,8 @@ export interface TransferSummaryModel {
 	sourceRestored?: boolean;
 	jobObservation?: import("./job-status.js").JobObservation;
 	queuedRequestId?: string;
+	/** Only while the status is "queued": a sentence that names the server and, if known, the ship it is busy with. */
+	queueReason?: string;
 	observedDurationMs?: number | null;
 	transferId: string;
 	operationType: "transfer" | "export" | "import";

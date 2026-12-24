@@ -83,6 +83,39 @@ for (const [what, list] of [["is not in the list", { platforms: [] }], ["is on a
 	});
 }
 
+test("a waiting transfer says which server and which ship it waits for, once for each change", async t => {
+	const { world, start } = await transferCluster(t);
+	const controller = await start();
+	const { orchestrator, subscriptions, recoveryReservations, txLogger } = controller.plugin;
+	await sendFromPage(controller, "1:job");
+	const sent = [], emit = subscriptions.emitTransferUpdate;
+	subscriptions.emitTransferUpdate = operation => {
+		sent.push([operation.platformIndex, operation.status, txLogger.buildTransferSummary(operation.transferId, operation).queueReason]);
+		return emit.call(subscriptions, operation);
+	};
+	const [fourth, fifth] = [(await controller.request(pageRequest(4))).transferId, (await controller.request(pageRequest(5))).transferId];
+	const reason = async id => (await controller.request(new messages.ListTransactionLogsRequest())).find(row => row.transferId === id).queueReason;
+	for (let i = 0; i < 5; i++) await orchestrator.requestQueue.pump();
+	assert.equal(await reason(fourth), 'Server "server 1" is busy with "ship 3".');
+	assert.equal(await reason(fifth), 'Server "server 1" is busy with "ship 3".');
+	assert.deepEqual(sent.filter(([, , text]) => text), [[4, "queued", 'Server "server 1" is busy with "ship 3".'], [5, "queued", 'Server "server 1" is busy with "ship 3".']]);
+
+	await controller.request(new messages.TransferValidationEvent(readImportReport(refusedByTheGame, 2).event), server(2));
+	recoveryReservations.set(2, { epoch: "boot", mode: "plugin_history", allowAdoption: false });
+	for (let i = 0; i < 5; i++) await orchestrator.requestQueue.pump();
+	assert.equal(await reason(fourth), 'Server "server 2" has started and still checks its platforms.');
+	assert.equal(await reason(fifth), 'Server "server 1" is busy with "Platform #4".', "it waits behind the other one");
+
+	recoveryReservations.clear();
+	world.sourceState = "pre_commit";
+	await orchestrator.requestQueue.pump();
+	assert.equal(await reason(fourth), undefined, "it left the queue");
+	assert.deepEqual(sent.filter(([ship, status, text]) => ship === 4 && status !== "queued" && text), []);
+	await orchestrator.requestQueue.pump();
+	assert.equal(await reason(fifth), 'Server "server 1" is busy with "Platform #4".');
+	assert.equal(sent.filter(([ship, , text]) => ship === 5 && text).length, 2);
+});
+
 // The answer of the game when an import stops before a ship exists, as finish_setup_failure in module/core/import-pipeline.lua sends it.
 const reason = "The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.";
 const refusedByTheGame = { job_id: "import", platform_name: "ship 3", success: false, failed_stage: "setup", error: reason,

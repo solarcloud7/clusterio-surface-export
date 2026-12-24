@@ -324,6 +324,7 @@ export class TransactionLogger {
 		const downloadable = Boolean(storedExport?.exportData);
 		return {
 			queuedRequestId: info.queuedRequestId,
+			queueReason: info.status === "queued" ? transfer.queueReason : undefined,
 			timingPendingRecovery: info.timingPendingRecovery,
 			sourceRestored: info.sourceRestored,
 			sourceRollback: info.sourceRollback,

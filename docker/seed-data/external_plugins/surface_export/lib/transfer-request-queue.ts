@@ -51,6 +51,8 @@ export class TransferRequestQueue {
 		run(entry: QueueEntry): Promise<void>;
 		interrupted(entry: QueueEntry): Promise<void>;
 		busyInstances(): number[];
+		/** Called at every look at the queue, for a transfer that cannot start because of this instance. */
+		waiting?(entry: QueueEntry, instanceId: number): void;
 		capacity?(): number;
 		error(error: unknown): void;
 		save?(write: () => Promise<void>): Promise<void>;
@@ -218,9 +220,10 @@ export class TransferRequestQueue {
 			for (const entry of this.entries.values()) {
 				if (this.stopped || this.unavailable) break;
 				if (entry.operation.status !== "queued" || this.running.has(entry.id)) continue;
-				const blocked = instances(entry).some(id => (occupied.get(id) ?? 0) >= capacity);
+				const busy = instances(entry).find(id => (occupied.get(id) ?? 0) >= capacity);
 				// Preserve FIFO for overlapping routes; independent pairs can run concurrently.
-				if (blocked) {
+				if (busy !== undefined) {
+					this.hooks.waiting?.(entry, busy);
 					for (const id of instances(entry)) occupied.set(id, Infinity);
 					continue;
 				}
