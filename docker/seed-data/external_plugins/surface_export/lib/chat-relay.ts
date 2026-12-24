@@ -18,10 +18,15 @@ function displayName(value: unknown): string {
 
 // Snapshot before go_live. The record or its host can change while activation and cleanup are in flight.
 export function watchDestination(controller: Pick<Controller, "instances">, id: number) {
-	const record = controller.instances?.get(id);
-	const host = record?.config?.get("instance.assigned_host");
-	return () => Boolean(record && !record.isDeleted && controller.instances.get(id) === record
-		&& host != null && record.config.get("instance.assigned_host") === host);
+	try {
+		const record = controller.instances?.get(id);
+		const host = record?.config?.get("instance.assigned_host");
+		return () => Boolean(record && !record.isDeleted && controller.instances.get(id) === record
+			&& host != null && record.config.get("instance.assigned_host") === host);
+	} catch (error) {
+		// Only surface lookup failures inside the optional notice's guarded async delivery.
+		return () => { throw error; };
+	}
 }
 
 export class PlatformArrivals {

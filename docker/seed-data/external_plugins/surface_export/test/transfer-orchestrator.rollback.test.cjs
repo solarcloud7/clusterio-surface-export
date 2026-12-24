@@ -1307,6 +1307,23 @@ test("the source passenger manifest is stored on the transfer and forwarded with
 	assert.deepEqual(gates[1].passengers, passengers);
 });
 
+test("an unavailable arrival snapshot cannot interrupt activation after source removal", async t => {
+	let activated = false;
+	const h = makeHarness(() => ({success: true}), msg => {
+		if (msg.action === "go_live") {
+			activated = true;
+			return {success: true, arrivalName: "Odyssey"};
+		}
+		return {success: true};
+	});
+	t.after(() => h.orch.stop());
+	h.plugin.controller.instances = new Map([[2, {config: {get() { throw new Error("lookup failed"); }}}]]);
+	const start = await h.orch.transferPlatform("1:export_1", 2);
+	await h.orch.handleTransferValidation({transferId: start.transferId, success: true});
+	assert.equal(onlyTransfer(h.activeTransfers).status, "completed");
+	assert.equal(activated, true);
+});
+
 for (const replayCarriesManifest of [false]) {
 	test(`a retried go_live forwards the same passengers (replay carries manifest=${replayCarriesManifest})`, async t => {
 		const passengers = [{name: "alice", items: [{name: "modular-armor", count: 1}]}];
