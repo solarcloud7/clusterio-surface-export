@@ -81,12 +81,12 @@ Clusterio user, from the page or from `clusterioctl`:
 - a decision about a quarantined copy, or abandoning one
 
 The line names the user, the platform, the servers, the number of the operation, and
-whether the request was accepted. Blueprint builds and link changes have no number.
-Downloads and stored exports use the number of the export. The line never holds the
-contents of a platform or a blueprint, nor the reason of a failure. For the reason,
-search the log or **Transaction Logs** for the number. A transfer that waited in the
-queue gets a new number when its export is done. The log then says
-`Queued transfer <number> continues as transfer <number>`.
+whether the request was accepted, did not succeed or has an unknown result. Blueprint
+builds and link changes have no number. Downloads and stored exports use the number of
+the export. The line never holds the contents of a platform or a blueprint, nor the
+reason of a failure. For the reason, search the log or **Transaction Logs** for the
+number. A transfer that waited in the queue gets a new number when its export is done.
+The log then says `Queued transfer <number> continues as transfer <number>`.
 
 Transfers that a player starts in the game have no Clusterio user and no such line.
 Clusterio itself logs a request without permission.

@@ -51,6 +51,13 @@ export type BlueprintImportReport = {
 	buildMs: number | null;
 	elapsedMs: Partial<Record<BlueprintImportStep | "total", number>>;
 };
+/** What a failed import left behind: the number of the platform, "unknown" if one may exist, or null. */
+export function platformLeftBehind({ failedStep, report, outcomeUnknown }: { failedStep?: BlueprintImportStep | null; report?: Pick<BlueprintImportReport, "platformIndex"> | null;
+	outcomeUnknown?: boolean }): number | "unknown" | null {
+	if (Number.isInteger(report?.platformIndex)) return report!.platformIndex;
+	// The game can create the platform and then fail in the same step, before it has told the number.
+	return outcomeUnknown || (failedStep && failedStep !== "version" && failedStep !== "upload") ? "unknown" : null;
+}
 export type BlueprintImportResult = { success: true; report: BlueprintImportReport }
 	| { success: false; error: string; failedStep: BlueprintImportStep | null; report: BlueprintImportReport | null };
 export type BlueprintImportOptions = {

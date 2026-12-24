@@ -614,8 +614,11 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (!response.success) this.logger.warn(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${response.error}`);
 			return { ...response, platformName, targetInstanceId: resolved.id };
 		} catch (error) {
-			this.logger.error(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${getErrorMessage(error)}`);
-			return { success: false, error: getErrorMessage(error), platformName, targetInstanceId: resolved.id };
+			this.logger.error(`Blueprint import of "${platformName}" on instance ${resolved.id} has no result: ${stackOf(error)}`);
+			const answer = { success: false, platformName, targetInstanceId: resolved.id };
+			if (isInstanceRouteRejection(error)) return { ...answer, error: `${getErrorMessage(error)} No platform was built.` };
+			return { ...answer, outcomeUnknown: true, error: "The server sent no result, so it is unknown whether the platform was built. "
+				+ "Look at the platforms of that server before you try again." };
 		}
 	}
 
@@ -755,7 +758,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: errMsg};
 			this.subscriptions.emitTransferUpdate(operation);
 			await this.txLogger.persistTransactionLog(operation.transferId);
-			return {success: true, operationId: operation.transferId, message: "Import status unavailable; awaiting confirmation"};
+			return {success: true, outcomeUnknown: true, operationId: operation.transferId, message: "Import status unavailable; awaiting confirmation"};
 		}
 	}
 

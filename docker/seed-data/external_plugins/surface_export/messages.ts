@@ -492,10 +492,12 @@ export class ImportUploadedExportRequest {
 				error: { type: "string" },
 				platformName: { type: "string" },
 				targetInstanceId: { type: "integer" },
+				operationId: { type: "string" },
+				outcomeUnknown: { type: "boolean" },
 			},
 			required: ["success"],
 		} as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse & { platformName?: string; targetInstanceId?: number }; },
+		fromJSON(json: unknown) { return json as SimpleResponse & { platformName?: string; targetInstanceId?: number; operationId?: string; outcomeUnknown?: boolean }; },
 	};
 }
 
@@ -516,11 +518,12 @@ const BLUEPRINT_IMPORT_RESPONSE = {
 			platformName: { type: "string" },
 			targetInstanceId: { type: "integer" },
 			report: { type: ["object", "null"] },
+			outcomeUnknown: { type: "boolean" },
 		},
 		required: ["success"],
 	} as JsonSchema,
 	fromJSON(json: unknown) {
-		return json as SimpleResponse & { failedStep?: BlueprintImportStep | null; platformName?: string; targetInstanceId?: number; report?: BlueprintImportReport | null };
+		return json as SimpleResponse & { failedStep?: BlueprintImportStep | null; platformName?: string; targetInstanceId?: number; report?: BlueprintImportReport | null; outcomeUnknown?: boolean };
 	},
 };
 
