@@ -25,7 +25,6 @@ export type {
 	ExportMetrics,
 	ImportMetrics,
 	PayloadMetrics,
-	PhaseSpan,
 	ValidationResult,
 	ResolvedGatewayTarget,
 	ResolvedGateway,

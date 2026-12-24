@@ -185,13 +185,6 @@ export interface AuditRow {
 }
 
 
-export interface PhaseSpan {
-	name: string;
-	parent?: string;
-	startOffsetMs: number;
-	durationMs: number;
-}
-
 export interface ExportMetrics {
 	requestExportAndLockMs?: number;
 	waitForControllerStoreMs?: number;
@@ -241,7 +234,6 @@ export interface ImportMetrics {
 	linked_belts_dropped?: number;
 	total_items: number;
 	total_fluids: number;
-	phaseSpans?: PhaseSpan[];
 	phaseTicks?: Array<{ name: string; start_tick: number; end_tick: number; ticks_elapsed: number }>;
 }
 
