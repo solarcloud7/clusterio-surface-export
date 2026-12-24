@@ -3,6 +3,7 @@ local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
+local FurnaceProgress = require("modules/surface_export/import_phases/furnace_progress")
 
 local EntityHandlers = {}
 
@@ -79,7 +80,7 @@ function EntityHandlers.extract_common_state(entity, data)
   else
     -- intentional probe; failure expected on entities without bonus production, no log
     local bp_ok, bonus_progress = pcall(function() return entity.bonus_progress end)
-    if bp_ok and bonus_progress and bonus_progress > 0 then
+    if bp_ok and bonus_progress and bonus_progress > (data.bonus_progress or 0) then
       data.bonus_progress = bonus_progress
     end
   end
@@ -149,6 +150,7 @@ end
 
 EntityHandlers["furnace"] = function(entity)
   local data, recipe = capture_craft(entity)
+  local waiting = FurnaceProgress.add_waiting(entity, data)
   if recipe and (data.crafting_progress or 0) > 0 then
     -- The items already consumed by the running craft are absent from the inventory.
     data.furnace_ingredients = {}
@@ -161,6 +163,7 @@ EntityHandlers["furnace"] = function(entity)
   -- An idle furnace keeps its bonus until it starts another recipe.
   local last = not recipe and (entity.bonus_progress or 0) > 0 and entity.previous_recipe
   if last then data.bonus_recipe = { name = last.name.name, quality = last.quality and last.quality.name } end
+  if waiting and not recipe then data.bonus_recipe = { name = waiting.recipe, quality = waiting.quality } end
   return data
 end
 

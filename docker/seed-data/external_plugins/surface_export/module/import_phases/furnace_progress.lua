@@ -2,6 +2,7 @@ local MachineText = require("modules/surface_export/utils/machine-text")
 local ArrivalWarnings = require("modules/surface_export/core/arrival-warnings")
 local FurnaceProgress = {}
 local START_TIMEOUT = 300
+local LOOK_TICKS = 60
 
 -- Recipe names are not sufficient across mod packs. Compare the consumed items
 -- by name and total quantity before making any change to the input inventory.
@@ -60,12 +61,18 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
         end
         return_inputs(entity, data)
     end
-    local pending = storage.pending_furnace_progress or {}
-    storage.pending_furnace_progress = pending
-    pending[#pending + 1] = {
-        entity = entity, recipe = data.recipe or last.name, quality = data.recipe_quality or last.quality or "normal",
+    local record = {
+        entity = entity, unit_number = entity.unit_number, recipe = data.recipe or last.name,
+        quality = data.recipe_quality or last.quality or "normal",
         progress = progress, bonus = data.bonus_progress, stopped = not was_active, transfer_id = transfer_id,
     }
+    if progress > 0 then
+        storage.pending_furnace_progress = storage.pending_furnace_progress or {}
+        table.insert(storage.pending_furnace_progress, record)
+    else
+        storage.waiting_furnace_bonus = storage.waiting_furnace_bonus or {}
+        storage.waiting_furnace_bonus[record.unit_number] = record
+    end
 end
 
 local function lose(record, losses, reason)
@@ -75,61 +82,107 @@ local function lose(record, losses, reason)
     table.insert(losses[record.transfer_id], record.entity)
 end
 
+-- What the furnace has once its saved work is back.
+local function with_saved_work(record)
+    local progress, bonus = record.entity.crafting_progress, record.entity.bonus_progress or 0
+    -- What the copy did up to the saved progress takes the place of the original's work. The rest is new.
+    local new = 1
+    if record.progress > 0 then new = progress > 0 and math.max(0, progress - record.progress) / progress or 0 end
+    return math.max(progress, record.progress), (record.bonus or 0) + bonus * new
+end
+
+-- Returns what is left of a bonus that is more than a full one.
 local function put_back(record)
     local entity = record.entity
-    local progress, bonus = entity.crafting_progress, entity.bonus_progress or 0
-    -- What the copy did up to the saved progress takes the place of the original's work. The rest is new.
-    local new = progress > 0 and math.max(0, progress - record.progress) / progress or 0
-    local wanted = math.min(1, (record.bonus or 0) + bonus * new)
-    if record.progress > progress then entity.crafting_progress = record.progress end
-    if wanted ~= bonus then entity.bonus_progress = wanted end
-    -- The game pays a full bonus out at once.
+    local progress, bonus = with_saved_work(record)
+    local wanted = math.min(1, bonus)
+    if progress ~= entity.crafting_progress then entity.crafting_progress = progress end
+    if wanted ~= (entity.bonus_progress or 0) then entity.bonus_progress = wanted end
+    -- The game pays a full bonus out when the machine runs on.
     assert(entity.crafting_progress >= record.progress - 1e-9 and (wanted == 1 or math.abs((entity.bonus_progress or 0) - wanted) < 1e-9),
         "the game kept other values")
+    return bonus - wanted
+end
+
+-- An idle furnace keeps its bonus until it gets another recipe, even if that craft has not started.
+local function got_another_recipe(record)
+    local recipe, quality = record.entity.get_recipe()
+    local last = not recipe and record.entity.previous_recipe
+    if last then recipe, quality = last.name, last.quality end
+    return recipe ~= nil and (recipe.name ~= record.recipe or (quality and quality.name or "normal") ~= record.quality)
+end
+
+local function cannot_run_yet(record)
+    if record.transfer_id and (storage.destination_holds or {})[record.transfer_id] then return true end
+    local platform = record.entity.surface.platform
+    return platform ~= nil and (storage.locked_platforms or {})[platform.index] ~= nil
 end
 
 local function waiting(record, losses)
     local entity = record.entity
     if not (entity and entity.valid) then return false end
-    if record.transfer_id and (storage.destination_holds or {})[record.transfer_id] then
-        record.deadline = nil
-        return true
-    end
-    if record.stopped then
+    if cannot_run_yet(record) then return true end
+    if record.progress > 0 and record.stopped then
         lose(record, losses, "a script keeps it switched off")
         return false
     end
-    -- Startup recovery can pause this service for longer than the entire start window.
-    record.deadline = record.deadline or (game.tick + START_TIMEOUT)
-    if not entity.is_crafting() then
-        if game.tick < record.deadline then return true end
-        lose(record, losses, string.format("it did not start %s within %d ticks", tostring(record.recipe), START_TIMEOUT))
-        return false
-    end
-    local recipe, quality = entity.get_recipe()
-    if not recipe or recipe.name ~= record.recipe or (quality and quality.name or "normal") ~= record.quality then
+    if got_another_recipe(record) then
         -- On the original another recipe would have ended the bonus of an idle furnace too.
         if record.progress > 0 then lose(record, losses, string.format("it started another craft than %s (%s)", record.recipe, record.quality)) end
         return false
     end
-    local ok, err = pcall(put_back, record)
-    if not ok then lose(record, losses, tostring(err)) end
-    return false
+    if not entity.is_crafting() then
+        if record.progress == 0 then return true end
+        -- A deadline would also pass while startup recovery pauses this service.
+        record.waited = (record.waited or 0) + 1
+        if record.waited <= START_TIMEOUT then return true end
+        lose(record, losses, string.format("it did not start %s within %d ticks", tostring(record.recipe), START_TIMEOUT))
+        return false
+    end
+    local ok, rest = pcall(put_back, record)
+    if not ok then
+        lose(record, losses, tostring(rest))
+        return false
+    end
+    record.bonus = rest
+    return record.progress == 0 and rest > 0
 end
 
 function FurnaceProgress.process_tick()
-    local pending = storage.pending_furnace_progress
-    if not pending then return end
-    local keep, losses = 0, {}
-    for _, record in ipairs(pending) do
-        if waiting(record, losses) then
-            keep = keep + 1
-            pending[keep] = record
+    local pending, idle, losses = storage.pending_furnace_progress, storage.waiting_furnace_bonus, {}
+    if pending then
+        local keep = 0
+        for _, record in ipairs(pending) do
+            if waiting(record, losses) then
+                keep = keep + 1
+                pending[keep] = record
+            end
         end
+        for i = #pending, keep + 1, -1 do pending[i] = nil end
+        if keep == 0 then storage.pending_furnace_progress = nil end
     end
-    for i = #pending, keep + 1, -1 do pending[i] = nil end
-    if keep == 0 then storage.pending_furnace_progress = nil end
+    -- An idle furnace may wait for ore for hours, and no event says when it starts.
+    if idle and game.tick % LOOK_TICKS == 0 then
+        for unit_number, record in pairs(idle) do
+            if not waiting(record, losses) then idle[unit_number] = nil end
+        end
+        if not next(idle) then storage.waiting_furnace_bonus = nil end
+    end
     for transfer_id, furnaces in pairs(losses) do ArrivalWarnings.send(transfer_id, "furnace_progress", furnaces) end
+end
+
+-- For an export of a ship that arrived shortly before. The furnace itself does not show yet what it still gets back.
+function FurnaceProgress.add_waiting(entity, data)
+    local record = (storage.waiting_furnace_bonus or {})[entity.unit_number]
+    for _, pending in ipairs(storage.pending_furnace_progress or {}) do
+        if pending.unit_number == entity.unit_number then record = pending end
+    end
+    if not record or got_another_recipe(record) then return end
+    local progress, bonus = with_saved_work(record)
+    data.bonus_progress = math.min(1, bonus)
+    -- Without a craft, its ingredients are back in the input and travel as items.
+    if entity.is_crafting() then data.crafting_progress = progress end
+    return record
 end
 
 return FurnaceProgress
