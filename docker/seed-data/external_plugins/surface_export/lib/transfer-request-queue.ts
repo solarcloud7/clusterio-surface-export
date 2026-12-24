@@ -51,8 +51,8 @@ export class TransferRequestQueue {
 		run(entry: QueueEntry): Promise<void>;
 		interrupted(entry: QueueEntry): Promise<void>;
 		busyInstances(): number[];
-		/** Called at every look at the queue, for a transfer that cannot start because of this instance. */
-		waiting?(entry: QueueEntry, instanceId: number): void;
+		/** Called at every try, for a transfer that cannot start because of this instance or, without one, because the queue cannot be saved. */
+		waiting?(entry: QueueEntry, instanceId?: number): void;
 		capacity?(): number;
 		error(error: unknown): void;
 		save?(write: () => Promise<void>): Promise<void>;
@@ -235,6 +235,7 @@ export class TransferRequestQueue {
 				if (!saved || this.stopped || this.unavailable) {
 					this.running.delete(entry.id);
 					entry.operation.status = "queued";
+					if (!saved) this.hooks.waiting?.(entry);
 					// The file already says that it starts.
 					if (saved) this.unsaved = true;
 					continue;

@@ -324,7 +324,8 @@ export class TransactionLogger {
 		const downloadable = Boolean(storedExport?.exportData);
 		return {
 			queuedRequestId: info.queuedRequestId,
-			queueReason: info.status === "queued" ? transfer.queueReason : undefined,
+			// The page keeps a field that an update leaves out, so null takes an old reason back.
+			queueReason: info.status === "queued" ? transfer.queueReason ?? null : undefined,
 			timingPendingRecovery: info.timingPendingRecovery,
 			sourceRestored: info.sourceRestored,
 			sourceRollback: info.sourceRollback,

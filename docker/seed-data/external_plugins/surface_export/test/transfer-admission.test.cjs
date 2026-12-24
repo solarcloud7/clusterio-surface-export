@@ -116,6 +116,25 @@ test("a waiting transfer says which server and which ship it waits for, once for
 	assert.equal(sent.filter(([ship, , text]) => ship === 5 && text).length, 2);
 });
 
+test("a waiting transfer that only a full disk holds back no longer names a server that is free", async t => {
+	const { db, start } = await transferCluster(t);
+	const controller = await start();
+	const { orchestrator: { requestQueue } } = controller.plugin;
+	await sendFromPage(controller, "1:job");
+	const { transferId } = await controller.request(pageRequest(4));
+	const row = async () => (await controller.request(new messages.ListTransactionLogsRequest())).find(entry => entry.transferId === transferId);
+	await requestQueue.pump();
+	assert.equal((await row()).queueReason, 'Server "server 1" is busy with "ship 3".');
+	db.onWrite("surface_export_transfer_queue.json", async () => { throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); });
+	await controller.request(new messages.TransferValidationEvent(readImportReport(refusedByTheGame, 2).event), server(2));
+	const sent = [];
+	controller.plugin.surfaceExportSubscriptions.set({ send: event => sent.push(JSON.parse(JSON.stringify(event)).transfer) }, { transfers: true });
+	for (let i = 0; i < 3; i++) await requestQueue.pump();
+	const { status, queueReason } = await row();
+	assert.deepEqual([status, queueReason], ["queued", null]);
+	assert.deepEqual(sent.filter(transfer => transfer.transferId === transferId).map(transfer => transfer.queueReason), [null], "the page takes the old reason back once");
+});
+
 test("a waiting transfer never names one that is queued behind it", async t => {
 	const { start } = await transferCluster(t);
 	const { plugin, request } = await start();

@@ -58,18 +58,23 @@ export class TransferAdmission {
 	}
 
 	/** The queue looks ten times per second, so only a change is sent. */
-	private explainWait(waiting: ActiveTransfer, instanceId: number) {
+	private explainWait(waiting: ActiveTransfer, instanceId?: number) {
+		// The page has its own notice for a queue that cannot be saved. Another reason beside it would be wrong.
+		const reason = instanceId === undefined ? undefined : this.busyReason(waiting, instanceId);
+		if (waiting.queueReason === reason) return;
+		waiting.queueReason = reason;
+		this.updateTransfer(waiting);
+	}
+
+	private busyReason(waiting: ActiveTransfer, instanceId: number): string {
 		const here = (transfer: { sourceInstanceId: number; targetInstanceId: number }) =>
 			transfer.sourceInstanceId === instanceId || transfer.targetInstanceId === instanceId;
 		const operations = [...this.plugin.activeTransfers.values()].filter(operation => !isAdmissionSettled(operation));
 		const ahead = operations.slice(0, operations.indexOf(waiting));
 		const ship = operations.find(operation => here(operation) && operation.status !== "queued")?.platformName
 			?? [...this.plugin.pendingTransfers?.values() ?? []].find(here)?.sourcePlatformName ?? ahead.find(here)?.platformName;
-		const reason = `Server "${this.plugin.platformTree.resolveInstanceName(instanceId) ?? instanceId}" ${
+		return `Server "${this.plugin.platformTree.resolveInstanceName(instanceId) ?? instanceId}" ${
 			this.plugin.recoveryReservations?.has(instanceId) ? "has started and still checks its platforms" : ship ? `is busy with "${ship}"` : "is busy"}.`;
-		if (waiting.queueReason === reason) return;
-		waiting.queueReason = reason;
-		this.updateTransfer(waiting);
 	}
 
 	release(id: string) {
