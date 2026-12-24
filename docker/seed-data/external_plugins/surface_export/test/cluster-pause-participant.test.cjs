@@ -10,7 +10,7 @@ const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-or
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
 const { timingContext } = require(path.join(distNode, "lib", "timing.js"));
 const messages = require(path.join(distNode, "messages.js"));
-const { LineageRegistry, withLineage, presenceOf } = require("./lineage-harness.cjs");
+const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 
 const PAUSING = /The cluster is pausing because no players are online/;
 const quiet = { info() {}, warn() {}, error() {} };
@@ -160,7 +160,11 @@ function orchestratorHarness(refusal) {
 		subscriptions: { emitTransferUpdate: noop, queueTreeBroadcast: noop },
 		controller: {
 			instances: new Map([11, 22].map(id => [id, { id, isDeleted: false }])),
-			sendTo: async (_target, message) => { sent.push(message.constructor.name); throw new Error("stop at dispatch"); },
+			sendTo: async (_target, message) => {
+				const locked = lockedForStart(plugin.activeTransfers, message);
+				if (locked) return locked;
+				sent.push(message.constructor.name); throw new Error("stop at dispatch");
+			},
 		},
 	};
 	const orchestrator = new TransferOrchestrator(plugin, messages);

@@ -19,7 +19,7 @@ const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-lo
 const audit = require(path.join(distNode, "lib", "controller-audit.js"));
 const { buildAuditRow } = require(path.join(distNode, "lib", "audit-ledger.js"));
 const messages = require(path.join(distNode, "messages.js"));
-const { LineageRegistry, withLineage, presenceOf } = require("./lineage-harness.cjs");
+const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 
 const noop = () => {};
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -94,7 +94,7 @@ function makeHarness(dir) {
 					return { success: true, exportId: "job-7" };
 				}
 				if (msg.constructor.name === "ImportPlatformRequest") return { success: true, jobId: "import-1", epoch: "runtime" };
-				return { success: true };
+				return lockedForStart(plugin.activeTransfers, msg) ?? { success: true };
 			},
 		},
 	};

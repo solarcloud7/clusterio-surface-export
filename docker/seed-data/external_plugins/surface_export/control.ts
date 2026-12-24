@@ -246,7 +246,7 @@ surfaceExportCommands.add(new Command({
 surfaceExportCommands.add(new Command({
 	definition: [
 		"transfer <exportId> <instanceId>",
-		"Import a stored export onto the target instance",
+		"Send a stored export whose original platform is still locked for it; anything else is refused",
 		(yargs: YargsLike) => {
 			yargs.positional("exportId", { describe: "Stored export identifier", type: "string" });
 			yargs.positional("instanceId", { describe: "ID of target instance", type: "number" });

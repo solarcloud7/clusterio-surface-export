@@ -8,7 +8,7 @@ const distNode = path.join(__dirname, "..", "dist", "node");
 const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const messages = require(path.join(distNode, "messages.js"));
-const { LineageRegistry, withLineage, mirrorHold, presenceOf } = require("./lineage-harness.cjs");
+const { LineageRegistry, withLineage, mirrorHold, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 const { normalizeSectionExport } = require(path.join(distNode, "lib", "section-codec.js"));
 const { deflateSync } = require("node:zlib");
 
@@ -66,7 +66,7 @@ function makeHarness(importSendResult, sourceSendResult = () => ({ success: true
 					calls.importSends++;
 					return importSendResult(msg);
 				}
-				return mirrorHold(activeTransfers, msg, sourceSendResult(msg, _dst));
+				return lockedForStart(activeTransfers, msg) ?? mirrorHold(activeTransfers, msg, sourceSendResult(msg, _dst));
 			},
 		},
 	};

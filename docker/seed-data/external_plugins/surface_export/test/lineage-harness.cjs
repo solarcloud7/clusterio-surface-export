@@ -23,4 +23,11 @@ function presenceOf(answer = () => ({ state: "absent" })) {
 		[...lineages].map(lineage => [`${instanceId}\u0000${lineage}`, answer(instanceId, lineage)])));
 }
 
-module.exports = { HARNESS_LINEAGE, LineageRegistry, withLineage, mirrorHold, presenceOf };
+/** Before a transfer starts, the controller asks whether the ship is locked for it. This is the answer of a server where it is. */
+function lockedForStart(activeTransfers, msg) {
+	if (msg?.constructor?.name !== "GetSourceTransferLockStateRequest") return null;
+	const started = [...activeTransfers.keys()].some(id => id === msg.transferId || (!id.startsWith("request:") && id.endsWith(`:${msg.transferId}`)));
+	return started ? null : { state: "pre_commit", transferId: msg.transferId };
+}
+
+module.exports = { HARNESS_LINEAGE, LineageRegistry, withLineage, mirrorHold, presenceOf, lockedForStart };

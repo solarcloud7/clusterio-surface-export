@@ -369,6 +369,17 @@ export class TransferOrchestrator {
 				? "The destination already has a copy of this platform, possibly quarantined; resolve the quarantined copy first. The source platform is unchanged."
 				: `The destination could not confirm it has no copy of this platform (${presence?.state === "unknown" ? presence.reason : "no answer"}). The source platform is unchanged.` };
 		}
+		const innerPlatform = innerData.platform as { force?: string } | undefined;
+		const original = await this.querySourceLockState({ sourceInstanceId: exportData.instanceId, platformIndex: Number(exportData.platformIndex),
+			platformName: exportData.platformName, forceName: String(innerData.force_name || innerPlatform?.force || "player") }, sourceExportId);
+		if (original.state !== "pre_commit") {
+			this.logger.warn(`Export ${transferId} was not sent; its original is ${original.state}${original.error ? `: ${original.error}` : ""}`);
+			return { success: false, safeToUnlockSource: !["committed", "source_gone_matching_transfer"].includes(original.state),
+				error: original.state === "unknown/offline"
+					? "The server of the original ship could not be asked whether the ship is still locked for this transfer. Nothing was sent. Make sure that the server runs, then try again."
+					: "The original ship is not locked for this export, so the stored copy could be a second ship or an old state of it. Nothing was sent. "
+						+ "Start a normal transfer from the dashboard, the Gateway window or with clusterioctl surface-export start-transfer." };
+		}
 		timingContext.enterWith(this.txLogger.beginObservation(transferId));
 		const { payloadMetrics, itemCounts, fluidCounts } = timedSync("Payload preparation", () => buildPayloadMetrics(innerData));
 		const platformInfo = (innerData?.platform && typeof innerData.platform === "object"
@@ -1084,7 +1095,7 @@ export class TransferOrchestrator {
 		return this.rollbackWaiting(transferId, transfer, `Source unlock refused: ${error}`);
 	}
 
-	private async querySourceLockState(transfer: ActiveTransfer, sourceJobId: string): Promise<SourceTransferLockStateResponse> {
+	private async querySourceLockState(transfer: Pick<ActiveTransfer, "sourceInstanceId" | "platformIndex" | "platformName" | "forceName">, sourceJobId: string): Promise<SourceTransferLockStateResponse> {
 		try {
 			return normalizeSourceTransferLockState(await timed("Clusterio request round trip", "round-trip", () => this.plugin.controller.sendTo(
 				{ instanceId: transfer.sourceInstanceId },

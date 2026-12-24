@@ -162,7 +162,7 @@ test("controller loadStorage migrates legacy raw source export ids without dropp
 });
 
 function makeTransferHarness() {
-	const { LineageRegistry, withLineage, presenceOf } = require("./lineage-harness.cjs");
+	const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 	const calls = { imports: [], sourceDeletes: [], storageDeletes: [] };
 	const activeTransfers = new Map();
 	const stored = {
@@ -222,7 +222,7 @@ function makeTransferHarness() {
 	};
 	const { mirrorHold } = require("./lineage-harness.cjs");
 	const send = plugin.controller.sendTo;
-	plugin.controller.sendTo = (dst, msg) => mirrorHold(activeTransfers, msg, send(dst, msg));
+	plugin.controller.sendTo = async (dst, msg) => lockedForStart(activeTransfers, msg) ?? mirrorHold(activeTransfers, msg, send(dst, msg));
 	return { orch: new TransferOrchestrator(plugin, messages), activeTransfers, calls };
 }
 

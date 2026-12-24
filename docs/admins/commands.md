@@ -38,6 +38,7 @@ clusterioctl surface-export --help
 clusterioctl surface-export list
 clusterioctl surface-export list-transfers
 clusterioctl surface-export start-transfer <sourceInstanceId> <sourcePlatformIndex> <targetInstanceId> [forceName]
+clusterioctl surface-export transfer <exportId> <instanceId>
 clusterioctl surface-export restore-snapshot <exportId> <targetInstanceId> <requestId> [platformName]
 clusterioctl surface-export conflicts [instanceId]
 clusterioctl surface-export resolve-platform <instanceId> <platformIndex> <platformUid> <action> <requestId>
@@ -48,7 +49,14 @@ clusterioctl surface-export set-gateway-links link|unlink <instanceA> <instanceB
 
 `list` ends with an error that names the file when the controller cannot read the stored
 exports. `start-transfer` accepts only `player` as `[forceName]`: a platform of another
-force is refused.
+force is refused. A platform that is flying or has no name is refused at once with the
+reason, before anything is locked.
+
+`transfer` sends a stored export. The original platform must still be locked for exactly
+this export, for example because its transfer stopped before anything was sent. Otherwise
+the stored copy could become a second platform, or bring back an old state of it. The
+command then sends nothing and tells you to use `start-transfer`. To bring a platform back
+from a stored export, use `restore-snapshot`.
 
 `gateways` prints the gateway links as pairs of instance ids.
 
