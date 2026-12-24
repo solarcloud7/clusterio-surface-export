@@ -35,7 +35,7 @@ local function world(paused)
 		return modules[name] or stub
 	end
 	modules["utils/game-utils"] = {ACTIVATABLE_ENTITY_TYPES = {}, BELT_ENTITY_TYPES = {}, platform_has_hub = function() return true end,
-		cross_surface_linked_belts = function() return 0 end, stop_hub_deliveries = noop, close_hub = noop, run_beacons = noop,
+		cross_surface_linked_belts = function() return 0 end, stop_hub_deliveries = noop, restart_hub_deliveries = noop, close_hub = noop, run_beacons = noop,
 		write_burner_heat = function() return true end, pcall_warn = function(_, fn) return fn() end}
 	local lock = env.require("modules/surface_export/utils/surface-lock")
 	local ship = setmetatable({valid = true, index = 3, name = "Ship", surface = surface, hub = hub, force = force, hidden = false,
