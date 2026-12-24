@@ -4,7 +4,7 @@ import { SearchOutlined } from "@ant-design/icons";
 import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 import { getErrorMessage, statusColor } from "./utils.js";
 import { formatMs } from "../shared/utils.js";
-import { duration, outcomeGroup, route, statusLabel } from "./logs/evidence.js";
+import { completedWithWarning, duration, outcomeGroup, route, statusLabel } from "./logs/evidence.js";
 import TransferDetail from "./logs/TransferDetail.js";
 import ImportModal, { type RestoreSnapshot } from "./ImportModal.js";
 import "./logs/style.css";
@@ -78,7 +78,7 @@ export default function TransactionLogsTab({ plugin, state }: { plugin: SurfaceE
 					const ms = duration(entry, Date.now());
 					return <button key={entry.transferId} className={`se-history-row${entry.transferId === selected ? " is-selected" : ""}`}
 						onClick={() => setSelected(entry.transferId)} aria-pressed={entry.transferId === selected} data-transfer-id={entry.transferId}>
-						<span className="se-history-title"><strong>{entry.platformName || "Unnamed platform"}</strong><Tag color={statusColor(entry.status || "")}>{statusLabel(entry.status)}</Tag></span>
+						<span className="se-history-title"><strong>{entry.platformName || "Unnamed platform"}</strong><Tag color={completedWithWarning(entry) ? "warning" : statusColor(entry.status || "")}>{statusLabel(entry)}</Tag></span>
 						<span className="se-history-route">{route(entry)}</span>
 						<span className="se-history-meta"><span>{entry.operationType || "transfer"}</span><span>{ms == null ? "Duration unavailable" : formatMs(ms) || "0 ms"}</span>
 							<time>{entry.startedAt == null ? "Start unavailable" : new Date(entry.startedAt).toLocaleString()}</time></span>

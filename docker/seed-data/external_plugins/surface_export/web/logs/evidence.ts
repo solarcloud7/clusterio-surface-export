@@ -16,11 +16,13 @@ export function countMap(value: unknown): Record<string, number> | null {
 }
 export const outcomeGroup = (status?: string) => status === "completed" ? "completed"
 	: ["failed", "error", "cleanup_failed"].includes(status || "") ? "attention" : "active";
-export const statusLabel = (status?: string) => ({
+type Outcome = Pick<TransferSummary, "status" | "arrivalWarnings">;
+export const completedWithWarning = ({ status, arrivalWarnings }: Outcome) => status === "completed" && Boolean(arrivalWarnings?.length);
+export const statusLabel = (row: Outcome) => completedWithWarning(row) ? "Completed with a warning" : ({
 	queued: "Queued", preparing: "Preparing export",
 	completed: "Completed", failed: "Failed", error: "Error", cleanup_failed: "Cleanup needs attention",
 	transporting: "In transit", awaiting_validation: "Validating", awaiting_completion: "Finishing", in_progress: "In progress",
-}[status || ""] || status || "Unknown");
+}[row.status || ""] || row.status || "Unknown");
 
 export function route(row: TransferSummary): string {
 	const instance = (name?: string | null, id?: number) => name || (id != null && id >= 0 ? `Instance ${id}` : "Unknown instance");
@@ -86,16 +88,18 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 			: recovery === "released" ? "Source released after a refused rollback"
 				: recovery === "attempted" ? "Rollback attempted; outcome not recorded" : null;
 	const verified = validation.success === true && items.state === "passed" && fluids.state === "passed";
+	const auditFailed = validation.success === false || items.state === "mismatch" || fluids.state === "mismatch";
+	const recorded = { status, arrivalWarnings: row.arrivalWarnings }, warned = completedWithWarning(recorded);
 	const verb = operation === "import" ? "Imported" : "Arrived";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
 		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`
 			: status === "completed" ? operation === "export" ? "Export stored"
-				: verified ? `${verb} and verified` : validation.success === false || items.state === "mismatch" || fluids.state === "mismatch"
-					? "Completed; audit reported a failure" : "Completed; audit evidence unavailable"
-				: statusLabel(status);
+				: auditFailed ? "Completed; audit reported a failure" : warned ? statusLabel(recorded)
+					: verified ? `${verb} and verified` : "Completed; audit evidence unavailable"
+				: statusLabel(recorded);
 	const tone = ["failed", "error", "cleanup_failed"].includes(status) || (status === "completed" && validation.success === false)
 		|| items.state === "mismatch" || fluids.state === "mismatch" ? "error"
-		: status === "completed" && (verified || operation === "export") ? "success" : "info";
+		: warned ? "warning" : status === "completed" && (verified || operation === "export") ? "success" : "info";
 	const reconciliation = record(validation.fluidReconciliation);
 	const aggregates = record(reconciliation.highTempAggregates ?? validation.highTempAggregates);
 	// Display the recorded reconciliation verdict, never infer it from a similar total.

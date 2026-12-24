@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const messages = require("../dist/node/messages.js");
 
 const root = path.join(__dirname, "..");
 const LIBRARIES = ["antd", "@ant-design/icons", "@xyflow/react"];
@@ -62,7 +63,7 @@ export const said = [], questions = [], canvas = {};
 const speak = level => (content, seconds) => { said.push({ level, content: content?.content ?? content, seconds: content?.duration ?? seconds }); };
 export const message = { success: speak("success"), info: speak("info"), warning: speak("warning"), error: speak("error") };
 export const notification = message;
-const show = ({ title, message: heading, description, label, action, children, ...props }) => h("div", { "data-testid": props["data-testid"], role: props.role },
+const show = ({ title, message: heading, description, label, action, children, ...props }) => h("div", { "data-testid": props["data-testid"], "data-type": props.type, role: props.role },
 	title, heading, description, label, children, action);
 export const Button = ({ children, title, icon, loading, danger, type, size, disabled, ...props }) => h("button", { ...props, title, disabled: Boolean(disabled) }, children ?? props["aria-label"]);
 export const ControlButton = Button;
@@ -115,6 +116,23 @@ async function startPage({ libraries = false } = {}) {
 			const html = renderToStaticMarkup(createElement((await vite.ssrLoadModule(file)).default, props));
 			assert.ok(html.length > 50, "nothing was rendered");
 			return html.replaceAll(/<[^>]+>/g, " ").replaceAll("&#x27;", "'").replaceAll(/\s+/g, " ");
+		},
+		/** The connection of the page to a controller of controller-harness.cjs. Each message becomes text and back, as on the real connection. */
+		async connect(t, controller) {
+			installBrowser();
+			const handlers = new Map(), listeners = new Map(), wire = value => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+			const connector = { connected: true, on: (event, listener) => listeners.set(event, listener) };
+			controller.plugin.controller.wsServer.controlConnections.set(1, { user: { checkPermission() {} },
+				send: event => { void handlers.get(event.constructor.name)(wire(event)); } });
+			const { default: fromContext } = await vite.ssrLoadModule("/web/index.tsx");
+			const plugin = await fromContext({ plugin: { name: "surface_export" }, control: { connector, hooks: { pages: { attach() {} } },
+				handle: (Event, handler) => handlers.set(Event.name, handler),
+				send: async message => wire(await controller.request(messages[message.constructor.name].fromJSON(wire(message)))) } });
+			t.after(() => { connector.connected = false; listeners.get("close")(); });
+			plugin.onUpdate(() => {});
+			await plugin.syncAndReport();
+			assert.equal(plugin.getState().liveStatus, "live");
+			return plugin;
 		},
 		close: async () => { await vite.close(); await fs.rm(cacheDir, { recursive: true, force: true }); },
 		/** Shows one component and lets a test use it as a person does. */

@@ -19,6 +19,12 @@ restoration failure can reject a transfer while item and fluid audits pass.
 Open the matching tab for the recorded rows and any structural evidence.
 Older or incomplete records may have no detailed evidence; absence is not a pass.
 
+**Completed with a warning** means that the platform and its cargo arrived, but something
+could not be put back after the original was deleted, for example stored charge, heat or
+the progress of a craft. The transfer lists each case. A warning can appear some seconds
+after the transfer was completed. See
+[completed with a warning](../admins/recovery.md#when-a-transfer-completed-with-a-warning).
+
 **Queued**, **Waiting** and **No progress observed** are not terminal failures.
 If a **Queued** transfer cannot start because the controller cannot save its queue, the
 page says so and names the file. The transfer starts by itself after an administrator has

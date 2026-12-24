@@ -98,7 +98,7 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 			<Space wrap><Tag>{model.operation}</Tag>{model.isTest && <Tag color="gold">Intentional test</Tag>}</Space>
 			<h2>{row.platformName || "Unnamed platform"}</h2><p className="se-route">{route(row)}</p>
 			<Alert className="se-operation-outcome" data-testid="operation-outcome" showIcon
-				type={model.tone as "info" | "success" | "error"} message={failed ? failureTitle : model.outcome}
+				type={model.tone as "info" | "success" | "warning" | "error"} message={failed ? failureTitle : model.outcome}
 				description={<>
 					{!terminal(row.status) && row.jobObservation && <div role="status" data-testid="job-observation">
 						<strong>{row.jobObservation.message}</strong>
@@ -110,6 +110,8 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 					</div>}
 					{failure != null && <div className="se-outcome-stage">Failed stage: <strong>{String(failure)}</strong></div>}
 					{reason && <div>{String(reason)}</div>}
+					{row.arrivalWarnings?.length ? <div data-testid="arrival-warnings">This could not be put back after the arrival:
+						<ul className="se-outcome-list">{row.arrivalWarnings.map(({ code, text }) => <li key={`${code}:${text}`}>{text}</li>)}</ul></div> : null}
 					{model.entities.failure && <Button className="se-outcome-inspect" size="small" onClick={() => setActiveTab("entities")}>Inspect entity evidence</Button>}
 					{(model.recoveryText || failed) && <div className="se-outcome-recovery">
 						<span className="se-card-eyebrow">Recovery</span><strong>{model.recoveryText || "Recovery not confirmed"}</strong>
