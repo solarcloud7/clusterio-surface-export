@@ -13,6 +13,7 @@ import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { recordChecks, runLogged } from "../shared/verification-run.mjs";
 import { writeHandoff } from "./handoff.mjs";
 import { comparisonBase, scopeReview } from "./scope-review.mjs";
+import { linuxTests, noUnlistedSkips } from "./skipped-tests.mjs";
 
 export const plugin = "docker/seed-data/external_plugins/surface_export";
 
@@ -32,9 +33,10 @@ export function selectChecks(files, all = false) {
 	const full = all || touches(/^(\.github\/workflows\/|tools\/tests\/verify\.mjs|package(-lock)?\.json$)/);
 	const pause = full || touches(/^plugins\/cluster_pause\//);
 	// These tools generate Lua or shell commands that the native Node suite may skip.
-	const crossRuntime = touches(/^tests\/tools\/(lineage-seams|lineage-carry|probe-transfer|transaction-log-tools)\./)
-		|| touches(/^tests\/lab-gallery\/|^tools\/surface-export\//)
-		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1)$/);
+	const inLinux = linuxTests();
+	const crossRuntime = files.some(file => inLinux.includes(file))
+		|| touches(/^tests\/(lab-gallery\/|tools\/.*\.harness\.mjs$)|^tools\/(surface-export|clusterio)\//)
+		|| touches(/^tools\/(tests\/(run-lua-tests\.ps1|skipped-tests\.mjs)|shared\/(cluster-utils\.ps1|remote-cluster\.mjs))$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
 	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage(-text)?)|shared\/verification-(run|evidence))\.mjs$/) ||
@@ -72,7 +74,7 @@ function checks(dir) {
 	const build = (group, target, name = "surface_export") => run(group, "pwsh", ["-NoProfile", "-File",
 		"tools/clusterio/build-plugin.ps1", "-Target", target, "-Plugin", name, "-OutputDirectory", join(dir, name, "dist")]);
 	return {
-		repository: () => run("repository", process.execPath, ["--test", "tests/**/*.test.mjs"]),
+		repository: () => run("repository", process.execPath, ["--test", ...noUnlistedSkips, "tests/**/*.test.mjs"]),
 		lint: () => build("lint", "lint"),
 		plugin: () => build("plugin", "test"),
 		web: () => build("web", "web"),

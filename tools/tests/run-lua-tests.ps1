@@ -67,19 +67,16 @@ if ($PluginDist) {
     . "$PSScriptRoot/../shared/cluster-utils.ps1"
     $deps = Get-BuildDependencyVolume -Root $repoRoot
     $plugin = '/repo/docker/seed-data/external_plugins/surface_export'
-    # Run Node/Lua cross-runtime contracts with the built plugin, plus the POSIX probe.
+    # Run the Node tests that need Lua or a POSIX shell with the built plugin. Some start a script from /tmp.
     $dockerArgs = @('run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-        '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp', '--entrypoint', 'node',
+        '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:exec', '--entrypoint', 'node',
         '-e', 'SE_TEST_LUA=lua5.2', '-w', '/repo')
     foreach ($path in @('tests', 'tools', 'docker/seed-data/hosts', 'docker/seed-data/external_plugins/surface_export')) {
         $dockerArgs += @('--mount', "type=bind,src=$repoRoot/$path,dst=/repo/$path,readonly")
     }
     $dockerArgs += @('--mount', "type=bind,src=$PluginDist,dst=$plugin/dist,readonly",
         '--mount', "type=volume,src=$deps,dst=$plugin/node_modules,readonly,volume-nocopy")
-    $dockerArgs += @($image, '--test',
-        'tests/tools/probe-transfer.test.mjs', 'tests/lab-gallery/clone-fixture.test.mjs',
-        'tests/tools/lineage-carry.test.mjs', 'tests/tools/lineage-seams.test.mjs',
-        'tests/tools/transaction-log-tools.test.mjs')
+    $dockerArgs += @($image, 'tools/tests/skipped-tests.mjs')
     & docker @dockerArgs
     if ($LASTEXITCODE -ne 0) { throw 'Node/Lua or POSIX contract failed.' }
 }
