@@ -15,7 +15,8 @@ async function database(t) {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-controller-"));
 	t.after(async () => {
 		setOutputFileWriterForTest(null);
-		await fs.rm(dir, { recursive: true, force: true });
+		// The controller stops after this hook and can still write a file.
+		await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
 	});
 	const file = name => path.join(dir, name);
 	return {
@@ -68,9 +69,9 @@ function shipExport(jobId, platformIndex, lineage) {
 		exportData: { platform_name: `ship ${platformIndex}`, platform: { name: `ship ${platformIndex}`, force: "player" }, entities: [], lineage, generation: 0 } });
 }
 
-/** Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2. */
+/** Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2, `result` what it has kept about the import. */
 function servers() {
-	const world = { sent: [], hold: null, sourceState: "pre_commit" };
+	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit" };
 	world.count = name => world.sent.filter(entry => entry.name === name).length;
 	world.answer = async (instanceId, message) => {
 		const name = message.constructor.name;
@@ -90,7 +91,8 @@ function servers() {
 		if (message instanceof messages.DeleteSourcePlatformRequest) return { success: true, passengers: [] };
 		if (message instanceof messages.UnlockSourcePlatformRequest) { world.sourceState = "unlocked"; return { success: true }; }
 		if (message instanceof messages.JobsStatusRequest) {
-			return { version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(job => ({ ...job, state: "unavailable" })) };
+			return { version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(job => ({ ...job,
+				...(instanceId === 2 && world.result ? { state: world.result.success ? "completed" : "failed", completion: world.result } : { state: "unavailable" }) })) };
 		}
 		if (message instanceof messages.ExportPlatformRequest) {
 			await world.controller.request(shipExport("job", message.platformIndex, "lineage:boot:3"), server(1));

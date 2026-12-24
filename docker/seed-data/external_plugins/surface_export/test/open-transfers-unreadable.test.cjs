@@ -95,13 +95,16 @@ test("a confirmed arrival waits for the repair, then the transfer is finished", 
 test("a rejected arrival waits for the repair, then the ship is released on its server", async t => {
 	const { world, controller, unchanged, repair } = await damaged(t);
 	world.hold = null;
+	const { validation } = verdict(false);
+	world.result = { transfer_id: ID, source_instance_id: 1, success: false, validation };
 	await controller.request(verdict(false), server(2));
 	assert.equal(world.count("UnlockSourcePlatformRequest"), 0, "the ship was released while its open transfer cannot be updated");
 	await unchanged();
 
 	const repaired = await repair();
-	await repaired.plugin.orchestrator.recoverPendingTransfers();
-	await repaired.request(verdict(false), server(2));
+	// Nobody sends the result again. The controller asks for it, as it does after every restart.
+	repaired.plugin.orchestrator.observationDue.set(ID, 0);
+	await repaired.plugin.orchestrator.observeJobs();
 	assert.equal(world.count("UnlockSourcePlatformRequest"), 1);
 	assert.equal(world.count("DeleteSourcePlatformRequest"), 0);
 	const done = repaired.plugin.activeTransfers.get(ID);
