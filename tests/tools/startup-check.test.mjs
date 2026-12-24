@@ -53,18 +53,20 @@ async function restoredServer(t) {
 	return { cluster, instance, net, moved, stayed, lineage: transfer.lineage };
 }
 
-/** Everything a player, an administrator or another server can try with a ship. */
-async function tryToLetGo({ cluster, instance }, index) {
+/** Everything a player, an administrator or another server can try with a ship. `gameDone`: the check has made its last step in the game. */
+async function tryToLetGo({ cluster, instance }, index, gameDone) {
 	const world = cluster.world(1);
+	assert.equal(await world.eval("storage.source_recovery_ready == true"), gameDone, "the game opened at another step than expected");
 	const attempt = code => world.eval(`(function() local ok = pcall(function() ${code} end) return ok end)()`);
 	await attempt(`harness.SurfaceLock.unlock_current_lock(${index}, harness.SurfaceLock.get_lock_data(${index}))`);
-	await attempt(`harness.async.queue_export(${index}, "player", "admin", 2)`);
+	assert.equal(await world.eval(`(function() local ok, job = pcall(harness.async.queue_export, ${index}, "player", "admin", 2) return ok and job ~= nil end)()`),
+		false, "the ship was sent to another server");
 	await attempt(`harness.async.queue_export(${index}, "player", "admin", nil)`);
 	const job = await world.eval(`(harness.SurfaceLock.get_lock_data(${index}) or {}).transfer_job_id`);
 	for (const id of [job, "001_moved"]) if (id) await instance.lua.unlockPlatform(index, undefined, id);
-	// After its last step in the game the check has confirmed every ship, and an export is only a file until the controller sends it.
+	// A download is only a file, and a protected ship stays locked after it. Before the check is done not even that is possible.
 	const exported = Object.values(await world.eval("harness.take_exports()") || {});
-	if (await world.eval("storage.source_recovery_ready") !== true) assert.deepEqual(exported, [], "a ship was exported before the check was done");
+	if (!gameDone) assert.deepEqual(exported, [], "a ship was exported before the check was done");
 }
 
 for (const [step, stayedIsFree] of [["controller begin", false], ["game begin", false], ["controller LineageClassifyRequest", false],
@@ -75,12 +77,14 @@ for (const [step, stayedIsFree] of [["controller begin", false], ["game begin", 
 			const { cluster, instance, net, moved, stayed, lineage } = server;
 			net.goesAway = step;
 			const done = instance.finishStartupCheck("after the restore");
+			// Without this a failed test would leave the check waiting, and the run would never end.
+			t.after(async () => { instance.onExit(); await Promise.allSettled([done]); });
 			for (let round = 0; round < 6; round++) {
 				await until("the server waits for the controller", () => instance.recoveryStatus.waitingForController);
-				await tryToLetGo(server, moved);
+				await tryToLetGo(server, moved, stayedIsFree === true);
 				assert.equal((await cluster.platform(1, moved)).usable, false, "the ship that already moved can fly here again");
 				if (stayedIsFree === false) {
-					await tryToLetGo(server, stayed);
+					await tryToLetGo(server, stayed, false);
 					assert.equal((await cluster.platform(1, stayed)).usable, false, "a ship was released that the controller has not confirmed");
 				}
 				instance.recoveryStatus.waitingForController = false;
@@ -95,7 +99,7 @@ for (const [step, stayedIsFree] of [["controller begin", false], ["game begin", 
 			assert.equal((await cluster.platform(1, stayed)).usable, true, "the ship that never left stayed locked");
 			const copies = await cluster.copies(lineage);
 			assert.deepEqual(copies.map(copy => [copy.instanceId, copy.usable]), [[1, false], [2, true]]);
-			await tryToLetGo(server, moved);
+			await tryToLetGo(server, moved, true);
 			assert.equal((await cluster.platform(1, moved)).usable, false);
 		});
 	}
