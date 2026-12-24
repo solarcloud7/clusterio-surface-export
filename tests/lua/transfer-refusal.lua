@@ -125,6 +125,7 @@ for _, ship in ipairs({
 }) do
 	ship.flying = true
 	refused(ship, "Wait until it has stopped")
+	refused(ship, "If it is paused, unpause it first.") -- paused between two stops, it never reaches one
 	copied(ship)
 end
 print("PASS a flying ship is refused in every way before it is touched, also paused or without a route, and can still be copied")
