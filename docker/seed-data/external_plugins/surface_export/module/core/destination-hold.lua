@@ -341,6 +341,10 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 	if not heated then
 		log("[DestinationHold] Burner heat could not be put back on release, first in " .. tostring(lost_heat))
 	end
+	local kept, cooled, reason = GameUtils.write_temperature(hold.temperatures or {})
+	if not kept then
+		log(string.format("[DestinationHold] The heat of %d machines could not be put back on release, first %s: %s", #cooled, MachineText.name(cooled[1]), tostring(reason)))
+	end
 	force.set_surface_hidden(surface, hold.original_hidden == true)
 	if hold.original_platform_hidden ~= nil then
 		platform.hidden = hold.original_platform_hidden

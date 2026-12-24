@@ -56,6 +56,8 @@ function prepareState(cluster, pin, record) {
 // with its part, and a landing pad that wants all the tungsten, turn up just after the lock. The parts go straight
 // into slots, because an insert obeys the closed storage. The hub may only place the inserter, which then has to
 // arrive. The arrived ship does the rest. Cargo needs about 500 ticks to reach the planet.
+// The reactor without fuel is hot and its pipes are cold when a transfer starts. The heat flows from machine to
+// machine while the ship is read one entity per tick, and none may be gained or lost.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
@@ -63,6 +65,7 @@ const beaconProbe = `
 		p=game.forces.player.create_space_platform{name="${generatorShip}",planet="nauvis",starter_pack="space-platform-starter-pack"}
 		p.apply_starter_pack()
 		local tiles={} for x=4,30 do for y=-10,10 do tiles[#tiles+1]={name="space-platform-foundation",position={x,y}} end end
+		for x=31,58 do for y=-3,3 do tiles[#tiles+1]={name="space-platform-foundation",position={x,y}} end end
 		p.surface.set_tiles(tiles)
 	end
 	local s=p.surface
@@ -75,6 +78,8 @@ const beaconProbe = `
 		at("decider-combinator",14.5,8),at("selector-combinator",16.5,8),at("arithmetic-combinator",18.5,8)}
 	local belt,chooser,maker=at("transport-belt",12.5,8.5),at("decider-combinator",9.5,4),at("assembling-machine-1",8.5,-4.5)
 	local swapped,switch=at("assembling-machine-3",5.5,-4.5),at("power-switch",12,5)
+	local reactor=at("nuclear-reactor",35.5,0.5) local degrees=10*reactor.temperature
+	for x=38.5,57.5 do degrees=degrees+at("heat-pipe",x,0.5).temperature end
 	if create then
 		s.create_entity{name="entity-ghost",inner_name="stone-wall",position={11.5,-4.5},force="player"} switch.power_switch_state=false
 		swapped.disabled_by_script=true
@@ -129,7 +134,13 @@ const beaconProbe = `
 	held[7]="belt "..memory[4].get_signal({type="item",name="iron-plate"},defines.wire_connector_id.combinator_input_red).." health "..belt.health
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
 		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
-	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work}`.replace(/\s+/g, " ");
+	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature}`.replace(/\s+/g, " ");
+
+// A reactor holds ten times the heat of a pipe for each degree.
+const reactorHeat = 10 * 900 + 20 * 15;
+const heatUp = `for _,p in pairs(game.forces.player.platforms) do if p.name=="${generatorShip}" then
+	for _,e in pairs(p.surface.find_entities_filtered{name={"nuclear-reactor","heat-pipe"}}) do e.temperature=e.name=="nuclear-reactor" and 900 or 15 end
+	return {ok=true} end end`.replace(/\s+/g, " ");
 
 const busyHub = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then p=x end end
@@ -171,6 +182,7 @@ async function exerciseBeacons(cluster, destinationId, save) {
 	proof.before = read(1);
 	const { index } = proof.before;
 	const transfer = async (name, rollback) => {
+		assert.equal(cluster.lua(1, heatUp).ok, true);
 		const result = await cluster.transfer(1, index, destinationId, name);
 		const row = { mismatch: result.validation_result?.mismatchDetails };
 		proof[rollback ? "refused" : "moved"] = row;
@@ -399,7 +411,7 @@ export const expectedState = {
 	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
-	craft: [1, 0.25], schedule: [1, "nauvis 1 1000000, vulcanus 0 0"],
+	temperature: 612.34375, craft: [1, 0.25], schedule: [1, "nauvis 1 1000000, vulcanus 0 0"],
 	started_pack: [0.375, "rare"], work_orders: [["fast-inserter rare", false], ["none", true], ["none", true], true, ["express-transport-belt normal", false], ["none", true]],
 	limits: [40, 12], damaged_tiles: ["34,-9 12.500"], covered_floor: ["concrete", "space-platform-foundation", "empty-space", "empty-space"],
 	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
@@ -487,6 +499,9 @@ const losses = [
 	{ field: "bonusRefusal", key: "sx_gallery_bonus", name: "craftBonus", transfer: "lost-bonus",
 		before: 0.25, after: 0,
 		refusal: /^assembling-machine-3 at \(29\.5, 17\.5\) differs in its productivity bonus: original 0\.25, copy 0$/ },
+	{ field: "heatRefusal", key: "sx_gallery_heat", name: "temperature", transfer: "lost-heat",
+		before: 612.34375, after: 611.34375,
+		refusal: /^heat-pipe at \(15\.5, -8\.5\) differs in its temperature: original 612\.34375, copy 611\.34375$/ },
 	{ field: "stopRefusal", key: "sx_gallery_stop", name: "currentStop", transfer: "lost-current-stop",
 		before: 1, after: 2,
 		refusal: /^The flight schedule of the copy differs in its current stop: original 1, copy 2$/ },
@@ -518,7 +533,8 @@ export class StateMismatch extends Error {
 export const openWork = ["assembling-machine-1 1", "returned 0", "modules 0", "unused 0", "tungsten 100", "placed 0", "planned 1"];
 export const finishedWork = ["assembling-machine-2 1", "returned 1", "modules 1", "unused 0", "tungsten 100", "placed 1", "planned 1"];
 
-// Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one.
+// Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one. So does
+// the heat of a reactor and its pipes, which only spreads.
 function checkBeacons(beacons) {
 	assert.ok(beacons, "Missing beacon cases");
 	const { armed, before, refused, moved } = beacons;
@@ -537,6 +553,8 @@ function checkBeacons(beacons) {
 			after.index === (rollback ? before.index : ownership.to.platform) && Number.isSafeInteger(after.tick), "Missing beacon transfer");
 		const where = rollback ? "on the original after a refusal" : "on arrival";
 		if (after.heat !== 46000) throw new StateMismatch("burner_fuel", 46000, after.heat, where);
+		assert.ok(Number.isFinite(after.degrees) && after.reactor < 890, "The reactor did not cool");
+		if (Math.abs(after.degrees - reactorHeat) > 0.001) throw new StateMismatch("temperature", reactorHeat, after.degrees, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
 		assert.equal(after.memory?.length, 9, "Missing circuit memory");
 		if (!isDeepStrictEqual(after.memory, before.memory)) throw new StateMismatch("circuit_memory", before.memory, after.memory, where);

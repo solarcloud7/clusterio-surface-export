@@ -697,7 +697,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
 
   if data.temperature ~= nil then
     safe_call("temperature of " .. MachineText.name(entity),
-      function() entity.temperature = data.temperature end)
+      function() entity.temperature = tonumber(data.temperature) end)
   end
 
   if data.segmented_unit then

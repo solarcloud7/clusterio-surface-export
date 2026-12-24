@@ -53,7 +53,7 @@
     {
       "file": "docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua",
       "marker": "intentional probe",
-      "count": 14,
+      "count": 13,
       "reason": "Each asks for a value that only some entity types have.",
       "approver": "baseline (marked before this manifest counted them; each read again 2026-12-24)"
     },

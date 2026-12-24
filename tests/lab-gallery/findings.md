@@ -814,8 +814,8 @@ script's insert obeys it, so it is set after the inventory is filled.
 
 ## Running crafts, heat and the flight schedule
 
-These were written to the copy but never compared. Measured offline on 2.1.25 on 2026-12-24, with
-the plugin's own code in a private copy of the reference save.
+These were written to the copy but not compared. Measured offline on 2.1.25 on 2026-12-24, with
+the plugin's own code in a private copy of the reference save. They are compared since then.
 
 **Heat moves on a locked and on a held ship.** Nothing stops it, and it does not depend on the
 ship being paused or hidden. A reactor at 900 degrees with ten pipes between 18 and 45 behaved the
@@ -829,10 +829,27 @@ same under the lock and under the hold:
 
 A nearly balanced line of a reactor and 20 pipes still changed by up to 8.16 degrees within 301
 ticks. That fell to 0.06 after 2,111 ticks. Only a pipe or reactor without a neighbour kept its
-value exactly. An exact comparison would refuse nearly every ship with a hot reactor, so heat is
-not compared. The owner decides whether a difference is accepted. Without one, the import could
-write the heat again in the tick of the final check, as it does for accumulators. A reading sent
-as `%a` text came back exactly in 4,000 of 4,000 trials.
+value exactly.
+
+**The export read each machine in its own batch, so heat was saved twice.** A ship with three
+reactors at 988 degrees and 396 pipes and exchangers was read over 519 ticks. Its heat, counted in
+pipes at one degree, was 46,912.2 before and after. The export saved 47,730.2, and the copy
+arrived with that. Now the export reads the whole ship's heat in one tick. The same ship arrived
+with 46,912.2.
+
+**The copy is written three times:** when a machine is built, in the tick of the final check, and
+when it goes live. A copy that was held for 200 ticks had cooled from 547 to 256 degrees at the
+reactor. The release put 547.08834376623429 back.
+
+**Writing a temperature can change its last digit.** The game keeps the heat, not the degrees. In
+290,880 writes the largest difference was 1.137e-13 degrees, above 512 degrees. It was never more
+than one unit in the last digit, and a second write never changed anything. The check allows that
+one digit and nothing else. A fixed limit of 5.7e-14, the largest difference of an earlier and
+smaller trial, would refuse a healthy ship with a hot reactor.
+
+**A ghost of a reactor or pipe reads 15 degrees**, also when 300 was written to it, and the built
+machine starts at 15. So a ghost counts as a machine without heat. None of the 111 types of
+machine that a script could place raised an error when its temperature was read.
 
 **A craft keeps its progress and its bonus while a script stops the machine**, also when modules,
 beacons and ingredients are added. Only a change of recipe resets both. A circuit may choose

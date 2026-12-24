@@ -229,6 +229,7 @@ do
   local real = assert(loadfile(root .. "utils/game-utils.lua", "t", setmetatable({ require = function() return {} end }, { __index = _G })))()
   utils.QUALITY_NORMAL, utils.ENERGY_STORAGE_TYPES = "normal", {}
   utils.CRAFT_TYPES, utils.read_craft, utils.safe_get = real.CRAFT_TYPES, real.read_craft, function(entity, key) return entity[key] end
+  utils.read_temperature = real.read_temperature
 end
 local handlers = dofile(root .. "export_scanners/entity-handlers.lua")
 

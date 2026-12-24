@@ -92,6 +92,8 @@ local doomed,loose = at("stone-wall",17.5,-8.5),at("item-on-ground",20.5,-8.5,{s
 local idle = at("turbo-transport-belt",-2.5,-8.5)
 local floor = p.surface.get_tile(31,-9)
 local lane = at("fast-transport-belt",10.5,-8.5)
+-- Without a neighbour a heat pipe keeps its heat.
+local pipe = at("heat-pipe",7.5,-8.5)
 -- Unbuilt machines with settings. The platform has none of the items, so none gets built.
 local function ghost(proto,x,y,params)
     params=params or {}
@@ -221,6 +223,7 @@ if create then
     p.hub.get_inventory(defines.inventory.hub_main).set_bar(40)
     collector.get_inventory(defines.inventory.asteroid_collector_output).set_bar(12)
     p.damage_tile{position={34,-9},damage=12.5}
+    pipe.temperature=612.34375
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
     wall.health=175
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
@@ -430,7 +433,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     linked_belt_type=belt.linked_belt_type,direction=belt.direction==defines.direction.east,link_id=linked.link_id,last_user=id(chest.last_user),
     corpse_loot={#loot,loot.get_item_count("iron-plate")},book_label=book.label,page_count=pages.get_item_count(),
     proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
-    craft={machine.crafting_progress,machine.bonus_progress},schedule={flight.current,table.concat(stops,", ")},
+    temperature=pipe.temperature,craft={machine.crafting_progress,machine.bonus_progress},schedule={flight.current,table.concat(stops,", ")},
     started_pack={started.durability,id(started.quality)},work_orders={orders(burners[2]),orders(doomed),orders(loose),floor.to_be_deconstructed(p.force),orders(lane),orders(splitter)},
     limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,covered_floor={paved.name,paved.hidden_tile,paved.double_hidden_tile,p.surface.get_tile(-5,-5).name},
     proxy_target_inventory={proxy.proxy_target_inventory==defines.inventory.chest,empty.proxy_target_inventory},

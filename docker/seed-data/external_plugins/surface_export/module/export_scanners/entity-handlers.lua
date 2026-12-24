@@ -72,11 +72,7 @@ function EntityHandlers.extract_common_state(entity, data)
     data.energy = energy
   end
 
-  -- intentional probe; failure expected on non-heat entities, no log
-  local temp_ok, temperature = pcall(function() return entity.temperature end)
-  if temp_ok and temperature ~= nil then
-    data.temperature = temperature
-  end
+  data.temperature = GameUtils.read_temperature(entity)
 
   if GameUtils.CRAFT_TYPES[entity.type] then
     for field, value in pairs(GameUtils.read_craft(entity)) do data[field] = value end

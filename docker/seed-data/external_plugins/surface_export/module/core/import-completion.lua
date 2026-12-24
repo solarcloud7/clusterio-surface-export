@@ -273,6 +273,21 @@ local function restore_stored_energy(records, entity_map)
 	return stored
 end
 
+-- Heat flowed between the copy's reactors and pipes while it was built. The hold repeats this on release.
+local function restore_temperatures(records, entity_map)
+	local stored = {}
+	for _, record in ipairs(records) do
+		local degrees = tonumber((record.specific_data or {}).temperature)
+		local entity = degrees and entity_map[record.entity_id]
+		if entity and entity.valid then stored[#stored + 1] = {entity = entity, temperature = degrees} end
+	end
+	local kept, refused, reason = GameUtils.write_temperature(stored)
+	if not kept then
+		log(string.format("[Import] The temperature of %d machines could not be written, first %s: %s", #refused, MachineText.name(refused[1]), tostring(reason)))
+	end
+	return stored
+end
+
 local function restore_hub_cargo(job)
 	PhaseRecorder.start(job, "hub")
 	local item_state = Deserializer.new_item_state_session()
@@ -383,6 +398,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics.fluids_restored = fluids_result and fluids_result.count or 0
 	log(string.format("[Import] Frozen-world fluid restoration: %d fluids restored", job.metrics.fluids_restored))
 	local stored_energy = restore_stored_energy(entities_to_create, entity_map)
+	local temperatures = restore_temperatures(entities_to_create, entity_map)
 	local burner_heat = restore_burner_heat(entities_to_create, entity_map, job.running_beacons or {})
 	restore_hub_cargo(job)
 	restore_orders(job, entities_to_create, entity_map)
@@ -596,7 +612,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				end
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
-				hold_or_error.stored_energy, hold_or_error.burner_heat = stored_energy, burner_heat
+				hold_or_error.stored_energy, hold_or_error.burner_heat, hold_or_error.temperatures = stored_energy, burner_heat, temperatures
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end

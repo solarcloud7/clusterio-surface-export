@@ -89,7 +89,7 @@ function stateSample(engine) {
 
 function beaconSample(gone, live) {
 	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
-	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work });
+	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work, degrees: 9300.0000000001, reactor: 640 });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
@@ -211,6 +211,7 @@ function fault(file) {
 			"space-platform-hub at (0.0, 0.0) differs in its floor weight: original 300000, copy 299800"),
 		craftRefusal: lost("craft", 10, 1, 0.5, "assembling-machine-3 at (29.5, 17.5) differs in its craft progress: original 1, copy 0.5"),
 		bonusRefusal: lost("bonus", 10, 0.25, 0, "assembling-machine-3 at (29.5, 17.5) differs in its productivity bonus: original 0.25, copy 0"),
+		heatRefusal: lost("heat", 10, 612.34375, 611.34375, "heat-pipe at (15.5, -8.5) differs in its temperature: original 612.34375, copy 611.34375"),
 		stopRefusal: lost("stop", 10, 1, 2, "The flight schedule of the copy differs in its current stop: original 1, copy 2"),
 		stopsRefusal: lost("stops", 10, 2, 1, "The flight schedule of the copy differs in its list of stops. The server log shows both."),
 		refusals: [refusal("ghost_a_requests", 11, 9.5, modulesA, modulesB),
@@ -275,6 +276,10 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { delete d.state.after.values.burner_fuel; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.refused.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on the original after a refusal/, "failed");
 	await run(d => { d.state.beacons.moved.after.heat = 8889; }, /burner_fuel changed from 46000 to 8889 on arrival/, "failed");
+	// Read one machine per tick, the heat that flowed meanwhile was saved twice.
+	await run(d => { d.state.beacons.moved.after.degrees = 9520; }, /temperature changed from 9300 to 9520 on arrival/, "failed");
+	await run(d => { d.state.beacons.refused.after.degrees = 9299; }, /temperature changed from 9300 to 9299 on the original after a refusal/, "failed");
+	await run(d => { d.state.beacons.moved.after.reactor = 900; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.memory[2] = ""; }, /circuit_memory changed from .* on arrival/, "failed");
 	await run(d => { d.state.beacons.refused.after.memory[3] = "signal-S normal 1"; }, /circuit_memory changed from .* on the original after a refusal/, "failed");

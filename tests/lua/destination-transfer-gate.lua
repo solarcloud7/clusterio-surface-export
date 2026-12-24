@@ -35,7 +35,7 @@ env.require = function(name)
     if name:find("game-utils", 1, true) then return {
         ACTIVATABLE_ENTITY_TYPES = {inserter = true}, delete_platform = function() deleteCalls = deleteCalls + 1; return deleteAccepted end,
         script_enabled = assert(loadfile(root .. "utils/game-utils.lua", "t", env))().script_enabled,
-        write_burner_heat = function() return true end,
+        write_burner_heat = function() return true end, write_temperature = function() return true end,
         pcall_warn = function(_, fn) assert(pcall(fn)) end,
         stop_hub_deliveries = function(hub) hub.sending = false return true end,
         restart_hub_deliveries = function(hub) hub.sending = true end,

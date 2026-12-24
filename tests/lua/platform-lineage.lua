@@ -163,7 +163,7 @@ do
         end
         return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop,
             close_hub = function(hub) hub.closed = true; return {limit = 40} end,
-            open_hub = function(hub, closed) assert(closed.limit == 40); hub.closed = false end, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end}
+            open_hub = function(hub, closed) assert(closed.limit == 40); hub.closed = false end, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, write_temperature = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local function protect(index, options)
@@ -297,7 +297,7 @@ do
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
-        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end}
+        return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, write_temperature = function() return true end}
     end
     local locks = assert(loadfile(root .. "utils/surface-lock.lua", "t", env))()
     local q = {kind = "quarantine", platform_name = "q", force_name = "player", platform_index = 3, surface_index = 8,
@@ -415,7 +415,7 @@ do
             or short == "utils/transfer-receipts" then
             loaded = assert(loadfile(root .. short .. ".lua", "t", env))()
         elseif short == "utils/game-utils" then
-            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, delete_platform = function(p)
+            loaded = {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, stop_hub_deliveries = noop, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end, write_temperature = function() return true end, delete_platform = function(p)
                 deleted[#deleted + 1] = p.index; force.platforms[p.index] = nil; p.valid = false; return true end}
         elseif short == "utils/platform-schedule" then
             loaded = {apply = function() return true end, capture = function() return {} end}

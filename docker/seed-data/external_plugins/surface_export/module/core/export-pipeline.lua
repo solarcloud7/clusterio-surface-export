@@ -22,6 +22,7 @@ local JobResults = require("modules/surface_export/core/job-results")
 local SourceCargoIntegrity = require("modules/surface_export/export_scanners/source-cargo-integrity")
 local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local ShipSettings = require("modules/surface_export/validators/ship-settings")
+local EntityFlags = require("modules/surface_export/validators/entity-flags")
 local ExportCache = require("modules/surface_export/utils/export-cache")
 local ImportPipeline = require("modules/surface_export/core/import-pipeline")
 
@@ -132,7 +133,7 @@ local function list_ship(job, platform)
 	log(string.format("[Export] Scanned %d tiles and %d entities from platform %s (sorted for placement, locked)", #tiles, #entities, platform.name))
 
 	job.entities, job.total_entities, job.current_index = entities, #entities, 0
-	job.entities_complete, job.belt_entities, job.circuit_entities = nil, {}, nil
+	job.entities_complete, job.belt_entities, job.circuit_entities, job.heat_entities = nil, {}, nil, nil
 	job.fluid_registry = FluidRegistry.new()
 	job.census = SourceCargoIntegrity.new(job.fluid_registry)
 	job.listed_tick = game.tick
@@ -347,6 +348,10 @@ function ExportPipeline.process_batch(job, get_batch_size, should_show_progress)
 						job.circuit_entities = job.circuit_entities or {}
 						job.circuit_entities[#job.export_data.entities] = entity
 					end
+					if (entity_data.specific_data or {}).temperature then
+						job.heat_entities = job.heat_entities or {}
+						job.heat_entities[#job.export_data.entities] = entity
+					end
 					if GameUtils.BELT_ENTITY_TYPES[category] then
 						local serialized_index = #job.export_data.entities
 						job.belt_entities[serialized_index] = entity
@@ -440,6 +445,15 @@ local function capture_circuit_outputs(job, keep)
 			record.specific_data.output_signals = outputs
 			if keep then keep[entity.unit_number] = { entity = entity, outputs = outputs } end
 		end
+	end
+end
+
+-- All in one tick. Heat flows between reactors and pipes on a locked ship too, so machines that are read one
+-- after the other would hold some of it twice and miss some.
+local function read_temperatures(job)
+	for index, entity in pairs(job.heat_entities or {}) do
+		local unread = EntityFlags.capture_temperature(entity, job.export_data.entities[index], job.census.entity_flags)
+		job.census.flag_error = job.census.flag_error or unread
 	end
 end
 
@@ -731,6 +745,7 @@ function ExportPipeline.complete(job, batch_size)
 		if read_again(job, batch_size) then return end
 		-- Before the belts, which take several ticks. The hub may pick these up or build something meanwhile.
 		job.ground_items = Timing.scope(job.job_id, "ground_items", EntityScanner.scan_items_on_ground, job.surface)
+		read_temperatures(job)
 		read_settings(job)
 		if job.destination_instance_id and job.census.flag_error then
 			-- Refuse before staggered capture clears any live transport lines.

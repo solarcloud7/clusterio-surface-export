@@ -12,6 +12,7 @@ local WORDS = {
   name = "platform name", damaged_tiles = "floor damage", weight = "floor weight",
   crafting_progress = "craft progress", bonus_progress = "productivity bonus",
   currently_burning = "burning fuel", remaining_burning_fuel = "remaining fuel", heat = "stored heat",
+  temperature = "temperature",
 }
 local function gone(record) return MachineText.name(record) .. " is missing from the copy", true end
 local by_type = {}
@@ -368,6 +369,15 @@ local required = {
     shown = tonumber,
   },
   {
+    key = "temperature", what = "temperature", fields = {"temperature"},
+    recorded = function(record) return type(record.specific_data) == "table" and record.specific_data.temperature ~= nil end,
+    applies = function(entity) return GameUtils.read_temperature(entity) ~= nil end,
+    read = function(entity) return {temperature = GameUtils.read_temperature(entity)} end,
+    saved = function(record) return {temperature = record.specific_data.temperature} end,
+    accepts = function(_, wanted, live) return GameUtils.same_temperature(tonumber(wanted), tonumber(live)) end,
+    shown = tonumber,
+  },
+  {
     key = "platform", what = "name or floor", fields = {"name", "damaged_tiles", "weight"},
     applies = function(owner) return owner.type == "space-platform-hub" end,
     read = function(entity)
@@ -517,6 +527,15 @@ end
 
 function EntityFlags.capture_source(entity, record, readings, heat)
   return check(entity, record, readings, true, nil, heat)
+end
+
+-- Replaces what capture_source found, for every machine that holds heat in one tick.
+function EntityFlags.capture_temperature(entity, record, readings)
+  local ok, live = pcall(GameUtils.read_temperature, entity)
+  if not (ok and live) then return MachineText.unread(record, "temperature", ok and "the game returned nothing" or live) end
+  record.specific_data.temperature = live
+  local reading = readings["entity_" .. tostring(record.entity_id)]
+  if reading then reading.temperature = {temperature = live} end
 end
 
 function EntityFlags.check_destination(records, entity_map, readings, groups)

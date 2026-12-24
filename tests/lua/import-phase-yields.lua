@@ -54,6 +54,7 @@ local function scenario(options)
     cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true}, CRAFT_TYPES = GameUtils.CRAFT_TYPES, read_craft = GameUtils.read_craft,
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
+        read_temperature = GameUtils.read_temperature, same_temperature = GameUtils.same_temperature, write_temperature = GameUtils.write_temperature,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
     cache["core/destination-hold"] = {
 		go_live = function() mark("release"); return true end,
@@ -257,6 +258,13 @@ local function scenario(options)
         job.entity_map[1].get_logistic_point = noop
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
+    if options.heat then
+        table.insert(job.entities_to_create, {entity_id = 8, name = "heat-pipe", type = "heat-pipe", position = {x = 6.5, y = 2.5},
+            specific_data = {temperature = string.format("%a", 900.1)}})
+        job.entity_map[8] = {valid = true, name = "heat-pipe", type = "heat-pipe", temperature = 900.1, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
+        job.entity_map[1].get_logistic_point = noop
+        job.platform_data.verification.entity_flags.entity_8 = {temperature = {temperature = string.format("%a", options.heat == "lost" and 901 or 900.1)}}
+    end
     if options.order == "floor" then
         table.insert(job.entities_to_create, {entity_id = 7, name = "deconstructible-tile-proxy", type = "deconstructible-tile-proxy", position = {x = 7, y = 8}, specific_data = {}})
     end
@@ -387,6 +395,8 @@ local function scenario(options)
         assert(not job.entity_map[2] or job.entity_map[2].disabled_by_script, "an unpowered beacon would starve between phases")
         assert(job.target_platform.paused, "platform unpaused before verdict")
         env.game.tick = env.game.tick + 1
+        -- It flows into the next pipe while the copy is built.
+        if job.entity_map[8] then job.entity_map[8].temperature = job.entity_map[8].temperature - 5 end
     end
     assert(env.storage.async_jobs.test == nil, "job never finished")
     local result = env.storage.async_job_results.test
@@ -418,6 +428,11 @@ local function scenario(options)
     elseif options.storedEnergy then
         assert(result.validation.success == false and #eventTicks("hold") == 0)
         assert(result.validation.mismatchDetails:find("The stored energy of accumulator at (4.5, 6.0) was not saved as it is on the original", 1, true), result.validation.mismatchDetails)
+    end
+    if options.heat == "kept" then
+        assert(result.validation.success, "heat that flowed while the copy was built refused a healthy ship: " .. tostring(result.validation.mismatchDetails))
+        local stored = assert((options.stagedHold.temperatures or {})[1], "the hold cannot restore the heat on release")
+        assert(stored.entity == job.entity_map[8] and stored.temperature == 900.1)
     end
     if options.order then
         before("inventory", "order"); before("held_items", "order"); before("order", "validate")
@@ -453,7 +468,7 @@ local function scenario(options)
         assert(options.settings == "lost" and found == "a setting differs" and not result.validation.measurementErrors
             or found:find("injected unreadable copy", 1, true) and result.validation.measurementAvailable == false, found)
     end
-    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
+    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or options.heat == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -518,6 +533,8 @@ end
 scenario({label = "transfer"})
 scenario({label = "a charge gained during preparation is undone before validation and handed to the hold", storedEnergy = "kept"})
 scenario({label = "refuse a charge that differs from the original", storedEnergy = "lost"})
+scenario({label = "heat that flowed while the copy was built is put back before validation and handed to the hold", heat = "kept"})
+scenario({label = "refuse a temperature that differs from the original", heat = "lost"})
 scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
 scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
 scenario({label = "a changed list that the ship brought refuses the import", ghosts = "list"})
