@@ -405,7 +405,7 @@ local function scenario(options)
         end
         assert(not job.completion_interrupted or options.evacuation or options.keeps == "held",
             job.completion_interrupted and job.completion_interrupted.error)
-        if not env.storage.async_jobs.test then break end
+        if not env.storage.async_jobs.test or (options.keeps == "held" and job.completion_interrupted) then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
         assert(not job.entity_map[2] or job.entity_map[2].disabled_by_script, "an unpowered beacon would starve between phases")
         assert(job.target_platform.paused, "platform unpaused before verdict")
@@ -413,7 +413,8 @@ local function scenario(options)
         -- It flows into the next pipe while the copy is built.
         if job.entity_map[8] then job.entity_map[8].temperature = job.entity_map[8].temperature - 5 end
     end
-    assert(env.storage.async_jobs.test == nil, "job never finished")
+    -- A ship that nothing can hold keeps its job, which names it.
+    assert((env.storage.async_jobs.test == nil) == not (options.keeps and options.holdFailure), "job never finished, or lost the ship it could not hold")
     local result = env.storage.async_job_results.test
     if options.identity then
         assert(result.target_identity.platform_index == 3 and result.target_identity.surface_index == 8)
@@ -603,6 +604,7 @@ scenario({label = "a restored ship with a turned belt is kept and compared", sna
 scenario({label = "a restored ship whose belts failed is kept and compared", snapshot = true, beltFailure = true, keeps = "live"})
 scenario({label = "a restored ship without amounts in its file is kept and compared", snapshot = true, standalone = true, beltFailure = true, keeps = "live"})
 scenario({label = "a restored ship that cannot be switched on is kept and held", snapshot = true, activationFailure = true, keeps = "held"})
+scenario({label = "a restored ship that cannot be held is kept", snapshot = true, holdFailure = true, keeps = "held"})
 scenario({label = "validation rejection", reject = true})
 scenario({label = "diagnostic failure still discards", reject = true, blackBoxFailure = true})
 for _, mode in ipairs({"refused", "throw", "missing"}) do
