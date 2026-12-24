@@ -130,6 +130,14 @@ check("every turned belt is listed once, with and without stored settings", func
     assert(report.differences == 7 and #report.lines == 7, text(report))
 end)
 
+check("requests of the hub that could not be put back are a difference, not a gap in the comparison", function()
+    local job = ship()
+    job.construction_error = "Unknown item name"
+    local report = RestoreReport.read(job, cargo())
+    has(report, "The hub's automatic requests for building material could not be restored. The server log gives the reason.")
+    assert(report.differences == 1 and not report.notes and logged("Unknown item name"), text(report) .. table.concat(report.notes or {}, "\n"))
+end)
+
 check("each difference is named once, with its machine and both values", function()
     local job, on = ship()
     on.wall.health, on.first.energy, on.second.energy = 100, 499, 0

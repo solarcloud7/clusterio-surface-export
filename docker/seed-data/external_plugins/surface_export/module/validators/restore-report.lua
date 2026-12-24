@@ -138,6 +138,11 @@ local function compare_settings(add, add_uncounted, job, records, packed, missin
 end
 
 local function compare_hub_requests(add, job)
+  if job.construction_error then
+    log("[Restore] The hub's automatic requests: " .. job.construction_error)
+    add("The hub's automatic requests for building material could not be restored. The server log gives the reason.")
+    return
+  end
   local detail, unknown = ConstructionRequests.check(job)
   if unknown then error(detail, 0) end
   if detail then
