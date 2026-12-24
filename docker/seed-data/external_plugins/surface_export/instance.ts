@@ -919,10 +919,7 @@ export class InstancePlugin {
 		if (!event.success) this.logger.error(`Import operation ${event.operationId} FAILED on ${data.platform_name}: ${event.error}`);
 		try {
 			await this.i.sendTo("controller", new messages.ImportOperationCompleteEvent(event));
-			await this.handlePlatformStateChanged({
-				platform_name: String(data.platform_name || ""),
-				force_name: String(data.force_name || "player"),
-			});
+			await this.handlePlatformStateChanged({ platform_name: event.platformName, force_name: report.forceName });
 		} catch (emitErr: unknown) {
 			this.logger.error(`Failed to forward import operation completion for ${event.operationId}: ${getErrorMessage(emitErr)}`);
 		}

@@ -161,6 +161,7 @@ function ImportReporting.publish(job, validation_result, duration_ticks)
 		local event_payload = {
 			job_id = job.job_id,
 			platform_name = job.platform_name,
+			force_name = job.force_name,
 			entity_count = job.total_entities,
 			duration_ticks = duration_ticks,
 			metrics = {

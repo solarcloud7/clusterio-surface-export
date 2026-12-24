@@ -3,7 +3,7 @@ import type { ImportOperationCompleteEvent, TransferValidationEvent, ValidationR
 type Fields = Record<string, unknown>;
 
 export type ImportReport =
-	| { kind: "upload"; event: ConstructorParameters<typeof ImportOperationCompleteEvent>[0] }
+	| { kind: "upload"; forceName: string; event: ConstructorParameters<typeof ImportOperationCompleteEvent>[0] }
 	| { kind: "transfer"; hasVerdict: boolean; event: ConstructorParameters<typeof TransferValidationEvent>[0] };
 
 const fields = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Fields : null;
@@ -34,7 +34,7 @@ export function readImportReport(report: Fields, instanceId: number): ImportRepo
 					: { itemCountMatch, fluidCountMatch, entityCount: count(report.entity_count) ?? undefined, mismatchDetails: "Validation payload not retrieved" },
 				metrics: metrics ? {
 					...Object.fromEntries(Object.entries(metrics).filter(([, value]) => count(value) !== null)),
-					...(Array.isArray(metrics.phase_spans) ? { phase_spans: metrics.phase_spans } : {}),
+					...(Array.isArray(metrics.phase_ticks) ? { phase_ticks: metrics.phase_ticks } : {}),
 				} : undefined,
 			},
 		};
@@ -45,16 +45,14 @@ export function readImportReport(report: Fields, instanceId: number): ImportRepo
 	const success = report.success !== false;
 	const failedStage = text(report.failed_stage);
 	const cleanupFailed = report.cleanup_failed === true;
-	const destinationPreserved = report.destination_preserved === true;
 	const error = success ? null : [
 		`Import failed${failedStage ? ` at ${failedStage}` : ""}: ${text(report.error) ?? "the destination refused the import"}`,
 		cleanupFailed ? `destination discard FAILED — a leftover platform remains on instance ${instanceId}: `
 			+ `${text(report.cleanup_error) ?? "delete_platform failed"}` : null,
-		destinationPreserved ? "destination platform was PRESERVED" : null,
 	].filter(Boolean).join("; ");
 	return {
-		kind: "upload",
-		event: { operationId: String(report.operation_id), platformName, instanceId, success, error, failedStage, cleanupFailed, destinationPreserved,
+		kind: "upload", forceName: text(report.force_name) ?? "player",
+		event: { operationId: String(report.operation_id), platformName, instanceId, success, error, failedStage, cleanupFailed,
 			durationTicks: count(report.duration_ticks), entityCount: count(report.entity_count), metrics,
 			validation: validation as ValidationResult | null },
 	};

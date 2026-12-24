@@ -450,7 +450,6 @@ test("retention cannot evict unresolved jobs or their retry guards", () => {
 	const h = makeHarness(() => {throw Error("must not replay");});
 	const protectedRecords = [
 		{status:"awaiting_validation"}, {status:"awaiting_completion"}, {status:"cleanup_failed"},
-		{status:"failed",validationResult:{destinationPreserved:true}},
 		{status:"error",timingPendingRecovery:true}, {status:"completed",pending:true},
 	];
 	h.plugin.pendingTransfers = new Map();
@@ -1055,7 +1054,7 @@ test("a throw AFTER the destination accepted must NOT authorize an unlock", asyn
 	if (transfer.validationTimeout) clearTimeout(transfer.validationTimeout);
 });
 
-test("a failed transfer whose destination was deliberately PRESERVED is not replayable", async () => {
+test("a failed transfer is not replayable", async () => {
 	const { orch, activeTransfers, calls } = makeHarness(() => { throw sessionLost("Session Closed"); });
 	const res = await orch.transferPlatform("export_1", 2);
 	const transfer = onlyTransfer(activeTransfers);
@@ -1063,16 +1062,14 @@ test("a failed transfer whose destination was deliberately PRESERVED is not repl
 	orch.tryUnlockSource = async () => { calls.unlockRouteTaken++; return null; };
 
 	await orch.handleTransferValidation({ transferId: res.transferId, success: false, validation: {
-		mismatchDetails: "forced failure with preserve armed",
-		destinationPreserved: true,
+		mismatchDetails: "forced failure",
 	} });
-	assert.equal(transfer.status, "failed", "preservation is deliberate, not a leftover — status stays failed");
+	assert.equal(transfer.status, "failed");
 
 	const sendsBefore = calls.importSends;
 	const retry = await orch.transferPlatform("export_1", 2);
 	assert.equal(retry.success, false, "the replay must be refused");
-	assert.match(String(retry.error), /PRESERVED/,
-		"and the refusal must say WHY — the preserved copy is what a re-run would duplicate beside");
+	assert.match(String(retry.error), /already belongs to a handoff\. Create a NEW export/, "and the refusal must say what to do");
 	assert.equal(calls.importSends, sendsBefore, "nothing may be sent on the refused replay");
 });
 
@@ -1138,7 +1135,7 @@ test("W1 guard: a late genuine SUCCESS after a recorded validation failure must 
 	assert.equal(calls.importSends, importSendsBefore, "no second import may be sent");
 });
 
-test("W1 guard: a late genuine FAILURE carrying destinationPreserved is ADOPTED (retry guard reads it)", async () => {
+test("W1 guard: a late second FAILURE changes nothing, and the export still cannot be sent again", async () => {
 	const { orch, activeTransfers, calls } = makeHarness(() => ({ success: true }));
 	const res = await orch.transferPlatform("export_1", 2);
 	const transfer = onlyTransfer(activeTransfers);
@@ -1154,15 +1151,14 @@ test("W1 guard: a late genuine FAILURE carrying destinationPreserved is ADOPTED 
 	await orch.handleTransferValidation({
 		transferId: res.transferId, success: false,
 		platformName: transfer.platformName, sourceInstanceId: transfer.sourceInstanceId,
-		validation: { itemCountMatch: false, fluidCountMatch: false, mismatchDetails: "item mismatch", destinationPreserved: true },
+		validation: { itemCountMatch: false, fluidCountMatch: false, mismatchDetails: "item mismatch" },
 	});
 
 	assert.equal(transfer.status, "failed", "a self-resolved destination leaves nothing behind - status stays failed");
-	assert.equal(transfer.validationResult && transfer.validationResult.destinationPreserved, true,
-		"the genuine verdict (the only destinationPreserved carrier) must be adopted onto the record");
+	assert.equal(transfer.error, "Validation rejected by destination");
 	const importSendsBefore = calls.importSends;
 	const retry = await orch.transferPlatform("export_1", 2);
-	assert.equal(retry.success, false, "the preserved-destination retry guard must now see the flag and refuse");
+	assert.equal(retry.success, false);
 	assert.equal(calls.importSends, importSendsBefore);
 });
 
@@ -1239,7 +1235,7 @@ test("validation timeout config: default 30s, floor 5s, ceiling 120s, junk-safe"
 	assert.equal(orch.getValidationTimeoutMs(), 30_000, "0 would disable the timeout entirely -> default");
 });
 
-test("W1 guard: a late FAILURE reporting cleanup_failed marks the ACCIDENTAL orphan like the deliberate one", async () => {
+test("W1 guard: a late FAILURE reporting cleanup_failed marks the orphan", async () => {
 	const { orch, activeTransfers, calls } = makeHarness(() => ({ success: true }));
 	const res = await orch.transferPlatform("export_1", 2);
 	const transfer = onlyTransfer(activeTransfers);
@@ -1260,8 +1256,7 @@ test("W1 guard: a late FAILURE reporting cleanup_failed marks the ACCIDENTAL orp
 	});
 
 	assert.equal(transfer.status, "cleanup_failed",
-		"an engine-refused discard leaves an orphan - the accidental orphan must refuse retries "
-		+ "exactly like the deliberate destinationPreserved one");
+		"an engine-refused discard leaves an orphan, and the orphan must refuse retries");
 	assert.match(String(transfer.error), /orphan copy remains/);
 	const importSendsBefore = calls.importSends;
 	const retry = await orch.transferPlatform("export_1", 2);

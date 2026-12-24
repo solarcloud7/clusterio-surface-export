@@ -46,7 +46,7 @@ test("instance forwards Lua single verdict payload without name-keyed refetch or
 		source_instance_id: 1,
 		success: false,
 		validation,
-		metrics: { fluids_restored: 4, phase_spans: [{ name: "fluids", duration_ms: 10 }] },
+		metrics: { fluids_restored: 4, phase_ticks: [{ name: "fluids", start_tick: 5, end_tick: 15 }] },
 	});
 
 	assert.equal(calls.luaAccesses, 0, "transfer verdict must come from the event payload, not a Lua refetch");
@@ -55,7 +55,7 @@ test("instance forwards Lua single verdict payload without name-keyed refetch or
 	assert.equal(calls.sent[0].success, false, "payload success is the authoritative single verdict");
 	assert.deepEqual(calls.sent[0].validation, validation);
 	assert.equal(calls.sent[0].metrics.fluids_restored, 4);
-	assert.deepEqual(calls.sent[0].metrics.phase_spans, [{ name: "fluids", duration_ms: 10 }]);
+	assert.deepEqual(calls.sent[0].metrics.phase_ticks, [{ name: "fluids", start_tick: 5, end_tick: 15 }]);
 });
 
 test("instance fails closed on success-only transfer payload without validation", async () => {

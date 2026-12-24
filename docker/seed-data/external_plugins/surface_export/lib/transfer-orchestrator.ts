@@ -325,7 +325,7 @@ export class TransferOrchestrator {
 			|| this.plugin.auditIndex?.has(transferId)
 			|| this.plugin.persistedTransactionLogs?.some(log => log.transferId === transferId)) {
 			return {success: false, safeToUnlockSource: false,
-				error: `Export ${transferId} already belongs to a handoff.${existingTransfer?.validationResult?.destinationPreserved ? " Its destination was PRESERVED." : ""} Create a NEW export, or use Restore from snapshot for deliberate recovery.`};
+				error: `Export ${transferId} already belongs to a handoff. Create a NEW export, or use Restore from snapshot for deliberate recovery.`};
 		}
 		// The readable queue journal showed above that this export was never handed to a destination, so its source may be released.
 		const unreadable = this.admission.unreadableFileRefusal();
@@ -838,11 +838,6 @@ export class TransferOrchestrator {
 				disposition = "The destination's own discard FAILED — an orphan copy remains on the "
 					+ "target; the transfer is re-marked cleanup_failed so retries are refused until it "
 					+ "is removed.";
-			} else if (!event.success && priorStatus === "failed" && event.validation?.destinationPreserved === true) {
-				settled.validationResult = event.validation;
-				this.updateTransfer(settled);
-				disposition = "Adopted the genuine verdict onto the record (it carries "
-					+ "destinationPreserved, which the retry guard reads); status unchanged.";
 			}
 			this.txLogger.logTransactionEvent(event.transferId, "validation_after_settle",
 				`Late validation ${verdict} arrived after this transfer settled as '${priorStatus}' — `
@@ -1025,9 +1020,9 @@ export class TransferOrchestrator {
 		if (intent) {
 			intent.rollbackPending = true;
 			if (validation) {
-				const { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails, cleanup_failed, cleanup_error, destinationPreserved } = validation;
+				const { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails, cleanup_failed, cleanup_error } = validation;
 				intent.rollbackValidation = { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails,
-					cleanup_failed, cleanup_error, destinationPreserved };
+					cleanup_failed, cleanup_error };
 			}
 			await this.plugin.persistPendingTransfers(transferId);
 		}
@@ -1131,7 +1126,7 @@ export class TransferOrchestrator {
 		const sorted = [...this.plugin.activeTransfers.entries()].filter(([id, transfer]) =>
 			["completed", "failed", "error"].includes(transfer.status) && !transfer.timingPendingRecovery
 			&& !transfer.awaitingLateVerdict && !this.plugin.pendingTransfers?.has(id)
-			&& !transfer.validationResult?.destinationPreserved && !transfer.validationResult?.cleanup_failed);
+			&& !transfer.validationResult?.cleanup_failed);
 		sorted.sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0));
 		for (let i = 100; i < sorted.length; i++) {
 			this.plugin.activeTransfers.delete(sorted[i][0]);

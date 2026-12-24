@@ -244,3 +244,32 @@ test("an upload to a server that was deleted can be closed", async t => {
 	assert.deepEqual(await controller.plugin.orchestrator.closeUnknownUpload(id), { success: true });
 	assert.equal((await listed(controller, id))[0].status, "unknown");
 });
+
+test("history and open transfers saved by an older version with a preserved destination still load", async t => {
+	const { db, start } = await transferCluster(t);
+	const validation = { itemCountMatch: false, fluidCountMatch: true, mismatchDetails: "4 iron plates are missing", destinationPreserved: true };
+	const info = { transferId: "1:old", operationType: "transfer", exportId: "1:old", sourceExportId: "old", platformName: "ship 3", platformIndex: 3,
+		forceName: "player", sourceInstanceId: 1, targetInstanceId: 2, status: "failed", startedAt: 1, failedAt: 2, error: "4 iron plates are missing" };
+	await db.write("surface_export_transaction_logs.json", [{ transferId: "1:old", transferInfo: info, savedAt: 2,
+		events: [{ eventType: "validation_failed", timestampMs: 2, validation }], summary: { transferId: "1:old", status: "failed", result: "FAILED", validation } }]);
+	await db.write("surface_export_pending_transfers.json", [{ transferId: "1:open", sourceInstanceId: 1, sourcePlatformIndex: 3, sourcePlatformName: "ship 3",
+		forceName: "player", targetInstanceId: 2, startedAt: 1, exportId: "1:open", sourceExportId: "open", rollbackPending: true, rollbackValidation: validation }]);
+	const controller = await start();
+	assert.equal((await listed(controller, "1:old"))[0].status, "failed");
+	const detail = await controller.request(new messages.GetTransactionLogRequest({ transferId: "1:old" }));
+	assert.equal(detail.summary.validation.mismatchDetails, "4 iron plates are missing");
+	await controller.plugin.orchestrator.recoverPendingTransfers();
+	assert.equal(controller.plugin.activeTransfers.get("1:open").status, "failed");
+	assert.equal((await sendFromGame(controller, "old")).success, false, "an export of the history was sent again");
+});
+
+test("an unlock answer of this and of the last version says when a ship has no lock", () => {
+	const { isBenignUnlockError } = require("../dist/node/helpers.js");
+	for (const text of ["platform_not_locked: new words", "ERROR:platform_not_locked: new words", "ERROR:Platform not locked: index 3", "Platform not locked: index 3", "No locked platforms"]) {
+		assert.equal(isBenignUnlockError(text), true, text);
+	}
+	for (const text of ["", "SUCCESS", "ERROR:Unknown error", "Unlock refused: transfer identity changed", "Platform no longer exists",
+		"Unlock refused: committed transfer lock for 'platform_not_locked: No locked platforms' (index 3)", "Startup recovery has not authorized platform use"]) {
+		assert.equal(isBenignUnlockError(text), false, text);
+	}
+});
