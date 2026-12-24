@@ -324,7 +324,6 @@ export interface ValidationResult {
 	gatewayParked?: boolean;
 	cleanup_failed?: boolean;
 	cleanup_error?: string;
-	destinationPreserved?: boolean;
 	inventoryOverflowLosses?: {
 		total: number;
 		items: Record<string, number>;

@@ -1498,6 +1498,7 @@ export class ImportOperationCompleteEvent {
 			error: { type: ["string", "null"] },
 			failedStage: { type: ["string", "null"] },
 			cleanupFailed: { type: "boolean" },
+			// Accept and ignore this retired field while servers of 0.13.0-beta.5 can still send it.
 			destinationPreserved: { type: "boolean" },
 			durationTicks: { type: ["integer", "null"] },
 			entityCount: { type: ["integer", "null"] },
@@ -1515,13 +1516,12 @@ export class ImportOperationCompleteEvent {
 	error: string | null;
 	failedStage: string | null;
 	cleanupFailed: boolean;
-	destinationPreserved: boolean;
 	durationTicks: number | null;
 	entityCount: number | null;
 	metrics: Record<string, unknown> | null;
 	validation: ValidationResult | null;
 
-	constructor(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; destinationPreserved?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
+	constructor(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
 		this.operationId = json.operationId;
 		this.platformName = json.platformName;
 		this.instanceId = json.instanceId;
@@ -1529,14 +1529,13 @@ export class ImportOperationCompleteEvent {
 		this.error = json.error ?? null;
 		this.failedStage = json.failedStage ?? null;
 		this.cleanupFailed = json.cleanupFailed === true;
-		this.destinationPreserved = json.destinationPreserved === true;
 		this.durationTicks = json.durationTicks ?? null;
 		this.entityCount = json.entityCount ?? null;
 		this.metrics = json.metrics ?? null;
 		this.validation = json.validation ?? null;
 	}
 
-	static fromJSON(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; destinationPreserved?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
+	static fromJSON(json: { operationId: string; platformName: string; instanceId: number; success: boolean; error?: string | null; failedStage?: string | null; cleanupFailed?: boolean; durationTicks?: number | null; entityCount?: number | null; metrics?: Record<string, unknown> | null; validation?: ValidationResult | null }) {
 		return new ImportOperationCompleteEvent(json);
 	}
 }

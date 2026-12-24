@@ -67,10 +67,22 @@ for (const { name, cls } of messageClasses) {
 		for (const key of Object.keys(props)) {
 			// Only older controllers send the retired invite field.
 			if (cls === messages.PushGatewayConfigRequest && key === "discordInvite") continue;
+			// Only servers of an older version send this retired field.
+			if (cls === messages.ImportOperationCompleteEvent && key === "destinationPreserved") continue;
 			assert.ok(key in json, `${name} omits declared field "${key}" — it can never reach the wire`);
 		}
 	});
 }
+
+test("the report of an import accepts the retired field of an older server and drops it", () => {
+	const Ajv = require("ajv");
+	const { jsonSchema, fromJSON } = messages.ImportOperationCompleteEvent;
+	const accepts = new Ajv({ strict: false }).compile(jsonSchema);
+	const report = { operationId: "import_1", platformName: "ship", instanceId: 2, success: true };
+	assert.equal(accepts({ ...report, destinationPreserved: false }), true);
+	assert.equal("destinationPreserved" in fromJSON({ ...report, destinationPreserved: true }), false);
+	assert.equal(accepts({ ...report, unknown: true }), false);
+});
 
 test("gateway config accepts an older controller's invite without forwarding it", () => {
 	const Ajv = require("ajv");
