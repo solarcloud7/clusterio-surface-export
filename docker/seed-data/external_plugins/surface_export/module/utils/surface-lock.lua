@@ -564,6 +564,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         original_hidden = original_hidden,
         original_platform_hidden = original_platform_hidden,
         original_paused = platform.paused == true,
+        flying = platform.space_location == nil,
         original_schedule = original_schedule,
         locked_tick = game.tick,
         kind = lock_opts and lock_opts.kind or nil,
@@ -608,12 +609,14 @@ function SurfaceLock.accept_restored_source(platform_index, old_job_id)
     return SurfaceLock.unlock_platform(platform_index, nil, true, old_job_id)
 end
 
--- The end of the pause is reported at once and looks like an arrival. No route or window may start from it.
+-- The end of the pause is reported at once and looks like an arrival. No route or window may start from it, except for
+-- a ship that arrived while it was locked. Nothing else would tell them. After a resolution it first gets a new identity.
 local releasing
-local function restore_pause(platform, original_paused)
-    if original_paused == nil then return end -- a lock of an older version
-    releasing = platform.index
-    GameUtils.pcall_warn("[SurfaceLock] restoring the pause", function() platform.paused = original_paused end)
+local function restore_pause(platform, lock, authority)
+    if lock.original_paused == nil then return end -- a lock of an older version
+    local arrived = lock.flying and platform.space_location ~= nil and authority ~= "resolution"
+    if not arrived then releasing = platform.index end
+    GameUtils.pcall_warn("[SurfaceLock] restoring the pause", function() platform.paused = lock.original_paused end)
     releasing = nil
 end
 
@@ -750,8 +753,8 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
     end
 
     storage.locked_platforms[platform_index] = nil
-    restore_pause(platform, lock_data.original_paused)
     if lock_data.circuits then CircuitMemory.start(surface, lock_data.circuits, platform_name) end
+    restore_pause(platform, lock_data, authority)
 
     log(string.format("[SurfaceLock] Unlocked platform '%s' (index %s), restored %d entities",
         tostring(platform_name), tostring(platform_index), restored))

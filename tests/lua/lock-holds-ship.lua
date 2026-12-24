@@ -64,6 +64,42 @@ for _, options in ipairs({{kind = "transfer", job_id = "job"}, {kind = "export",
 end
 print("PASS a locked ship is paused, and unlocking lets it go on without starting a route")
 
+-- Locked in flight, the ship drifts on. When it arrives meanwhile, only the unlock tells the route and the Gateway window.
+local function lands(options, change)
+	local w = world(false)
+	w.ship.space_location = nil
+	assert(w.lock.lock_platform(w.ship, w.force, options))
+	w.ship.space_location = {name = "surfexp_gateway_hub"}
+	local lock = w.lock.get_lock_data(3)
+	if change then change(w, lock) end
+	return w, lock
+end
+for _, options in ipairs({{kind = "export", job_id = "job"}, {kind = "startup"}}) do
+	local w, lock = lands(options)
+	lock.circuits = {{}}
+	local settling
+	w.modules["import_phases/circuit_memory"].start = function() settling = #w.events end
+	assert(w.lock.unlock_platform(3, nil, options.kind == "startup"))
+	assert(#w.events == 2 and not w.events[2].locked and not w.events[2].owned and not w.events[2].releasing,
+		"a ship that arrived while it was locked waits at the Gateway for good")
+	assert(settling == 1, "a route could send the ship before its circuits settle")
+end
+print("PASS a ship that arrived while it was locked does its arrival step after the unlock")
+
+local flying = world(false)
+flying.ship.space_location = nil
+assert(flying.lock.lock_platform(flying.ship, flying.force, {kind = "export", job_id = "job"}) and flying.lock.unlock_platform(3))
+assert(flying.events[2].releasing, "a ship that still flies did not arrive")
+local old = lands({kind = "export", job_id = "job"}, function(_, lock) lock.flying = nil end)
+assert(old.lock.unlock_platform(3) and old.events[2].releasing, "a lock of an older version cannot say whether the ship arrived")
+local resolved = lands({kind = "startup"}, function(w, lock)
+	lock.kind, lock.quarantine = "quarantine", {}
+	w.storage.surface_export_resolutions = {token = {release = true, platform_index = 3, platform_uid = "uid"}}
+end)
+assert(resolved.lock.release_for_resolution(3, "token"))
+assert(resolved.events[2].releasing, "a ship that an administrator released gets a new identity next, so nothing may send it yet")
+print("PASS a ship that did not arrive, or is still being resolved, starts nothing from its unlock")
+
 local held = world(true)
 assert(held.lock.lock_platform(held.ship, held.force, {kind = "transfer", job_id = "job"}) and held.lock.unlock_platform(3))
 assert(held.ship.paused == true and #held.events == 0, "a ship that was paused before it was locked must stay paused")
