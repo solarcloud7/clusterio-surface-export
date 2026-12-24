@@ -120,8 +120,8 @@ Administrators choose one setting for the whole cluster:
   lost platform, restore its snapshot from the stored exports.
 - Snapshots taken before a deletion expire with other stored exports. Download
   anything you may need.
-- Exports stored before travel histories existed, or by a version before
-  `0.13.0-beta.5`, cannot be transferred. Export the platform again to transfer it.
+- Exports stored before travel histories existed, or by
+  `0.13.0-beta.5` or an earlier version, cannot be transferred. Export the platform again to transfer it.
 - Saves and the controller's record belong together. When backing up or restoring,
   keep the controller data with the saves; see
   [backups and recovery](../admins/recovery.md).

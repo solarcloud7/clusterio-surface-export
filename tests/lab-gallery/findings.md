@@ -594,8 +594,8 @@ transfer.
 
 - **Platform name.** The arrival is numbered only while another platform on the
   destination has its name. If that platform is renamed or deleted during the transfer,
-  the transfer is refused and can be started again. The upload replaces an empty name, so
-  a platform without a name is refused until it has one. The owner has not ruled on that.
+  the transfer is refused and can be started again. Since 2026-12-24 a platform without a
+  name is refused before it is locked, and the message asks for a name.
 - **Arithmetic combinators.** In an offline 2.1.25 trial, writing the settings back added
   a `first_constant` of 0 when no first signal was set and changed nothing else. Only
   that zero is accepted. Every combinator is compared through the ship's blueprint.
@@ -657,11 +657,36 @@ the filters of an inserter, a loader, a splitter and a collector, and each reads
 circuit's value. A clock kept switching a loader's filter every eight ticks while the
 loader and every combinator were stopped by script, and connecting the wires cleared the
 filter for two ticks. Two readings of a good ship can therefore differ. While a circuit
-sets the filters of an inserter, loader, splitter or collector, the check compares only that
-the control is on and at least one wire is connected, not which wires or the value.
+sets the filters of an inserter, loader, splitter or collector, the check leaves out the value.
+It compares that the control is on and, since 0.13.0-beta.5, every wire with the machine and
+the connector at each end. Before, it only asked for at least one wire. When the control is on
+but no wire is connected, the value is compared as well.
 
 Inserters joined this rule on 2026-12-23 (agent call, not an owner ruling). Their check used to
 compare the value, so a ship whose circuit reads the hub could have been refused every time.
+
+## Which ships may leave, and what a lock stops
+
+Measured offline in 2.1.25 on 2026-12-24 with the plugin's real modules. The owner decided on
+the same day that flying ships and ships of another force are refused before the lock.
+
+**Where a ship is.** `space_location` is set in every parked state seen (`waiting_at_station`,
+`paused`, `no_schedule`, `no_path`, `waiting_for_departure`, `waiting_for_starter_pack`) and nil
+in every flight state, also when the ship is paused or has no schedule in flight. Flying past a
+stop never sets it. Speed is no sign: a ship that had just arrived still read 2.849.
+
+**The old lock let ships leave.** A parked ship with a wait of 60 ticks was locked. When the wait
+was over, it left its stop and fell back every other tick, about 94 departures in 186 ticks, and
+its schedule went from stop 1 to stop 2. The lock now pauses the ship. The same ships then showed
+no state change in 246 ticks, and the unlock gave each its earlier pause state back. Schedules,
+interrupts, the current stop and 250 iron plates were the same afterwards.
+
+**What the pause costs.** The time already waited at a stop goes back to 0 (246 ticks before, 0
+after the unlock). No way to keep it is known. A ship locked in flight coasts (2.93 to 0.90 in 243
+ticks) and then goes on to the same stop. A pause leaves the hub's orders alone.
+
+**Names.** A script can set an empty name or a name with a line break. Both read back unchanged.
+Whether a player can enter one in the game's window was not measured.
 
 ## Circuit memory
 
