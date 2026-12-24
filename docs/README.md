@@ -5,6 +5,6 @@ These guides describe the checked-in version of Surface Export.
 | Reader | Start here | Continue with |
 |---|---|---|
 | Player or user | [Transfer platforms](users/transfers.md) | [Read transaction logs](users/transaction-logs.md), [when a server loads an older save](users/restored-saves.md) |
-| Administrator | [Install the Clusterio plugin](admins/deployment.md) | [Configuration](admins/configuration.md), [commands and permissions](admins/commands.md), [passenger transfer](admins/passenger-transfer.md), [cluster pause](admins/cluster-pause.md), [backups and recovery](admins/recovery.md) |
+| Administrator | [Install the Clusterio plugin](admins/deployment.md) | [Configuration](admins/configuration.md), [export notices in Discord](admins/configuration.md#announce-exports-in-discord), [commands and permissions](admins/commands.md), [passenger transfer](admins/passenger-transfer.md), [cluster pause](admins/cluster-pause.md), [backups and recovery](admins/recovery.md) |
 
 See [Tests](../tests/README.md) for the Lua checks and Gallery fixtures.
