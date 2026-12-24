@@ -230,6 +230,21 @@ test("a transfer that the queue cannot save names the file", async t => {
 	assert.equal(page.success, false);
 	assertNames(page.error, QUEUE, db.dir);
 	assert.ok(controller.log.some(({ message }) => message.includes("ENOSPC")), "the raw error is missing in the log");
+	db.onWrite(QUEUE, atomicOverwriteFile);
+	assert.equal((await controller.request(pageRequest(3))).success, true);
+	assert.doesNotMatch(page.error, /directory, then restart/, "a restart was demanded although the next transfer starts without one");
+	assert.deepEqual(await problems(controller), []);
+});
+
+test("a queue that closed itself says that a restart may be needed", async t => {
+	const { db, start } = await transferCluster(t);
+	const controller = await start();
+	db.onWrite(QUEUE, disk.full);
+	assert.equal((await sendFromGame(controller)).success, false);
+	db.onWrite(QUEUE, atomicOverwriteFile);
+	const page = await controller.request(pageRequest(4));
+	assert.equal(page.success, false, "the queue is closed until a restart");
+	assert.match(page.error, /restart the controller/);
 });
 
 test("a transfer that stops because the queue cannot be saved names the file, and its ship stays protected", async t => {

@@ -38,7 +38,7 @@ const FILES = {
 	transferQueue: {
 		file: "surface_export_transfer_queue.json", holds: "the waiting transfers and the exports that were already sent",
 		unreadable: `No transfer can start, and ${BLOCKS_SERVERS}. ${REPAIR}`,
-		unsaved: `No transfer can start. ${CHECK_DISK}, then restart the controller.`,
+		unsaved: `No transfer can start until it can be saved. ${CHECK_DISK}. If transfers are still refused after that, restart the controller.`,
 	},
 	platformHistories: {
 		file: LINEAGE_REGISTRY_FILENAME, holds: "which server has the current copy of each platform",
