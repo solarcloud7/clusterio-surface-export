@@ -1,13 +1,14 @@
 // Exports a ship without a transfer, restores it on the other server through the requests of an administrator, and
 // compares both ships in the game. Then the same with an export file in the oldest accepted format, and once more with
-// a machine that cannot be placed: that ship has to stay, its list has to name the machine, and this check has to fail.
+// a machine that cannot be placed: that ship has to stay, its list has to name the machine, and the comparison has to
+// notice it. SX_GALLERY_BREAK_RESTORE=1 takes plates from the first restored ship, and then this step has to fail.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { inflateSync } from "node:zlib";
-import { CONTROLLER } from "../../tools/shared/cluster-transport.mjs";
+import { CONTROLLER, developmentCluster } from "../../tools/shared/cluster-transport.mjs";
 
 export const oldFile = fileURLToPath(new URL("restore-2.0.0.json", import.meta.url));
 export const shipName = "restore-ship";
@@ -105,7 +106,7 @@ async function waitFor(cluster, what, read, timeout = 60000) {
 	}
 }
 
-const json = (cluster, ...args) => JSON.parse(cluster.ctl("surface-export", ...args, "--output", "json").trim().split(/\r?\n/).at(-1));
+const json = (ctl, ...args) => JSON.parse(ctl("surface-export", ...args, "--output", "json").trim().split(/\r?\n/).at(-1));
 
 // The page shows the same record. The list comes from the server that restored the ship.
 async function finished(cluster, operation) {
@@ -118,7 +119,9 @@ async function finished(cluster, operation) {
 	return reply.report;
 }
 
-export async function exerciseRestore(cluster, destinationId, pin, record) {
+// Leaves the original on the first server and three restored ships on the second one.
+export async function exerciseRestore(cluster, destinationId, pin, record,
+	{ ctl = developmentCluster.ctl, damage = process.env.SX_GALLERY_BREAK_RESTORE === "1" } = {}) {
 	const read = (host, name, create) => cluster.lua(host, shipLua(name, create));
 	const proof = {};
 	const save = (key, value) => { proof[key] = value; record(proof); };
@@ -129,26 +132,27 @@ export async function exerciseRestore(cluster, destinationId, pin, record) {
 
 	const job = cluster.rcon(1, "/export-platform " + built.index).match(/QUEUED:([\w.-]+)/)?.[1];
 	assert.ok(job, "The export was not accepted");
-	const { exportId } = await waitFor(cluster, "Export " + job, () => json(cluster, "list").find(row => row.sourceExportId === job));
+	const { exportId } = await waitFor(cluster, "Export " + job, () => json(ctl, "list").find(row => row.sourceExportId === job));
 	save("kept", read(1, shipName));
 	// Each copy gets a name of its own, as an administrator can choose.
-	const restore = async name => {
-		const reply = json(cluster, "restore-snapshot", exportId, String(destinationId), randomUUID(), name);
-		const report = await finished(cluster, reply.operationId);
-		return { fresh: proof.original.fresh, report, ship: read(2, name) };
+	const restore = async (name, fault) => {
+		const arm = value => assert.equal(cluster.lua(2, `storage.sx_gallery_faults=${value} return {success=true}`).success, true);
+		if (fault) arm(fault);
+		try {
+			const reply = json(ctl, "restore-snapshot", exportId, String(destinationId), randomUUID(), name);
+			const report = await finished(cluster, reply.operationId);
+			return { fresh: proof.original.fresh, report, ship: read(2, name) };
+		} finally { if (fault) arm("nil"); }
 	};
-	save("restored", await restore("restored-ship"));
+	save("restored", await restore("restored-ship", damage && "{test_force_item_loss=5}"));
 
 	const path = "/tmp/restore-2.0.0.json";
 	cluster.docker(["cp", oldFile, CONTROLLER + ":" + path]);
-	const upload = json(cluster, "upload-import", path, String(destinationId), "player", "restored-old-file");
+	const upload = json(ctl, "upload-import", path, String(destinationId), "player", "restored-old-file");
 	const report = await finished(cluster, upload.operationId);
 	save("old", { fresh: oldContents().fresh, report, ship: read(2, "restored-old-file") });
 
-	const arm = on => assert.equal(cluster.lua(2, `storage.sx_gallery_faults={test_force_entity_failure=${on}} return {success=true}`).success, true);
-	arm(true);
-	try { save("broken", await restore("restored-broken")); }
-	finally { arm(false); }
+	save("broken", await restore("restored-broken", "{test_force_entity_failure=true}"));
 	checkRestore(proof, pin);
 	return proof;
 }

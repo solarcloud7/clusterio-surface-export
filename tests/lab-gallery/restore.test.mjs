@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createBatchLifecycle } from "./batch-lifecycle.mjs";
 import { checkRestore, exerciseRestore, expectedShip, oldContents, RestoreMismatch, shipLua, shipName } from "./restore.mjs";
 
 const pin = "2.1.25";
@@ -113,28 +114,22 @@ test("the stored file is what the released version wrote for this ship", () => {
 });
 
 // The two servers, the controller and its command line. Each restore needs a second look before it is finished.
-function fakeCluster(sample, { status = "completed", refuse = false } = {}) {
+function fakeCluster(sample, { status = "completed", refuse = false, damage = false } = {}) {
 	const calls = [], operations = [];
-	let reads = 0, armed = false;
+	const faults = [];
+	let reads = 0, armed = "nil";
 	const reply = value => "a line of the log\n" + JSON.stringify(value) + "\n";
 	const cluster = {
-		calls, sleep: async () => {}, get armed() { return armed; },
+		sleep: async () => {},
 		docker: args => calls.push(args),
 		rcon: (host, command) => { calls.push([host, command]); return "QUEUED:1_restore-ship_5"; },
-		ctl: (command, name, ...args) => {
-			if (name === "list") return reply(calls.some(c => c[0] === "listed") ? [{ exportId: "9:1", sourceExportId: "1_restore-ship_5" }] : (calls.push(["listed"]), []));
-			calls.push([name, ...args]);
-			if (refuse) return reply({ success: true });
-			operations.push("import:" + operations.length);
-			return reply({ success: true, operationId: operations.at(-1) });
-		},
 		fetchTransferSummaries: () => reads++ % 2 ? operations.map(transferId => ({ transferId, status, error: "the reason" })) : null,
 		lua: (host, body) => {
-			const fault = /test_force_entity_failure=(true|false)/.exec(body);
-			if (fault) { armed = fault[1] === "true"; return { success: true }; }
+			const fault = /sx_gallery_faults=(\S+)/.exec(body);
+			if (fault) { armed = fault[1]; faults.push(armed); return { success: true }; }
 			if (body.includes("async_job_results")) {
 				const which = ["restored", "old", "broken"][operations.findIndex(id => body.includes(`"${id}"`))];
-				assert.equal(armed, which === "broken");
+				assert.equal(armed, which === "broken" ? "{test_force_entity_failure=true}" : damage && which === "restored" ? "{test_force_item_loss=5}" : "nil");
 				return { report: sample[which].report };
 			}
 			const name = /name,create="([^"]+)",(true|false)/.exec(body);
@@ -142,31 +137,54 @@ function fakeCluster(sample, { status = "completed", refuse = false } = {}) {
 			return sample[{ "restored-ship": "restored", "restored-old-file": "old", "restored-broken": "broken" }[name[1]]].ship;
 		},
 	};
-	return cluster;
+	const ctl = (command, name, ...args) => {
+		if (name === "list") return reply(calls.some(c => c[0] === "listed") ? [{ exportId: "9:1", sourceExportId: "1_restore-ship_5" }] : (calls.push(["listed"]), []));
+		calls.push([name, ...args]);
+		if (refuse) return reply({ success: true });
+		operations.push("import:" + operations.length);
+		return reply({ success: true, operationId: operations.at(-1) });
+	};
+	const records = [];
+	return { cluster, calls, faults, records, run: () => exerciseRestore(cluster, 42, pin, p => records.push(Object.keys(p)), { ctl, damage }) };
 }
 
 test("the step uses the requests of an administrator and records every reading", async () => {
-	const cluster = fakeCluster(proof()), records = [];
-	const result = await exerciseRestore(cluster, 42, pin, p => records.push(Object.keys(p)));
+	const { run, calls, faults, records } = fakeCluster(proof());
+	const result = await run();
 	assert.deepEqual(records.at(-1), ["original", "kept", "restored", "old", "broken"]);
 	assert.equal(records.length, 5);
 	assert.equal(result.restored.ship.index, 6);
-	assert.equal(cluster.armed, false);
-	assert.deepEqual(cluster.calls.filter(c => c[1] === "/export-platform 5"), [[1, "/export-platform 5"]]);
-	const restores = cluster.calls.filter(c => c[0] === "restore-snapshot");
+	assert.deepEqual(faults, ["{test_force_entity_failure=true}", "nil"]);
+	assert.deepEqual(calls.filter(c => c[1] === "/export-platform 5"), [[1, "/export-platform 5"]]);
+	const restores = calls.filter(c => c[0] === "restore-snapshot");
 	assert.deepEqual(restores.map(c => [c[1], c[2], c[4]]), [["9:1", "42", "restored-ship"], ["9:1", "42", "restored-broken"]]);
 	assert.notEqual(restores[0][3], restores[1][3], "Each restore is a request of its own");
-	const upload = cluster.calls.find(c => c[0] === "upload-import");
+	const upload = calls.find(c => c[0] === "upload-import");
 	assert.deepEqual(upload.slice(2, 5), ["42", "player", "restored-old-file"]);
-	assert.ok(cluster.calls.some(c => c[0] === "cp" && c[2].endsWith(":" + upload[1])), "The file has to reach the controller");
+	assert.ok(calls.some(c => c[0] === "cp" && c[2].endsWith(":" + upload[1])), "The file has to reach the controller");
+});
+
+test("the fault mode takes plates from the first restored ship, and the step fails", async () => {
+	const sample = proof();
+	sample.restored.ship.values.chest[1][0] = "1 iron-plate normal x95";
+	const { run, faults, records } = fakeCluster(sample, { damage: true });
+	await assert.rejects(run(), mismatch("chest"));
+	assert.deepEqual(faults, ["{test_force_item_loss=5}", "nil", "{test_force_entity_failure=true}", "nil"]);
+	assert.equal(records.length, 5, "The readings are kept for the diagnosis");
+	await assert.rejects(fakeCluster(proof(), { status: "failed", damage: true }).run(), /The restore failed: the reason/);
 });
 
 test("a restore that fails or is not accepted stops the step and takes the fault back", async () => {
-	await assert.rejects(exerciseRestore(fakeCluster(proof(), { status: "failed" }), 42, pin, () => {}), /The restore failed: the reason/);
-	await assert.rejects(exerciseRestore(fakeCluster(proof(), { refuse: true }), 42, pin, () => {}), /was not accepted/);
-	const cluster = fakeCluster({ ...proof(), broken: {} });
-	await assert.rejects(exerciseRestore(cluster, 42, pin, () => {}));
-	assert.equal(cluster.armed, false);
+	await assert.rejects(fakeCluster(proof(), { status: "failed" }).run(), /The restore failed: the reason/);
+	await assert.rejects(fakeCluster(proof(), { refuse: true }).run(), /was not accepted/);
+	const { run, faults } = fakeCluster({ ...proof(), broken: {} });
+	await assert.rejects(run());
+	assert.equal(faults.at(-1), "nil");
+});
+
+test("the Gallery's own cluster object has every function that the step uses", () => {
+	const runner = createBatchLifecycle();
+	for (const name of Object.keys(fakeCluster(proof()).cluster)) assert.equal(typeof runner[name], "function", name);
 });
 
 test("the Lua of the ship is one line without comments", () => {
