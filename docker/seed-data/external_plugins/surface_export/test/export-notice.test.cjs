@@ -82,7 +82,7 @@ test("announce one confirmed arrival to the destination after durable cleanup", 
 	assert.equal(plugin.chatRelayV1, undefined);
 	assert.deepEqual(Object.keys(plugin.chatRelay.events), ["platform_transfer_complete"]);
 	assert.equal(notice.defaults.enabled, true);
-	assert.equal(notice.template, "{ship_name} arrived at {destination_instance}");
+	assert.equal(notice.template, "`{ship_name}` arrived at {destination_instance}");
 	await Promise.all([plugin.receivePlatformExport(event, src), plugin.receivePlatformExport(event, src)]);
 	assert.deepEqual(seen, []);
 	await plugin.removePendingTransfer(id, "Odyssey #1");

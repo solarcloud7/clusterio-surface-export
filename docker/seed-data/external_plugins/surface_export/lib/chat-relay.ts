@@ -36,7 +36,7 @@ export class PlatformArrivals {
 		platform_transfer_complete: {
 			label: "Platform Transfer Complete",
 			description: "Announce the ship’s final name on the destination after a successful transfer.",
-			template: "{ship_name} arrived at {destination_instance}",
+			template: "`{ship_name}` arrived at {destination_instance}",
 			defaults: { enabled: true },
 			example: { ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis" },
 			variables: { source_instance: (data: Arrival) => data.source_instance },
