@@ -47,7 +47,7 @@ test("opening a log enriches a copy using its authoritative destination and refe
 		summary: { validation: { failureBlackBox: { file, tick: 123 } } } };
 	const calls = [];
 	const plugin = { readTransactionLog: async () => detail, c: { sendTo: async (dst, message) => {
-		calls.push([dst, message.toJSON()]); return projectEntityEvidence(bundle(), "1:job", file, 123);
+		calls.push([dst, { ...message }]); return projectEntityEvidence(bundle(), "1:job", file, 123);
 	} } };
 	const result = await ControllerPlugin.prototype.handleGetTransactionLog.call(plugin, { transferId: "1:job" });
 	assert.deepEqual(calls, [[{ instanceId: 2 }, request]]);

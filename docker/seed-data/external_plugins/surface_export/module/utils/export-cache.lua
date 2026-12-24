@@ -1,55 +1,13 @@
-local clear_old_exports = require("modules/surface_export/interfaces/remote/clear-old-exports")
-
 local ExportCache = {}
 
-local DEFAULT_CAP = 10
-local DEFAULT_CONCURRENCY = 3
-local concurrency = DEFAULT_CONCURRENCY
+-- Completed exports that stay in the save.
+local KEPT = 10
 
-local function valid_limit(value)
-	return type(value) == "number" and value >= 1 and value < math.huge and value % 1 == 0
-end
-
-function ExportCache.set_cap(value)
-	assert(valid_limit(value), "max_export_cache_size must be a positive finite integer")
-	storage.surface_export_config = storage.surface_export_config or {}
-	storage.surface_export_config.max_export_cache_size = value
-end
-
-function ExportCache.get_cap()
-	local configured = storage.surface_export_config and storage.surface_export_config.max_export_cache_size
-	if not valid_limit(configured) then
-		if configured ~= nil then
-			log("[ExportCache] Invalid saved max_export_cache_size=" .. tostring(configured) .. "; using " .. DEFAULT_CAP)
-			ExportCache.set_cap(DEFAULT_CAP)
-		end
-		return DEFAULT_CAP
-	end
-	return configured
-end
-
-function ExportCache.set_concurrency(value)
-	assert(valid_limit(value), "max_concurrent_jobs must be a positive finite integer")
-	concurrency = value
-end
-
-function ExportCache.resolve_keep_count()
-	return ExportCache.resolve_keep_count_for(ExportCache.get_cap(), concurrency)
-end
-
-function ExportCache.resolve_keep_count_for(configured, concurrency_limit)
-	if not valid_limit(configured) then
-		configured = DEFAULT_CAP
-	end
-	local floor = concurrency_limit
-	if not valid_limit(floor) then
-		floor = DEFAULT_CONCURRENCY
-	end
-	floor = floor + 1
-	if configured < floor then
-		return floor, true
-	end
-	return configured, false
+local function is_newer(a, b)
+	local sa, sb = a.cache_seq, b.cache_seq
+	if sa and sb then return sa > sb end
+	if sa or sb then return sa ~= nil end
+	return (a.tick or 0) > (b.tick or 0)
 end
 
 function ExportCache.record(export_id, entry)
@@ -60,17 +18,24 @@ function ExportCache.record(export_id, entry)
 	return entry
 end
 
-function ExportCache.prune_to_configured_cap()
-	local keep_count, was_raised = ExportCache.resolve_keep_count()
-	local removed = clear_old_exports(keep_count)
-	if was_raised then
-		log(string.format(
-			"[ExportCache] max_export_cache_size=%s is below the max_concurrent_jobs+1 sanity floor; keeping %d instead",
-			tostring(ExportCache.get_cap()), keep_count))
+-- An export that belongs to a transfer in flight is never dropped.
+function ExportCache.prune()
+	local protected, exports, removed = {}, {}, 0
+	for _, lock in pairs(storage.locked_platforms or {}) do
+		if lock.transfer_job_id then protected[lock.transfer_job_id] = true end
+		if lock.committed_transfer_id then protected[lock.committed_transfer_id] = true end
 	end
-	if removed > 0 then
-		log(string.format("[ExportCache] Pruned %d old export(s), keeping newest %d", removed, keep_count))
+	for id, data in pairs(storage.platform_exports or {}) do
+		exports[#exports + 1] = {id = id, tick = data.tick, cache_seq = data.cache_seq}
 	end
+	table.sort(exports, is_newer)
+	for i = KEPT + 1, #exports do
+		if not protected[exports[i].id] then
+			storage.platform_exports[exports[i].id] = nil
+			removed = removed + 1
+		end
+	end
+	if removed > 0 then log(string.format("[ExportCache] Pruned %d old export(s), keeping newest %d", removed, KEPT)) end
 	return removed
 end
 

@@ -41,6 +41,7 @@ cp.execFileSync = (file, args) => {
  if (args.includes('list-transfers')) return JSON.stringify([{transferId:'1:transfer_1',operationType:'transfer',sourceInstanceId:1,targetInstanceId:2,status:'failed',error:'our transfer failed'}]);
  return '';
 };
+cp.spawnSync = (...call) => ({ status: 0, stdout: cp.execFileSync(...call), stderr: '' });
 syncBuiltinESMExports();
 process.argv = [process.execPath, 'tools/surface-export/probe-transfer.mjs', '--name', 'probe-test'];
 process.on('exit', () => console.log('CALLS:'+JSON.stringify(calls)));
@@ -202,7 +203,7 @@ test("Lua cleanup guards execute and reject independent guard removals", t => {
 	assert.ifError(check.error);
 	assert.equal(check.status, 0, check.stderr);
 	const query = cleanupProbeLua(platform(33, "destination-clone"));
-	const execute = input => spawnSync(binary, ["tests/lua/probe-cleanup.lua"], { input, encoding: "utf8", timeout: 5000 });
+	const execute = input => spawnSync(binary, ["tests/lua/harness/probe-cleanup.lua"], { input, encoding: "utf8", timeout: 5000 });
 	const baseline = execute(query);
 	assert.equal(baseline.status, 0, baseline.stderr);
 	for (const guard of [
@@ -215,18 +216,4 @@ test("Lua cleanup guards execute and reject independent guard removals", t => {
 		assert.ok(query.includes(guard));
 		assert.notEqual(execute(query.replace(guard, "")).status, 0, `Removing guard survived: ${guard}`);
 	}
-});
-
-test("PowerShell repro wrapper forwards options and the shared probe's failure exit", t => {
-	const available = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"], { encoding: "utf8" });
-	if (available.error?.code === "ENOENT") return t.skip("PowerShell unavailable");
-	assert.ifError(available.error);
-	const script = `function node { ConvertTo-Json -Compress -InputObject @($args); $global:LASTEXITCODE=7 }
-& ./tools/surface-export/repro-transfer.ps1 -SourceHost 1 -SourcePlatform 'fixture with spaces' -TimeoutSec 42 -KeepResult
-exit $LASTEXITCODE`;
-	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 10000 });
-	assert.equal(result.status, 7, result.stderr);
-	const args = JSON.parse(result.stdout.trim());
-	assert.match(args[0], /probe-transfer\.mjs$/);
-	assert.deepEqual(args.slice(1), ["--source-platform", "fixture with spaces", "--direction", "1to2", "--timeout-ms", "42000", "--keep"]);
 });

@@ -12,8 +12,8 @@ export function isJobObservationPending(status: string): boolean {
 	return isSourceJobPending(status) || isDestinationJobPending(status);
 }
 
-export function hasRecordedOutcome(status: string): boolean {
-	return ["completed", "failed", "error", "cleanup_failed"].includes(status);
+export function hasRecordedOutcome(status?: string | null): boolean {
+	return ["completed", "failed", "error", "cleanup_failed"].includes(status ?? "");
 }
 
 export function isAdmissionSettled(operation: OperationState): boolean {

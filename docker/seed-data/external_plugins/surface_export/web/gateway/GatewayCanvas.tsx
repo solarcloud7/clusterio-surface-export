@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Empty, Select, Space, Spin, Switch, Tooltip, Typography, message as antMessage } from "antd";
-import { BugOutlined, LockOutlined, ReloadOutlined, UnlockOutlined, UploadOutlined } from "@ant-design/icons";
+import { LockOutlined, ReloadOutlined, UnlockOutlined, UploadOutlined } from "@ant-design/icons";
 import {
 	Background,
 	ControlButton,
@@ -36,30 +36,12 @@ import {
 	targetHandleId,
 } from "./gateway-graph.js";
 import { LINK_COLOUR } from "./gateway-colours.js";
-import { appliedLinkKeys, linkKey, parseLinkKey, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
+import { appliedLinkKeys, linkKey, parseLinkKey, parseLinkKeys, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
 import { getErrorMessage } from "../utils.js";
 import type { PlatformLike, TrafficPair } from "./gateway-graph.js";
 import { NodeActionsContext, ShowPlanetsContext, platformActionKey } from "./node-actions.js";
-import DebugPanel from "./DebugPanel.js";
 import AutoPauseIcon, { AUTO_PAUSE_LABEL } from "./AutoPauseIcon.js";
-import {
-	GatewayDebugContext,
-	DEFAULT_DEBUG_STATE,
-	hasDebugInstance,
-	isMockInstanceId,
-	loadDebugState,
-	mockShips,
-	replayCandidates,
-	replayShips,
-	saveDebugState,
-	scenarioLinks,
-	scenarioToShips,
-	scenarioToTree,
-	withMockInstances,
-} from "./debug-mode.js";
-import type { DebugScenario, DebugState } from "./debug-mode.js";
-import { installCanvasDebugApi } from "./debug-api.js";
 import {
 	EDGE_SHAPES, applySavedLayout, clearLayout, loadEdgeShape, loadLayout, loadShowPlanets, saveEdgeShape, saveLayout, saveShowPlanets,
 } from "./layout-store.js";
@@ -92,9 +74,6 @@ function connectionRefusal(link: Connection | Edge): string | null {
 			? "A platform cannot transfer to the instance it is already on."
 			: "A server cannot be linked to itself.";
 	}
-	if (isMockInstanceId(sourceInstanceId) !== isMockInstanceId(targetInstanceId)) {
-		return "A mock instance can only be dragged to another mock instance.";
-	}
 	if (platformIndexFromHandleId(link.targetHandle) != null) {
 		return "Drop it on the other server's Gateway, not on one of its platforms.";
 	}
@@ -126,15 +105,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		{ source: PlatformActionSource; presetTargetInstanceId: number | null } | null
 	>(null);
 	const [exportingKey, setExportingKey] = useState<string | null>(null);
-	const debugAllowed = canEdit && hasDebugInstance(state?.tree);
-	const [savedDebug, setDebugState] = useState<DebugState>(loadDebugState);
-	const debug = debugAllowed ? savedDebug : DEFAULT_DEBUG_STATE;
-	const setDebug = useCallback((next: DebugState) => {
-		setDebugState(next);
-		saveDebugState(next);
-	}, []);
-	const [savedScenario, setScenario] = useState<DebugScenario | null>(null);
-	const scenario = debugAllowed ? savedScenario : null;
 	const [showPlanets, setShowPlanets] = useState<boolean>(loadShowPlanets);
 	const changeShowPlanets = useCallback((show: boolean) => {
 		setShowPlanets(show);
@@ -182,28 +152,15 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		return () => { cancelled = true; };
 	}, [plugin, tree?.revision, listingRequest]);
 
-	const savedKeys = useMemo(() => [...new Set((scenario ? scenarioLinks(scenario) : links ?? []).map(([a, b]) => linkKey(a, b)))], [links, scenario]);
+	const savedKeys = useMemo(() => [...new Set((links ?? []).map(([a, b]) => linkKey(a, b)))], [links]);
 	const linkKeys = useMemo(() => appliedLinkKeys(savedKeys, edits), [edits, savedKeys]);
-	const pending = useMemo(() => pendingLinkChanges(savedKeys, edits, isMockInstanceId), [edits, savedKeys]);
+	const pending = useMemo(() => pendingLinkChanges(savedKeys, edits), [edits, savedKeys]);
 	const pendingCount = pending.link.length + pending.unlink.length;
 	const stageLinks = useCallback((pairs: ReadonlyArray<readonly [number, number]>, linked: boolean) => {
-		setEdits(current => stageLinkEdits(current, pairs, linked, isMockInstanceId));
+		setEdits(current => stageLinkEdits(current, pairs, linked));
 	}, []);
 
-	const effectiveTree = useMemo(
-		() => (scenario ? scenarioToTree(scenario) : withMockInstances(tree, debug)),
-		[scenario, tree, debug],
-	);
-
-	const graph = useMemo(
-		() => buildGraph(effectiveTree, hostFilter),
-		[effectiveTree, hostFilter],
-	);
-
-	const mockCount = useMemo(
-		() => graph.nodes.filter(node => isMockInstanceId(node.data.instanceId as number)).length,
-		[graph],
-	);
+	const graph = useMemo(() => buildGraph(tree, hostFilter), [tree, hostFilter]);
 
 	const fitViewOptions = useMemo((): FitViewOptions => {
 		const breathingRoom = 12;
@@ -244,47 +201,28 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	}, [nodes, setNodes]);
 
 	const [shipClock, setShipClock] = useState(() => Date.now());
-	const realShips = useMemo(
+	const ships = useMemo(
 		() => shipsInFlight(state?.transferSummaries, shipClock),
 		[state?.transferSummaries, shipClock],
 	);
 
-	const ships = useMemo(() => {
-		if (scenario) {
-			return scenarioToShips(scenario);
-		}
-		if (!debug.enabled) {
-			return realShips;
-		}
-		const drawnIds = graph.nodes
-			.map(node => instanceIdFromNodeId(node.id))
-			.filter((id): id is number => id !== null);
-		const pairs: Array<readonly [number, number]> = [];
-		for (let a = 0; a < drawnIds.length; a += 1) {
-			for (let b = a + 1; b < drawnIds.length; b += 1) { pairs.push([drawnIds[a], drawnIds[b]] as const); }
-		}
-		const replayed = replayShips(state?.transferSummaries, debug.replayTransferIds)
-			.filter(ship => !realShips.some(live => live.transferId === ship.transferId));
-		return [...replayed, ...realShips, ...mockShips(pairs, debug.shipPhases)];
-	}, [realShips, debug.enabled, debug.shipPhases, debug.replayTransferIds, state?.transferSummaries, scenario, graph]);
-
 	useEffect(() => {
 		const now = Date.now();
-		for (const ship of realShips) {
+		for (const ship of ships) {
 			if (shipPhaseFor(ship)?.terminal) {
 				noteTerminalSeen(ship.transferId, now);
 			} else {
 				noteLiveSeen(ship.transferId);
 			}
 		}
-		const expiries = realShips.map(ship => shipExpiryMs(ship, now)).filter((at): at is number => at !== null);
+		const expiries = ships.map(ship => shipExpiryMs(ship, now)).filter((at): at is number => at !== null);
 		if (!expiries.length) {
 			return undefined;
 		}
 		const wakeIn = Math.max(0, Math.min(...expiries) - Date.now()) + 50;
 		const timer = setTimeout(() => setShipClock(Date.now()), wakeIn);
 		return () => clearTimeout(timer);
-	}, [realShips]);
+	}, [ships]);
 
 	useEffect(() => {
 		setNodes(previous => preservePositions(
@@ -306,7 +244,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			const drawnIds = new Set(byInstance.keys());
 			const linked = new Set(linkKeys);
 			const pairs: Array<TrafficPair<ShipTransfer>> = [...traffic.values()];
-			for (const [a, b] of linkKeys.map(parseLinkKey).filter((pair): pair is GatewayLinkPair => pair !== null)) {
+			for (const [a, b] of parseLinkKeys(linkKeys)) {
 				const key = `${a}|${b}`;
 				if (!traffic.has(key) && drawnIds.has(a) && drawnIds.has(b)) {
 					pairs.push({ key, sourceInstanceId: a, targetInstanceId: b, forward: false, reverse: false, ships: [] });
@@ -504,7 +442,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			const saved = new Set(savedKeys);
 			for (const [a, b] of pending.link) saved.add(linkKey(a, b));
 			for (const [a, b] of pending.unlink) saved.delete(linkKey(a, b));
-			setLinks([...saved].map(parseLinkKey).filter((pair): pair is GatewayLinkPair => pair !== null));
+			setLinks(parseLinkKeys([...saved]));
 			setEdits(new Map());
 			setListingRequest(request => request + 1);
 			if (response.error) {
@@ -521,37 +459,12 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 
 	const revert = useCallback(() => setEdits(new Map()), []);
 
-	const liveRef = useRef({ debug, scenario, graph, lines: edges.length, summaries: state?.transferSummaries });
-	liveRef.current = { debug, scenario, graph, lines: edges.length, summaries: state?.transferSummaries };
-	useEffect(() => debugAllowed ? installCanvasDebugApi({
-		getState: () => liveRef.current.debug,
-		setState: setDebug,
-		getScenario: () => liveRef.current.scenario,
-		setScenario,
-		getReplayCandidates: () => replayCandidates(liveRef.current.summaries),
-		describe: () => {
-			const { debug: state, scenario: loaded, graph: current } = liveRef.current;
-			return {
-				source: loaded ? "scenario" : "live cluster",
-				instances: current.nodes.length,
-				mockInstances: current.nodes.filter(n => isMockInstanceId(n.data.instanceId as number)).length,
-				platforms: current.nodes.reduce((n, node) => n + ((node.data.platforms as unknown[]) || []).length, 0),
-				lines: liveRef.current.lines,
-				debugMode: state.enabled,
-				shipPhases: state.shipPhases,
-				replaying: state.replayTransferIds.length,
-				geometry: state.showGeometry,
-			};
-		},
-	}) : undefined, [setDebug, debugAllowed]);
-
 	if (state?.loadingTree && !nodes.length) {
 		return <Spin style={{ margin: "24px auto", display: "block" }} />;
 	}
 
 	return (
 		<NodeActionsContext.Provider value={nodeActions}><ShowPlanetsContext.Provider value={showPlanets}>
-		<GatewayDebugContext.Provider value={{ showGeometry: debug.enabled && debug.showGeometry }}>
 		<div className="surface-export-canvas">
 			{!nodes.length ? (
 				<Empty description="No instances available — gateways can't be shown until the platform tree loads." />
@@ -596,13 +509,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 						>
 							{locked ? <LockOutlined style={{ color: "#fa8c16" }} /> : <UnlockOutlined />}
 						</ControlButton>
-						{debugAllowed && <ControlButton
-							onClick={() => setDebug({ ...debug, enabled: !debug.enabled })}
-							title={debug.enabled ? "Turn debug mode off" : "Turn debug mode on (also: surfaceExportCanvas.help())"}
-							aria-label="toggle debug mode"
-						>
-							<BugOutlined style={debug.enabled ? { color: "#b37feb" } : undefined} />
-						</ControlButton>}
 					</Controls>
 					<MiniMap
 						pannable
@@ -678,9 +584,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 								<Button size="small" icon={<UploadOutlined />} onClick={onOpenImport}>Import</Button>
 							</Tooltip>
 						</Space>
-						{debug.enabled ? (
-							<DebugPanel state={debug} onChange={setDebug} mockCount={mockCount} />
-						) : null}
 					</Panel>
 					<Panel position="bottom-center" className="surface-export-legend">
 						{SHIP_LEGEND.map(entry => (
@@ -736,7 +639,6 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 				links={links ?? undefined}
 			/>
 		</div>
-		</GatewayDebugContext.Provider>
 		</ShowPlanetsContext.Provider></NodeActionsContext.Provider>
 	);
 }

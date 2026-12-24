@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCommand, projectInspection, STAGE_BUFFER_BYTES } from "../../tools/shared/command-evidence.mjs";
+import { runCommand, projectInspection } from "../../tools/shared/command-evidence.mjs";
 
 test("command evidence retains both streams, redacts secrets before truncation, and omits argv", t => {
 	const directory = mkdtempSync(join(tmpdir(), "evidence-"));
@@ -40,7 +40,7 @@ test("redacted JSON preserves escaped text, arrays and non-secret field types", 
 });
 
 test("verbose successful stages fit their explicit buffer while evidence stays bounded", () => {
-	const result = runCommand(process.execPath, ["-e", "process.stdout.write('x'.repeat(2*1024*1024))"], { maxBuffer: STAGE_BUFFER_BYTES });
+	const result = runCommand(process.execPath, ["-e", "process.stdout.write('x'.repeat(2*1024*1024))"], { maxBuffer: 16 * 1024 * 1024 });
 	assert.equal(result.stdout.length, 2 * 1024 * 1024);
 	assert.equal(result.record.status, 0); assert.equal(result.record.stdoutTruncated, true);
 	assert.equal(result.record.captureIncomplete, false);

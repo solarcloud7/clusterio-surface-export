@@ -309,6 +309,9 @@ test("the removed gateway layout setting and controller gateway mode are refused
 	const kept = planChanges({ ...structuredClone(desired), instances: { fact1: { "surface_export.max_export_cache_size": 5 } } }, live(), { modFile });
 	assert.match(kept.errors.join("; "), /surface_export\.max_export_cache_size is no longer an instance setting/);
 	assert.equal(kept.actions.some(action => action.argv.includes("surface_export.max_export_cache_size")), false);
+	const codec = planChanges({ ...structuredClone(desired), instances: { fact1: { "surface_export.sectioned_codec": true } } }, live(), { modFile });
+	assert.match(codec.errors.join("; "), /surface_export\.sectioned_codec is no longer an instance setting/);
+	assert.equal(codec.actions.some(action => action.argv.includes("surface_export.sectioned_codec")), false);
 	const stale = live();
 	stale.packDetails[7].settings.startup["surfexp-gateway-layout"] = "multi";
 	stale.controller["surface_export.gateway_mode"] = "multi";

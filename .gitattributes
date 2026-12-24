@@ -34,8 +34,3 @@
 *.ico   binary
 *.woff  binary
 *.woff2 binary
-
-# (The "CI Docker assets" block is gone. It forced LF on docker/ci/Dockerfile.factorio-baked and
-# docker-compose.ci.yml so a CRLF checkout could not break `RUN ... \` line continuations. Both
-# files were deleted with the Factorio bake — the rules named paths that no longer exist. The
-# blanket `* text=auto eol=lf` above already covers any future Linux-consumed file.)

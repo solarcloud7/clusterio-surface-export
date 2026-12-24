@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { REPO_ROOT, seededInstances } from "./seeded-instances.mjs";
 
 export const contract = {
-	requires: ["seed instance configuration", "docker-compose.yml", ".github/workflows/ci.yml", ".env.example", "vendored Factorio API indexes"],
+	requires: ["seed instance configuration", "docker-compose.yml", ".env.example", "vendored Factorio API indexes"],
 	produces: ["the seed engine pin and each checked-in copy that disagrees with it"],
 	"does not": ["read a local .env or running containers", "parse documentation", "decide which copy is correct"],
 };
@@ -38,9 +38,6 @@ export function checkEnginePins(root = REPO_ROOT) {
 	if (!new RegExp(`^  ${volume}:[^\\n]*\\n\\s+external:\\s*true`, "m").test(compose)) {
 		problems.push(`docker-compose.yml does not declare ${volume} as an external volume`);
 	}
-
-	const ciVolumes = [...read(".github/workflows/ci.yml").matchAll(/docker volume create (factorio-client\S*)/g)].map(match => match[1]);
-	if (!ciVolumes.length || ciVolumes.some(name => name !== volume)) problems.push(`ci.yml creates ${ciVolumes.join(", ") || "no client volume"}; expected ${volume}`);
 
 	if (/FACTORIO_CLIENT_TAG=/.test(read(".env.example"))) problems.push(".env.example sets FACTORIO_CLIENT_TAG; docker-compose.yml is its only source");
 

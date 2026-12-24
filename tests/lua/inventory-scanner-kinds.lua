@@ -285,3 +285,28 @@ do
     assert(check_hand(arm, record, reading) == nil, "a held vehicle was refused over the destination's own shared list")
     print("PASS an exported item is written only when a trial import keeps all of it")
 end
+
+do
+    -- A book's text already holds its pages. Clearing them to restore the saved list would empty the book for good.
+    scanner.forget_item_kinds()
+    local page = fake_stack("blueprint", {}, {}, {is_blueprint = true, export_stack = function() return "page" end})
+    local text, pages, rows = "", {valid = true, find_empty_stack = function() end}, {}
+    pages.clear = function() text, pages[1] = "", nil end
+    local book = {valid_for_read = true, name = "blueprint-book", count = 1, quality = {name = "normal"}, prototype = {type = "item"},
+        is_blueprint_book = true, is_item_with_inventory = true, get_inventory = function() return pages end,
+        export_stack = function() return text end, import_stack = function(value) text, pages[1] = value, page return 0 end}
+    local modules = {["core/deserializer"] = writer, ["export_scanners/inventory-scanner"] = scanner,
+        ["utils/version-compat"] = {belt_force_insert_at = function() rows[1] = {unique_id = 1, stack = book} end}}
+    local belts = assert(loadfile(root .. "import_phases/belt_restoration.lua", "t", setmetatable({
+        require = function(name) return modules[name:gsub("^modules/surface_export/", "")] or env.require(name) end,
+        prototypes = {item = {["blueprint-book"] = {}}, quality = {normal = {}}}}, {__index = env})))()
+    belts.export_string_keeps_identity = function() return true end
+    local belt = {valid = true, get_transport_line = function()
+        return {line_length = 1, get_detailed_contents = function() return rows end}
+    end}
+    local saved = {export_string = "pages", nested_inventory = {scanner.extract_item_properties(page)}}
+    local placed, _, wrong, _, states = belts.restore_side_groups({{members = {{id = 1, li = 1}}, item_source_positions = {1, 1, 128},
+        slots = {{n = "blueprint-book", q = "normal", ct = 1, st = saved}}}}, {belt})
+    assert(placed == 1 and wrong == 0 and states.applied == 1 and text == "pages" and pages[1] == page, "a book on a belt lost its pages")
+    print("PASS a blueprint book on a belt keeps its pages")
+end

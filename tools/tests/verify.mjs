@@ -32,12 +32,12 @@ export function selectChecks(files, all = false) {
 	const full = all || touches(/^(\.github\/workflows\/|tools\/tests\/verify\.mjs|package(-lock)?\.json$)/);
 	const pause = full || touches(/^plugins\/cluster_pause\//);
 	// These tools generate Lua or shell commands that the native Node suite may skip.
-	const crossRuntime = touches(/^tests\/tools\/(lineage-seams|lineage-carry|probe-transfer|check-cluster-drift|transaction-log-tools)\./)
+	const crossRuntime = touches(/^tests\/tools\/(lineage-seams|lineage-carry|probe-transfer|transaction-log-tools)\./)
 		|| touches(/^tests\/lab-gallery\/|^tools\/surface-export\//)
-		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1|clusterio\/check-cluster-drift\.mjs)$/);
+		|| touches(/^tools\/(tests\/run-lua-tests\.ps1|shared\/cluster-utils\.ps1)$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
-	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage)|shared\/verification-(run|evidence))\.mjs$/) ||
+	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage(-text)?)|shared\/verification-(run|evidence))\.mjs$/) ||
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
 	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
@@ -97,7 +97,8 @@ export async function executePlan(dir, source, plan, tasks, lanes) {
 	} finally {
 		if (plan.includes("gallery") || plan.includes("reference")) {
 			try {
-				const { coverageOffline, renderChecklist } = await import("./testkit/coverage.mjs");
+				const { coverageOffline } = await import("./testkit/coverage.mjs");
+				const { renderChecklist } = await import("./testkit/coverage-text.mjs");
 				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
 				if (completed && plan.includes("reference")) {
 					// Only publish a completed comparison from an unchanged checkout.

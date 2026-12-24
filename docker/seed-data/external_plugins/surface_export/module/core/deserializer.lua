@@ -69,21 +69,9 @@ local function restore_item_scalar_properties(stack, item_data)
   if item_data.entity_data and stack.prototype.type == "item-with-entity-data" then
     local values = item_data.entity_data
     safe_call(string.format("item entity-data for %s", stack.name), function()
-      if values.entity_label ~= nil then stack.entity_label = values.entity_label end
-      if values.entity_color ~= nil then stack.entity_color = values.entity_color end
-      if values.entity_enable_logistics_while_moving ~= nil then
-        stack.entity_enable_logistics_while_moving = values.entity_enable_logistics_while_moving
-      end
-      if values.entity_logistics_enabled ~= nil then
-        stack.entity_logistics_enabled = values.entity_logistics_enabled
-      end
-      if values.entity_request_from_buffers ~= nil then
-        stack.entity_request_from_buffers = values.entity_request_from_buffers
-      end
-      if values.entity_logistic_sections ~= nil then
-        stack.entity_logistic_sections = values.entity_logistic_sections
-      end
-      for _, field in ipairs({ "entity_driver_is_gunner", "entity_auto_target_with_gunner", "entity_auto_target_without_gunner" }) do
+      for _, field in ipairs({ "entity_label", "entity_color", "entity_enable_logistics_while_moving", "entity_logistics_enabled",
+        "entity_request_from_buffers", "entity_logistic_sections", "entity_driver_is_gunner", "entity_auto_target_with_gunner",
+        "entity_auto_target_without_gunner" }) do
         if values[field] ~= nil then stack[field] = values[field] end
       end
     end)
@@ -251,12 +239,7 @@ end
 local function apply_simple_restore_rules(entity, data)
   for _, rule in ipairs(SIMPLE_RESTORE_RULES) do
     local value = data[rule.field]
-    local has_value
-    if rule.present then
-      has_value = value ~= nil
-    else
-      has_value = value and true or false
-    end
+    local has_value = value ~= nil and (rule.present or value ~= false)
     local prop = rule.prop or rule.field
     local applies
     if rule.types then
@@ -283,15 +266,6 @@ function Deserializer.create_entity(surface, entity_data)
   if entity_data.name == "space-platform-hub" then
     log("[Deserializer] Skipping space-platform-hub (created automatically with platform)")
     return nil
-  end
-  
-  if entity_data.type == "assembling-machine" or entity_data.type == "furnace" then
-    log(string.format("[DEBUG] Creating %s at (%.1f, %.1f) with direction=%s (type=%s)",
-      entity_data.name,
-      entity_data.position.x or entity_data.position[1],
-      entity_data.position.y or entity_data.position[2],
-      tostring(entity_data.direction),
-      type(entity_data.direction)))
   end
   
   local params = {
@@ -404,14 +378,6 @@ function Deserializer.create_entity(surface, entity_data)
     end
   end
 
-  if (entity_data.type == "assembling-machine" or entity_data.type == "furnace") and entity.valid then
-    log(string.format("[DEBUG] Created %s - requested direction=%s, actual direction=%s, recipe=%s",
-      entity_data.name,
-      tostring(entity_data.direction),
-      tostring(entity.direction),
-      tostring(entity_data.specific_data and entity_data.specific_data.recipe or "none")))
-  end
-
   if entity_data.mirror then
     safe_call(string.format("mirroring for %s", entity.name),
       function() entity.mirroring = true end)
@@ -513,21 +479,10 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.type == "display-panel" then
-    if data.display_panel_text ~= nil then
-      safe_call(string.format("display_panel_text for %s", entity.name),
-        function() entity.display_panel_text = data.display_panel_text end)
-    end
-    if data.display_panel_always_show ~= nil then
-      safe_call(string.format("display_panel_always_show for %s", entity.name),
-        function() entity.display_panel_always_show = data.display_panel_always_show end)
-    end
-    if data.display_panel_show_in_chart ~= nil then
-      safe_call(string.format("display_panel_show_in_chart for %s", entity.name),
-        function() entity.display_panel_show_in_chart = data.display_panel_show_in_chart end)
-    end
-    if data.display_panel_icon ~= nil then
-      safe_call(string.format("display_panel_icon for %s", entity.name),
-        function() entity.display_panel_icon = data.display_panel_icon end)
+    for _, field in ipairs({ "display_panel_text", "display_panel_always_show", "display_panel_show_in_chart", "display_panel_icon" }) do
+      if data[field] ~= nil then
+        safe_call(string.format("%s for %s", field, entity.name), function() entity[field] = data[field] end)
+      end
     end
     if data.display_panel_messages then
       safe_call(string.format("display-panel messages for %s", entity.name), function()
@@ -584,6 +539,7 @@ function Deserializer.restore_entity_state(entity, entity_data)
     entity.train.schedule = data.schedule
   end
 
+  -- Earlier files carry the combinator parameters here too.
   if data.parameters then
     local cb = entity.get_control_behavior()
     if cb then
@@ -647,11 +603,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
       safe_call(string.format("train-stop priority for %s", entity.name),
         function() entity.train_stop_priority = data.priority end)
     end
-    
-    if data.color and entity.color ~= nil then
-      safe_call(string.format("train-stop color for %s", entity.name),
-        function() entity.color = data.color end)
-    end
   end
 
   if data.equipment_grid and entity.grid and entity.grid.valid then
@@ -659,11 +610,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.train then
-    if data.color and entity.color ~= nil then
-      safe_call(string.format("train color for %s", entity.name),
-        function() entity.color = data.color end)
-    end
-    
     if data.enable_logistics_while_moving ~= nil and entity.enable_logistics_while_moving ~= nil then
       safe_call(string.format("enable_logistics_while_moving for %s", entity.name),
         function() entity.enable_logistics_while_moving = data.enable_logistics_while_moving end)
@@ -689,11 +635,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   end
 
   if entity.type == "car" or entity.type == "spider-vehicle" then
-    if data.color and entity.color ~= nil then
-      safe_call(string.format("vehicle color for %s", entity.name),
-        function() entity.color = data.color end)
-    end
-    
     if data.orientation and entity.orientation ~= nil then
       safe_call(string.format("vehicle orientation for %s", entity.name),
         function() entity.orientation = data.orientation end)
@@ -804,6 +745,19 @@ local function dump_recipes_for(entity, items)
   return order
 end
 
+-- What fit nowhere. Only the first 50 are listed one by one.
+local function record_overflow(losses, entity, item, placed, slot)
+  local quality, lost = item.quality or Util.QUALITY_NORMAL, item.count - placed
+  local key = Util.make_quality_key(item.name, quality)
+  losses.items[key] = (losses.items[key] or 0) + lost
+  losses.total = losses.total + lost
+  if #losses.entities < 50 then
+    table.insert(losses.entities, { name = entity.name, position = entity.position, item = item.name,
+      quality = quality, lost = lost, actual = placed, expected = item.count, slot = slot })
+  end
+  return key
+end
+
 local function restore_dump_items(entity, entity_data, inv_data, overflow_losses, item_state)
   local where = string.format("%s at (%s, %s)", entity.name, tostring(entity.position.x), tostring(entity.position.y))
   local recipe_set
@@ -858,40 +812,19 @@ local function restore_dump_items(entity, entity_data, inv_data, overflow_losses
       log(string.format("[Import] %s: %d of %d %s from its dump slots fit no slot of the machine; "
         .. "left behind as surplus and not counted", where, lost, item.count, item.name))
       if overflow_losses then
-        local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
+        local key = record_overflow(overflow_losses, entity, item, placed, "assembling_machine_dump")
         overflow_losses.dump_items = overflow_losses.dump_items or {}
-        overflow_losses.dump_items[item_key] = (overflow_losses.dump_items[item_key] or 0) + lost
-        overflow_losses.items[item_key] = (overflow_losses.items[item_key] or 0) + lost
-        overflow_losses.total = overflow_losses.total + lost
-        if #overflow_losses.entities < 50 then
-          table.insert(overflow_losses.entities, {
-            name = entity.name,
-            position = entity.position,
-            item = item.name,
-            quality = item.quality or Util.QUALITY_NORMAL,
-            lost = lost,
-            actual = placed,
-            expected = item.count,
-            slot = "assembling_machine_dump",
-          })
-        end
+        overflow_losses.dump_items[key] = (overflow_losses.dump_items[key] or 0) + lost
       end
     end
   end
 end
 
 function Deserializer.restore_inventories(entity, entity_data, overflow_losses, item_state)
-  if not entity.valid or not entity_data.specific_data then
-    return
-  end
-  
-  local has_inventories = entity_data.specific_data.inventories ~= nil
-
-  if not has_inventories then
+  if not entity.valid or not entity_data.specific_data or entity_data.specific_data.inventories == nil then
     return
   end
 
-  if has_inventories then
   local sorted_inventories = {}
   for _, inv_data in ipairs(entity_data.specific_data.inventories) do
     if inv_data.type == "crafter_modules" then
@@ -954,28 +887,13 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
             stack_params.quality = item.quality
           end
 
-          local ok, err
-          if item.slot and item.slot <= #inventory then
-            ok, err = pcall(function()
-              -- A furnace can buffer more than one ordinary stack in its single input slot.
-              -- set_stack clips the buffer to the item stack size before cargo validation.
-              if entity.type == "furnace" and inv_index == defines.inventory.crafter_input and #inventory == 1 then
-                inventory.insert(stack_params)
-              else
-                inventory[item.slot].set_stack(stack_params)
-              end
-            end)
-            if entity.name == "beacon" then
-              local slot = inventory[item.slot]
-              log(string.format("[DiagBeacon] set_stack slot=%d item=%s q=%s ok=%s err=%s valid=%s count=%s",
-                item.slot, item.name, tostring(item.quality), tostring(ok), tostring(err),
-                tostring(slot.valid_for_read), tostring(slot.valid_for_read and slot.count or "n/a")))
-            end
-          else
-            ok, err = pcall(function()
-              return inventory.insert(stack_params)
-            end)
-          end
+          local ok, err = pcall(function()
+            -- A furnace can buffer more than one ordinary stack in its single input slot.
+            -- set_stack clips the buffer to the item stack size before cargo validation.
+            local buffer = entity.type == "furnace" and inv_index == defines.inventory.crafter_input and #inventory == 1
+            if buffer or not item.slot or item.slot > #inventory then return inventory.insert(stack_params) end
+            inventory[item.slot].set_stack(stack_params)
+          end)
 
           if not ok then
             log(string.format("[FactorioSurfaceExport] Warning: Skipped unknown item '%s' for %s (mod missing?): %s",
@@ -987,24 +905,10 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
             end
             if not slot.valid_for_read or slot.count < item.count then
               local actual_count = slot.valid_for_read and slot.count or 0
-              local lost = item.count - actual_count
               log(string.format("[FactorioSurfaceExport] Warning: set_stack partial for slot %d: %d/%d of %s into %s",
                 item.slot, actual_count, item.count, item.name, entity.name))
-              if overflow_losses and lost > 0 then
-                local item_key = Util.make_quality_key(item.name, item.quality or Util.QUALITY_NORMAL)
-                overflow_losses.items[item_key] = (overflow_losses.items[item_key] or 0) + lost
-                overflow_losses.total = overflow_losses.total + lost
-                if #overflow_losses.entities < 50 then
-                  table.insert(overflow_losses.entities, {
-                    name = entity.name,
-                    position = entity.position,
-                    item = item.name,
-                    quality = item.quality or Util.QUALITY_NORMAL,
-                    lost = lost,
-                    actual = actual_count,
-                    expected = item.count,
-                  })
-                end
+              if overflow_losses and actual_count < item.count then
+                record_overflow(overflow_losses, entity, item, actual_count)
               end
             end
           else
@@ -1031,9 +935,6 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
   if dump_data then
     restore_dump_items(entity, entity_data, dump_data, overflow_losses, item_state)
   end
-  end
-
-
 end
 
 function Deserializer.restore_equipment_grid(grid, grid_data, item_state)
@@ -1180,12 +1081,9 @@ function Deserializer.restore_deferred_control_behavior(entity, entity_data)
   for name in pairs(CONTROL_BEHAVIOR_DEFERRED) do
     local value = cb_data[name]
     if value ~= nil then
-      local ok, err = pcall(function() entity.get_or_create_control_behavior()[name] = value end)
-      if ok then
-        written = written + 1
-      else
-        log(string.format("[Deserializer Error] cb.%s for %s: %s", name, entity.name, tostring(err)))
-      end
+      local ok = safe_call(string.format("cb.%s for %s", name, entity.name),
+        function() entity.get_or_create_control_behavior()[name] = value end)
+      if ok then written = written + 1 end
     end
   end
   return written
@@ -1208,6 +1106,59 @@ local function add_section(owner, force, name, groups)
   return assert(owner.add_section(name), "no section was added"), not theirs
 end
 
+local function restore_slot(section, saved, owner)
+  if type(saved) ~= "table" or type(saved.value) ~= "table" then
+    log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", owner))
+    return
+  end
+  local slot = { value = saved.value, min = saved.min, max = saved.max, import_from = saved.import_from,
+    request_from = saved.request_from, minimum_delivery_count = saved.minimum_delivery_count, quality = saved.quality }
+  local ok, err = pcall(function() section.set_slot(saved.index, slot) end)
+  if not ok and slot.import_from then
+    log(string.format("[Deserializer] set_slot with import_from='%s' failed on %s (%s) — retrying without import_from",
+      tostring(slot.import_from), owner, tostring(err)))
+    slot.import_from = nil
+    ok, err = pcall(function() section.set_slot(saved.index, slot) end)
+  end
+  if not ok then
+    log(string.format("[Deserializer Error] set_slot(%s) for %s on %s: %s",
+      tostring(saved.index), tostring(saved.value.name), owner, tostring(err)))
+  end
+end
+
+-- target is a request point or the circuit control of a constant combinator.
+local function restore_sections(target, saved, entity, groups)
+  local cleared, clear_err = pcall(function()
+    for i = #target.sections, 1, -1 do
+      if target.sections[i].is_manual then target.remove_section(i) end
+    end
+    for _, section in pairs(target.sections) do assert(not section.is_manual, "the game kept a section") end
+  end)
+  if not cleared then
+    log(string.format("[Deserializer Error] sections of %s could not be cleared (%s) — saved sections NOT applied (a partial replace would duplicate requests)",
+      entity.name, tostring(clear_err)))
+    return
+  end
+
+  for _, record in ipairs(saved) do
+    local added, section, writable = pcall(function()
+      assert(type(record) == "table", "malformed section record")
+      return add_section(target, entity.force, record.group, groups)
+    end)
+    if not added then
+      log(string.format("[Deserializer Error] a section was not restored on %s: %s", entity.name, tostring(section)))
+    else
+      for _, filter in ipairs(writable and type(record.filters) == "table" and record.filters or {}) do
+        restore_slot(section, filter, entity.name)
+      end
+      safe_call("section multiplier/active on " .. entity.name, function()
+        section.multiplier = record.multiplier or 1
+        section.active = record.active ~= false
+      end)
+    end
+  end
+end
+
 function Deserializer.restore_control_behavior(entity, entity_data, groups)
   if not entity.valid or not entity_data.control_behavior then
     return
@@ -1222,10 +1173,7 @@ function Deserializer.restore_control_behavior(entity, entity_data, groups)
 
   local function safe_set(prop, value)
     if value ~= nil then
-      local ok, err = pcall(function() cb[prop] = value end)
-      if not ok then
-        log(string.format("[Deserializer Error] cb.%s for %s: %s", prop, entity.name, tostring(err)))
-      end
+      safe_call(string.format("cb.%s for %s", prop, entity.name), function() cb[prop] = value end)
     end
   end
 
@@ -1241,64 +1189,18 @@ function Deserializer.restore_control_behavior(entity, entity_data, groups)
   end
 
   if cb_data.empty_slots_signal_cleared then
-    local ok, err = pcall(function() cb.empty_slots_signal = nil end)
-    if not ok then
-      log(string.format("[Deserializer Error] clearing cb.empty_slots_signal for %s: %s", entity.name, tostring(err)))
-    end
+    safe_call("clearing cb.empty_slots_signal for " .. entity.name, function() cb.empty_slots_signal = nil end)
   end
   for _, name in ipairs(cb_data.cleared_signals or {}) do
-    local ok, err = pcall(function() cb[name] = nil end)
-    if not ok then
-      log(string.format("[Deserializer Error] clearing cb.%s for %s: %s", tostring(name), entity.name, tostring(err)))
-    end
+    safe_call(string.format("clearing cb.%s for %s", tostring(name), entity.name), function() cb[name] = nil end)
   end
 
-  if cb_data.constant_sections then
-    local clear_ok, clear_err = pcall(function()
-      while #cb.sections > 0 do
-        cb.remove_section(1)
-      end
-    end)
-    if not clear_ok then
-      log(string.format("[Deserializer Error] clear combinator sections for %s: %s", entity.name, tostring(clear_err)))
-    end
-    
-    for sec_idx, section_data in ipairs(cb_data.constant_sections) do
-      local success, section, writable = pcall(add_section, cb, entity.force, section_data.group, groups)
-      
-      if not success then
-        log(string.format("[Deserializer Error] add_section %d for %s: %s", sec_idx, entity.name, tostring(section)))
-      elseif section then
-        local state_ok, state_err = pcall(function()
-          if section_data.active ~= nil then section.active = section_data.active end
-          if section_data.multiplier ~= nil then section.multiplier = section_data.multiplier end
-        end)
-        if not state_ok then
-          log(string.format("[Deserializer Error] section state %d for %s: %s", sec_idx, entity.name, tostring(state_err)))
-        end
-        for _, filter in ipairs(writable and section_data.filters or {}) do
-          local slot_ok, slot_err = pcall(function()
-            section.set_slot(filter.index, {
-              value = filter.value,
-              min = filter.min,
-              max = filter.max,
-              import_from = filter.import_from,
-              minimum_delivery_count = filter.minimum_delivery_count,
-              request_from = filter.request_from,
-              quality = filter.quality
-            })
-          end)
-          if not slot_ok then
-            log(string.format("[Deserializer Error] set_slot %d for %s: %s", filter.index, entity.name, tostring(slot_err)))
-          end
-        end
-      end
-    end
-  end
+  if cb_data.constant_sections then restore_sections(cb, cb_data.constant_sections, entity, groups) end
 
   -- Compatibility with earlier files. Current speaker settings live in specific_data.
   safe_set("parameters", cb_data.speaker_parameters)
-  
+
+  -- Earlier files carry these settings of a turret here too.
   if entity_data.specific_data then
     local turret_data = entity_data.specific_data
     safe_set("set_ignore_unlisted_targets", turret_data.set_ignore_unlisted_targets)
@@ -1329,71 +1231,7 @@ function Deserializer.restore_logistic_sections(entity, entity_data, groups)
           tostring(point_data.point_index), entity.name, tostring(pt_ok and "nil point" or point)))
       else
         if point_data.trash_not_requested then point.trash_not_requested = true end
-        local rm_ok, rm_err = pcall(function()
-          for i = point.sections_count, 1, -1 do
-            local section = point.sections[i]
-            if section and section.is_manual then
-              point.remove_section(i)
-            end
-          end
-        end)
-        if not rm_ok then
-          log(string.format("[Deserializer Error] clearing manual sections on %s: %s", entity.name, tostring(rm_err)))
-        end
-        local remaining = 0
-        local count_ok, count_err = pcall(function()
-          for _, section in pairs(point.sections or {}) do
-            if section.is_manual then remaining = remaining + 1 end
-          end
-        end)
-        if not count_ok or remaining > 0 then
-          log(string.format(
-            "[Deserializer Error] %s manual section(s) still present on %s point %s after clear (%s) — payload sections NOT applied to this point (a partial replace would duplicate requests)",
-            tostring(remaining), entity.name, tostring(point_data.point_index),
-            count_ok and "remove refused/failed" or tostring(count_err)))
-        else
-          for _, sec_data in ipairs(point_data.sections) do
-            if type(sec_data) ~= "table" then
-              log(string.format("[Deserializer Error] malformed section record on %s (%s) — section skipped",
-                entity.name, type(sec_data)))
-            else
-              local add_ok, section, writable = pcall(add_section, point, entity.force, sec_data.group, groups)
-              if not add_ok then
-                log(string.format("[Deserializer Error] add_section(%s) failed on %s: %s",
-                  tostring(sec_data.group), entity.name, tostring(section)))
-              else
-                if writable and type(sec_data.filters) == "table" then
-                  for _, f in ipairs(sec_data.filters) do
-                    if type(f) ~= "table" or type(f.value) ~= "table" then
-                      log(string.format("[Deserializer Error] malformed section filter on %s — filter skipped", entity.name))
-                    else
-                      local slot = { value = f.value, min = f.min, max = f.max, import_from = f.import_from,
-                        request_from = f.request_from, minimum_delivery_count = f.minimum_delivery_count }
-                      local slot_ok, slot_err = pcall(function() section.set_slot(f.index, slot) end)
-                      if not slot_ok and f.import_from then
-                        log(string.format("[Deserializer] set_slot with import_from='%s' failed on %s (%s) — retrying without import_from",
-                          tostring(f.import_from), entity.name, tostring(slot_err)))
-                        slot.import_from = nil
-                        slot_ok, slot_err = pcall(function() section.set_slot(f.index, slot) end)
-                      end
-                      if not slot_ok then
-                        log(string.format("[Deserializer Error] set_slot(%s) for %s on %s: %s",
-                          tostring(f.index), tostring(f.value and f.value.name), entity.name, tostring(slot_err)))
-                      end
-                    end
-                  end
-                end
-                local prop_ok, prop_err = pcall(function()
-                  section.multiplier = sec_data.multiplier or 1
-                  section.active = sec_data.active ~= false
-                end)
-                if not prop_ok then
-                  log(string.format("[Deserializer Error] section multiplier/active on %s: %s", entity.name, tostring(prop_err)))
-                end
-              end
-            end
-          end
-        end
+        restore_sections(point, point_data.sections, entity, groups)
       end
     end
   end
@@ -1439,15 +1277,12 @@ local function restore_slot_filters(entity, entity_data)
     local inventory = entity.get_inventory(defines.inventory.cargo_wagon)
     if inventory and inventory.valid then
       for _, filter in ipairs(entity_data.entity_filters) do
-        local filt_ok, filt_err = pcall(function()
+        safe_call(string.format("cargo wagon filter %s for %s", tostring(filter.index), entity.name), function()
           inventory.set_filter(filter.index, {
             name = filter.name,
             quality = filter.quality or Util.QUALITY_NORMAL
           })
         end)
-        if not filt_ok then
-          log(string.format("[Deserializer Error] cargo wagon filter %d for %s: %s", filter.index, entity.name, tostring(filt_err)))
-        end
       end
     end
   end
@@ -1461,28 +1296,16 @@ function Deserializer.restore_entity_filters(entity, entity_data)
   restore_slot_filters(entity, entity_data)
 
   if entity_data.infinity_filters then
-    local inf_ok, inf_err = pcall(function()
-      entity.infinity_container_filters = entity_data.infinity_filters
-    end)
-    if not inf_ok then
-      log(string.format("[Deserializer Error] infinity_container_filters for %s: %s", entity.name, tostring(inf_err)))
-    end
+    safe_call("infinity_container_filters for " .. entity.name,
+      function() entity.infinity_container_filters = entity_data.infinity_filters end)
   end
   if entity_data.infinity_pipe_filter then
-    local pf_ok, pf_err = pcall(function()
-      entity.set_infinity_pipe_filter(entity_data.infinity_pipe_filter)
-    end)
-    if not pf_ok then
-      log(string.format("[Deserializer Error] set_infinity_pipe_filter for %s: %s", entity.name, tostring(pf_err)))
-    end
+    safe_call("set_infinity_pipe_filter for " .. entity.name,
+      function() entity.set_infinity_pipe_filter(entity_data.infinity_pipe_filter) end)
   end
   if entity_data.infinity_remove_unfiltered ~= nil then
-    local ru_ok, ru_err = pcall(function()
-      entity.remove_unfiltered_items = entity_data.infinity_remove_unfiltered
-    end)
-    if not ru_ok then
-      log(string.format("[Deserializer Error] remove_unfiltered_items for %s: %s", entity.name, tostring(ru_err)))
-    end
+    safe_call("remove_unfiltered_items for " .. entity.name,
+      function() entity.remove_unfiltered_items = entity_data.infinity_remove_unfiltered end)
   end
 end
 
@@ -1494,23 +1317,23 @@ function Deserializer.restore_proxy_targets(entity, entity_data, entity_map)
   end
 
   local data = entity_data.specific_data
-  if not data or data.proxy_target_id == nil or data.proxy_target_inventory == nil then
+  if not data or data.proxy_target_inventory == nil then
     return 0
   end
 
-  local target = entity_map[data.proxy_target_id]
-  if not (target and target.valid) then
+  local target = data.proxy_target_id ~= nil and entity_map[data.proxy_target_id] or nil
+  if data.proxy_target_id ~= nil and not (target and target.valid) then
+    target = nil
     log(string.format("[Deserializer] proxy-container at (%.1f, %.1f): target %s absent from entity_map — link dropped",
       entity.position.x, entity.position.y, tostring(data.proxy_target_id)))
-    return 0
   end
 
-  local linked = safe_call(string.format("proxy target for %s", entity.name), function()
-    entity.proxy_target_entity = target
+  local restored = safe_call(string.format("proxy target for %s", entity.name), function()
+    if target then entity.proxy_target_entity = target end
     entity.proxy_target_inventory = data.proxy_target_inventory
   end)
 
-  return linked and 1 or 0
+  return restored and target and 1 or 0
 end
 
 function Deserializer.restore_linked_belts(entity, entity_data, entity_map)

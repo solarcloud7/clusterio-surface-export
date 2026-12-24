@@ -118,6 +118,18 @@ test("old retained detail cannot reinstate recovery after a newer explicit ledge
 
 const LEDGER_ONLY_ID = "2:005_epsilon";
 
+test("an unknown start time stays unknown, sorts last and never proves the same attempt", () => {
+	const row = buildAuditRow({ transferId: LEDGER_ONLY_ID, rowKind: "terminal", savedAt: 2_000, eventCount: 0,
+		lastEventAt: null, info: { status: "completed" } });
+	const logger = makeLogger({ active: [{ transferId: ACTIVE_ID }], extraRows: [row], dropLedgerRows: true,
+		persisted: [{ transferId: LEDGER_ONLY_ID }, { transferId: PERSISTED_ID }] });
+	for (const log of logger.plugin.persistedTransactionLogs) Object.assign(log.transferInfo, { startedAt: null, sourceRestored: true });
+	const summaries = logger.getTransferSummaries();
+	assert.deepEqual(summaries.map(summary => [summary.transferId, summary.startedAt]),
+		[[ACTIVE_ID, 1_000], [LEDGER_ONLY_ID, null], [PERSISTED_ID, null]]);
+	assert.equal(summaries[1].sourceRestored, undefined);
+});
+
 function startOnlyRow(transferId) {
 	return buildAuditRow({ transferId, rowKind: "start", savedAt: 2_000, eventCount: 1,
 		lastEventAt: 2_000, info: { status: "transporting", startedAt: 2_000,

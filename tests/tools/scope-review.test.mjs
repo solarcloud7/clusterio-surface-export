@@ -160,11 +160,3 @@ test("goals restored on the feature branch are protected before the first merge"
 	save([a, { ...b, disposition: "ignore" }]);
 	assert.equal(review().owner, true);
 });
-
-test("the local plan flags the same changes to owner review as the pull request", t => {
-	const { commit, write, review } = fixture(t);
-	commit();
-	write(".github/workflows/scope.yml", {});
-	assert.equal(review().owner, true);
-	assert.deepEqual(review().safeguards, [".github/workflows/scope.yml"]);
-});

@@ -38,7 +38,7 @@ test("resolve-platform sends one resolution with the caller's request ID and fai
 	const args = { instanceId: 1, platformIndex: 3, platformUid: "boot:15", action: "keep_other", requestId: "11111111-2222-4333-8444-555555555555" };
 	const { sent, printed } = await invoke(command, args, { success: true, requestId: args.requestId, status: "completed" });
 	assert.ok(sent[0].message instanceof messages.ResolvePlatformLineageRequest);
-	assert.deepEqual(sent[0].message.toJSON(), args, "the ctl invented a request ID or changed the action");
+	assert.deepEqual({ ...sent[0].message }, args, "the ctl invented a request ID or changed the action");
 	assert.equal(JSON.parse(printed[0]).status, "completed");
 	await assert.rejects(invoke(command, args, { success: false, error: "Action adopt is not available" }), /not available/);
 });
@@ -50,7 +50,7 @@ test("abandon-resolution sends the request ID and fails loudly unless the resolu
 	const requestId = "11111111-2222-4333-8444-555555555555";
 	const { sent, printed } = await invoke(command, { requestId }, { success: false, requestId, status: "failed", error: "Abandoned by an administrator" });
 	assert.ok(sent[0].message instanceof messages.AbandonPlatformResolutionRequest);
-	assert.deepEqual(sent[0].message.toJSON(), { requestId });
+	assert.deepEqual({ ...sent[0].message }, { requestId });
 	assert.equal(JSON.parse(printed[0]).status, "failed");
 	const finished = await invoke(command, { requestId }, { success: true, requestId, status: "completed", step: "completed" });
 	assert.equal(JSON.parse(finished.printed[0]).status, "completed", "an abandon that finished a committed deletion was reported as an error");

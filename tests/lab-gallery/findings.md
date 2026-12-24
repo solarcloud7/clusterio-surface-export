@@ -81,10 +81,10 @@ and `twin-vs-reference.json`. The production validator reported success in
 `ownership.json` confirmed source deletion and destination release.
 
 The pinned API puts the volume settings on `LuaEntity.parameters`. The
-[speaker handler](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua#L742)
+[speaker handler](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/entity-handlers.lua) (`EntityHandlers["programmable-speaker"]`)
 reads only the entity's alert settings. The
-[speaker parameter scan](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L181)
-and [restore](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua#L1312)
+[speaker parameter scan](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua) (`extract_control_behavior`)
+and [restore](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua) (`restore_control_behavior`)
 use the control behavior. The first experiment did not measure the intermediate
 payload. The following trace isolates the omission.
 
@@ -97,7 +97,7 @@ decider settings above. The arrival and resident reproduced the same outcomes.
 * **Source** — `reference/speaker-source.jsonl`. At tick 63292006 speaker
   45937 returned C and true. After the entity handler, `specific_data` held
   alert settings and energy only. `get_control_behavior()` returned nil.
-  The [control scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L63)
+  The [control scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua) (`extract_control_behavior`)
   returned early. The complete scanner record omitted both volume fields.
   That record matched the pre-encoding, encoded and decoded records. The
   encoded document contained the alert key but neither volume key. Immediately
@@ -106,13 +106,13 @@ decider settings above. The arrival and resident reproduced the same outcomes.
   began with nil and false. Restoring the entity restored icon B. The volume
   fields remained nil and false through validation at tick 63290959, hold
   verification and activation. The resident kept F and true.
-* **Why the transfer proceeded** — Both [entity checks](../../docker/seed-data/external_plugins/surface_export/module/validators/entity-flags.lua#L175)
+* **Why the transfer proceeded** — Both [entity checks](../../docker/seed-data/external_plugins/surface_export/module/validators/entity-flags.lua) (`check`)
   skipped this untagged speaker. Its verification entry was absent. The
-  [aggregate comparison](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L374)
-  matched items, fluids and tiles. The [additional checks](../../docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua#L525)
-  also passed. The [controller](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L830)
-  took the success branch, verified the [hold](../../docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua#L255)
-  and [requested deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L910)
+  [aggregate comparison](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua) (`validate_import`)
+  matched items, fluids and tiles. The [additional checks](../../docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua) (`run_phase2`)
+  also passed. The [controller](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts) (`handleTransferValidationMeasured`)
+  took the success branch, verified the [hold](../../docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua) (`DestinationHold.verify`)
+  and [requested deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts) (`handleValidationSuccess`)
   after checking lineage. These checks did not compare speaker settings.
   `import.json` records success and `ownership.json` confirms deletion and release.
   Gallery failed afterward with `arrival volume_signal_id cleared`.
@@ -189,7 +189,7 @@ Nothing now measures how loud a speaker is. Its settings and signals are still c
 
 ## Removed self-tests
 
-Most of the plugin's built-in self-tests were removed on 2026-12-22. Their code is in commit
+The plugin's built-in self-tests were removed on 2026-12-22 and 2026-12-23. Their code is in commit
 `b4000bda` as `module/interfaces/remote/*-selftest.lua`. Checks that need no game moved to
 `tests/lua`. These readings were measured on Factorio 2.1.11 and not repeated on 2.1.25:
 
@@ -212,8 +212,8 @@ state should prevent source deletion.
 
 ### Transfer protection
 
-The [stack capture](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361)
-and [placement](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L11)
+The [stack capture](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua) (`extract_inserter_held_item`)
+and [placement](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua) (`restore_inserter_held`)
 paths now use the inventory item routines. A transfer carries
 [a separate reading for each hand](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-hand.lua).
 An empty hand requires a valid stack reporting false for occupancy.
@@ -250,17 +250,17 @@ when read on the same tick as its arrival.
 
 In `hands-wUq1F0`, transfer 154 gained ten rounds without any injected
 fault. The live hands still read 7 and 3 beside the first
-[serialized records](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua#L361).
+[serialized records](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/inventory-scanner.lua) (`extract_inserter_held_item`).
 Those records, the encoded document and decoded held items contained only
 name, count and quality. Both magazines were full immediately after
-[restoration](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua#L12).
+[restoration](../../docker/seed-data/external_plugins/surface_export/module/import_phases/active_state_restoration.lua) (`restore_inserter_held`).
 
 In transfer 155 only, the disposable probe used `swap_stack` after correct
 restoration and before validation. Both wrong hands persisted through the
 hold and release. This demonstrates a missed fault. It does not show that
 normal transfer spontaneously swaps hands.
 
-All three [destination counts](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua#L205)
+All three [destination counts](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua) (`validate_import`)
 matched by item and quality, 12/12 including ten foundation items. Each
 inserter's separate verification record covered only its two lane flags.
 The [held capacity fixture](manifest.json) overstated what those
@@ -279,12 +279,16 @@ transfer. This does not establish when the arrival changed in other runs.
 ### Transfer protection
 
 The scanner and setter now preserve omitted quality, explicit quality and
-the comparison operator. The [validator](../../docker/seed-data/external_plugins/surface_export/module/validators/inserter-filters.lua)
-reads filter enablement, mode, count and each slot from the original
-inserter independently of serialization. It compares the payload and
-the restored inserter against that reading. Update both servers before
+the comparison operator. The [validator](../../docker/seed-data/external_plugins/surface_export/module/validators/ship-settings.lua)
+reads them, like every other setting and wire, from the game's own blueprint
+of the original and compares the copy's. Update both servers before
 transferring inserters. Schema 2.9 includes this evidence alongside the
 hand readings. Older transfers with inserters lack the required proof.
+
+A blueprint leaves out machines marked for removal, so the validator reads their filters,
+circuit settings and wires directly. A direct reading also holds live values. In Gallery run
+`verify-6sbRu6` a marked belt wired to the hub refused a healthy ship, because the copy's hub
+is empty until just before the check and `circuit_condition.fulfilled` was still false there.
 
 In focused Gallery run `filters-htl0pd` the fresh feed produced the same
 deliveries on the arrival and resident as on both originals. All three
@@ -330,10 +334,10 @@ unchanged-chest assertion. A later replay accounted for that plate separately
 and checked every item in both batches. The original run remains failed. No transfer fault was injected.
 
 In `reference/filters-source.jsonl`, beside the live reads of nil, string
-`normal` and string `rare`, the [scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua#L270)
+`normal` and string `rare`, the [scanner](../../docker/seed-data/external_plugins/surface_export/module/export_scanners/connection-scanner.lua) (`extract_entity_filters`)
 wrote normal for all three. It looks for a quality object's name and
 defaults to normal. Encoding and decoding preserved the scanner output.
-The [setter](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua#L1457)
+The [setter](../../docker/seed-data/external_plugins/surface_export/module/core/deserializer.lua) (`restore_slot_filters`)
 also defaults absent quality to normal, but received explicit normal here.
 
 In `reference/filters-destination.jsonl` all three read normal equality
@@ -383,7 +387,7 @@ new entity is a separate game rule. Preserve what was already installed,
 including by a mod, and leave the resident intact. Record the placement
 difference without requiring an exemption. The transfer itself uses only
 read probes, including the first destination hold verification before
-[source deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts#L887).
+[source deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts) (`handleValidationSuccess`).
 
 On Factorio 2.1.25 the burner inserter requires pressure of at least 10.
 Both original platforms read 0 and ignored surface conditions. Both
@@ -594,7 +598,7 @@ transfer.
   a platform without a name is refused until it has one. The owner has not ruled on that.
 - **Arithmetic combinators.** In an offline 2.1.25 trial, writing the settings back added
   a `first_constant` of 0 when no first signal was set and changed nothing else. Only
-  that zero is accepted. Decider and selector combinators are restored but not compared.
+  that zero is accepted. Every combinator is compared through the ship's blueprint.
 - **Burners.** A real transfer at `4fa2ee8a` passed with two losses (`verify-3NlUaK`).
   A burner inserter that had used up its fuel arrived with wood at 0 J, because a new one
   starts with free wood. A burner generator lost its heat, because it reports electricity
@@ -820,6 +824,11 @@ All 40 local runs that finished them, on 2.1.25, gave the same results:
 - **Numbers.** Native JSON kept 64 neighbouring values near 0.31234567 and changed 32 of the
   64 whole numbers just below 2^53. `tostring` changed 63 and 64. The number 1−2^-53 read
   back as 1−2^-52 from native JSON and as 1 from `tostring`.
+- **Which values JSON changes.** Only numbers that need nearly all 53 bits. An offline 2.1.25 trial on
+  2026-12-23 sent values through native JSON and wrote them back. It changed 3,440 of 20,000 plain Lua
+  fractions, and none of 25,527 item healths, 1,000 request multipliers, 99 speaker volumes and 254 lamp
+  colours. The game keeps those four as 32-bit numbers. The same settings in the blueprint of an unbuilt
+  machine, and a valve's threshold, did not change either. So comparing them exactly refuses no healthy ship.
 - **Crafting.** An unpowered machine set to exactly full progress delivered on the next tick.
   One set to 1−2^-52 or 1−2^-53 waited, and delivered one tick after it first had power.
   Full progress delivered a gear even with no plates put in.
@@ -956,6 +965,8 @@ string, which the reading after placement compares too.
 
 The payload had a new version for every kind of reading added since December 8, up to
 `2.15.0`, with a rule for each. None of them was ever published: every npm release up to
-`0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, `3.0.0`, written
+`0.13.0-beta.3` writes and accepts only `2.0.0`. There is now one version, written
 when an export starts, so an export that began before an update keeps its old version. A
 `2.0.0` export can still be imported as a file. It cannot authorize deleting an original.
+`0.13.0-beta.4` writes `3.0.0`. The next version writes `3.1.0`, because it compares wires and
+settings that beta.4 would skip without saying so.

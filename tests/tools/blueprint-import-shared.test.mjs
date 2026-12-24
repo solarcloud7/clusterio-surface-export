@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import {
 	classifyImportText, readPlatformBlueprint, decodeBlueprintString, encodeBlueprintString, importBlueprint, versionNumber, versionParts,
-	CHUNK_CHARS, STORAGE_KEY,
+	summarize, chunks, compare, uploadCommand, buildCommand, reviveCommand, fulfillCommand, countCommand, CHUNK_CHARS, MAX_COMMAND_BYTES, STORAGE_KEY,
 } from "../../docker/seed-data/external_plugins/surface_export/shared/blueprint-import.ts";
 
 const platform = {
@@ -48,6 +48,43 @@ test("the shared encoder round-trips through the browser decoder and node zlib",
 	const text = await encodeBlueprintString(platform);
 	assert.deepEqual(await decodeBlueprintString(text), platform);
 	assert.equal((await readPlatformBlueprint(encode(platform))).entityCount, 3);
+});
+
+test("the summary counts entities, foundation tiles and requested modules", () => {
+	assert.deepEqual(summarize(platform), {
+		label: "Test ship", version: "2.1.22.1",
+		entities: { "space-platform-hub": 1, beacon: 2 },
+		tiles: { "space-platform-foundation": 2 },
+		requestedItems: { "speed-module-3": 2 },
+	});
+});
+
+test("chunks reassemble to the original text and every command stays under the RCON limit", () => {
+	const text = encode(platform).repeat(400);
+	const parts = chunks(text);
+	assert.equal(parts.join(""), text);
+	assert.ok(parts.every(part => part.length <= CHUNK_CHARS));
+	const commands = [
+		uploadCommand(1, "A".repeat(CHUNK_CHARS)), uploadCommand(99, "A".repeat(CHUNK_CHARS)),
+		buildCommand({ planet: "nauvis", name: "A long platform name used for a size check (import)", expectedChunks: 999 }),
+		reviveCommand({ surface: "platform-9999", batch: 5000 }), fulfillCommand({ surface: "platform-9999", batch: 5000 }), countCommand({ surface: "platform-9999" }),
+	];
+	for (const command of commands) {
+		assert.ok(command.startsWith("/sc "));
+		assert.ok(Buffer.byteLength(command) <= MAX_COMMAND_BYTES, `${Buffer.byteLength(command)} bytes`);
+	}
+});
+
+test("uploads accept only base64 so a chunk cannot break out of its Lua string", () => {
+	assert.throws(() => uploadCommand(1, `abc" error("x") --`), /base64/);
+});
+
+test("the comparison reports missing and extra entities, missing modules and missing foundation", () => {
+	const expected = summarize(platform);
+	assert.deepEqual(compare(expected, { entities: { "space-platform-hub": 1, beacon: 2 }, modules: { "speed-module-3": 2 }, foundation: 2 }),
+		{ missing: {}, extra: {}, modulesMissing: {}, foundationMissing: 0 });
+	assert.deepEqual(compare(expected, { entities: { "space-platform-hub": 1, beacon: 1, pipe: 3 }, modules: {}, foundation: 1 }),
+		{ missing: { beacon: 1 }, extra: { pipe: 3 }, modulesMissing: { "speed-module-3": 2 }, foundationMissing: 1 });
 });
 
 const kindOf = command => command.includes("script.active_mods.base") ? "version" : command.includes(`storage.${STORAGE_KEY}[`) ? "upload"

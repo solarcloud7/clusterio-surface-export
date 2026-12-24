@@ -57,7 +57,7 @@ export interface TransferSummaryModel {
 	targetInstanceId: number;
 	targetInstanceName: string | null;
 	status: string;
-	startedAt: number;
+	startedAt: number | null;
 	completedAt: number | null;
 	failedAt: number | null;
 	error: string | null;
@@ -102,7 +102,7 @@ export interface PlatformModel {
 	transferStatus?: string;
 }
 export interface InstanceNodeModel {
-	debugMode?: boolean;
+	debugMode?: boolean | null;
 	autoPause?: boolean;
 	recovery?: import("./recovery.js").InstanceRecoveryStatus;
 	configuredRecoveryMode?: import("./recovery.js").PlatformSourceOfTruth;
@@ -236,16 +236,17 @@ export interface PayloadMetrics {
 	totalFluidVolume: number;
 }
 
+export const FAILED_STAGES = ["setup", "items", "fluids", "tiles", "belts", "entities", "cargo_integrity", "destination_hold"] as const;
+
 export interface ValidationResult {
 	itemCountMatch: boolean;
 	fluidCountMatch: boolean;
 	success?: boolean;
 	message?: string;
-	failedStage?: 'items' | 'fluids' | 'tiles' | 'belts' | 'entities' | 'cargo_integrity' | 'destination_hold' | 'test_hook' | null;
+	failedStage?: typeof FAILED_STAGES[number] | null;
 	measurementAvailable?: boolean;
 	measurementErrors?: string[];
 	testForcedFailure?: boolean;
-	testForcedEntityFailure?: boolean;
 	itemLossByType?: Record<string, { expected: number; actual: number; loss: number }>;
 	totalItemLoss?: number;
 	entityCount?: number;

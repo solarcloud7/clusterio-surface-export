@@ -143,4 +143,6 @@ for name, fn in pairs(Timing) do
 	end
 end
 
+-- How long the named stages have worked so far, or without names how long the job has lasted.
+-- Clocks are not saved, so after a reload there is nothing to report.
 return Timing

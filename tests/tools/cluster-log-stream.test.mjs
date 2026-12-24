@@ -36,9 +36,12 @@ test("stderr, nonzero exits, missing executables and timeouts remain visible", a
 	const failure = await readCommandLines(process.execPath, ["-e", "console.error('error password=secret'); process.exitCode=7"]);
 	assert.equal(failure.status, 7);
 	assert.match(failure.matches[0], /REDACTED/);
+	assert.equal(failure.failure, "error password=[REDACTED]");
+	const unmatched = await readCommandLines(process.execPath, ["-e", "console.log('a log line'); console.error('tail: no such file'); process.exitCode=1"], { pattern: /never/ });
+	assert.deepEqual([unmatched.matches, unmatched.failure], [[], "tail: no such file"], "the filter does not hide why the read failed");
 	const missing = await readCommandLines("nonexistent-surface-export-command", []);
-	assert.ok(missing.error);
+	assert.equal(missing.failure, "docker could not be started: it is not installed or not on the PATH");
 	const timeout = await readCommandLines(process.execPath, ["-e", "setInterval(()=>{},1000)"], { timeout: 250 });
 	assert.notEqual(timeout.status, 0);
-	assert.ok(timeout.signal || timeout.error);
+	assert.equal(timeout.failure, "no answer within 0.25 s");
 });

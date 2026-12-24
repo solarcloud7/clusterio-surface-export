@@ -178,15 +178,18 @@ test("constant combinator logistic filter metadata survives capture and restorat
     local input = {value={name="turbo-transport-belt",quality="normal",comparator="="},
       min=250,max=500,import_from=location,minimum_delivery_count=20,request_from="planet"}
     local source = entity("constant-combinator", 1)
-    source.get_control_behavior = function() return {sections={{group="",active=false,multiplier=3,filters_count=1,get_slot=function()return input end}}} end
+    source.get_control_behavior = function() return {sections={{is_manual=true,group="",active=false,multiplier=3,filters_count=1,get_slot=function()return input end}}} end
     local captured = Scanner.extract_control_behavior(source)
     local filter = captured.constant_sections[1].filters[1]
     assert(filter.import_from=="vulcanus" and filter.minimum_delivery_count==20 and filter.request_from=="planet")
-    local written, written_section
+    local written, written_section, unknown_planet
     local destination = entity("constant-combinator",2)
     destination.get_or_create_control_behavior = function()
       return {sections={},add_section=function()
-        written_section={set_slot=function(index,value)assert(index==1);written=value end}
+        written_section={set_slot=function(index,value)
+          assert(index==1 and not (unknown_planet and value.import_from))
+          written=value
+        end}
         return written_section
       end}
     end
@@ -194,6 +197,9 @@ test("constant combinator logistic filter metadata survives capture and restorat
     assert(written.import_from=="vulcanus" and written.minimum_delivery_count==20 and written.request_from=="planet")
     assert(written.min==250 and written.max==500 and written.value.name=="turbo-transport-belt")
     assert(written_section.active==false and written_section.multiplier==3)
+    unknown_planet=true
+    Deserializer.restore_control_behavior(destination,{control_behavior=captured})
+    assert(written.import_from==nil and written.min==250,"a planet missing here lost the whole signal")
   end
 end)
 
@@ -366,6 +372,12 @@ test("constant combinators share a new list, join an existing one and never writ
   lists, copies = arrive(away)
   assert(lists.joined.fuel and not next(lists.created) and away.fuel[1].min == 200, "the destination's list was overwritten")
   assert(copies[1].control.writes == 1 and copies[2].control.sections[2].multiplier == 2)
+  -- Saved sections next to old ones would count twice.
+  local stuck, kept = combinator({}, 1)
+  kept.add_section()
+  kept.remove_section = function() return false end
+  Deserializer.restore_control_behavior(stuck, records[1], {})
+  assert(#kept.sections == 1 and logged("sections of constant-combinator could not be cleared"))
   -- Each force has lists of its own. A name one force has can be new to another.
   local found, blue = {}, {}
   for id, owner in ipairs({"player", "blue"}) do

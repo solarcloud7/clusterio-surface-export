@@ -250,7 +250,6 @@ export function handoff(current, run, doctor, issues = [], context = {}) {
 	else {
 		lines.push("Compared with `" + review.base + "`. " + review.changed.length + " structured changes. " +
 			(review.owner ? "Owner review required." : "Review behavioral changes separately."),
-			...(review.safeguards ?? []).map(p => "- Owner review of " + p),
 			...review.changed.filter(c => c.owner).map(c => "- " + clean(c.key) + " — " + c.kind));
 	}
 	const wanted = report ? allRows(report).filter(r => r.disposition === "track") : [];

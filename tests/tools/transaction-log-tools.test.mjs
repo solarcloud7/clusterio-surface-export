@@ -58,12 +58,6 @@ exit $LASTEXITCODE
 	return { ...result, calls: lines.map(line => JSON.parse(line)) };
 }
 
-test("get-transaction-log reads the fluid loss under the key the Lua validator emits", () => {
-	const source = readFileSync(getScript, "utf8");
-	assert.match(source, /reconciledLoss/, "the CLI must read the Lua-emitted key");
-	assert.doesNotMatch(source, /reconciledFluidLoss/, "the stale key must not silently render loss as zero");
-});
-
 for (const [name, script] of [["list-transaction-logs", listScript], ["get-transaction-log", getScript]]) {
 	test(`${name} exits 1 when the controller cannot be asked for the store file`, { skip: toolSkip }, t => {
 		for (const probeExit of [1, 125, 126, 127, 137]) {
@@ -141,6 +135,34 @@ test("get-transaction-log shows the latest stored transfer", { skip: toolSkip },
 	const result = run(t, getScript, { store: JSON.stringify([entry(0), entry(1)]) });
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	assert.match(result.stdout, /Platform:\s+platform-1/);
+});
+
+test("get-transaction-log prints missing actual counts as unknown and a measured absence as zero", { skip: toolSkip }, t => {
+	const show = actual => {
+		const validation = { itemCountMatch: false, fluidCountMatch: false, expectedItemCounts: { "iron-plate": 81 },
+			expectedFluidCounts: { "water@15C": 100, "fusion-plasma@1000000C": 500 }, ...actual };
+		const result = run(t, getScript, { store: JSON.stringify([{ ...entry(0), summary: { result: "FAILED", validation } }]) });
+		assert.equal(result.status, 0, result.stderr || result.stdout);
+		return result.stdout;
+	};
+	const missing = show({ measurementAvailable: false });
+	for (const row of [/Items: match=unknown/, /Fluids: match=unknown/, /Entities: unknown/]) assert.match(missing, row);
+	for (const row of [/iron-plate +81 +unknown +unknown/, /water@15C +100 +unknown +unknown/,
+		/fusion-plasma +500 +unknown +unknown/, /fusion-plasma@1000000C +500 +unknown/]) assert.match(missing, row);
+	const measured = show({ entityCount: 7, actualItemCounts: {}, actualFluidCounts: { "water@15C": 100 } });
+	for (const row of [/Items: match=False/, /Fluids: match=False/, /Entities: 7/]) assert.match(measured, row);
+	for (const row of [/iron-plate +81 +0 +-81/, /water@15C +100 +100 +OK/, /fusion-plasma +500 +0 +-500/]) assert.match(measured, row);
+	assert.doesNotMatch(measured, /unknown/);
+});
+
+test("get-transaction-log prints the fluid loss that the Lua validator measured", { skip: toolSkip }, t => {
+	const validation = { totalExpectedFluids: 100, totalActualFluids: 95, fluidReconciliation: { rawFluidDelta: -5,
+		reconciledLoss: 5, lowTempLoss: 5, highTempReconciledLoss: 0, fluidPreservedPct: 95 } };
+	const events = [{ eventType: "validation_failed", message: "", timestamp: "2026-01-01T00:00:00.000Z", validation }];
+	const result = run(t, getScript, { store: JSON.stringify([{ ...entry(0), events, summary: { result: "FAILED", validation } }]) });
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	assert.match(result.stdout, /95% preserved \(loss=5\)/);
+	assert.match(result.stdout, /Fluid Loss: reconciled=-5 \(low-temp=-5,/);
 });
 
 test("the store-file probe exits 0 for a present file and 3 for an absent one", { skip: spawnSync("sh", ["-c", "exit 0"]).status !== 0 }, t => {

@@ -16,7 +16,8 @@ const PAUSING = /The cluster is pausing because no players are online/;
 const quiet = { info() {}, warn() {}, error() {} };
 
 function source(overrides = {}) {
-	return { activeTransfers: new Map(), pendingTransfers: new Map(), recoveryReservations: new Map(), ...overrides };
+	return { activeTransfers: new Map(), pendingTransfers: new Map(), recoveryReservations: new Map(),
+		startingInstances: new Set(), ...overrides };
 }
 
 function fakeApi() {
@@ -100,22 +101,27 @@ test("holds cover active and queued work, pending intents, passengers, admission
 	assert.deepEqual(joined().handlers.listHolds(), []);
 });
 
-test("an instance with Surface Export holds the pause from starting until its recovery finishes", () => {
-	const state = source();
-	const { participant, handlers, api } = joined(state);
-	participant.onInstanceStatus(4, "starting", false);
-	participant.onInstanceStatus(5, "starting", true);
+test("an instance with Surface Export holds the pause from starting until its recovery finishes", async () => {
+	const plugin = Object.assign(Object.create(ControllerPlugin.prototype), source({
+		lineageRegistry: { listResolutions: () => [] }, orchestrator: { requestQueue: {} },
+		controller: { instances: new Map([4, 5, 6].map(id => [id, { config: { get: () => id !== 4 } }])) },
+	}));
+	const { participant, handlers, api } = joined(plugin);
+	plugin.clusterPause = participant;
+	plugin.trackStarting(4, "starting");
+	assert.equal(api.changed, 0);
+	plugin.trackStarting(5, "starting");
+	assert.equal(api.changed, 1);
 	assert.deepEqual(handlers.listHolds(), [{ reason: "instance starting up", ref: "5" }]);
-	participant.onInstanceStatus(5, "running", true);
-	state.recoveryReservations.set(5, {});
+	plugin.trackStarting(5, "running");
+	plugin.recoveryReservations.set(5, { epoch: "boot" });
 	assert.deepEqual(handlers.listHolds(), [{ reason: "instance reconciling its save", ref: "5" }]);
-	state.recoveryReservations.delete(5);
-	const before = api.changed;
-	participant.onRecoveryFinished(5);
-	assert.equal(api.changed, before + 1);
+	await plugin.handleRecoveryPolicyRequest({ instanceId: 5, epoch: "boot", action: "finish", planets: [] }, { id: 5 });
+	assert.equal(api.changed, 2);
 	assert.deepEqual(handlers.listHolds(), []);
-	participant.onInstanceStatus(6, "starting", true);
-	participant.onInstanceStatus(6, "stopped", true);
+	plugin.trackStarting(6, "starting");
+	plugin.trackStarting(6, "stopped");
+	assert.equal(api.changed, 4);
 	assert.deepEqual(handlers.listHolds(), []);
 });
 

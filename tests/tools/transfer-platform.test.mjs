@@ -1,9 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { runPlatformTransfer, transferPlatform } from "../../tools/surface-export/platform-transfer.mjs";
 
 function rig({ lostReply = false, failed = false, replaced = false, links = [[123, 456]] } = {}) {
@@ -100,24 +96,3 @@ for (const [settings, error] of [[{ lostReply: true }, /lost acknowledgement/], 
 		assert.equal(r.calls.filter(body => body.includes("'export_platform'")).length, 1);
 	});
 }
-
-test("manual PowerShell transfer propagates observation failure instead of a five-second success", {
-	skip: spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0,
-}, t => {
-	const dir = mkdtempSync(join(tmpdir(), "manual-transfer-"));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
-	mkdirSync(join(dir, "surface-export")); mkdirSync(join(dir, "shared"));
-	copyFileSync(new URL("../../tools/surface-export/transfer-platform.ps1", import.meta.url), join(dir, "surface-export/transfer-platform.ps1"));
-	writeFileSync(join(dir, "shared/cluster-utils.ps1"), `
-function Get-InstanceByHostNumber { param($n) @{Name="instance-$n";Id=[int]$n} }
-function Send-RCON { 'Export queued: simulated-job' }
-function Start-Sleep {}
-`);
-	writeFileSync(join(dir, "surface-export/list-platforms.ps1"), "'No arrival observed'");
-	const result = spawnSync("pwsh", ["-NoProfile", "-Command", `
-function node { $global:LASTEXITCODE=17; 'Transfer status unavailable' }
-& $env:TRANSFER_SCRIPT -PlatformIndex 21 -Direction 1to2
-exit $LASTEXITCODE
-`], { encoding: "utf8", env: { ...process.env, TRANSFER_SCRIPT: join(dir, "surface-export/transfer-platform.ps1") } });
-	assert.equal(result.status, 17, result.stdout + result.stderr);
-});

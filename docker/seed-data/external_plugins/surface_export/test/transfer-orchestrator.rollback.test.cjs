@@ -9,7 +9,7 @@ const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-or
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, mirrorHold, presenceOf } = require("./lineage-harness.cjs");
-const { normalizeSectionExport, prepareSectionImport } = require(path.join(distNode, "lib", "section-codec.js"));
+const { normalizeSectionExport } = require(path.join(distNode, "lib", "section-codec.js"));
 const { deflateSync } = require("node:zlib");
 
 function sessionLost(message = "Session Closed") {
@@ -501,7 +501,7 @@ test("recovered export needs its stored artifact or explicit source failure, not
 	assert.equal(h.calls.importSends,0);assert.equal(h.calls.unlockRouteTaken,0);
 });
 
-test("standalone import and source export observation restart without replay or fabricated duration", () => {
+test("standalone import and source export observation restart without replay, a made-up start or duration", () => {
 	const h = makeHarness(() => {throw Error("must not replay");});
 	h.plugin.persistedTransactionLogs = ["import","export"].map(kind => ({transferId:`${kind}:1`,transferInfo:{
 		operationType:kind,status:kind==="import"?"awaiting_completion":"in_progress",sourceInstanceId:1,targetInstanceId:2,
@@ -510,6 +510,7 @@ test("standalone import and source export observation restart without replay or 
 	h.orch.restoreImportObservations();
 	for (const operation of h.activeTransfers.values()) {
 		assert.equal(operation.observedDurationMs??null,null);assert.equal(operation.completedAt??null,null);
+		assert.equal(operation.startedAt,null);
 		assert.equal(operation.jobObservation.state,"unavailable");
 	}
 	assert.equal(h.activeTransfers.get("import:1").destinationJobId,"import_1");
@@ -1292,7 +1293,7 @@ test("the source passenger manifest is stored on the transfer and forwarded with
 	const gates = [];
 	const h = makeHarness(() => ({success: true}), msg => {
 		if (msg.constructor.name === "DeleteSourcePlatformRequest") return {success: true, passengers};
-		if (msg.constructor.name === "DestinationTransferGateRequest") gates.push(msg.toJSON());
+		if (msg.constructor.name === "DestinationTransferGateRequest") gates.push(msg);
 		return {success: true};
 	});
 	t.after(() => h.orch.stop());
@@ -1317,7 +1318,7 @@ for (const replayCarriesManifest of [false]) {
 				return deletes === 1 || replayCarriesManifest ? {success: true, passengers} : {success: true};
 			}
 			if (msg.constructor.name === "DestinationTransferGateRequest" && msg.action === "go_live") {
-				goLive.push(msg.toJSON().passengers);
+				goLive.push(msg.passengers);
 				if (goLive.length === 1) return {success: false, error: "activation refused"};
 			}
 			return {success: true};
@@ -1386,7 +1387,7 @@ test("a lineage transfer commits the registry after the source deletion acknowle
 
 test("the destination import carries the lineage only through the controller transfer envelope", async () => {
 	const imports = [];
-	const h = makeHarness(msg => { imports.push(msg.toJSON().exportData); return { success: true }; });
+	const h = makeHarness(msg => { imports.push(msg.exportData); return { success: true }; });
 	await h.orch.transferPlatform("1:envelope", 2);
 	clearTimeout(onlyTransfer(h.activeTransfers).validationTimeout);
 	assert.deepEqual([imports[0]._lineage, imports[0]._lineageGeneration], [HARNESS_LINEAGE, 0]);
@@ -1438,10 +1439,9 @@ test("a destination that already holds any copy of the lineage is refused before
 });
 
 test("a sectioned resolution snapshot keeps its purpose and is never transferred", async () => {
-	const payload = deflateSync(JSON.stringify(withLineage({ platform: { force: "player" }, entities: [{ id: 1 }], purpose: "resolution" }))).toString("base64");
-	const sectioned = await prepareSectionImport({ compressed: true, payload });
-	assert.equal(sectioned.section_codec, 1);
-	const exportData = await normalizeSectionExport(sectioned);
+	const sections = Object.entries(withLineage({ platform: { force: "player" }, purpose: "resolution" })).map(([key, value], index) =>
+		deflateSync(JSON.stringify({ version: 1, seq: index + 1, key, value })).toString("base64"));
+	const exportData = await normalizeSectionExport({ section_codec: 1, section_count: sections.length, sections });
 	assert.equal(exportData.purpose, "resolution", "the sectioned codec dropped the resolution purpose");
 	const h = makeHarness(() => assert.fail("a sectioned resolution snapshot reached the destination"));
 	h.plugin.platformStorage.get = () => ({ exportData, platformName: "p", platformIndex: 3, instanceId: 1, size: 1 });
@@ -1582,7 +1582,7 @@ function rollbackHarness({ lockState = () => ({ state: "pre_commit" }), gate = (
 	h.orch.tryUnlockSource = async (_id, transfer) => {
 		h.calls.unlockRouteTaken++;
 		transfer.sourceRollback = "failed";
-		return "Unlock refused: TEST: forced unlock refusal (test_force_unlock_refusal); protection retained";
+		return "Unlock refused: forced by this test; protection retained";
 	};
 	return h;
 }

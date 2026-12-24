@@ -1,9 +1,7 @@
 local Timing = require("modules/surface_export/utils/operation-timing")
 local Deserializer = require("modules/surface_export/core/deserializer")
-local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local FluidRestoration = require("modules/surface_export/import_phases/fluid_restoration")
 local EntityStateRestoration = require("modules/surface_export/import_phases/entity_state_restoration")
-local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local BeltBatches = require("modules/surface_export/import_phases/belt_batches")
 local ActiveStateRestoration = require("modules/surface_export/import_phases/active_state_restoration")
 local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
@@ -11,13 +9,13 @@ local EntityCreation = require("modules/surface_export/import_phases/entity_crea
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
 local TransferValidation = require("modules/surface_export/validators/transfer-validation")
 local EntityFlags = require("modules/surface_export/validators/entity-flags")
+local ShipSettings = require("modules/surface_export/validators/ship-settings")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local Gateway = require("modules/surface_export/core/gateway")
 local DestinationHold = require("modules/surface_export/core/destination-hold")
-local Util = require("modules/surface_export/utils/util")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
+local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local JobResults = require("modules/surface_export/core/job-results")
 local PlatformIdentity = require("modules/surface_export/utils/platform-identity")
@@ -106,118 +104,6 @@ local function log_item_state(job)
 	end
 end
 
-local function restore_belt_batch(job)
-	local entity_map = job.entity_map or {}
-	local entities_to_create = job.entities_to_create or {}
-
-	PhaseRecorder.start(job, "belts")
-	local belts_result
-	local more_belts = false
-	local side_groups = job.platform_data and job.platform_data.belt_side_groups
-	if side_groups and #side_groups > 0 then
-		local total_side_groups = #side_groups
-		local placed, unplaced, anomalies
-		local shape_ok, shape_err = true, nil
-		if not job.belt_batches then shape_ok, shape_err = BeltRestoration.validate_side_groups(side_groups) end
-		if not shape_ok then
-			log(string.format("[Import] belt_side_groups REFUSED (malformed payload): %s", tostring(shape_err)))
-			job.metrics.belt_shape_error = tostring(shape_err)
-			placed, unplaced, anomalies = 0, 0, 1
-		else
-			if not job.belt_batches then
-				local cfg = storage.surface_export_config or {}
-				local ok_plan, plan = pcall(BeltBatches.plan, side_groups, entity_map, cfg.belt_batch_size or 500)
-				if not ok_plan then
-					log("[Import] Belt batch planning failed; using one atomic batch: " .. tostring(plan))
-					local indices = {}; for i in ipairs(side_groups) do indices[#indices + 1] = i end
-					plan = { batches = {{ indices = indices, cost = 0 }}, cursor = 1, networks = 1 }
-				end
-				plan.placed, plan.unplaced, plan.anomalies, plan.state = 0, 0, 0, {}
-				job.belt_batches = plan
-				job.metrics.belt_networks = plan.networks
-				log(string.format("[Import] Belt restoration: %d network(s), %d batch(es)%s", plan.networks,
-					#plan.batches, plan.atomic_reason and ("; atomic: " .. plan.atomic_reason) or ""))
-			end
-			local progress = job.belt_batches
-			local batch = progress.batches[progress.cursor]
-			local slice = {}; for _, i in ipairs(batch.indices) do slice[#slice + 1] = side_groups[i] end
-			side_groups = slice
-			job.metrics.belt_restore_batches = (job.metrics.belt_restore_batches or 0) + 1
-			job.metrics.belt_max_batch_work = math.max(job.metrics.belt_max_batch_work or 0, batch.cost)
-			local restore_fn = BeltRestoration.restore_side_groups
-			local ok_restore, r_placed, r_unplaced, r_anomalies, _, r_state = pcall(restore_fn, side_groups,
-				entity_map, job.target_platform and job.target_platform.name or job.platform_name)
-			if not ok_restore then
-				log(string.format("[Import] belt side-restore THREW (routed to verdict, never error()): %s",
-					tostring(r_placed)))
-				job.metrics.belt_restore_error = tostring(r_placed)
-				placed, unplaced, anomalies = progress.placed, progress.unplaced, progress.anomalies + 1
-			else
-				progress.placed = progress.placed + r_placed
-				progress.unplaced = progress.unplaced + r_unplaced
-				progress.anomalies = progress.anomalies + r_anomalies
-				placed, unplaced, anomalies = progress.placed, progress.unplaced, progress.anomalies
-				if r_state then
-					for key, value in pairs(r_state) do progress.state[key] = (progress.state[key] or 0) + value end
-					r_state = progress.state
-					job.metrics.belt_state_applied = r_state.applied
-					job.metrics.belt_state_unmatched = r_state.unmatched
-					job.metrics.belt_state_failed = r_state.failed
-					job.metrics.belt_state_merge_discarded = r_state.merge_discarded
-					job.metrics.belt_state_declined = r_state.declined
-				end
-				if not r_state or r_state.failed ~= 0 or r_state.declined ~= 0
-					or r_state.unmatched ~= 0 or r_state.merge_discarded ~= 0 then
-					job.metrics.belt_restore_error = "Belt stack state restoration incomplete"
-					anomalies = anomalies + 1
-				end
-				progress.cursor = progress.cursor + 1
-				more_belts = unplaced == 0 and anomalies == 0 and progress.cursor <= #progress.batches
-					and (progress.state.failed or 0) == 0 and (progress.state.unmatched or 0) == 0
-					and (progress.state.declined or 0) == 0
-			end
-		end
-		belts_result = { items_restored = placed, attribution = nil }
-		job.metrics.belt_side_groups = total_side_groups
-		job.metrics.belt_unplaced = unplaced
-		job.metrics.belt_anomalies = anomalies
-		if unplaced > 0 then
-			log(string.format("[Import] Side restore UNPLACED: placed=%d unplaced=%d", placed, unplaced))
-		end
-		if anomalies > 0 then
-			log(string.format("[Import] BELT ANOMALIES: %d (placed=%d unplaced=%d) — verdict will refuse",
-				anomalies, placed, unplaced))
-		end
-	else
-		local has_belt_items = false
-		for _, entity_data in ipairs(entities_to_create or {}) do
-			local line_list = entity_data.specific_data and entity_data.specific_data.items
-			if type(line_list) == "table" then
-				for _, line_data in ipairs(line_list) do
-					if type(line_data) == "table" and line_data.line ~= nil
-						and type(line_data.items) == "table" and #line_data.items > 0 then
-						has_belt_items = true
-						break
-					end
-				end
-			end
-			if has_belt_items then break end
-		end
-		if has_belt_items then
-			log("[Import] REFUSED: payload carries belt items but no belt_side_groups (export predates captured source positions)"
-				.. " — re-export from the source with the current version")
-			job.metrics.belt_shape_error = "payload predates captured source positions (no belt_side_groups); the legacy restore is deleted"
-			job.metrics.belt_anomalies = 1
-		end
-		belts_result = { items_restored = 0 }
-	end
-	PhaseRecorder.stop(job, "belts")
-	job.metrics.belt_items_restored = belts_result and belts_result.items_restored or 0
-	if more_belts then return false end
-	job.belt_batches = nil
-	return true
-end
-
 function ImportCompletion.run_phase1(job)
 	local entity_map = job.entity_map or {}
 	local entities_to_create = job.entities_to_create or {}
@@ -229,7 +115,9 @@ function ImportCompletion.run_phase1(job)
 	end
 
 	if not job.belts_complete then
-		job.belts_complete = restore_belt_batch(job)
+		PhaseRecorder.start(job, "belts")
+		job.belts_complete = BeltBatches.restore_next(job)
+		PhaseRecorder.stop(job, "belts")
 		return
 	end
 
@@ -475,7 +363,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 	end
 
 	local duration_ticks = game.tick - job.started_tick
-	local validation_result_id = job.transfer_id or job.job_id
 	local frozen_states = job.frozen_states or {}
 	-- Keep injection, the exact cargo gate and activation in one callback: fluid
 	-- temperatures and amounts may change if the simulation advances between them.
@@ -530,82 +417,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			fluid_counts = copy_counts(job.platform_data.verification.fluid_counts),
 			tiles = job.tiles_to_place,
 		}
-		local injected_item_loss
-		do
-			local _cfg2 = storage.surface_export_config
-			if _cfg2 and _cfg2.debug_mode and _cfg2.test_force_item_loss and _cfg2.test_force_item_loss > 0 then
-				local n_want = _cfg2.test_force_item_loss
-				_cfg2.test_force_item_loss = nil
-				local ents = job.target_surface.find_entities_filtered({})
-				local totals = {}
-				for _, ent in ipairs(ents) do
-					if ent.valid then
-						local ok, maxi = pcall(function() return ent.get_max_inventory_index() end) -- intentional probe; failure expected per-entity, no log
-						if ok and maxi then
-							for ii = 1, maxi do
-								local inv = ent.get_inventory(ii)
-								if inv and inv.valid and not inv.is_empty() then
-									for si = 1, #inv do
-										local stack = inv[si]
-										if stack.valid_for_read then
-											local q = (stack.quality and stack.quality.name) or "normal"
-											local key = stack.name .. "|" .. q
-											local e = totals[key]
-											if not e then e = { name = stack.name, quality = q, count = 0 }; totals[key] = e end
-											e.count = e.count + stack.count
-										end
-									end
-								end
-							end
-						end
-					end
-				end
-				local best
-				for _, e in pairs(totals) do
-					if not best or e.count > best.count then best = e end
-				end
-				local removed = 0
-				if best then
-					for _, ent in ipairs(ents) do
-						if removed >= n_want then break end
-						if ent.valid then
-							local r = ent.remove_item({ name = best.name, count = n_want - removed, quality = best.quality })
-							removed = removed + (r or 0)
-						end
-					end
-				end
-				injected_item_loss = { name = best and best.name, removed = removed }
-				log(string.format("[TEST HOOK] Forced item loss: removed %d %s (quality=%s) from destination (requested %d)",
-					removed, best and best.name or "?", best and best.quality or "?", n_want))
-			end
-		end
-
-		do
-			local _fluid_cfg = storage.surface_export_config
-			if _fluid_cfg and _fluid_cfg.debug_mode and _fluid_cfg.test_force_fluid_loss
-				and _fluid_cfg.test_force_fluid_loss > 0 then
-				local n_want = _fluid_cfg.test_force_fluid_loss
-				_fluid_cfg.test_force_fluid_loss = nil
-				local best_key, best_amount = nil, -1
-				for key, amount in pairs(cargo_expectations.fluid_counts or {}) do
-					if type(amount) == "number" and amount > best_amount then
-						best_key, best_amount = key, amount
-					end
-				end
-				if best_key then
-					local fluid_name = Util.parse_fluid_temp_key(best_key)
-					local missing_key = Util.make_fluid_temp_key(fluid_name, -99999)
-					local expected_loss = math.max(n_want, 1500)
-					cargo_expectations.fluid_counts[missing_key] =
-						(cargo_expectations.fluid_counts[missing_key] or 0) + expected_loss
-					log(string.format("[TEST HOOK] Forced fluid loss: inflated missing expected %s by %.1f (largest real key %s=%.1f)",
-						missing_key, expected_loss, best_key, best_amount))
-				else
-					log(string.format("[TEST HOOK] Forced fluid loss requested %.1f but no expected fluid key existed", n_want))
-				end
-			end
-		end
-
 		-- Dump slot leftovers that no slot of their machine took are surplus (owner decision): the restore
 		-- logged and recorded each one, and they are not expected to arrive.
 		local dump_items = job.inventory_overflow_losses and job.inventory_overflow_losses.dump_items
@@ -620,35 +431,18 @@ function ImportCompletion.run_phase2(job, batch_size)
 
 		Timing.stop(job.job_id, "verification_preparation")
 		Timing.start(job.job_id, "exact_verification")
-		PhaseProfiler.start(job.job_id, "validation")
 		local success, result = TransferValidation.validate_import(
 			job.target_surface,
 			cargo_expectations,
-			{ strict = true, segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
+			{ segment_temps = fluids_result and fluids_result.segment_temps, timing_job_id = job.job_id }
 		)
 
-		if injected_item_loss then result.injectedItemLoss = injected_item_loss end
-		local _cfg = storage.surface_export_config
-		if _cfg and _cfg.debug_mode and _cfg.test_force_validation_failure then
-			_cfg.test_force_validation_failure = nil
-			success = false
-			result = result or {}
-			result.itemCountMatch = false
-			result.fluidCountMatch = false
-			result.failedStage = "items"
-			result.success = false
-			result.mismatchDetails = "TEST: forced validation failure (rollback safety test)"
-			result.message = "TEST: validation failure forced (test_force_validation_failure)"
-			result.testForcedFailure = true
-			log("[TEST HOOK] Forcing validation failure to exercise rollback")
-		end
 		if job.failed_entity_losses and job.failed_entity_losses.entity_count > 0 then
 			success = false
 			result.success = false
 			result.failedStage = result.failedStage or "entities"
 			result.mismatchDetails = (result.mismatchDetails and (result.mismatchDetails .. "; ") or "")
 				.. string.format("%d entities failed to restore", job.failed_entity_losses.entity_count)
-			result.testForcedEntityFailure = job.test_forced_entity_failure or nil
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
 		if job.platform_data._standaloneImport ~= true and job.metrics then
@@ -664,6 +458,15 @@ function ImportCompletion.run_phase2(job, batch_size)
 				job.platform_data.verification.entity_flags, job.logistic_groups)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			detail = detail or job.lost_order
+			if not detail then
+				local read, found, unread = pcall(function()
+					return ShipSettings.differences(job.platform_data.verification.settings,
+						ShipSettings.read(job.target_surface, entities_to_create, entity_map), entities_to_create, job.logistic_groups)
+				end)
+				if not read then found, unread = {"The copy's settings could not be read: " .. tostring(found)}, true end
+				for _, difference in ipairs(found) do log("[Import] " .. difference) end
+				detail, unknown = found[1], unread
+			end
 			if detail then
 				success = false
 				result.success = false
@@ -689,7 +492,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			log("[Import] Verdict REFUSED on belt structural anomalies: " .. tostring(job.metrics.belt_anomalies))
 		end
 
-		PhaseProfiler.stop(job.job_id, "validation")
 		Timing.stop(job.job_id, "exact_verification")
 		if not success then Timing.fail(job.job_id, "exact_verification") end
 
@@ -712,7 +514,6 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.writeRejectedFluids = fluids_result.write_rejected
 		end
 
-		TransferValidation.store_validation_result(validation_result_id, result)
 		if success then ImportReporting.capture_destination(job) end
 
 		-- Finalize and hold in one callback: no simulation tick runs between activation
@@ -820,17 +621,10 @@ function ImportCompletion.run_phase2(job, batch_size)
 					.. "the preserved source is the authoritative evidence)", tostring(black_box_result)))
 			end
 
-			local config = storage.surface_export_config or {}
 			local surface_index = job.target_surface and job.target_surface.valid and job.target_surface.index
-			local preserve_failed = config.debug_mode == true and config.preserve_failed_destination == true
 			if not job.target_platform or not job.target_platform.valid then
-				log("[Validation] Failed destination already invalid — nothing to discard"
-					.. (preserve_failed and "; preserve_failed_destination stays ARMED (nothing to preserve)" or ""))
+				log("[Validation] Failed destination already invalid — nothing to discard")
 				sweep_created_logistic_groups(job, surface_index)
-			elseif preserve_failed then
-				config.preserve_failed_destination = nil
-				result.destinationPreserved = true
-				log("[Validation] Failed destination preserved paused by one-shot debug configuration; flag consumed")
 			else
 				Timing.start(job.job_id, "passenger_evacuation")
 				local evacuated, evacuation_err = pcall(Gateway.evacuate_passengers, job.target_platform)
@@ -914,14 +708,11 @@ function ImportCompletion.run_phase2(job, batch_size)
 		Timing.fail(job.job_id, "verdict_handling")
 		if validation_result.failedStage == "belts" then Timing.fail(job.job_id, "belts") end
 	end
+	TransactionHistory.record_import(job, validation_result)
 	Timing.finish(job.job_id, validation_result and validation_result.success == false and "failed" or "completed")
-	ImportReporting.record_performance(job, validation_result)
 
 	-- Preparation can fail after some entities have already been reactivated.
-	-- A retained debug copy must never run or authorize source deletion.
-	if validation_result and (validation_result.cleanup_failed
-		or (validation_result.destinationPreserved and validation_result.failedStage == "destination_hold"))
-		and not quarantine(job, validation_result.cleanup_error or validation_result.mismatchDetails) then return end
+	if validation_result and validation_result.cleanup_failed and not quarantine(job, validation_result.cleanup_error) then return end
 	JobResults.prune(25)
 
 	storage.async_jobs[job.job_id] = nil

@@ -29,7 +29,7 @@ test("save restoration requires available recovery authority and reserves startu
 	mode = "save_game";
 	assert.equal((await begin("a")).mode, "plugin_history", "configuration changed an active startup session");
 	await assert.rejects(plugin.handleRecoveryPolicyRequest({instanceId: 1, epoch: "a", action: "begin"}, {id: 2}), /identity mismatch/);
-	for (const field of ["pendingTransfersLoadError", "transactionLogLoadError"]) {
+	for (const field of ["pendingTransfersLoadError", "transactionLogLoadError", "auditLoadError"]) {
 		plugin[field] = "unreadable";
 		await assert.rejects(begin("b"), /unavailable/); plugin[field] = null;
 	}
@@ -208,11 +208,11 @@ function makeTransferHarness() {
 		controller: {
 			sendTo: async (_dst, msg) => {
 				if (msg && msg.constructor && msg.constructor.name === "ImportPlatformRequest") {
-					calls.imports.push(msg.toJSON());
+					calls.imports.push(msg);
 					return { success: true };
 				}
 				if (msg && msg.constructor && msg.constructor.name === "DeleteSourcePlatformRequest") {
-					calls.sourceDeletes.push(msg.toJSON());
+					calls.sourceDeletes.push(msg);
 					return { success: true };
 				}
 				return { success: true };
@@ -232,7 +232,7 @@ test("TransferPlatformRequest serializes canonical export id and raw source id",
 		sourceInstanceId: 1,
 		sourceExportId: "001_test",
 	});
-	assert.deepEqual(request.toJSON(), {
+	assert.deepEqual({ ...request }, {
 		exportId: "1:001_test",
 		targetInstanceId: 2,
 		sourceInstanceId: 1,

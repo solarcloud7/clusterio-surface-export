@@ -4,7 +4,6 @@ import { CaretRightOutlined, DownloadOutlined } from "@ant-design/icons";
 
 import { platformHandleId } from "./gateway-graph.js";
 import type { PlatformLike } from "./gateway-graph.js";
-import { isMockInstanceId } from "./debug-mode.js";
 import { platformActionKey, useNodeActions } from "./node-actions.js";
 import { platformStatus } from "../platform-actions.js";
 import { PlanetIcon } from "../icons.js";
@@ -23,9 +22,6 @@ function PlatformRow({ platform, instanceId, instanceName, canEdit }: {
 	const status = quarantined ? { text: "quarantined", tag: "red" } : platformStatus(platform);
 	const key = platformActionKey(instanceId, platform.platformIndex);
 	const locationName = platform.spaceLocation || platform.currentTarget;
-	const isMock = isMockInstanceId(instanceId);
-	const inert = isMock || !actions;
-	const mockNote = "This is a mock platform — it does not exist on any instance, so it cannot be exported or transferred.";
 	const source = {
 		instanceId,
 		instanceName,
@@ -46,26 +42,24 @@ function PlatformRow({ platform, instanceId, instanceName, canEdit }: {
 			{status.tag
 				? <Tag color={status.tag} className="surface-export-platform-node-tag">{status.text}</Tag>
 				: <Text type="secondary" className="surface-export-platform-node-tag">{status.text}</Text>}
-			<Tooltip title={isMock ? mockNote : "Export JSON"}>
+			<Tooltip title="Export JSON">
 				<Button
 					icon={<DownloadOutlined />}
 					size="small"
-					disabled={inert}
+					disabled={!actions}
 					loading={actions?.exportingKey === key}
 					onClick={() => actions?.onExport(source)}
 				/>
 			</Tooltip>
 			{}
-			<Tooltip title={isMock
-				? mockNote
-				: `Drag onto another server's Gateway to transfer ${platform.platformName} there — or click to choose a destination`}>
+			<Tooltip title={`Drag onto another server's Gateway to transfer ${platform.platformName} there — or click to choose a destination`}>
 				<Handle
 					type="source"
 					position={Position.Right}
 					id={platformHandleId(platform.platformIndex)}
-					isConnectable={canEdit && !isMock}
-					className={`surface-export-platform-handle${canEdit && !isMock ? "" : " surface-export-platform-handle-readonly"}`}
-					onClick={inert ? undefined : () => actions?.onTransfer(source, null)}
+					isConnectable={canEdit}
+					className={`surface-export-platform-handle${canEdit ? "" : " surface-export-platform-handle-readonly"}`}
+					onClick={actions ? () => actions.onTransfer(source, null) : undefined}
 				>
 					{}
 					<CaretRightOutlined />
@@ -75,8 +69,9 @@ function PlatformRow({ platform, instanceId, instanceName, canEdit }: {
 	);
 }
 
-export default function PlatformRows({ platforms, instanceId, instanceName, canEdit, onHold, onRelease, onPressed }: {
+export default function PlatformRows({ platforms, platformError, instanceId, instanceName, canEdit, onHold, onRelease, onPressed }: {
 	platforms: PlatformLike[];
+	platformError?: string | null;
 	instanceId: number;
 	instanceName: string;
 	canEdit: boolean;
@@ -93,7 +88,9 @@ export default function PlatformRows({ platforms, instanceId, instanceName, canE
 	if (!platforms.length) {
 		return (
 			<div className="surface-export-platform-list surface-export-platform-list-empty nodrag nopan" {...holdProps}>
-				<Text type="secondary" style={{ fontSize: 11 }}>No platforms with a space hub</Text>
+				<Text type={platformError ? "danger" : "secondary"} style={{ fontSize: 11 }}>
+					{platformError ? `Platforms could not be read: ${platformError}` : "No platforms with a space hub"}
+				</Text>
 			</div>
 		);
 	}

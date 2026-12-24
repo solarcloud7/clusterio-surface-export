@@ -54,4 +54,14 @@ function Verification.count_fluid_segments(fluid_segments)
   return fluid_totals
 end
 
+-- The same fluid at two temperatures counts as one.
+function Verification.fluids_by_name(fluid_counts)
+  local by_name = {}
+  for key, amount in pairs(fluid_counts or {}) do
+    local name = Util.parse_fluid_temp_key(key)
+    by_name[name] = (by_name[name] or 0) + amount
+  end
+  return by_name
+end
+
 return Verification

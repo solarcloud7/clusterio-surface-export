@@ -1,5 +1,6 @@
 import * as lib from "@clusterio/lib";
-import type { ActiveTransfer } from "../messages.js";
+import type { ActiveTransfer } from "./controller-types.js";
+import { FAILED_STAGES } from "../shared/dto.js";
 
 const TERMINAL_RESULT: Record<string, string> = {
 	completed: "success",
@@ -43,13 +44,12 @@ export function recordOperationOutcome(operation: ActiveTransfer | null | undefi
 	operation.metricsRecorded = true;
 
 	const operationLabel = operation.operationType || "unknown";
-	const failureStage = operation.failedStage === "items" || operation.failedStage === "fluids" || operation.failedStage === "tiles"
-		|| operation.failedStage === "belts"
-		? operation.failedStage : "none";
+	const stage = operation.failedStage;
+	const failureStage = !stage ? "none" : FAILED_STAGES.includes(stage) ? stage : "other";
 	operationsTotal.labels({ operation: operationLabel, result, failure_stage: failureStage }).inc();
 
 	const endMs = operation.completedAt || operation.failedAt || Date.now();
-	const durationSec = (operation.observedDurationMs ?? (operation.timing?.v === 1 ? NaN : endMs - operation.startedAt)) / 1000;
+	const durationSec = (operation.observedDurationMs ?? (operation.timing?.v === 1 ? NaN : endMs - (operation.startedAt ?? NaN))) / 1000;
 	if (Number.isFinite(durationSec) && durationSec >= 0) {
 		operationDurationSeconds.labels({ operation: operationLabel, result, failure_stage: failureStage }).observe(durationSec);
 	}

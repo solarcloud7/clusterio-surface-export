@@ -1,13 +1,14 @@
 import fs from "fs/promises";
 import { snapshotAvailability } from "../shared/snapshot.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
-import { buildAuditRow } from "./audit-ledger.js";
+import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
-import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "../messages.js";
+import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
 import { TimingClock } from "./timing.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../shared/recovery.js";
+import { hasRecordedOutcome } from "../shared/operation-lifecycle.js";
 
 export class TransactionLogger {
 	private recoveryHydrated = new WeakSet<object>();
@@ -27,7 +28,7 @@ export class TransactionLogger {
 			if (this.clocks.size >= 1000) {
 				for (const key of this.clocks.keys()) {
 					const active = this.plugin.activeTransfers.get(key);
-					if (active && !["completed", "failed", "error", "cleanup_failed"].includes(active.status)) continue;
+					if (active && !hasRecordedOutcome(active.status)) continue;
 					this.clocks.delete(key);
 					for (const spanKey of this.spans.keys()) if (spanKey.startsWith(`${key}:`)) this.spans.delete(spanKey);
 					this.plugin.logger.warn(`Released retained timing clock ${key}; any later handler uses a new local clock`);
@@ -101,7 +102,7 @@ export class TransactionLogger {
 	private finishObservation(transfer: ActiveTransfer) {
 		if (transfer.timingPendingRecovery) return;
 		if (transfer.observedDurationMs !== undefined) return;
-		if (!["completed", "failed", "error", "cleanup_failed"].includes(transfer.status)) return;
+		if (!hasRecordedOutcome(transfer.status)) return;
 		const clock = this.clocks.get(transfer.transferId);
 		const span = this.spans.get(`${transfer.transferId}:operation`);
 		if (clock && span?.status === "running") {
@@ -330,7 +331,7 @@ export class TransactionLogger {
 			targetInstanceName: info.targetInstanceName,
 			status: info.status,
 			observedDurationMs: info.observedDurationMs,
-			startedAt: info.startedAt || Date.now(),
+			startedAt: info.startedAt,
 			completedAt: info.completedAt,
 			failedAt: info.failedAt,
 			error: info.error,
@@ -377,13 +378,8 @@ export class TransactionLogger {
 		const endAt = info.completedAt || info.failedAt || lastEventAt || Date.now();
 		const durationMs = transfer.observedDurationMs ?? (transfer.timing?.v === 1 ? null : info.startedAt ? Math.max(0, endAt - info.startedAt) : null);
 		const validation = transfer.validationResult || null;
-		let sourceVerification = transfer.sourceVerification || null;
-		if (!sourceVerification && validation) {
-			sourceVerification = {
-				itemCounts: validation.expectedItemCounts || {},
-				fluidCounts: validation.expectedFluidCounts || {},
-			};
-		}
+		const sourceVerification = transfer.sourceVerification
+			|| (validation && { itemCounts: validation.expectedItemCounts, fluidCounts: validation.expectedFluidCounts });
 
 		return {
 			transferId,
@@ -422,6 +418,34 @@ export class TransactionLogger {
 		};
 	}
 
+	private storedSummary(transferId: string, info: AuditRow | PersistedTransactionLog["transferInfo"], lastEventAt: number | null) {
+		return {
+			transferId,
+			operationType: info.operationType ?? "transfer",
+			exportId: info.exportId || null,
+			artifactSizeBytes: info.artifactSizeBytes ?? null,
+			downloadable: false,
+			platformName: info.platformName || "Unknown",
+			sourceInstanceId: info.sourceInstanceId ?? -1,
+			sourceInstanceName: info.sourceInstanceName ?? null,
+			targetInstanceId: info.targetInstanceId ?? -1,
+			targetInstanceName: info.targetInstanceName ?? null,
+			status: info.status || "unknown",
+			timingPendingRecovery: info.timingPendingRecovery,
+			sourceRestored: info.sourceRestored,
+			sourceRollback: info.sourceRollback,
+			lateDestinationCleanup: info.lateDestinationCleanup,
+			...(info.observedDurationMs !== undefined ? { observedDurationMs: info.observedDurationMs } : {}),
+			startedAt: info.startedAt || null,
+			completedAt: info.completedAt || null,
+			failedAt: info.failedAt || null,
+			error: info.error || null,
+			lastEventAt,
+			registrySource: "persisted" as const,
+			revisions: this.plugin.auditRevisions.get(transferId) ?? 0,
+		};
+	}
+
 	getTransferSummaries(limit = 50) {
 		const byId = new Map();
 
@@ -437,33 +461,7 @@ export class TransactionLogger {
 		}
 
 		for (const row of this.plugin.auditIndex.values()) {
-			if (!byId.has(row.transferId)) {
-				byId.set(row.transferId, {
-					transferId: row.transferId,
-					operationType: row.operationType ?? "transfer",
-					exportId: row.exportId || null,
-					artifactSizeBytes: row.artifactSizeBytes ?? null,
-					downloadable: false,
-					platformName: row.platformName || "Unknown",
-					sourceInstanceId: row.sourceInstanceId ?? -1,
-					sourceInstanceName: row.sourceInstanceName ?? null,
-					targetInstanceId: row.targetInstanceId ?? -1,
-					targetInstanceName: row.targetInstanceName ?? null,
-					status: row.status || "unknown",
-					timingPendingRecovery: row.timingPendingRecovery,
-					sourceRestored: row.sourceRestored,
-					sourceRollback: row.sourceRollback,
-					lateDestinationCleanup: row.lateDestinationCleanup,
-					...(row.observedDurationMs !== undefined ? { observedDurationMs: row.observedDurationMs } : {}),
-					startedAt: row.startedAt || row.savedAt || Date.now(),
-					completedAt: row.completedAt || null,
-					failedAt: row.failedAt || null,
-					error: row.error || null,
-					lastEventAt: row.lastEventAt ?? null,
-					registrySource: "persisted" as const,
-					revisions: this.plugin.auditRevisions.get(row.transferId) ?? 0,
-				});
-			}
+			if (!byId.has(row.transferId)) byId.set(row.transferId, this.storedSummary(row.transferId, row, row.lastEventAt ?? null));
 		}
 
 		for (const persistedLog of this.plugin.persistedTransactionLogs) {
@@ -471,16 +469,16 @@ export class TransactionLogger {
 			this.hydrateRecovery(transferInfo, persistedLog.events || []);
 			const existing = byId.get(persistedLog.transferId);
 			const ledgerRow = this.plugin.auditIndex.get(persistedLog.transferId);
+			const sameAttempt = transferInfo.startedAt != null && transferInfo.startedAt === ledgerRow?.startedAt;
 			// A start row is not a verdict. Retained terminal detail can survive a
 			// missing terminal append; do not resurrect that attempt as in transit.
 			const retainedVerdict = existing?.registrySource === "persisted"
 				&& ledgerRow?.rowKind === "start"
-				&& transferInfo.startedAt != null
-				&& transferInfo.startedAt === ledgerRow.startedAt
-				&& ["completed", "failed", "error", "cleanup_failed"].includes(transferInfo.status || "");
+				&& sameAttempt
+				&& hasRecordedOutcome(transferInfo.status);
 			if (existing && !retainedVerdict) {
 				if (existing.registrySource === "persisted" && ledgerRow
-					&& existing.startedAt === transferInfo.startedAt && existing.status === transferInfo.status
+					&& sameAttempt && existing.status === transferInfo.status
 					&& persistedLog.savedAt >= ledgerRow.savedAt) {
 					if (existing.timingPendingRecovery === undefined) {
 						existing.timingPendingRecovery = transferInfo.timingPendingRecovery;
@@ -495,31 +493,7 @@ export class TransactionLogger {
 			}
 			const events = Array.isArray(persistedLog.events) ? persistedLog.events : [];
 			const lastEvent = events.length ? events[events.length - 1] : null;
-			byId.set(persistedLog.transferId, {
-				transferId: persistedLog.transferId,
-				operationType: transferInfo.operationType ?? "transfer",
-				exportId: transferInfo.exportId || null,
-				artifactSizeBytes: transferInfo.artifactSizeBytes ?? null,
-				downloadable: false,
-				platformName: transferInfo.platformName || "Unknown",
-				sourceInstanceId: transferInfo.sourceInstanceId ?? -1,
-				sourceInstanceName: transferInfo.sourceInstanceName ?? null,
-				targetInstanceId: transferInfo.targetInstanceId ?? -1,
-				targetInstanceName: transferInfo.targetInstanceName ?? null,
-				status: transferInfo.status || "unknown",
-				timingPendingRecovery: transferInfo.timingPendingRecovery,
-				sourceRestored: transferInfo.sourceRestored,
-				sourceRollback: transferInfo.sourceRollback,
-				lateDestinationCleanup: transferInfo.lateDestinationCleanup,
-				...(transferInfo.observedDurationMs !== undefined ? { observedDurationMs: transferInfo.observedDurationMs } : {}),
-				startedAt: transferInfo.startedAt || persistedLog.savedAt || Date.now(),
-				completedAt: transferInfo.completedAt || null,
-				failedAt: transferInfo.failedAt || null,
-				error: transferInfo.error || null,
-				lastEventAt: lastEvent?.timestampMs || null,
-				registrySource: "persisted" as const,
-				revisions: this.plugin.auditRevisions.get(persistedLog.transferId) ?? 0,
-			});
+			byId.set(persistedLog.transferId, this.storedSummary(persistedLog.transferId, transferInfo, lastEvent?.timestampMs || null));
 		}
 
 		return Array.from(byId.values())
@@ -544,18 +518,12 @@ export class TransactionLogger {
 		if (observed && rollback) observed.sourceRollback = rollback;
 		if (observed && lateDestinationCleanupFromEvents([{ eventType, ...data }])) observed.lateDestinationCleanup = true;
 		if (observed) this.finishObservation(observed);
-		if (!this.plugin.transactionLogs.has(transferId)) {
-			this.plugin.transactionLogs.set(transferId, []);
-		}
 
 		const now = atMs ?? Date.now();
-		const events = this.plugin.transactionLogs.get(transferId) || [];
-		if (!this.plugin.transactionLogs.has(transferId)) {
-			this.plugin.transactionLogs.set(transferId, events);
-		}
-		const transfer = this.plugin.activeTransfers.get(transferId);
+		const events = this.plugin.transactionLogs.get(transferId) ?? [];
+		this.plugin.transactionLogs.set(transferId, events);
 
-		const elapsedMs = atMs === null && this.clocks.has(transferId) ? this.clock(transferId).offset() : transfer?.startedAt ? now - transfer.startedAt : 0;
+		const elapsedMs = atMs === null && this.clocks.has(transferId) ? this.clock(transferId).offset() : observed?.startedAt ? now - observed.startedAt : 0;
 		const lastEvent = events.length > 0 ? events[events.length - 1] : null;
 		const deltaMs = lastEvent?.timestampMs ? now - lastEvent.timestampMs : 0;
 

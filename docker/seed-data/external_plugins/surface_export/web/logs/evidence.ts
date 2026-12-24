@@ -2,6 +2,8 @@ import type { JsonObject, LogDetail, TransferSummary } from "../view-models.js";
 import type { EntityEvidence } from "../../shared/entity-evidence.js";
 import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
+import { hasRecordedOutcome as terminal } from "../../shared/operation-lifecycle.js";
+export { terminal };
 
 export function record(value: unknown): JsonObject {
 	return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
@@ -12,7 +14,6 @@ export function countMap(value: unknown): Record<string, number> | null {
 	return entries.every(([, n]) => typeof n === "number" && Number.isFinite(n) && n >= 0)
 		? Object.fromEntries(entries) as Record<string, number> : null;
 }
-export const terminal = (status?: string) => ["completed", "failed", "error", "cleanup_failed"].includes(status || "");
 export const outcomeGroup = (status?: string) => status === "completed" ? "completed"
 	: ["failed", "error", "cleanup_failed"].includes(status || "") ? "attention" : "active";
 export const statusLabel = (status?: string) => ({
@@ -35,11 +36,10 @@ export function duration(row: TransferSummary, now: number): number | null {
 
 export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const retained = detail?.detailRetained !== false;
-	const summary = detail && retained ? buildDetailedLogSummary(detail as unknown as JsonObject, row.transferId) : null;
+	const summary = detail && retained ? buildDetailedLogSummary(detail as unknown as JsonObject) : null;
 	const validation = record(summary?.validation);
 	const rawSummary = record(detail?.summary);
 	const created = detail?.events.find(event => event.eventType === "transfer_created");
-	// Do not use the summary builder's empty-map fallback: missing measurements are not zeros.
 	const source = record(rawSummary.sourceVerification ?? created?.sourceVerification);
 	const status = row.status || String(summary?.status || "unknown");
 	const operation = row.operationType || summary?.operationType || "transfer";
@@ -62,8 +62,7 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const placement = retained ? record(summary?.import) : {};
 	const measuredCount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 	const entityTypes = retained ? countMap(validation.entityTypeBreakdown) : null;
-	const structuralStage = ["belts", "entities", "state"].includes(String(validation.failedStage))
-		|| validation.testForcedEntityFailure === true;
+	const structuralStage = ["belts", "entities"].includes(String(validation.failedStage));
 	const entityFailure = structuralStage || Number(placement.entities_failed) > 0
 		|| Number(record(validation.failedEntityLosses).entity_count) > 0;
 	const entities = {
@@ -109,15 +108,15 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 			reconciled: aggregate.reconciled === true, category: "Thermal" };
 	});
 	return { summary, validation, retained, status, operation, items, fluids, entities, fluidRows, outcome, tone, recoveryText,
-		isTest: validation.testForcedFailure === true || validation.testForcedEntityFailure === true,
+		isTest: validation.testForcedFailure === true,
 		reconciled: Object.values(aggregates).some(value => record(value).reconciled === true),
 	};
 }
 export type Evidence = ReturnType<typeof evidence>;
 export type Audit = Evidence["items"];
 
-export function diagnosticReport(row: TransferSummary, detail?: LogDetail, preview = false) {
-	return { schemaVersion: 1, exportedAt: new Date().toISOString(), transferId: row.transferId, preview,
+export function diagnosticReport(row: TransferSummary, detail?: LogDetail) {
+	return { schemaVersion: 1, exportedAt: new Date().toISOString(), transferId: row.transferId,
 		detailRetention: !detail ? "unavailable" : detail.detailRetained === false ? "summary-only" : "retained",
 		operation: row, transferInfo: detail?.transferInfo ?? null, summary: detail?.summary ?? null, events: detail?.events ?? [] };
 }

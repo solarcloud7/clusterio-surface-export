@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { readFileSync } from "node:fs";
 import { settled, waitForOwnership } from "./transfer-ownership.mjs";
+import { refuseNext } from "./item-loss.mjs";
 import { history } from "./preservation.mjs";
 
 const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^\s*--.*$/gm, "").replace(/\s+/g, " ");
@@ -73,8 +74,9 @@ const beaconProbe = `
 	local memory={at("decider-combinator",5.5,7),at("decider-combinator",7.5,7),at("arithmetic-combinator",9.5,7),
 		at("decider-combinator",14.5,8),at("selector-combinator",16.5,8),at("arithmetic-combinator",18.5,8)}
 	local belt,chooser,maker=at("transport-belt",12.5,8.5),at("decider-combinator",9.5,4),at("assembling-machine-1",8.5,-4.5)
-	local swapped=at("assembling-machine-3",5.5,-4.5)
+	local swapped,switch=at("assembling-machine-3",5.5,-4.5),at("power-switch",12,5)
 	if create then
+		s.create_entity{name="entity-ghost",inner_name="stone-wall",position={11.5,-4.5},force="player"} switch.power_switch_state=false
 		swapped.disabled_by_script=true
 		s.create_entity{name="item-request-proxy",target=swapped,position=swapped.position,force="player",modules={{id={name="speed-module"},
 			items={in_inventory={{inventory=defines.inventory.crafter_modules,stack=0,count=1}}}}}}
@@ -88,7 +90,8 @@ const beaconProbe = `
 	local work={built and built.name.." "..built.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate") or "no machine",
 		"returned "..hub.get_item_count("assembling-machine-1"),"modules "..swapped.get_module_inventory().get_item_count("speed-module"),
 		"unused "..hub.get_item_count("assembling-machine-2")+hub.get_item_count("speed-module")+hub.get_item_count("inserter"),
-		"tungsten "..hub.get_item_count("tungsten-plate"),"placed "..#s.find_entities_filtered{name="inserter",position={8.5,-0.5},radius=0.1}}
+		"tungsten "..hub.get_item_count("tungsten-plate"),"placed "..#s.find_entities_filtered{name="inserter",position={8.5,-0.5},radius=0.1},
+		"planned "..#s.find_entities_filtered{ghost_name="stone-wall",position={11.5,-4.5},radius=0.1}}
 	local input=plant.get_inventory(defines.inventory.crafter_input)
 	if create then
 		for x=4,30 do for y=-10,-9 do s.create_entity{name="stone-wall",position={x,y},force="player"} end end
@@ -101,10 +104,12 @@ const beaconProbe = `
 		local on,each={type="virtual",name="signal-S"},{type="virtual",name="signal-each"}
 		for i=1,2 do memory[i].get_or_create_control_behavior().parameters={conditions={{first_signal=on,comparator=">",constant=0}},outputs={{signal=on,copy_count_from_input=false}}}
 			wire(memory[i],w.combinator_output_red,memory[3-i],w.combinator_input_red) end
+		wire(switch,w.circuit_red,memory[1],w.combinator_output_red) local turns=switch.get_or_create_control_behavior()
+		turns.circuit_enable_disable=true turns.circuit_condition={first_signal=on,comparator=">",constant=0}
 		for _,i in pairs{3,6} do
 			memory[i].get_or_create_control_behavior().parameters={first_signal=each,second_constant=0,operation="+",output_signal=each}
 			wire(memory[i],w.combinator_output_green,memory[i],w.combinator_input_green) end
-		local reads=belt.get_or_create_control_behavior() reads.read_contents=true
+		local reads=belt.get_or_create_control_behavior() reads.read_contents=true belt.health=75
 		reads.read_contents_mode=defines.control_behavior.transport_belt.content_read_mode.hold
 		for line=1,2 do for i=1,4 do assert(belt.get_transport_line(line).insert_at(i/4-0.1,{name="iron-plate",count=1})) end end
 		memory[5].get_or_create_control_behavior().parameters={operation="select",select_max=true,index_constant=5}
@@ -121,9 +126,9 @@ const beaconProbe = `
 	local working=0 for i=1,4 do if beacons[i].status==defines.entity_status.working then working=working+1 end end
 	local held={} for i=1,6 do local rows={} for _,r in pairs(memory[i].get_control_behavior().signals_last_tick or {}) do
 		rows[#rows+1]=r.signal.name.." "..(r.signal.quality or "normal").." "..r.count end table.sort(rows) held[i]=table.concat(rows,", ") end
-	held[7]="belt "..memory[4].get_signal({type="item",name="iron-plate"},defines.wire_connector_id.combinator_input_red)
+	held[7]="belt "..memory[4].get_signal({type="item",name="iron-plate"},defines.wire_connector_id.combinator_input_red).." health "..belt.health
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
-		.." "..tostring(maker.get_control_behavior().circuit_set_recipe)
+		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
 	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work}`.replace(/\s+/g, " ");
 
 const busyHub = `
@@ -133,7 +138,9 @@ const busyHub = `
 	local pad=assert(n.create_entity{name="cargo-landing-pad",position=at,force="player"}) game.speed=4
 	local index,surface=p.index,p.surface.index
 	script.on_nth_tick(1,function() local lock=(storage.locked_platforms or {})[index] if not lock then return end
-		script.on_nth_tick(1,nil)
+		local busy=storage.sx_gallery_hub
+		if busy then for _,job in pairs(storage.async_jobs or {}) do if job.completion_stage=="belt_capture" then
+			script.on_nth_tick(1,nil) local _,wall=p.surface.find_entities_filtered{ghost_name="stone-wall"}[1].revive() busy.during=wall and wall.name end end return end
 		local hub=p.hub.get_inventory(defines.inventory.hub_main)
 		for i,name in pairs{"assembling-machine-2","speed-module","inserter"} do assert(hub[#hub-i].count==0 and hub[#hub-i].set_stack{name=name,count=1}) end
 		p.surface.create_entity{name="entity-ghost",inner_name="inserter",position={8.5,-0.5},force="player"}
@@ -146,7 +153,7 @@ const planetCargo = `
 		for i=1,e.get_max_inventory_index() do local v=e.get_inventory(i) if v then n=n+v.get_item_count("tungsten-plate") end end end end
 	local pad=game.surfaces.nauvis.find_entities_filtered{type="cargo-landing-pad"}[1]
 	local h=storage.sx_gallery_hub storage.sx_gallery_hub=nil game.speed=1 script.on_event(defines.events.on_pre_surface_deleted,nil)
-	return {late=h.late,locked=h.locked,planet=n,gone=pad.destroy()}`.replace(/\s+/g, " ");
+	return {late=h.late,during=h.during,locked=h.locked,planet=n,gone=pad.destroy()}`.replace(/\s+/g, " ");
 
 async function exerciseBeacons(cluster, destinationId, save) {
 	const read = (host, create = false) => cluster.lua(host, `local create=${create} ` + beaconProbe);
@@ -177,7 +184,8 @@ async function exerciseBeacons(cluster, destinationId, save) {
 	const configure = (host, settings) => assert.equal(cluster.lua(host, `remote.call("surface_export","configure",{${settings}}) return {ok=true}`).ok, true);
 	try {
 		configure(1, "batch_size=1");
-		configure(2, "batch_size=1,test_force_validation_failure=true");
+		configure(2, "batch_size=1");
+		refuseNext(cluster, 2);
 		await transfer("beacons-refused", true);
 		const busy = cluster.lua(1, busyHub);
 		assert.equal(busy.ok, true, busy.error);
@@ -186,7 +194,8 @@ async function exerciseBeacons(cluster, destinationId, save) {
 		save(proof);
 	} finally {
 		configure(1, "batch_size=50");
-		configure(2, "batch_size=50,test_force_validation_failure=false");
+		configure(2, "batch_size=50");
+		refuseNext(cluster, 2, false);
 	}
 }
 
@@ -386,7 +395,7 @@ export const expectedState = {
 	inserter_filter_mode: [true, "blacklist"], inserter_filters: ["iron-plate any any", "empty", "steel-plate rare >", "copper-plate normal ="],
 	held_stack: ["firearm-magazine", "rare", 1, 7],
 	pickup_from_left_lane: false, pickup_from_right_lane: false, loader_filter_mode: ["blacklist", "blacklist"],
-	loader_circuit: [true, 1], inserter_circuit: [true, 1, true], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
+	marked_circuit: [true, 1], loader_circuit: [true, 1], inserter_circuit: [true, 1, true], loader_filters: ["iron-plate any any", "iron-plate rare =", "empty", "copper-plate uncommon >"], splitter_filter: "iron-plate rare >",
 	collector_filters: ["metallic-asteroid-chunk", "empty", "oxide-asteroid-chunk", "empty"],
 	name_tag: ["fixture-wall", "fixture-loader"], backer_name: ["Gallery lab", "Gallery radar"], override_logistic_mode: true,
 	platform_name: "gallery-preservation",
@@ -405,7 +414,7 @@ export const expectedState = {
 	entity_request_from_buffers: false, entity_logistic_sections: [2, 1, 3, 2, 7],
 	linked_belt_type: "output", link_id: 4242, proxy_target_entity: [true, "steel-chest", 33.5, 4.5, true],
 	direction: true, corpse_loot: [25, 123], book_label: "fixture-book", page_count: 2,
-	proxy_target_inventory: true, bar: 20, planner: { name: "steel-chest" },
+	proxy_target_inventory: [true, 4], bar: 20, planner: { name: "steel-chest" },
 	book: [["page-1", 1, "transport-belt", 0.5, 0.5], ["page-2", 1, "inserter", 0.5, 0.5]],
 };
 
@@ -428,7 +437,7 @@ const losses = [
 		refusal: /^LuaSpacePlatform\.name on space-platform-hub #\d+ differs: source=gallery-preservation live=gallery-preservation #7$/ },
 	{ field: "combinatorRefusal", key: "sx_gallery_combinator", name: "combinatorSettings", transfer: "lost-constant",
 		before: -7, after: -6,
-		refusal: /^LuaArithmeticCombinatorControlBehavior\.parameters\.second_constant on arithmetic-combinator #\d+ differs: source=-7 live=-6$/ },
+		refusal: /^Setting circuit arithmetic_conditions on arithmetic-combinator #\d+ differs: source=.*second_constant=-7.* live=.*second_constant=-6/ },
 	{ field: "requestRefusal", key: "sx_gallery_request", name: "hubRequest", transfer: "lost-request",
 		before: 7, after: 8,
 		refusal: /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 slot 1 min differs: source=7 live=8$/ },
@@ -437,16 +446,16 @@ const losses = [
 		refusal: /^LuaLogisticSection\.filters on constant-combinator #\d+ section 1 slot 1 min differs: source=42 live=43$/ },
 	{ field: "filterRefusal", key: "sx_gallery_filter", name: "loaderFilter", transfer: "lost-filter",
 		before: "rare", after: "normal",
-		refusal: /^LuaEntity\.filters on turbo-loader #\d+ differs: source=1:iron-plate\/any\/any 2:iron-plate\/rare\/= 4:copper-plate\/uncommon\/> live=1:iron-plate\/any\/any 2:iron-plate\/normal\/= 4:copper-plate\/uncommon\/>$/ },
+		refusal: /^Setting filters on turbo-loader #\d+ differs: source=.*quality=rare.* live=.*quality=normal/ },
 	{ field: "armRefusal", key: "sx_gallery_arm", name: "inserterFilter", transfer: "lost-arm-filter",
 		before: "rare", after: "normal",
-		refusal: /^Inserter filters on bulk-inserter #\d+ slot 3 live quality differs$/ },
+		refusal: /^Setting filters on bulk-inserter #\d+ differs: source=.*quality=rare.* live=.*quality=normal/ },
 	{ field: "handRefusal", key: "sx_gallery_hand", name: "heldMagazine", transfer: "lost-rounds",
 		before: 7, after: 10,
 		refusal: /^LuaEntity\.held_stack on bulk-inserter #\d+ live\.ammo differs$/ },
 	{ field: "recipeRefusal", key: "sx_gallery_ghost_recipe", name: "ghostRecipe", transfer: "lost-ghost-recipe",
 		before: "electronic-circuit", after: "iron-gear-wheel",
-		refusal: /^Ghost setting recipe on entity-ghost #\d+ differs: source=electronic-circuit live=iron-gear-wheel$/ },
+		refusal: /^Setting recipe on entity-ghost #\d+ differs: source=electronic-circuit live=iron-gear-wheel$/ },
 	{ field: "fuelRefusal", key: "sx_gallery_fuel", name: "burnerFuel", transfer: "lost-fuel",
 		before: 1234567.890625, after: 1234566.890625,
 		refusal: /^LuaBurner\.remaining_burning_fuel on burner-inserter #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
@@ -459,6 +468,12 @@ const losses = [
 	{ field: "packRefusal", key: "sx_gallery_pack", name: "startedPack", transfer: "lost-started-pack",
 		before: 0.375, after: 0,
 		refusal: /^LuaEntity\.get_stored_durability\.packs on lab #\d+ differs: source=logistic-science-pack\/rare:0\.375 live=$/ },
+	{ field: "wireRefusal", key: "sx_gallery_wire", name: "circuitWire", transfer: "lost-wire",
+		before: 1, after: 0,
+		refusal: /^Setting wires on [\w-]+ #\d+ differs: source=.* to entity_\d+ \d+.* live=/ },
+	{ field: "damageRefusal", key: "sx_gallery_damage", name: "machineDamage", transfer: "lost-damage",
+		before: 175, after: 350,
+		refusal: /^LuaEntity\.health on stone-wall #\d+ differs: source=175 live=350$/ },
 	{ field: "floorRefusal", key: "sx_gallery_floor", name: "floorDamage", transfer: "lost-floor-damage",
 		before: 1, after: 0,
 		refusal: /^LuaSpacePlatform\.damaged_tiles on space-platform-hub #\d+ differs: source=34,-9:12\.5 live=$/ },
@@ -487,8 +502,8 @@ export class StateMismatch extends Error {
 	}
 }
 
-export const openWork = ["assembling-machine-1 1", "returned 0", "modules 0", "unused 0", "tungsten 100", "placed 0"];
-export const finishedWork = ["assembling-machine-2 1", "returned 1", "modules 1", "unused 0", "tungsten 100", "placed 1"];
+export const openWork = ["assembling-machine-1 1", "returned 0", "modules 0", "unused 0", "tungsten 100", "placed 0", "planned 1"];
+export const finishedWork = ["assembling-machine-2 1", "returned 1", "modules 1", "unused 0", "tungsten 100", "placed 1", "planned 1"];
 
 // Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one.
 function checkBeacons(beacons) {
@@ -499,7 +514,7 @@ function checkBeacons(beacons) {
 	const sum = /^signal-S normal (\d+), wood rare (\d+)$/.exec(before.memory?.[2]);
 	assert.ok(sum && sum[1] > 0 && sum[2] === String(sum[1] * 8), "The original's circuits hold nothing");
 	assert.deepEqual(before.memory.slice(0, 2), ["signal-S normal 1", "signal-S normal 1"]);
-	assert.deepEqual(before.memory.slice(3), ["", "", "", "belt 8", "iron-gear-wheel 1 true"], "The original's belt circuits already changed");
+	assert.deepEqual(before.memory.slice(3), ["", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"], "The original's belt circuits already changed");
 	for (const row of [armed, before]) assert.deepEqual([row.heat, row.sulfur, row.work], [46000, 169, openWork], "original beacon cargo");
 	assert.match(refused?.mismatch, /^TEST: forced validation failure/);
 	assert.equal(moved?.mismatch, undefined);
@@ -510,14 +525,14 @@ function checkBeacons(beacons) {
 		const where = rollback ? "on the original after a refusal" : "on arrival";
 		if (after.heat !== 46000) throw new StateMismatch("burner_fuel", 46000, after.heat, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
-		assert.equal(after.memory?.length, 8, "Missing circuit memory");
+		assert.equal(after.memory?.length, 9, "Missing circuit memory");
 		if (!isDeepStrictEqual(after.memory, before.memory)) throw new StateMismatch("circuit_memory", before.memory, after.memory, where);
-		assert.equal(after.work?.length, 6, "Missing hub work");
+		assert.equal(after.work?.length, 7, "Missing hub work");
 		const work = rollback ? openWork : finishedWork;
 		if (!isDeepStrictEqual(after.work, work)) throw new StateMismatch("hub_work", work, after.work, where);
 	}
-	const { late, locked, planet, gone } = moved.hub ?? {};
-	assert.ok(Number.isSafeInteger(late) && late >= 0 && late <= 1 && locked > 520 && Number.isSafeInteger(planet) && gone === true,
+	const { late, during, locked, planet, gone } = moved.hub ?? {};
+	assert.ok(during === "stone-wall" && Number.isSafeInteger(late) && late >= 0 && late <= 1 && locked > 520 && Number.isSafeInteger(planet) && gone === true,
 		"The hub was not busy during the transfer");
 	if (planet !== 0) throw new StateMismatch("hub_delivery", 0, planet, "on the planet, and the ship took it along too");
 	assert.ok(refused.after.tick > before.tick, "Missing fresh source reading");
@@ -545,6 +560,7 @@ export function checkState(proof, pin, setup = false) {
 	const { hub_automatic_requests: automatic, ...fixed } = expected;
 	assert.equal(before.values.hub_automatic_requests, automatic);
 	assert.equal(before.vacant, 1, "Expected the emptied request slot of a platform that has travelled");
+	assert.equal(before.met, true, "Expected a marked belt whose condition is met");
 	const age = Math.min(300000, Math.floor(destination.tick / 2));
 	assert.equal(armed.values.tick_grown, 400000);
 	assert.equal(armed.values.character_corpse_tick_of_death, age);

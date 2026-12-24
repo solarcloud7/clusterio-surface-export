@@ -11,9 +11,10 @@ import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateway-links.js";
 import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage-registry.js";
 import { LineageResolver } from "./lib/lineage-resolution.js";
 import { ControllerLineage } from "./lib/controller-lineage.js";
-import type { PlatformFacts, Presence } from "./lib/lineage-classifier.js";
+import type { Presence } from "./lib/lineage-classifier.js";
 import { RouteAlertRelay } from "./lib/route-alert-relay.js";
 import { ClusterPauseParticipant } from "./lib/cluster-pause-participant.js";
+import { PlayerTravel } from "./lib/player-travel.js";
 
 type InstanceStatusChange = { id: number; status?: string };
 import { PlatformTree, instanceAddress } from "./lib/platform-tree.js";
@@ -21,26 +22,27 @@ import { TransactionLogger } from "./lib/transaction-logger.js";
 import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
-import { canonicalizeStoredExport, loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
-import { loadControllerAudit, migrateControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
+import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
+import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
 import { isInstanceRouteRejection } from "./lib/request-errors.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
+import { hasRecordedOutcome } from "./shared/operation-lifecycle.js";
 import { importableSnapshot } from "./shared/snapshot.js";
 import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBlueprint } from "./shared/blueprint-import.js";
 import type {
 	IControllerPlugin,
 	ActiveTransfer,
-	ExportData,
 	OperationOptions,
 	OperationType,
+	PendingTransferIntent,
 	SubscriptionState,
 	StoredExport,
-	TransactionLogEntryModel,
 	PersistedTransactionLog,
-} from "./messages.js";
+} from "./lib/controller-types.js";
+import type { ExportData, TransactionLogEntryModel } from "./messages.js";
 import * as messages from "./messages.js";
 import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId } from "./helpers.js";
 
@@ -63,7 +65,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		controller.hooks.controllerConfigFieldChanged.attach(info.name, field => plugin.onControllerConfigFieldChanged(field));
 		controller.hooks.hostConnectionEvent.attach(info.name, () => plugin.onHostConnectionEvent());
 		controller.hooks.controlConnectionEvent.attach(info.name, (connection, event) => plugin.onControlConnectionEvent(connection, event));
-		controller.hooks.playerEvent.attach(info.name, (instance, event) => plugin.onPlayerEvent(instance, event));
+		controller.hooks.playerEvent.attach(info.name, (instance, event) => plugin.playerTravel.onPlayerEvent(instance, event));
 		ControllerPlugin.instances.set(controller, plugin);
 		return plugin;
 	}
@@ -98,10 +100,11 @@ export class ControllerPlugin implements IControllerPlugin {
 	txLogger!: TransactionLogger;
 	subscriptions!: SubscriptionManager;
 	orchestrator!: TransferOrchestrator;
-	pendingTransfers!: Map<string, messages.PendingTransferIntent>;
+	pendingTransfers!: Map<string, PendingTransferIntent>;
 	pendingTransfersPath!: string;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	pendingTransfersLoadError: string | null = null;
+	auditLoadError: string | null = null;
 	startingInstances = new Set<number>();
 	private planetReportWarned?: Set<number>;
 	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
@@ -109,58 +112,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	resolver!: LineageResolver;
 	private snapshotRequests = new Map<string, {signature: string; result: Promise<messages.SimpleResponse>}>();
 	private importCompletions = new Map<string, Promise<void>>();
-	private playerLocations = new Map<string, number>();
-	private playerLocationsPath?: string;
-
-	async loadPlayerLocations(file: string): Promise<void> {
-		this.playerLocationsPath = file;
-		this.playerLocations = new Map();
-		try {
-			const saved = JSON.parse(await fs.readFile(file, "utf8"));
-			if (saved?.version !== 1 || !Array.isArray(saved.locations) || saved.locations.some((entry: unknown) =>
-				!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || !entry[0]
-				|| !Number.isSafeInteger(entry[1]) || entry[1] < 0)) throw new Error("Invalid player location history");
-			this.playerLocations = new Map(saved.locations.map(([name, id]: [string, number]) => [name.toLowerCase(), id]));
-		} catch (error: unknown) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-				this.playerLocationsPath = undefined;
-				this.logger.warn(`Player travel history unavailable: ${getErrorMessage(error)}`);
-			}
-		}
-	}
-
-	private async persistPlayerLocations(): Promise<void> {
-		const file = this.playerLocationsPath;
-		if (!file) return;
-		const payload = JSON.stringify({version: 1, locations: [...this.playerLocations]});
-		try { await enqueueWrite(file, () => writeOutputFile(file, payload)); }
-		catch (error: unknown) { this.logger.warn(`Player travel history could not be saved: ${getErrorMessage(error)}`); }
-	}
-
-	async onPlayerEvent(instance: InstanceRecord, event: lib.PlayerEvent): Promise<void> {
-		const playerKey = event.name.toLowerCase();
-		const previousId = this.playerLocations.get(playerKey);
-		if (event.type === "leave") {
-			if (previousId === undefined) {
-				this.playerLocations.set(playerKey, instance.id);
-				await this.persistPlayerLocations();
-			}
-			return;
-		}
-		if (event.type !== "join") return;
-		this.playerLocations.set(playerKey, instance.id);
-		if (previousId !== instance.id) await this.persistPlayerLocations();
-		if (previousId === undefined || previousId === instance.id) return;
-		const previous = this.c.instances.get(previousId);
-		if (!previous || previous.isDeleted || !instance.config.get("surface_export.load_plugin")) return;
-		void Promise.resolve().then(() => this.c.sendTo({ instanceId: instance.id }, new messages.AnnouncePlayerTravelRequest(
-				event.name, String(previous.config.get("instance.name")), String(instance.config.get("instance.name")),
-			))).then(result => {
-			if (!result.success) this.logger.warn(`Player travel announcement skipped: ${result.error}`);
-		}).catch((error: unknown) => {
-			this.logger.warn(`Player travel announcement unavailable: ${getErrorMessage(error)}`);
-		});
-	}
+	private playerTravel!: PlayerTravel;
 
 	async init() {
 		this.logger.info("Surface Export controller plugin initializing...");
@@ -177,27 +129,18 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.storageLoadError = null;
 		this.consecutiveStorageWriteFailures = 0;
 
-		this.storagePath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			STORAGE_FILENAME,
-		);
-		this.transactionLogPath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			"surface_export_transaction_logs.json",
-		);
-		this.auditLedgerPath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			"surface_export_transaction_audit.jsonl",
-		);
+		const database = String(this.c.config.get("controller.database_directory"));
+		const file = (name: string) => path.resolve(database, name);
+		this.storagePath = file(STORAGE_FILENAME);
+		this.transactionLogPath = file("surface_export_transaction_logs.json");
+		this.auditLedgerPath = file("surface_export_transaction_audit.jsonl");
 		this.auditIndex = new Map();
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
 		this.pendingTransfers = new Map();
-		this.pendingTransfersPath = path.resolve(
-			String(this.c.config.get("controller.database_directory")),
-			"surface_export_pending_transfers.json",
-		);
-		await this.loadPlayerLocations(path.join(path.dirname(this.pendingTransfersPath), "surface_export_player_locations.json"));
+		this.pendingTransfersPath = file("surface_export_pending_transfers.json");
+		this.playerTravel = new PlayerTravel(this.c, this.logger);
+		await this.playerTravel.load(file("surface_export_player_locations.json"));
 
 		this.platformTree = new PlatformTree(this, messages);
 		this.txLogger = new TransactionLogger(this);
@@ -208,7 +151,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		await this.txLogger.loadTransactionLogs();
 		await this.loadAuditIndex();
 		const gatewayLinks = new GatewayLinks(this.logger);
-		await gatewayLinks.load(path.resolve(String(this.c.config.get("controller.database_directory")), GATEWAY_LINKS_FILENAME));
+		await gatewayLinks.load(file(GATEWAY_LINKS_FILENAME));
 		const gateways = new GatewayConfig(this.c, this.logger, {
 			isInstanceOnline: id => this.isInstanceOnline(id),
 			resolveInstanceName: id => this.platformTree.resolveInstanceName(id),
@@ -220,12 +163,12 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.RouteAlertEvent, async (event: messages.RouteAlertEvent, src: { id: number }) => routeAlerts.accept(src.id, event.alert));
 		await this.loadPendingTransfers();
 		this.lineageRegistry = new LineageRegistry();
-		await this.lineageRegistry.load(path.resolve(String(this.c.config.get("controller.database_directory")), LINEAGE_REGISTRY_FILENAME));
+		await this.lineageRegistry.load(file(LINEAGE_REGISTRY_FILENAME));
 		if (this.lineageRegistry.fileMissing && this.hasLineageHistory()) {
 			this.lineageRegistry.markUnreadable("the file is missing although completed transfers or stored exports show it was written");
 		}
 		if (this.lineageRegistry.loadError) this.logger.error(this.lineageRegistry.loadError);
-		await this.orchestrator.requestQueue.init(path.join(path.dirname(this.transactionLogPath), "surface_export_transfer_queue.json"),
+		await this.orchestrator.requestQueue.init(file("surface_export_transfer_queue.json"),
 			[...this.platformStorage.keys(), ...this.auditIndex.keys(), ...this.pendingTransfers.keys(),
 				...this.persistedTransactionLogs.map(log => log.transferId)]);
 		this.orchestrator.restoreImportObservations();
@@ -293,7 +236,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			throw new Error("Invalid recovery instance or epoch");
 		}
 		if (this.pendingTransfersLoadError || this.transactionLogLoadError || this.orchestrator.requestQueue.admissionError
-			|| this.lineageRegistry.loadError) {
+			|| this.lineageRegistry.loadError || this.auditLoadError) {
 			throw new Error("Controller recovery state is unavailable");
 		}
 		if (request.action === "begin") {
@@ -314,7 +257,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (request.planets === undefined) this.unreportedPlanets(request.instanceId);
 		this.recoveryReservations.delete(request.instanceId);
 		this.startingInstances?.delete(request.instanceId);
-		this.clusterPause?.onRecoveryFinished(request.instanceId);
 		this.clusterPauseHoldsChanged();
 		this.refreshGatewaysAfterRecovery(request.instanceId);
 		return session;
@@ -366,16 +308,6 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	hasLineageHistory() { return this.lineage.hasLineageHistory(); }
 
-	lineageInTransit(lineage: string | null) { return this.lineage.lineageInTransit(lineage); }
-
-	owningSourceJob(instanceId: number, platform: PlatformFacts) { return this.lineage.owningSourceJob(instanceId, platform); }
-
-	completedTransferFrom(instanceId: number, uid: string | null) { return this.lineage.completedTransferFrom(instanceId, uid); }
-
-	transferIntoTrip(instanceId: number, lineage: string | null, generation: number | null) {
-		return this.lineage.transferIntoTrip(instanceId, lineage, generation);
-	}
-
 	lineagePresence(wanted: Map<number, Set<string>>): Promise<Map<string, Presence>> {
 		return this.lineage.lineagePresence(wanted);
 	}
@@ -415,39 +347,32 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 	}
 
+	private async pushGateways(gateways: GatewayConfig, what: string) {
+		for (const [instanceId, error] of await gateways.pushGatewayConfigToAllSources()) {
+			if (error) this.logger.warn(`${what} for instance ${instanceId} failed: ${error}`);
+		}
+	}
+
 	async onInstanceStatusChanged(instance?: InstanceStatusChange) {
-		if (instance) this.clusterPause?.onInstanceStatus(instance.id, instance.status,
-			this.c.instances.get(instance.id)?.config.get("surface_export.load_plugin") !== false);
 		if (instance) this.trackStarting(instance.id, instance.status);
 		this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		if (instance && instance.status === "running" && this.routeAlerts) await this.routeAlerts.replayTo(instance.id);
 		const gateways = this.gatewayConfig;
 		if (!gateways) return;
 		if (instance?.status === "deleted") await gateways.forgetDeletedInstance(instance.id);
-		const results = await gateways.pushGatewayConfigToAllSources();
-		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Gateway status refresh for instance ${sourceInstanceId} failed: ${error}`);
-		}
+		await this.pushGateways(gateways, "Gateway status refresh");
 	}
 
 	async onInstanceConfigFieldChanged(_instance: InstanceRecord, field: string) {
 		if (TREE_INSTANCE_CONFIG_FIELDS.has(field)) this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
 		const gateways = this.gatewayConfig;
 		if (!GATEWAY_INSTANCE_CONFIG_FIELDS.has(field) || !gateways) return;
-		const results = await gateways.pushGatewayConfigToAllSources();
-		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Gateway refresh for instance ${sourceInstanceId} failed: ${error}`);
-		}
+		await this.pushGateways(gateways, "Gateway refresh");
 	}
 
 	async onControllerConfigFieldChanged(field: string) {
 		if (field !== "surface_export.passenger_carry_armor" && field !== "surface_export.passenger_carry_inventory") return;
-		const gateways = this.gatewayConfig;
-		if (!gateways) return;
-		const results = await gateways.pushGatewayConfigToAllSources();
-		for (const [sourceInstanceId, error] of results) {
-			if (error) this.logger.warn(`Passenger carry refresh for instance ${sourceInstanceId} failed: ${error}`);
-		}
+		if (this.gatewayConfig) await this.pushGateways(this.gatewayConfig, "Passenger carry refresh");
 	}
 
 	// Payload retention can be as low as one. Keep recent delivery attempts separate
@@ -661,8 +586,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (refusal) return { success: false, error: refusal };
 
 		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
-		const resolvedInstance = resolved?.instance as { isDeleted?: boolean } | null;
-		if (!resolved || !resolvedInstance || resolvedInstance.isDeleted) {
+		if (!resolved) {
 			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
 		}
 		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
@@ -686,14 +610,18 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 	}
 
-	private async observeUploadedImport(request: messages.ImportUploadedExportOptions) {
+	private async observeRequest<T extends { success: boolean; error?: string }>(operationType: "import" | "export", request: object, work: () => Promise<T>): Promise<T> {
 		const clock = this.txLogger.beginObservation(`request:${randomUUID()}`);
-		const result = await this.trackAdmission(() => timingContext.run(clock, () => this.handleImportUploadedExportRequestMeasured(request)));
+		const result = await this.trackAdmission(() => timingContext.run(clock, work));
 		if (!result.success && !clock.operationId) {
-			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType: "import" }, result.error || "Import request rejected"); }
+			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType }, result.error || `${operationType === "import" ? "Import" : "Export"} request rejected`); }
 			catch (error) { this.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(error)}`); }
 		}
 		return result;
+	}
+
+	private observeUploadedImport(request: messages.ImportUploadedExportOptions) {
+		return this.observeRequest("import", request, () => this.handleImportUploadedExportRequestMeasured(request));
 	}
 
 	async handleImportUploadedExportRequestMeasured(request: messages.ImportUploadedExportOptions) {
@@ -713,8 +641,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 
 		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
-		const resolvedInstance = resolved?.instance as { isDeleted?: boolean } | null;
-		if (!resolved || !resolvedInstance || resolvedInstance.isDeleted) {
+		if (!resolved) {
 			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
 		}
 		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
@@ -745,7 +672,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		});
 		(importData as Record<string, unknown>)._operationId = operation.transferId;
 		const uploadExportId = generateOperationId("uploaded");
-		const completedReply = () => ["completed", "failed", "error", "cleanup_failed"].includes(operation.status) ? {
+		const completedReply = () => hasRecordedOutcome(operation.status) ? {
 			success: operation.status === "completed", operationId: operation.transferId,
 			platformName: operation.platformName, targetInstanceId: resolved.id, error: operation.error || undefined,
 		} : null;
@@ -822,13 +749,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async handleExportPlatformForDownloadRequest(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
-		const clock = this.txLogger.beginObservation(`request:${randomUUID()}`);
-		const result = await this.trackAdmission(() => timingContext.run(clock, () => this.handleExportPlatformForDownloadRequestMeasured(request)));
-		if (!result.success && !clock.operationId) {
-			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType: "export" }, result.error || "Export request rejected"); }
-			catch (error) { this.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(error)}`); }
-		}
-		return result;
+		return this.observeRequest("export", request, () => this.handleExportPlatformForDownloadRequestMeasured(request));
 	}
 
 	async handleExportPlatformForDownloadRequestMeasured(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
@@ -949,7 +870,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			this.logger.warn(`Ignoring mismatched import completion for ${operationId}`);
 			return;
 		}
-		if (["completed", "failed", "error", "cleanup_failed"].includes(operation?.status || retained?.transferInfo.status || "")) return;
+		if (hasRecordedOutcome(operation?.status || retained?.transferInfo.status)) return;
 		if (!operation) {
 			operation = await this.createOperationRecord("import", {
 				operationId,
@@ -991,12 +912,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			operation.status = event.cleanupFailed ? "cleanup_failed" : "failed";
 			operation.error = error;
 			operation.failedAt = Date.now();
-			if (event.failedStage === "items" || event.failedStage === "fluids" || event.failedStage === "tiles"
-				|| event.failedStage === "belts" || event.failedStage === "test_hook"
-				|| event.failedStage === "entities" || event.failedStage === "cargo_integrity"
-				|| event.failedStage === "destination_hold") {
-				operation.failedStage = event.failedStage;
-			}
+			operation.failedStage = event.failedStage as messages.ValidationResult["failedStage"];
 			this.txLogger.logTransactionEvent(operation.transferId, "import_failed",
 				`Import failed: ${error}`, {
 					error,
@@ -1125,10 +1041,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		return { success: false, error: `Transaction log not found for transfer: ${transferId}` };
 	}
 
-	canonicalizeStoredExport(entry: StoredExport): StoredExport {
-		return canonicalizeStoredExport(this, entry);
-	}
-
 	async loadStorage() {
 		return loadStoredExports(this);
 	}
@@ -1139,10 +1051,6 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	async loadAuditIndex() {
 		return loadControllerAudit(this);
-	}
-
-	async migrateAuditLedger(): Promise<AuditRow[]> {
-		return migrateControllerAudit(this);
 	}
 
 	async recordAuditRow(row: AuditRow) {
@@ -1170,13 +1078,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			const entries = JSON.parse(content);
 			if (!Array.isArray(entries) || entries.some(e => !e || typeof e.transferId !== "string"
 				|| !Number.isInteger(e.sourceInstanceId) || !Number.isInteger(e.targetInstanceId))) throw new Error("Invalid pending transfer records");
-			if (Array.isArray(entries)) {
-				for (const e of entries) {
-					if (e && typeof e.transferId === "string") {
-						this.pendingTransfers.set(e.transferId, e as messages.PendingTransferIntent);
-					}
-				}
-			}
+			for (const entry of entries as PendingTransferIntent[]) this.pendingTransfers.set(entry.transferId, entry);
 			if (this.pendingTransfers.size > 0) {
 				this.logger.info(`Loaded ${this.pendingTransfers.size} pending transfer intent(s) from disk`);
 			}
@@ -1203,7 +1105,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 	}
 
-	persistPendingTransfer(intent: messages.PendingTransferIntent): void {
+	persistPendingTransfer(intent: PendingTransferIntent): void {
 		// Unresolved recovery authority is not log retention. Only explicit resolution removes it.
 		this.pendingTransfers.set(intent.transferId, intent);
 		this.clusterPauseHoldsChanged();
@@ -1253,8 +1155,10 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	trackStarting(instanceId: number, status: string | undefined): void {
 		const loaded = this.c.instances.get(instanceId)?.config.get("surface_export.load_plugin") !== false;
+		const before = this.startingInstances.size;
 		if (status === "starting" && loaded) this.startingInstances.add(instanceId);
 		else if (status !== "running") this.startingInstances.delete(instanceId);
+		if (this.startingInstances.size !== before) this.clusterPauseHoldsChanged();
 	}
 
 	isInstanceOnline(instanceId: number): boolean {

@@ -24,7 +24,6 @@ export type GanttRowInput = TimelineRow;
 export interface GanttRow extends GanttRowInput {
 	ganttStartPct: number;
 	ganttWidthPct: number;
-	ganttMarkerPct: number;
 }
 
 export type PlatformTreeState = {

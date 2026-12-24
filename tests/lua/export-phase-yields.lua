@@ -2,7 +2,7 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function size(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end; return n end
-local function scenario(standalone, error_at, sectioned, clone, purpose)
+local function scenario(standalone, error_at, clone, purpose)
 local events, modules, attempts = {}, {}, 0
 local machine = {circuit_set_recipe = true}
 local env = setmetatable({game = {tick = 100, print = function() error("export phases must not broadcast chat") end, forces = {player = {valid = true, platforms = {[3] = {name = "fixture", hub = {get_inventory = function() return {get_contents = function() return {} end} end}}}}}}, defines = {inventory = {}},
@@ -17,9 +17,12 @@ end
 local stub = setmetatable({}, {__index = function() return noop end})
 for _, name in ipairs({"utils/surface-lock", "core/import-session", "core/import-pipeline",
     "core/import-completion", "import_phases/active_state_restoration",
-    "core/gateway-config-staging", "utils/phase-profiler", "utils/transaction-history", "core/job-results",
+    "core/gateway-config-staging", "utils/transaction-history", "core/job-results",
     "utils/version-compat", "export_scanners/entity-handlers", "export_scanners/tile_scanner",
-    "export_scanners/blueprint-diff", "import_phases/belt_restoration"}) do modules[name] = stub end
+    "import_phases/belt_restoration"}) do modules[name] = stub end
+modules["validators/ship-settings"] = {pack = function(read) return read end, read = function()
+    assert(not events.belt_begin and not events.settings, "the hub can build a machine between the listing and this reading")
+    mark("settings"); return {} end}
 modules["import_phases/circuit_memory"] = {process_tick = noop, remembers = noop, recipe_item = function(entity) return entity end}
 modules["utils/operation-timing"] = {start = noop, stop = noop, finish = noop,
     scope = function(_, stage, fn, ...) mark(stage); return fn(...) end}
@@ -28,8 +31,8 @@ modules["utils/surface-lock"] = {unlock_platform = function(index, _, _, _, job_
     assert(index == 3 and job_id == "test", "export cleanup omitted its job identity")
     mark("unlock"); return true
 end, destination_hold_owns_surface = function() return false end, get_lock_data = noop}
-modules["utils/export-cache"] = {set_concurrency = noop, prune_to_configured_cap = function() mark("prune") end,
-    record = function(_, data) mark("cache"); assert((data.payload or (data.sections and data.sections[1])) == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
+modules["utils/export-cache"] = {prune = function() mark("prune") end,
+    record = function(_, data) mark("cache"); assert(data.payload == "compressed"); assert(data.platform_uid == "fixture:copy" and data.force_name == "player")
         assert(data.purpose == purpose, "the cached export lost its resolution purpose") end}
 modules["utils/platform-schedule"] = {summarize = function() return {} end}
 modules["export_scanners/entity-scanner"] = {scan_items_on_ground = function() return {} end}
@@ -79,7 +82,6 @@ job.purpose = purpose
 local shift = standalone and 0 or 1
 for tick = 100, 103 + shift do
     env.game.tick = tick
-    if sectioned and tick == 103 + shift then job.compressed_sections={"compressed"} end
     pcall(scheduler.process_tick)
     if error_at and events[error_at] then
         local count = size(events)
@@ -108,9 +110,9 @@ end
 assert(events.surface_export_complete, "the finished export was not published")
 if standalone then
     assert(machine.circuit_set_recipe, "a standalone export changed a machine on the ship")
-    assert(events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
+    assert(not events.settings and events.belt_read and not events.belt_begin, "a standalone export must capture its belts in one callback")
 else
-    assert(events.belt_begin and events.belt_step and not events.belt_read,
+    assert(events.settings and payload.verification.settings and events.belt_begin and events.belt_step and not events.belt_read,
         "a transfer must begin the staggered belt capture and step it")
 end
 if standalone and purpose ~= "resolution" then
@@ -130,11 +132,9 @@ end
 end
 scenario(false)
 scenario(true)
-scenario(true, nil, false, true)
-scenario(true, nil, false, "refused")
-scenario(false, nil, true)
-scenario(true, nil, false, nil, "resolution")
-scenario(true, nil, true, nil, "resolution")
+scenario(true, nil, true)
+scenario(true, nil, "refused")
+scenario(true, nil, nil, "resolution")
 scenario(false, "surface_export_complete")
 scenario(false, "belt_step")
 print("PASS transfer/standalone export completion, staggered transfer belt capture, one-callback standalone capture and interrupted exports")

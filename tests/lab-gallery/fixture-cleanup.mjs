@@ -8,10 +8,6 @@ export function fixtureIdleLua(platformExpression) {
 	return `assert((function() ${idle} end)()(${platformExpression}))`;
 }
 
-export function fixtureUnlockLua(platformExpression) {
-	return `assert((function() ${unlock} end)()(${platformExpression})) `;
-}
-
 export function fixtureSweepLua(predicate) {
 	return `(function() ${sweep} end)()(game.forces.player.platforms, function(q) return ${predicate} end, (function() ${unlock} end)())`;
 }

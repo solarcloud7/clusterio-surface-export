@@ -1,7 +1,7 @@
 # Gallery save inputs
 
 `tests/lab-gallery/manifest.json` identifies the source and destination archives
-and their SHA-256 hashes. Other dated snapshots retain earlier checkpoints.
+and their SHA-256 hashes. Earlier snapshots are in git history.
 The manifest's engine/mod versions describe the banked files, not the runtime
 currently loading them. Do not rewrite those values as a compatibility claim.
 

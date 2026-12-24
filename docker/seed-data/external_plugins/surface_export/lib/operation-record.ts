@@ -1,4 +1,4 @@
-import type { ActiveTransfer, OperationOptions, OperationType } from "../messages.js";
+import type { ActiveTransfer, OperationOptions, OperationType } from "./controller-types.js";
 import { generateOperationId } from "../helpers.js";
 
 export function createOperationRecord(
@@ -39,7 +39,7 @@ export function createOperationRecord(
 		targetInstanceId,
 		targetInstanceName,
 		status: options.status || "in_progress",
-		startedAt: options.startedAt || Date.now(),
+		startedAt: options.startedAt === undefined ? Date.now() : options.startedAt,
 		completedAt: options.completedAt || null,
 		failedAt: options.failedAt || null,
 		error: options.error || null,

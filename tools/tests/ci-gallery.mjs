@@ -1,5 +1,4 @@
-// CI has already provisioned and linked its own pair. Never point this runner at development.
-import { execFileSync } from "node:child_process";
+// Runs the Gallery checks on the plugin that CI just built.
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
@@ -8,17 +7,14 @@ import { executePlan, galleryChecks, referencePair } from "./verify.mjs";
 import { gallery } from "./disposable-gallery.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
-	throw new Error("This needs CI's own servers. Use npm run gallery locally.");
+	throw new Error("This does not build the plugin, so an old build could pass. Use npm run gallery locally.");
 }
 const artifacts = join(REPO_ROOT, "ci-artifacts");
 mkdirSync(artifacts, { recursive: true });
 const dir = mkdtempSync(join(artifacts, "verify-"));
 const dist = join(REPO_ROOT, "docker/seed-data/external_plugins/surface_export/dist");
 await executePlan(dir, sourceIdentity(REPO_ROOT), galleryChecks, {
-	gallery: () => execFileSync(process.execPath, ["tests/integration/gallery-suite/run-tests.mjs"], {
-		cwd: REPO_ROOT, stdio: "inherit", env: { ...process.env, SX_GALLERY_EVIDENCE: join(dir, "properties.json") },
-	}),
-	// The private pair stages the same built plugin as the hosted control.
+	gallery: () => gallery(dir, false, dist),
 	negative: () => gallery(dir, true, dist),
 	reference: () => referencePair(dir, dist),
 });

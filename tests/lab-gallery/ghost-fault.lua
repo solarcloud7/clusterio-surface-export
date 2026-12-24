@@ -143,10 +143,11 @@ do
         raise(signals, found[1].get_control_behavior().get_section(1), "iron-plate")
     end
 end
--- Cancel one order, or repair the floor, after they were restored.
+-- Cancel one order, repair the floor or a wall, or cut a wire, after they were restored.
 do
     local upgrade, removal, floor = storage.sx_gallery_upgrade, storage.sx_gallery_removal, storage.sx_gallery_floor
     local pack, paved = storage.sx_gallery_pack, storage.sx_gallery_paved
+    local wire, damage = storage.sx_gallery_wire, storage.sx_gallery_damage
     local p = job.target_platform
     local function lose(fault, read, change)
         fault.count, fault.before = fault.count + 1, read()
@@ -169,6 +170,14 @@ do
     if pack then
         local lab, name = only("lab",33.5,14.5), "logistic-science-pack"
         lose(pack, function() return lab.get_stored_durability(name).durability end, function() lab.set_stored_durability(name, {durability=0,quality="rare"}) end)
+    end
+    if wire then
+        local red = only("express-loader",27.5,23).get_wire_connector(defines.wire_connector_id.circuit_red,true)
+        lose(wire, function() return red.connection_count end, function() red.disconnect_all() end)
+    end
+    if damage then
+        local wall = only("stone-wall",24.5,1.5)
+        lose(damage, function() return wall.health end, function() wall.health = wall.max_health end)
     end
     if floor then
         lose(floor, function() return #p.damaged_tiles end, function() p.repair_tile({34,-9}) end)

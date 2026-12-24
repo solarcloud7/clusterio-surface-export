@@ -71,7 +71,7 @@ test("the web tree exposes applied debug state rather than settings awaiting res
 	const { tree } = makeTree([[1, "running", true], [2, "running", false], [3, "stopped", true], [4, "running", true]],
 		new Map([[1, false], [2, true], [3, true]]));
 	const result = await tree.buildPlatformTree("player");
-	assert.deepEqual(result.hosts[0].instances.map(instance => instance.debugMode), [false, true, false, false]);
+	assert.deepEqual(result.hosts[0].instances.map(instance => instance.debugMode), [false, true, false, null], "a running server that does not report it is unknown");
 });
 
 test("the web tree marks auto-pause only for a running server that reports it", async () => {
@@ -94,14 +94,24 @@ test("tree status joins the selected copy rather than a matching name or index",
 	assert.deepEqual(result.map(p => p.transferId), ["20:job", null, null, null]);
 });
 
+test("a target server is found by its own id only", () => {
+	const { tree } = makeTree([[10, "running"], [11, "running"]]);
+	assert.deepEqual(tree.resolveTargetInstance(10), { id: 10, instance: tree.plugin.controller.instances.get(10) });
+	assert.equal(tree.resolveTargetInstance(1), null, "1 is the host of both servers, not a server");
+	assert.equal(tree.resolveTargetInstance("instance-10"), null);
+	tree.plugin.controller.instances.get(11).isDeleted = true;
+	assert.equal(tree.resolveTargetInstance(11), null);
+});
+
 test("source UID survives request serialization and a delayed admission", async () => {
 	const messages = require(path.join(__dirname, "..", "dist", "node", "messages.js"));
+	const overWire = message => message.constructor.fromJSON(JSON.parse(JSON.stringify(message)));
 	for (const Message of [messages.StartPlatformTransferRequest, messages.ExportPlatformForDownloadRequest]) {
-		const encoded = new Message({sourceInstanceId: 20, sourcePlatformIndex: 3, sourcePlatformUid: "selected", targetInstanceId: 21}).toJSON();
-		assert.equal(Message.fromJSON(encoded).sourcePlatformUid, "selected");
+		const message = new Message({sourceInstanceId: 20, sourcePlatformIndex: 3, sourcePlatformUid: "selected", targetInstanceId: 21});
+		assert.equal(overWire(message).sourcePlatformUid, "selected");
 	}
 	const message = new messages.ExportPlatformRequest({platformIndex: 3, platformUid: "selected"});
-	assert.equal(messages.ExportPlatformRequest.fromJSON(message.toJSON()).platformUid, "selected");
+	assert.equal(overWire(message).platformUid, "selected");
 	const { tree, polled } = makeTree([[20, "running"]]);
 	assert.equal(await tree.resolvePlatformUid(20, 3, "player", "selected"), "selected");
 	assert.deepEqual(polled, [], "a stale selection must not silently adopt the latest UID");

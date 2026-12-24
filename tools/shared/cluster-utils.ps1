@@ -3,11 +3,6 @@
 $script:ControlConfig = "/clusterio/tokens/config-control.json"
 $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
 
-function ConvertTo-LuaLiteral {
-    param([Parameter(Mandatory=$true)][AllowEmptyString()][string]$Value)
-    return $Value.Replace('\', '\\').Replace("'", "\'")
-}
-
 . "$PSScriptRoot/instance-identity.ps1"
 
 function Get-InstanceList {
@@ -491,10 +486,6 @@ function Get-SeededInstances {
     }
     if (-not $records) { throw "$hostsDir names no seeded instance — a gate over this set would gate on nothing." }
     return $records
-}
-
-function Get-SeededInstanceNames {
-    return @(Get-SeededInstances | Select-Object -ExpandProperty Instance)
 }
 
 function Test-ScenarioMigrationFailure {

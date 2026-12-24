@@ -71,7 +71,7 @@ test("generated Lua status executes failure, completion and ambiguity branches",
 	const probe = spawnSync(lua, ["-v"], { encoding: "utf8" });
 	if (probe.error?.code === "ENOENT" && !process.env.SE_TEST_LUA) return t.skip("Lua unavailable locally; CI also runs this case with Lua 5.2");
 	assert.equal(probe.status, 0, probe.stderr || String(probe.error));
-	const result = spawnSync(lua, [fileURLToPath(new URL("../lua/clone-fixture-status.lua", import.meta.url))], {
+	const result = spawnSync(lua, [fileURLToPath(new URL("../lua/harness/clone-fixture-status.lua", import.meta.url))], {
 		input: cloneStatusLua("fixture", "export_1"), encoding: "utf8",
 	});
 	assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -84,7 +84,7 @@ test("generated Lua status executes failure, completion and ambiguity branches",
 		["platform.force_name==identity.force_name", "true"],
 	]) {
 		assert.ok(query.includes(guard));
-		const mutated = spawnSync(lua, [fileURLToPath(new URL("../lua/clone-fixture-status.lua", import.meta.url))], {
+		const mutated = spawnSync(lua, [fileURLToPath(new URL("../lua/harness/clone-fixture-status.lua", import.meta.url))], {
 			input: query.replace(guard, replacement), encoding: "utf8",
 		});
 		assert.notEqual(mutated.status, 0, `Clone identity guard removal survived: ${guard}`);

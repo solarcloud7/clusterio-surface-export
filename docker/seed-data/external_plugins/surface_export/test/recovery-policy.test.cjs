@@ -53,8 +53,8 @@ test("startup obtains policy before Lua reconciliation and reports applied mode 
 	const {plugin,calls,requests} = harness();await plugin.reconcileSourceRetirements("boot");
 	assert.deepEqual(calls,["controller:begin","lua:begin","controller:classify","lua:reconcile","uploads:initialize","planets:configure","lua:finish","controller:finish","broadcast"]);
 	const finish = requests.find(request => request.action === "finish");
-	assert.deepEqual(finish.toJSON(), {instanceId: 1, epoch: "boot", action: "finish", planets: ["nauvis", "gleba"]}, "the finish that brings the server online carries what its game applied");
-	assert.equal(requests.find(request => request.action === "begin").toJSON().planets, undefined);
+	assert.deepEqual({...finish}, {instanceId: 1, epoch: "boot", action: "finish", planets: ["nauvis", "gleba"]}, "the finish that brings the server online carries what its game applied");
+	assert.equal(requests.find(request => request.action === "begin").planets, undefined);
 	assert.deepEqual(plugin.appliedPlanets, ["nauvis", "gleba"]);
 	assert.equal(plugin.recoveryStatus.mode,"save_game");assert.equal(plugin.recoveryStatus.state,"ready");
 	assert.equal(plugin.recoveryStatus.notices[0].status,"accepted");
@@ -101,7 +101,7 @@ test("snapshot retrieval and import keep their existing control permission bound
 	assert.equal(messages.RecoveryPolicyRequest.src,"instance");
 	const input={targetInstanceId: 2,exportData: {},restoreExportId: "1:old",restoreRequestId: "a"};
 	const request=messages.ImportUploadedExportRequest.fromJSON(input);
-	assert.equal(request.toJSON().restoreRequestId,input.restoreRequestId);
+	assert.equal(request.restoreRequestId,input.restoreRequestId);
 });
 
 test("source unlock uses canonical identity without accepting foreign or empty jobs", async () => {

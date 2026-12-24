@@ -25,6 +25,46 @@ if ($TransferId -eq "latest") {
 
 . "$PSScriptRoot\..\shared\cluster-utils.ps1"
 
+# Zero means the reading exists and lacks that name. Without a reading the count stays $null.
+# A count that failed is unknown, not a mismatch.
+function Format-Verdict($Validation) {
+    $shown = $Validation | Select-Object *
+    foreach ($field in 'itemCountMatch', 'fluidCountMatch', 'entityCount') {
+        $failed = $field -ne 'entityCount' -and $Validation.measurementAvailable -eq $false
+        if ($failed -or $null -eq $Validation.$field) { $shown | Add-Member -NotePropertyName $field -NotePropertyValue 'unknown' -Force }
+    }
+    return $shown
+}
+
+function Merge-Counts($Expected, $Actual) {
+    $absent = if ($null -eq $Actual) { $null } else { 0 }
+    $rows = @{}
+    foreach ($prop in $Expected.PSObject.Properties) { $rows[$prop.Name] = @{ Expected = $prop.Value; Actual = $absent } }
+    if ($Actual) {
+        foreach ($prop in $Actual.PSObject.Properties) {
+            if (-not $rows.ContainsKey($prop.Name)) { $rows[$prop.Name] = @{ Expected = 0 } }
+            $rows[$prop.Name].Actual = $prop.Value
+        }
+    }
+    return $rows
+}
+
+function Write-CountTable($Kind, $Entries) {
+    Write-Host "    $($Kind.PadRight(40)) $("Expected".PadLeft(12)) $("Actual".PadLeft(12)) $("Diff".PadLeft(10))" -ForegroundColor DarkGray
+    Write-Host "    $("-" * 76)" -ForegroundColor DarkGray
+    foreach ($entry in $Entries) {
+        $exp = [Math]::Round($entry.Value.Expected, 1)
+        $act, $diffStr, $diffColor = "unknown", "unknown", "DarkGray"
+        if ($null -ne $entry.Value.Actual) {
+            $act = [Math]::Round($entry.Value.Actual, 1)
+            $diff = [Math]::Round($act - $exp, 1)
+            $diffStr, $diffColor = if ([Math]::Abs($diff) -lt 0.1) { "OK", "Green" } elseif ($diff -gt 0) { "+$diff", "Red" } else { "$diff", "Yellow" }
+        }
+        Write-Host "    $($entry.Key.PadRight(40)) $($exp.ToString().PadLeft(12)) $($act.ToString().PadLeft(12)) " -NoNewline -ForegroundColor White
+        Write-Host "$($diffStr.PadLeft(10))" -ForegroundColor $diffColor
+    }
+}
+
 try {
     $store = Get-TransactionLogStore
 
@@ -213,7 +253,7 @@ try {
                 Write-Host "    Error: $($event.error)" -ForegroundColor Red
             }
             if ($event.PSObject.Properties['validation'] -and $event.validation) {
-                $v = $event.validation
+                $v = Format-Verdict $event.validation
                 Write-Host "    Validation: " -NoNewline -ForegroundColor Yellow
                 Write-Host "items=$($v.itemCountMatch) fluids=$($v.fluidCountMatch) entities=$($v.entityCount) (frozen exact gate)" -ForegroundColor Yellow
                 if ($v.PSObject.Properties['fluidReconciliation'] -and $v.fluidReconciliation) {
@@ -306,15 +346,15 @@ try {
         }
         
         if ($s.PSObject.Properties['validation'] -and $s.validation) {
-            $v = $s.validation
+            $v = Format-Verdict $s.validation
             Write-Host "`n  Validation:" -ForegroundColor Green
             
             Write-Host "    (frozen-world exact gate; post-activation recount is reporting only)" -ForegroundColor DarkGray
             
-            $itemIcon = if ($v.itemCountMatch) { "`u{2705}" } else { "`u{274C}" }
-            $fluidIcon = if ($v.fluidCountMatch) { "`u{2705}" } else { "`u{274C}" }
-            Write-Host "    $itemIcon Items: match=$($v.itemCountMatch)" -ForegroundColor $(if ($v.itemCountMatch) { "Green" } else { "Red" })
-            Write-Host "    $fluidIcon Fluids: match=$($v.fluidCountMatch)" -ForegroundColor $(if ($v.fluidCountMatch) { "Green" } else { "Red" })
+            foreach ($cargo in @(@('Items', $v.itemCountMatch), @('Fluids', $v.fluidCountMatch))) {
+                $icon, $color = switch ("$($cargo[1])") { 'True' { "`u{2705}", 'Green' } 'unknown' { '?', 'DarkGray' } default { "`u{274C}", 'Red' } }
+                Write-Host "    $icon $($cargo[0]): match=$($cargo[1])" -ForegroundColor $color
+            }
             Write-Host "    Entities: $($v.entityCount)" -ForegroundColor White
             
             if ($v.PSObject.Properties['totalExpectedItems'] -and $v.PSObject.Properties['totalActualItems']) {
@@ -359,50 +399,15 @@ try {
             
             if ($v.PSObject.Properties['expectedItemCounts'] -and $v.expectedItemCounts) {
                 Write-Host "`n  Item Inventory (expected vs actual):" -ForegroundColor Green
-                Write-Host "    $("Item".PadRight(40)) $("Expected".PadLeft(10)) $("Actual".PadLeft(10)) $("Diff".PadLeft(8))" -ForegroundColor DarkGray
-                Write-Host "    $("-" * 70)" -ForegroundColor DarkGray
-                
-                $itemEntries = @{}
-                foreach ($prop in $v.expectedItemCounts.PSObject.Properties) {
-                    $itemEntries[$prop.Name] = @{ Expected = $prop.Value; Actual = 0 }
-                }
-                if ($v.PSObject.Properties['actualItemCounts'] -and $v.actualItemCounts) {
-                    foreach ($prop in $v.actualItemCounts.PSObject.Properties) {
-                        if ($itemEntries.ContainsKey($prop.Name)) {
-                            $itemEntries[$prop.Name].Actual = $prop.Value
-                        } else {
-                            $itemEntries[$prop.Name] = @{ Expected = 0; Actual = $prop.Value }
-                        }
-                    }
-                }
-                
-                $sortedItems = $itemEntries.GetEnumerator() | Sort-Object { $_.Value.Expected } -Descending
-                foreach ($entry in $sortedItems) {
-                    $diff = $entry.Value.Actual - $entry.Value.Expected
-                    $diffStr = if ($diff -eq 0) { "  OK" } elseif ($diff -gt 0) { "+$diff" } else { "$diff" }
-                    $diffColor = if ($diff -eq 0) { "Green" } elseif ($diff -gt 0) { "Red" } else { "Yellow" }
-                    Write-Host "    $($entry.Key.PadRight(40)) $($entry.Value.Expected.ToString().PadLeft(10)) $($entry.Value.Actual.ToString().PadLeft(10)) " -NoNewline -ForegroundColor White
-                    Write-Host "$($diffStr.PadLeft(8))" -ForegroundColor $diffColor
-                }
+                $itemEntries = Merge-Counts $v.expectedItemCounts $v.actualItemCounts
+                Write-CountTable "Item" ($itemEntries.GetEnumerator() | Sort-Object { $_.Value.Expected } -Descending)
             }
             
             if ($v.PSObject.Properties['expectedFluidCounts'] -and $v.expectedFluidCounts) {
                 $fr = if ($v.PSObject.Properties['fluidReconciliation']) { $v.fluidReconciliation } else { $null }
                 $htThreshold = if ($fr -and $fr.PSObject.Properties['highTempThreshold'] -and $fr.highTempThreshold) { $fr.highTempThreshold } else { 10000 }
                 
-                $fluidEntries = @{}
-                foreach ($prop in $v.expectedFluidCounts.PSObject.Properties) {
-                    $fluidEntries[$prop.Name] = @{ Expected = $prop.Value; Actual = 0 }
-                }
-                if ($v.PSObject.Properties['actualFluidCounts'] -and $v.actualFluidCounts) {
-                    foreach ($prop in $v.actualFluidCounts.PSObject.Properties) {
-                        if ($fluidEntries.ContainsKey($prop.Name)) {
-                            $fluidEntries[$prop.Name].Actual = $prop.Value
-                        } else {
-                            $fluidEntries[$prop.Name] = @{ Expected = 0; Actual = $prop.Value }
-                        }
-                    }
-                }
+                $fluidEntries = Merge-Counts $v.expectedFluidCounts $v.actualFluidCounts
                 
                 function Get-FluidTemp($key) {
                     if ($key -match '@([\d.]+)C$') { return [double]$Matches[1] } else { return 15 }
@@ -416,18 +421,7 @@ try {
                 
                 if ($lowTemp) {
                     Write-Host "`n  Fluid Inventory — Per-Key (expected vs actual):" -ForegroundColor Green
-                    Write-Host "    $("Fluid".PadRight(40)) $("Expected".PadLeft(12)) $("Actual".PadLeft(12)) $("Diff".PadLeft(10))" -ForegroundColor DarkGray
-                    Write-Host "    $("-" * 76)" -ForegroundColor DarkGray
-                    
-                    foreach ($entry in $lowTemp) {
-                        $exp = [Math]::Round($entry.Value.Expected, 1)
-                        $act = [Math]::Round($entry.Value.Actual, 1)
-                        $diff = [Math]::Round($act - $exp, 1)
-                        $diffStr = if ([Math]::Abs($diff) -lt 0.1) { "OK" } elseif ($diff -gt 0) { "+$diff" } else { "$diff" }
-                        $diffColor = if ([Math]::Abs($diff) -lt 0.1) { "Green" } elseif ($diff -gt 0) { "Red" } else { "Yellow" }
-                        Write-Host "    $($entry.Key.PadRight(40)) $($exp.ToString().PadLeft(12)) $($act.ToString().PadLeft(12)) " -NoNewline -ForegroundColor White
-                        Write-Host "$($diffStr.PadLeft(10))" -ForegroundColor $diffColor
-                    }
+                    Write-CountTable "Fluid" $lowTemp
                 }
                 
                 if ($highTemp) {
@@ -452,33 +446,22 @@ try {
                             Write-Host " $status" -ForegroundColor $diffColor
                         }
                     } else {
-                        Write-Host "    $("Fluid".PadRight(40)) $("Expected".PadLeft(12)) $("Actual".PadLeft(12)) $("Diff".PadLeft(10))" -ForegroundColor DarkGray
-                        Write-Host "    $("-" * 76)" -ForegroundColor DarkGray
-                        
                         $aggByName = @{}
                         foreach ($entry in $highTemp) {
                             $baseName = Get-FluidName $entry.Key
                             if (-not $aggByName.ContainsKey($baseName)) {
-                                $aggByName[$baseName] = @{ Expected = 0; Actual = 0 }
+                                $aggByName[$baseName] = @{ Expected = 0; Actual = $null }
                             }
                             $aggByName[$baseName].Expected += $entry.Value.Expected
                             $aggByName[$baseName].Actual += $entry.Value.Actual
                         }
-                        foreach ($agg in ($aggByName.GetEnumerator() | Sort-Object { $_.Value.Expected } -Descending)) {
-                            $exp = [Math]::Round($agg.Value.Expected, 1)
-                            $act = [Math]::Round($agg.Value.Actual, 1)
-                            $diff = [Math]::Round($act - $exp, 1)
-                            $diffStr = if ([Math]::Abs($diff) -lt 0.1) { "OK" } elseif ($diff -gt 0) { "+$diff" } else { "$diff" }
-                            $diffColor = if ([Math]::Abs($diff) -lt 0.1) { "Green" } elseif ($diff -gt 0) { "Red" } else { "Yellow" }
-                            Write-Host "    $($agg.Key.PadRight(40)) $($exp.ToString().PadLeft(12)) $($act.ToString().PadLeft(12)) " -NoNewline -ForegroundColor White
-                            Write-Host "$($diffStr.PadLeft(10))" -ForegroundColor $diffColor
-                        }
+                        Write-CountTable "Fluid" ($aggByName.GetEnumerator() | Sort-Object { $_.Value.Expected } -Descending)
                     }
                     
                     Write-Host "    Per-key breakdown (for reference):" -ForegroundColor DarkGray
                     foreach ($entry in $highTemp) {
                         $exp = [Math]::Round($entry.Value.Expected, 1)
-                        $act = [Math]::Round($entry.Value.Actual, 1)
+                        $act = if ($null -eq $entry.Value.Actual) { "unknown" } else { [Math]::Round($entry.Value.Actual, 1) }
                         Write-Host "      $($entry.Key.PadRight(38)) $($exp.ToString().PadLeft(12)) $($act.ToString().PadLeft(12))" -ForegroundColor DarkGray
                     }
                 }

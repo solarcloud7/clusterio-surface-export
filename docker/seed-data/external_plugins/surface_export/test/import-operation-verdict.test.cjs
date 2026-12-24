@@ -7,8 +7,10 @@ const path = require("node:path");
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
+const { buildPayloadMetrics } = require(path.join(distNode, "helpers.js"));
 const { createOperationRecord } = require(path.join(distNode, "lib", "operation-record.js"));
 const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+const { recordOperationOutcome } = require(path.join(distNode, "lib", "metrics.js"));
 const messages = require(path.join(distNode, "messages.js"));
 
 test("an instance with script commands turned off is refused; the removed export cache limit is not read", () => {
@@ -76,7 +78,7 @@ function makeInstanceHarness() {
 	plugin.instance = {
 		id: 22,
 		sendTo: async (_dst, message) => {
-			if (message.constructor.name !== "OperationTimingEvent") sent.push(message.toJSON ? message.toJSON() : message);
+			if (message.constructor.name !== "OperationTimingEvent") sent.push(message);
 			return { success: true };
 		},
 	};
@@ -345,6 +347,28 @@ test("the controller marks the operation failed and keeps the stage the metric l
 	assert.ok(logged.some(entry => entry.eventType === "import_failed"));
 });
 
+test("the metric counts a failed import under its stage, and an unknown stage as other", async t => {
+	const counted = [];
+	t.mock.method(require("@clusterio/lib").Counter.prototype, "labels", labels => { counted.push(labels.failure_stage); return { inc() {} }; });
+	for (const failedStage of ["setup", "cargo_integrity", "from-a-newer-module", null]) {
+		const { plugin, operation } = makeControllerHarness();
+		await plugin.handleImportOperationCompleteEvent(new messages.ImportOperationCompleteEvent({
+			operationId: operation.transferId, platformName: "uploaded platform", instanceId: 2, success: false, failedStage,
+		}));
+		recordOperationOutcome(operation);
+	}
+	assert.deepEqual(counted, ["setup", "cargo_integrity", "other", "none"]);
+});
+
+test("an operation with an unknown start time adds no duration to the metrics", t => {
+	const durations = [];
+	t.mock.method(require("@clusterio/lib").Histogram.prototype, "labels", () => ({ observe: value => durations.push(value) }));
+	for (const startedAt of [4_000, null]) {
+		recordOperationOutcome({ operationType: "import", status: "completed", startedAt, completedAt: 5_000 });
+	}
+	assert.deepEqual(durations, [1]);
+});
+
 test("a failed discard promotes the row past plain failed, so retries and metrics see it", async () => {
 	const { plugin, operation } = makeControllerHarness();
 
@@ -392,7 +416,7 @@ test("a verdict survives the wire encoding, not just the constructor", () => {
 		validation: GATE_VERDICT,
 	});
 
-	const overWire = messages.ImportOperationCompleteEvent.fromJSON(JSON.parse(JSON.stringify(event.toJSON())));
+	const overWire = messages.ImportOperationCompleteEvent.fromJSON(JSON.parse(JSON.stringify(event)));
 
 	assert.deepEqual(overWire.validation, GATE_VERDICT,
 		"instance and controller are separate processes — the verdict has to survive JSON, not just a "
@@ -481,6 +505,14 @@ test("an operation with no verdict is given none", async () => {
 	assert.equal(summary.validation, null,
 		"TransactionLogsTab gates on Boolean(validation) to show 'No validation data available yet'");
 	assert.equal(summary.sourceVerification, null);
+});
+
+test("missing expected counts stay absent instead of reading as empty cargo", () => {
+	const { operation } = makeControllerHarness();
+	operation.validationResult = { success: false, itemCountMatch: false, fluidCountMatch: false, measurementAvailable: false };
+	const summary = makeSummaryHarness().buildDetailedTransferSummary(operation.transferId, operation);
+	const { itemCounts, fluidCounts } = buildPayloadMetrics({});
+	assert.equal(JSON.stringify([summary.sourceVerification, { itemCounts, fluidCounts }]), "[{},{}]");
 });
 
 test("auto-pause admission requires a confirmed false value and a successful status request", async () => {

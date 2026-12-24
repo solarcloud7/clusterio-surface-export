@@ -11,8 +11,7 @@ local function scenario(options)
     local events, spans, open, cache = {}, {}, {}, {}
     local env = setmetatable({game = {tick = 100, print = noop, forces = {}}, log = noop,
         script = {active_mods = {}},
-        storage = {async_jobs = {}, async_job_results = {}, surface_export_config = {
-            debug_mode = options.debug, preserve_failed_destination = options.preserve}},
+        storage = {async_jobs = {}, async_job_results = {}, surface_export_config = {}},
         prototypes = {entity = {beacon = {type = "beacon"}}}, table_size = size}, {__index = _G})
     local function mark(name)
         events[#events + 1] = {name = name, tick = env.game.tick}
@@ -38,7 +37,7 @@ local function scenario(options)
     for _, name in ipairs({"utils/surface-lock", "core/import-session", "utils/export-cache",
         "core/export-pipeline", "import_phases/circuit_memory", "core/gateway-config-staging",
         "utils/util", "utils/platform-schedule", "utils/version-compat", "core/import-target",
-        "utils/phase-profiler", "utils/transaction-history",
+        "utils/transaction-history",
         "export_scanners/inventory-scanner", "export_scanners/fluid-registry",
         "export_scanners/entity-scanner"}) do cache[name] = stub end
     cache["utils/debug-export"] = {destination_snapshot_enabled = function() return false end,
@@ -52,8 +51,7 @@ local function scenario(options)
         if options.evacuation == "missing" then return nil end
         return {success = not options.evacuation, failures = options.evacuation and 1 or 0}
     end}
-    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, circuit_sets_filters = GameUtils.circuit_sets_filters,
-        record_circuit_sets_filters = GameUtils.record_circuit_sets_filters, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
+    cache["utils/game-utils"] = {INSERTER_BONUSES = {}, pcall_warn = function(_, fn) fn() end, ACTIVATABLE_ENTITY_TYPES = {inserter = true, beacon = true},
         ENERGY_STORAGE_TYPES = {accumulator = true},
         script_enabled = GameUtils.script_enabled, round_position = GameUtils.round_position, read_orders = GameUtils.read_orders, run_beacons = GameUtils.run_beacons, write_burner_heat = GameUtils.write_burner_heat,
         delete_platform = function(platform) mark("discard"); platform.valid = false; return true end}
@@ -109,9 +107,6 @@ local function scenario(options)
         result.success = false; result.failedStage = result.failedStage or "belts"
         return false
     end}
-    cache["import_phases/belt_batches"] = {plan = function()
-        return {batches = {{indices = {1}, cost = 1}, {indices = {2}, cost = 1}}, cursor = 1, networks = 1}
-    end}
     cache["import_phases/belt_restoration"] = {
         attribute_lines = function() return {} end,
         validate_side_groups = function() return true end,
@@ -139,15 +134,25 @@ local function scenario(options)
         end
         mark("fluids"); return {count = 0, segment_temps = {witness = 15}}
     end}
+    cache["validators/ship-settings"] = {
+        read = function(_, _, entity_map)
+            assert(options.settings ~= "unread", "injected unreadable copy")
+            return assert(entity_map, "the copy was read as the original")
+        end,
+        differences = function(_, _, _, groups)
+            local lists = groups and groups.player
+            assert(not options.ghosts or (lists.joined.existing and not lists.joined.pasted), "the check cannot tell whose list it is")
+            local lost = options.settings == "lost" or options.ghosts == "lost" or options.ghosts == "list"
+            return lost and {"a setting differs", "another one differs"} or {}
+        end}
     cache["validators/transfer-validation"] = {
         validate_import = function(_, expected, opts)
-            mark("validate"); assert(opts.strict and opts.segment_temps.witness == 15)
+            mark("validate"); assert(opts.segment_temps.witness == 15)
             assert(expected.tiles == env.storage.async_jobs.test.tiles_to_place, "transfer validation must receive the payload tiles")
             local store = env.storage.async_jobs.test.entity_map[3]
             if store then assert(store.energy == 500, "validated the charge gained during preparation") end
             return not options.reject, {success = not options.reject, mismatchDetails = "injected rejection"}
         end,
-        store_validation_result = noop,
     }
     env.require = function(path)
         local name = path:match("^modules/surface_export/(.*)$")
@@ -161,6 +166,9 @@ local function scenario(options)
         if not cache[name] then cache[name] = assert(loadfile(root .. name .. ".lua", "t", env))() end
         return cache[name]
     end
+    env.require("modules/surface_export/import_phases/belt_batches").plan = function()
+        return {batches = {{indices = {1}, cost = 1}, {indices = {2}, cost = 1}}, cursor = 1, networks = 1}
+    end
     local job = {job_id = "test", type = "import", started_tick = 100, current_index = 0,
         platform_name = "test", total_entities = 2, metrics = {}, tiles_to_place = {},
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
@@ -170,7 +178,7 @@ local function scenario(options)
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
             verification = {item_counts = {}, fluid_counts = {}}}}
-    if options.evacuation or (options.activationFailure and options.preserve) then
+    if options.evacuation then
         cache["core/destination-hold"] = nil
         cache["utils/platform-identity"] = function() return "destination-uid" end
         cache["utils/surface-lock"] = {complete_cargo_pods = function()
@@ -278,13 +286,8 @@ local function scenario(options)
             write = function(ghost, settings)
                 mark("ghosts"); ghost.settings = settings.blueprint.name; groups = {"existing", "pasted"}
             end,
-            read = function(ghost)
-                return {blueprint = {name = ghost.settings, ["list existing"] = "theirs",
-                    ["list pasted"] = options.ghosts == "list" and "changed" or "ours"}}
-            end,
-            texts = function(settings) return settings.blueprint end}
-        job.platform_data.verification.entity_flags.entity_4 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
-            ghost_settings = {name = options.ghosts == "lost" and "other" or "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}
+        }
+        job.platform_data.verification.entity_flags.entity_4 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0}}
         if options.secondForce then
             local blue = {name = "blue", delete_logistic_group = function(name) mark("sweep blue " .. name) end}
             for _, call in ipairs({"get_logistic_groups", "get_logistic_group"}) do blue[call] = env.game.forces.player[call] end
@@ -292,8 +295,7 @@ local function scenario(options)
             table.insert(job.entities_to_create, {entity_id = 5, name = "entity-ghost", type = "entity-ghost",
                 specific_data = job.entities_to_create[#job.entities_to_create].specific_data})
             job.entity_map[5] = ghost(blue)
-            job.platform_data.verification.entity_flags.entity_5 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0},
-                ghost_settings = {name = "saved", ["list existing"] = "ours", ["list pasted"] = "ours"}}
+            job.platform_data.verification.entity_flags.entity_5 = {ghost = {name = "lab", x = 3, y = 4, requests = {}, size = 0, plan = 0}}
         end
         job.entity_map[1].get_logistic_point = noop
     end
@@ -375,7 +377,7 @@ local function scenario(options)
             print("PASS failed quarantine retains job references and stops completion replay")
             return
         end
-        assert(not job.completion_interrupted or options.evacuation or (options.activationFailure and options.preserve),
+        assert(not job.completion_interrupted or options.evacuation,
             job.completion_interrupted and job.completion_interrupted.error)
         if not env.storage.async_jobs.test then break end
         assert(job.entity_map[1].disabled_by_script, "entity active between phases")
@@ -431,12 +433,9 @@ local function scenario(options)
         assert(#eventTicks("sweep blue existing") == 0 and #eventTicks("sweep blue pasted") == (options.secondForce and options.ghosts == "lost" and 1 or 0),
             "a refusal did not remove exactly what a second force's ghosts brought")
         assert(#eventTicks("sweep pasted") == ((options.ghosts == "kept" or options.shared) and 0 or 1), tostring(result.validation.mismatchDetails))
-        if options.ghosts == "list" then
-            assert(result.validation.mismatchDetails:find("Ghost setting list pasted", 1, true), result.validation.mismatchDetails)
-        end
         if options.ghosts ~= "kept" then
             assert(result.validation.success == false and #eventTicks("hold") == 0)
-            assert(options.ghosts == "list" or result.validation.mismatchDetails:find("Ghost setting name on entity-ghost #4 differs: source=other", 1, true), result.validation.mismatchDetails)
+            assert(result.validation.mismatchDetails == "a setting differs", result.validation.mismatchDetails)
         else assert(result.validation.success, tostring(result.validation.mismatchDetails)) end
     end
     if options.largeInventory then
@@ -446,7 +445,12 @@ local function scenario(options)
         local stored = assert(options.stagedHold.burner_heat[1], "the hold cannot restore the heat on release")
         assert(stored.entity == job.entity_map[1] and stored.heat == 30000)
     end
-    if options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
+    if options.settings then
+        local found = result.validation.mismatchDetails
+        assert(options.settings == "lost" and found == "a setting differs" and not result.validation.measurementErrors
+            or found:find("injected unreadable copy", 1, true) and result.validation.measurementAvailable == false, found)
+    end
+    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -473,14 +477,6 @@ local function scenario(options)
             options.evacuation = nil
             assert(holds.discard("transfer", job.job_id), "confirmed evacuation could not retry cleanup")
             assert(not holds.get("transfer") and not job.target_platform.valid)
-        elseif options.debug and options.preserve then
-            assert(#eventTicks("discard") == 0 and job.target_platform.valid)
-            assert(result.validation.destinationPreserved and not env.storage.surface_export_config.preserve_failed_destination)
-            if options.activationFailure then
-                local holds = cache["core/destination-hold"]
-                assert(job.target_platform.paused and job.entity_map[1].disabled_by_script)
-                assert(holds.get("transfer").preparation_failed and not holds.go_live("transfer", job.job_id))
-            end
         else
             assert(#eventTicks("discard") == 1 and not job.target_platform.valid)
             before("black_box", "discard")
@@ -521,6 +517,8 @@ scenario({label = "refuse a charge that differs from the original", storedEnergy
 scenario({label = "ghost settings are pasted in the tick of the final check", ghosts = "kept"})
 scenario({label = "a refused import removes the request groups its ghosts created", ghosts = "lost"})
 scenario({label = "a changed list that the ship brought refuses the import", ghosts = "list"})
+scenario({label = "a lost setting refuses the import", settings = "lost"})
+scenario({label = "settings that cannot be read refuse the import", settings = "unread"})
 scenario({label = "a refused import leaves a list that another ship has joined", ghosts = "lost", shared = "joined"})
 scenario({label = "a refused import leaves a list whose users cannot be read", ghosts = "lost", shared = "unreadable"})
 scenario({label = "ghosts of a second force use the lists that force has", ghosts = "kept", secondForce = true})
@@ -544,8 +542,6 @@ scenario({label = "standalone with retained import identity", standalone = true,
 scenario({label = "validated standalone snapshot", snapshot = true})
 scenario({label = "validation rejection", reject = true})
 scenario({label = "diagnostic failure still discards", reject = true, blackBoxFailure = true})
-scenario({label = "debug preservation", reject = true, debug = true, preserve = true})
-scenario({label = "preservation requires debug", reject = true, preserve = true})
 for _, mode in ipairs({"refused", "throw", "missing"}) do
     scenario({label = "validation rejection with " .. mode .. " evacuation", reject = true, evacuation = mode})
 end
@@ -555,7 +551,6 @@ scenario({label = "belt failure", beltFailure = true})
 scenario({label = "belt orientation failure", orientationFailure = true})
 scenario({label = "hold failure", holdFailure = true})
 scenario({label = "furnace input full aborts destination preparation", activationFailure = true})
-scenario({label = "preserved failed furnace preparation stays inert", activationFailure = true, debug = true, preserve = true})
 scenario({label = "hold identity collision", holdFailure = true, foreignHold = true})
 scenario({label = "existing deferred job", legacyWait = true})
 for _, phase in ipairs({"inventory", "publish"}) do

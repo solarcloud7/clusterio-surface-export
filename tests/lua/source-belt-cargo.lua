@@ -37,6 +37,7 @@ modules["export_scanners/source-cargo-integrity"] = {record = function(acc, enti
         assert(entity_data[field][1] == entity.unit_number, "the source check compares filters with this record's " .. field)
     end
     assert(entity_data.orders == entity.orders, "the source check compares orders with this record's")
+    assert(entity_data.health == entity.health and entity.health, "the source check compares damage with this record's")
     assert(entity_data.specific_data.filter.name == entity.unit_number, "the source check compares a splitter's filter with this record")
     local physical = 0
     for li = 1, entity.get_max_transport_line_index() do
@@ -96,7 +97,7 @@ local function belt(unit, lanes, kind)
     local lines = {}
     for li, internal in ipairs(lanes) do lines[li] = line(internal) end
     local self = {valid = true, unit_number = unit, name = kind or "transport-belt", type = kind or "transport-belt",
-        surface_index = 1, position = {x = unit, y = 0}, belt_neighbours = {inputs = {}, outputs = {}}, lines = lines,
+        surface_index = 1, health = 75, position = {x = unit, y = 0}, belt_neighbours = {inputs = {}, outputs = {}}, lines = lines,
         prototype = {belt_speed = 1 / 256}}
     self.get_max_transport_line_index = function() return #lines end
     self.get_transport_line = function(li) return lines[li] end

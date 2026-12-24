@@ -12,8 +12,9 @@ import { isInstanceRouteRejection } from "./request-errors.js";
 import { isGeneration, isLineage, lineageCommitPlan } from "./lineage-registry.js";
 import { normalizeSourceTransferLockState } from "./source-lock-state.js";
 import type { JobStatusBatch } from "../shared/job-status.js";
-import type { IControllerPlugin, ActiveTransfer, SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, StoredExport, PassengerManifestEntry,
-	PendingTransferIntent, SourceTransferLockStateResponse } from "../messages.js";
+import type { SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, PassengerManifestEntry,
+	SourceTransferLockStateResponse } from "../messages.js";
+import type { IControllerPlugin, ActiveTransfer, StoredExport, PendingTransferIntent } from "./controller-types.js";
 
 const ROLLBACK_RETRY_INITIAL_MS = 30_000;
 const ROLLBACK_RETRY_MAX_MS = 10 * 60_000;
@@ -137,7 +138,7 @@ export class TransferOrchestrator {
 						targetInstanceId: intent.targetInstanceId, platformIndex: intent.sourcePlatformIndex,
 						platformName: intent.sourcePlatformName, forceName: intent.forceName,
 						exportId: intent.exportId, sourceExportId: intent.sourceExportId || id.sourceJobId,
-						startedAt: intent.startedAt, status: prior?.transferInfo.status === "cleanup_failed" ? "cleanup_failed" : rollback ? "failed" : "awaiting_validation",
+						startedAt: intent.startedAt ?? null, status: prior?.transferInfo.status === "cleanup_failed" ? "cleanup_failed" : rollback ? "failed" : "awaiting_validation",
 					});
 					transfer.awaitingLateVerdict = !rollback && !prior?.summary?.validation;
 					restoreCheckpoint(transfer, prior);
@@ -444,8 +445,8 @@ export class TransferOrchestrator {
 			return { success: false, safeToUnlockSource: true, error: "Failed to initialize transfer state" };
 		}
 		const requestMs = mergedExportMetrics?.requestExportAndLockMs;
-		if (finiteMs(requestMs)) {
-			const requestedAt = transferStartedAt ?? transfer.startedAt;
+		const requestedAt = transferStartedAt ?? transfer.startedAt;
+		if (finiteMs(requestMs) && requestedAt !== null) {
 			this.txLogger.logTransactionEvent(transferId, "export_requested",
 				`Export requested from ${transfer.sourceInstanceName || transfer.sourceInstanceId}`, {}, requestedAt);
 			this.txLogger.logTransactionEvent(transferId, "export_returned",

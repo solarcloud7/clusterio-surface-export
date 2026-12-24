@@ -393,28 +393,6 @@ Assert-ModuleBuildStamp -ModuleDir (Join-Path $PluginPath "module") -BuildId $Mo
 Write-Host "  OK - source recovery ready" -ForegroundColor Green
 
 Write-Host ""
-Write-Host "Retrieving admin token..." -ForegroundColor Cyan
-Start-Sleep -Seconds 2
-
-$tokenJson = docker exec surface-export-controller cat /clusterio/tokens/config-control.json 2>$null
-if ($LASTEXITCODE -eq 0 -and $tokenJson) {
-    try {
-        $tokenConfig = $tokenJson | ConvertFrom-Json
-        $adminToken = $tokenConfig.'ctl.controller_token'
-        if (-not $adminToken) { $adminToken = $tokenConfig.'control.controller_token' }
-        if ($adminToken) {
-            Write-Host "Admin Token: $adminToken" -ForegroundColor Yellow
-            try { $adminToken | Set-Clipboard; Write-Host "(Copied to clipboard)" -ForegroundColor Green }
-            catch { Write-Host "(Clipboard unavailable — copy the token above manually)" -ForegroundColor DarkGray }
-        }
-    } catch {
-        Write-Host "Could not parse token from config" -ForegroundColor Yellow
-    }
-} else {
-    Write-Host "Token not available yet. Retrieve later with:" -ForegroundColor Yellow
-    Write-Host "  docker exec surface-export-controller cat /clusterio/tokens/config-control.json" -ForegroundColor DarkGray
-}
-
 try {
     & (Join-Path $PSScriptRoot 'sync-client-mods.ps1')
 } catch {
@@ -424,6 +402,7 @@ try {
 Write-Host ""
 $httpPort = (Get-Content $EnvFile | Where-Object { $_ -match '^CONTROLLER_HTTP_PORT=(\d+)' } | ForEach-Object { $Matches[1] } | Select-Object -First 1) ?? "8080"
 Write-Host "Web UI: http://localhost:$httpPort" -ForegroundColor Green
+Write-Host "Admin token: run tools/clusterio/get-admin-token.ps1" -ForegroundColor Green
 Write-Host ""
 Write-Host "Cluster topology:" -ForegroundColor Cyan
 Write-Host "  Controller (http://localhost:$httpPort)" -ForegroundColor White

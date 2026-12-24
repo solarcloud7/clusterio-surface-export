@@ -5,6 +5,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const { InstancePlugin } = require("../dist/node/instance.js");
+const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
+const { PlatformTree } = require("../dist/node/lib/platform-tree.js");
 const source = fs.readFileSync(path.join(__dirname, "../web/gateway/gateway-graph.ts"), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
 const graph = {};
@@ -42,6 +45,35 @@ test("the graph carries a reported auto-pause state into gateway node data", () 
 	] }] };
 	const { nodes } = graph.buildGraph(tree);
 	assert.deepEqual(nodes.map(node => [node.data.instanceName, node.data.autoPause]), [["paused", true], ["running", false]]);
+});
+
+test("a platform list that cannot be read reaches the server card as an error and keeps the rest of the reply", async () => {
+	let raw;
+	const plugin = Object.assign(Object.create(InstancePlugin.prototype), {
+		instance: { id: 7, config: { get: () => "fact7" } }, logger: { error() {} },
+		lua: new LuaInterface({ sendRcon: async () => raw }, {}),
+		recoveryStatus: { state: "blocked" }, appliedAutoPause: false, readTickPaused: async () => ({ paused: false }),
+	});
+	const tree = new PlatformTree({
+		activeTransfers: new Map(),
+		controller: {
+			hosts: new Map([[1, { id: 1, name: "host", connected: true }]]),
+			instances: new Map([[7, { id: 7, status: "running", config: { get: key => key === "instance.assigned_host" ? 1 : "fact7" } }]]),
+			sendTo: async () => plugin.handleInstanceListPlatformsRequest({}),
+		},
+	}, { InstanceListPlatformsRequest: class {} });
+	for (const [reply, reason] of [["Cannot execute command", /JSON/], ["{}", /not a list/], ["[]", null]]) {
+		raw = reply;
+		const built = await tree.buildPlatformTree();
+		const card = graph.buildGraph(built).nodes[0].data;
+		assert.deepEqual(card.platforms, []);
+		assert.deepEqual(built.hosts[0].instances[0].recovery, { state: "blocked" });
+		const { autoPause, tickPaused, error } = await tree.requestInstancePlatforms(7);
+		assert.deepEqual({ autoPause, tickPaused, error }, { autoPause: false, tickPaused: false, error: null }, "auto-pause is read separately");
+		if (reason) assert.match(card.platformError, reason);
+		else assert.equal(card.platformError, null, "a server without ships is not a failed read");
+		await assert.rejects(tree.resolvePlatformUid(7, 1, "player"), reason ?? /refresh before exporting/);
+	}
 });
 
 test("gateway nodes carry each server's applied planets, and no planets before it reports", () => {

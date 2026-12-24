@@ -24,7 +24,7 @@ test("a route alert is relayed to every other online server with its source name
 	await relay.accept(1, alert());
 	assert.deepEqual(sends.map(send => send.target), [{ instanceId: 2 }], "the source and offline servers are skipped");
 	assert.ok(sends[0].message instanceof messages.RelayRouteAlertRequest);
-	assert.deepEqual(sends[0].message.toJSON(), { alert: alert(), sourceInstanceId: 1, sourceName: "Forge" });
+	assert.deepEqual({ ...sends[0].message }, { alert: alert(), sourceInstanceId: 1, sourceName: "Forge" });
 	assert.equal(relay.activeAlerts().length, 1);
 });
 

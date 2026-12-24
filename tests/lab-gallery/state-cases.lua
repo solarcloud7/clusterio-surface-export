@@ -88,6 +88,8 @@ local station = at("constant-combinator",13.5,-8.5)
 -- The hub is full and has none of the parts, so orders to upgrade or remove something stay open. Two are on belts,
 -- which are emptied while the ship is read.
 local doomed,loose = at("stone-wall",17.5,-8.5),at("item-on-ground",20.5,-8.5,{stack={name="iron-plate",count=5}})
+-- The copy's hub is still empty until just before the check, so this belt's condition is not met there yet.
+local idle = at("turbo-transport-belt",-2.5,-8.5)
 local floor = p.surface.get_tile(31,-9)
 local lane = at("fast-transport-belt",10.5,-8.5)
 -- Unbuilt machines with settings. The platform has none of the items, so none gets built.
@@ -208,12 +210,17 @@ if create then
     plans.lab.backer_name="Unbuilt lab"
     p.hub.insert{name="coal",count=1000000}
     assert(burners[2].order_upgrade{target={name="fast-inserter",quality="rare"},force=p.force})
-    assert(doomed.order_deconstruction(p.force) and loose.order_deconstruction(p.force) and floor.order_deconstruction(p.force))
+    local stop=idle.get_or_create_control_behavior()
+    stop.circuit_enable_disable=true
+    stop.circuit_condition={first_signal={type="item",name="coal"},comparator=">",constant=0}
+    assert(idle.get_wire_connector(wire.circuit_red,true).connect_to(p.hub.get_wire_connector(wire.circuit_red,true)))
+    assert(idle.order_deconstruction(p.force) and doomed.order_deconstruction(p.force) and loose.order_deconstruction(p.force) and floor.order_deconstruction(p.force))
     assert(lane.order_upgrade{target={name="express-transport-belt",quality="normal"},force=p.force} and splitter.order_deconstruction(p.force))
     p.hub.get_inventory(defines.inventory.hub_main).set_bar(40)
     collector.get_inventory(defines.inventory.asteroid_collector_output).set_bar(12)
     p.damage_tile{position={34,-9},damage=12.5}
     wall.name_tag,loader.name_tag="fixture-wall","fixture-loader"
+    wall.health=175
     wall.custom_status={diode=defines.entity_status_diode.yellow,label={"","fixture-status"}}
     toggle(silo,"send_to_orbit_automatically")
     toggle(silo,"use_transitional_requests")
@@ -236,6 +243,7 @@ if create then
     corpse.character_corpse_tick_of_death=game.tick-deathAge
     proxy.proxy_target_entity=box
     proxy.proxy_target_inventory=defines.inventory.chest
+    empty.proxy_target_inventory=4
     packed.set_stack{name="spidertron",count=1}
     packed.entity_color={r=1,g=0,b=0.5,a=1}
     packed.entity_enable_logistics_while_moving=false
@@ -387,7 +395,7 @@ end
 local started=lab.get_stored_durability("logistic-science-pack")
 local damaged,paved={},p.surface.get_tile(36,24)
 for _,tile in pairs(p.damaged_tiles) do damaged[#damaged+1]=string.format("%d,%d %.3f",tile.position.x,tile.position.y,tile.damage) end
-return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,
+return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=defaults,vacant=vacant,met=idle.get_control_behavior().circuit_condition.fulfilled,
     power={charge=accumulator.energy,capacity=accumulator.electric_buffer_size,sun=p.surface.solar_power_multiplier,shared=p.surface.has_global_electric_network},values={
     hub_requests=hubRows,hub_automatic_requests=hubAutomatic,signals=signals(station),
     ghost_a_requests=pending(ghostA,ghostA.ghost_name),ghost_b_requests=pending(ghostB,ghostB.ghost_name),
@@ -397,6 +405,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     backer_name={lab.backer_name,radar.backer_name},platform_name=p.hub.surface.platform.name,
     combinator_settings={settings(shift),settings(mask)},burner_fuel={fuel(burners[1]),fuel(burners[2]),fuel(burners[3]),fuel(burners[4])},
     loader_filter_mode={loader.loader_filter_mode,short.loader_filter_mode},loader_filters=slots(loader),
+    marked_circuit={idle.to_be_deconstructed(),idle.get_wire_connector(defines.wire_connector_id.circuit_red,true).connection_count},
     loader_circuit={switched.get_control_behavior().circuit_set_filters,switched.get_wire_connector(defines.wire_connector_id.circuit_red,true).connection_count},
     inserter_circuit={picker.get_control_behavior().circuit_set_filters,picker.get_wire_connector(defines.wire_connector_id.circuit_red,true).connection_count,picker.use_filters},
     splitter_filter=wanted(splitter.splitter_filter),collector_filters=slots(collector), name_tag={wall.name_tag,loader.name_tag},
@@ -418,7 +427,7 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
     started_pack={started.durability,id(started.quality)},work_orders={orders(burners[2]),orders(doomed),orders(loose),floor.to_be_deconstructed(p.force),orders(lane),orders(splitter)},
     limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,covered_floor={paved.name,paved.hidden_tile,paved.double_hidden_tile,p.surface.get_tile(-5,-5).name},
-    proxy_target_inventory=proxy.proxy_target_inventory==defines.inventory.chest,
+    proxy_target_inventory={proxy.proxy_target_inventory==defines.inventory.chest,empty.proxy_target_inventory},
     tick_grown=plant.tick_grown-game.tick,character_corpse_tick_of_death=game.tick-corpse.character_corpse_tick_of_death,
     loader_belt_stack_size_override=loaders,mining_drill_filter_mode=drills,
     book={page(1),page(2)},bar=inv.get_bar(),planner=inv[3].get_entity_filter(1)

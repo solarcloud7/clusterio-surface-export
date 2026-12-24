@@ -57,10 +57,10 @@ test("set-gateway-links sends one pair to link or unlink and prints the result",
 	const linked = await invoke(setLinks, { action: "link", instanceA: "2", instanceB: "1" }, { success: true });
 	assert.equal(linked.sent.length, 1);
 	assert.ok(linked.sent[0].message instanceof messages.SetGatewayLinkRequest);
-	assert.deepEqual(linked.sent[0].message.toJSON(), { link: [[2, 1]], unlink: [] });
+	assert.deepEqual({ ...linked.sent[0].message }, { link: [[2, 1]], unlink: [] });
 	assert.deepEqual(JSON.parse(linked.printed[0]), { action: "link", instances: [2, 1] });
 	const unlinked = await invoke(setLinks, { action: "unlink", instanceA: 1, instanceB: 3 }, { success: true, error: "Saved, but still running the previous gateway config: instance 3 (offline)" });
-	assert.deepEqual(unlinked.sent[0].message.toJSON(), { link: [], unlink: [[1, 3]] });
+	assert.deepEqual({ ...unlinked.sent[0].message }, { link: [], unlink: [[1, 3]] });
 	assert.match(JSON.parse(unlinked.printed[0]).warning, /Saved, but/);
 });
 

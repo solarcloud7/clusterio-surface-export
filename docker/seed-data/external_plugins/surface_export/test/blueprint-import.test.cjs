@@ -37,7 +37,7 @@ test("the blueprint import request carries the string, the target instance and t
 	assert.equal(messages.ImportBlueprintRequest.dst, "controller");
 	assert.equal(messages.ImportBlueprintPlatformRequest.dst, "instance");
 	const request = messages.ImportBlueprintRequest.fromJSON({ targetInstanceId: 2, blueprintString: platform });
-	assert.deepEqual(request.toJSON(), { targetInstanceId: 2, blueprintString: platform, platformName: null, targetPlanet: null });
+	assert.deepEqual({ ...request }, { targetInstanceId: 2, blueprintString: platform, platformName: null, targetPlanet: null });
 });
 
 test("the controller refuses an invalid blueprint string without contacting any instance", async () => {
@@ -69,10 +69,10 @@ test("the controller forwards a valid blueprint to the chosen instance and retur
 	assert.equal(sent.length, 1);
 	assert.deepEqual(sent[0].target, { instanceId: 3 });
 	assert.ok(sent[0].message instanceof messages.ImportBlueprintPlatformRequest);
-	assert.deepEqual(sent[0].message.toJSON(), { blueprintString: platform, platformName: "Test ship", targetPlanet: "nauvis" });
+	assert.deepEqual({ ...sent[0].message }, { blueprintString: platform, platformName: "Test ship", targetPlanet: "nauvis" });
 
 	await plugin.handleImportBlueprintRequest({ targetInstanceId: 2, blueprintString: platform, platformName: " Other ", targetPlanet: "vulcanus" });
-	assert.deepEqual(sent[1].message.toJSON(), { blueprintString: platform, platformName: "Other", targetPlanet: "vulcanus" });
+	assert.deepEqual({ ...sent[1].message }, { blueprintString: platform, platformName: "Other", targetPlanet: "vulcanus" });
 });
 
 function makeInstance(reply) {

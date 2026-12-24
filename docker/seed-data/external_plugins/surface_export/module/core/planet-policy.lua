@@ -152,7 +152,7 @@ function Policy.apply(request)
 	assert(surface.find_non_colliding_position("character", {0, 0}, 64, 0.5), "Default planet has no safe arrival position near 0,0")
 	local old = storage.surface_export_planet_policy
 	storage.surface_export_planet_policy = {
-		default_planet = default_planet, disabled = disabled, instance_name = request.instanceName, requested = requested,
+		default_planet = default_planet, disabled = disabled, instance_name = request.instanceName,
 		previous = old and old.previous or {},
 	}
 	for _, force in pairs(game.forces) do

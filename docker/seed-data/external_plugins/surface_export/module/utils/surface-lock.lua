@@ -335,14 +335,10 @@ local function record_committed_source_tombstone(lock, transfer_id)
     local tombstones = committed_source_tombstones()
     local existing = tombstones[canonical_id] or {}
     existing.transfer_id = canonical_id
-    existing.platform_index = lock.platform_index
-    existing.platform_name = lock.platform_name
-    existing.force_name = lock.force_name
-    existing.surface_index = lock.surface_index
-    existing.platform_uid = lock.platform_uid
-    existing.transfer_job_id = lock.transfer_job_id
+    for _, field in ipairs({ "platform_index", "platform_name", "force_name", "surface_index", "platform_uid", "transfer_job_id" }) do
+        existing[field] = lock[field]
+    end
     existing.committed_tick = existing.committed_tick or game.tick
-    existing.source_deleted_tick = existing.source_deleted_tick
     tombstones[canonical_id] = existing
     return existing
 end
@@ -687,20 +683,6 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
         return true, nil
     end
 
-    local test_cfg = storage.surface_export_config
-    if test_cfg and test_cfg.debug_mode and test_cfg.test_force_unlock_refusal
-        and lock_data.kind == "transfer" and not recovery_bootstrap and authority == nil and expected_job_id ~= nil then
-        local remaining = tonumber(test_cfg.test_force_unlock_refusal)
-        if remaining and remaining > 1 then
-            test_cfg.test_force_unlock_refusal = remaining - 1
-        else
-            test_cfg.test_force_unlock_refusal = nil
-        end
-        log(string.format("[TEST HOOK] Refusing source unlock of platform '%s' (index %s) before any restore (test_force_unlock_refusal)",
-            tostring(platform_name), tostring(platform_index)))
-        return false, "Unlock refused: TEST: forced unlock refusal (test_force_unlock_refusal); protection retained"
-    end
-
     if lock_data.cleared_belts then
         if SourceBeltCargo.capture_active(lock_data.cleared_belts) then
             return false, string.format("Unlock refused: transfer %s is still capturing belt cargo on this platform; let it finish or interrupt it first",
@@ -791,16 +773,14 @@ function SurfaceLock.convert_for_resolution(platform_index, request_id)
     if not SurfaceLock.is_resolution_candidate(lock) then return false, "Platform is not quarantined or tombstoned" end
     if type(request_id) ~= "string" or request_id == "" then return false, "Resolution request identity is required" end
     local restore = {}
-    for _, field in ipairs(RESTORED_FIELDS) do restore[field] = lock[field] end
+    for _, field in ipairs(RESTORED_FIELDS) do
+        restore[field] = lock[field]
+        lock[field] = nil
+    end
     lock.resolution_restore = restore
     lock.resolution_request_id = request_id
     lock.kind = "transfer"
     lock.phase = SOURCE_TRANSFER_PHASE_PRE_COMMIT
-    lock.transfer_job_id = nil
-    lock.committed_transfer_id = nil
-    lock.committed_tick = nil
-    lock.quarantine = nil
-    lock.expires_tick = nil
     return true, nil
 end
 
@@ -826,10 +806,7 @@ function SurfaceLock.release_for_resolution(platform_index, token)
 end
 
 function SurfaceLock.is_locked(platform_index)
-    if not storage.locked_platforms then
-        return false
-    end
-    return storage.locked_platforms[platform_index] ~= nil
+    return SurfaceLock.get_lock_data(platform_index) ~= nil
 end
 
 function SurfaceLock.owned_by_transfer(platform)
@@ -837,10 +814,7 @@ function SurfaceLock.owned_by_transfer(platform)
 end
 
 function SurfaceLock.get_lock_data(platform_index)
-    if not storage.locked_platforms then
-        return nil
-    end
-    return storage.locked_platforms[platform_index]
+    return (storage.locked_platforms or {})[platform_index]
 end
 
 function SurfaceLock.transfer_delete_identity_ok(lock, current_surface, expected_job_id)

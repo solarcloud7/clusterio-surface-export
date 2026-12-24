@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import { waitForOwnership } from "../../lab-gallery/transfer-ownership.mjs";
 import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
-import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
+import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, refuseNext, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
 import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
-import { withWorkflowLock } from "../../../tools/shared/workflow-lock.mjs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
@@ -14,10 +13,7 @@ import { loadGalleryManifest, validateGalleryManifest, verifySaveFiles } from ".
 import { waitForRuntime } from "../../../tools/tests/cluster-readiness.mjs";
 
 // These steps transfer and delete platforms, so run them only on servers made for this run.
-const project = process.env.SX_GALLERY_PROJECT;
-if (!project && !(process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted")) {
-	throw new Error("Gallery runs only on its own servers. Use npm run gallery.");
-}
+if (!process.env.SX_GALLERY_PROJECT) throw new Error("Gallery runs only on its own servers. Use npm run gallery.");
 
 const repoRootUrl = new URL("../../../", import.meta.url);
 const repoRoot = fileURLToPath(repoRootUrl);
@@ -239,10 +235,8 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	for (const gap of verdictC.gaps) console.log(`  KNOWN DESTINATION GAP — ${gap}`);
 
 	const backIndex = platformIndex(2, platformName);
-	const armed = L.lua(1, `remote.call('surface_export','configure',{test_force_validation_failure=true});` +
-		`return {success=true}`);
+	refuseNext(L, 1);
 	let rollback;
-	if (!armed.success) throw new Error(`failed to arm refusal hook: ${armed.error}`);
 	try {
 		const refusal = await L.transfer(2, backIndex, ids[1], "refusal-transfer");
 		step("refusal.verdict", refusal.validation_success === false
@@ -255,8 +249,7 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 		step("refusal.destDiscarded", true,
 			"the refused destination copy is discarded after black-box banking");
 	} finally {
-		L.lua(1, `if storage.surface_export_config then ` +
-			`storage.surface_export_config.test_force_validation_failure=nil end return {success=true}`);
+		refuseNext(L, 1, false);
 	}
 
 	world.check("refusal", rollback);
@@ -272,10 +265,6 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 }
 
 async function main() {
-	const reference = process.env.SX_GALLERY_SCENARIO === "reference";
-	if (reference || process.env.SX_GALLERY_SCENARIO === "broken-restore") {
-		assert.match(process.env.SX_GALLERY_PROJECT ?? "", /^sx-gallery-[a-f0-9]{16}$/, "Requires a private Gallery project");
-	}
 	const manifest = loadGalleryManifest(repoRootUrl);
 	validateGalleryManifest(manifest);
 	const platformName = "lab-omnibus-state-v1";
@@ -288,7 +277,7 @@ async function main() {
 	await waitForRuntime();
 	const ids = L.instanceIds();
 	inspectInitialPair(L, files);
-	if (reference) {
+	if (process.env.SX_GALLERY_SCENARIO === "reference") {
 		const { runReference } = await import("../../lab-gallery/reference.mjs");
 		await runReference(L, ids, dirname(process.env.SX_GALLERY_EVIDENCE));
 		console.log("Gallery observations complete. Review comparison.json for differences and unknowns. No fidelity verdict.");
@@ -310,7 +299,5 @@ async function main() {
 
 // A run that stops early for any reason must not read as a pass.
 process.exitCode = 1;
-await withWorkflowLock(async () => {
-	try { if (await main()) process.exitCode = 0; }
-	catch (error) { console.error(error.stack || error.message); }
-}, project ? join(repoRoot, "ci-artifacts", project + ".lock") : undefined);
+try { if (await main()) process.exitCode = 0; }
+catch (error) { console.error(error.stack || error.message); }

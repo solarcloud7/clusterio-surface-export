@@ -25,8 +25,8 @@ prerelease and do not load on Clusterio 2.0; the `0.12.0` betas run on Clusterio
 not supported on the alphas; the `0.13.0` betas require Clusterio 2.1 and do not install on
 2.0. Every release is published by the
 [release workflow](https://github.com/solarcloud7/clusterio-surface-export/actions/workflows/ci.yml)
-from a `v*` tag after package acceptance and integration checks; the published
-archive matches the tested archive byte for byte and is attached to its release page. What changed in each version is
+from a `v*` tag once its tests pass. The same run packs the archive, publishes it and
+attaches it to its release page. No test installs that archive. What changed in each version is
 in the plugin's [changelog](../../docker/seed-data/external_plugins/surface_export/CHANGELOG.md).
 
 npm's `latest` tag still points to `0.9.82`, written for the Clusterio alpha API.
@@ -149,6 +149,8 @@ arrival area do not, so run the tool before opening the server.
    and control-client plugin versions aligned.
 2. Finish transfers where possible. Preserve evidence for unresolved operations and
    take a coordinated [backup](recovery.md#back-up-a-deployment) before updating.
+   From a checkout of this repository, `node tools/clusterio/online-players.mjs --cluster <name> --require-idle`
+   exits 0 only when no server has a player online, a locked platform or unfinished work; its last line names what is in the way.
 3. Install the chosen package version through the same Clusterio deployment mechanism
    used for the original installation. Update the mod pack when that release requires it.
 4. Restart the affected processes and instances while retaining saves, configuration,
@@ -159,8 +161,8 @@ server refuses a transfer to or from an older version, and the original platform
 where it is. Older export files can still be imported.
 
 Do not create fresh worlds, delete volumes or rerun a development seed/reset script
-to update the plugin. Fresh-install acceptance does not establish compatibility with
-every historical save or code rollback.
+to update the plugin. The release tests do not cover every historical save or a code
+rollback.
 
 When upgrading Factorio, scenario migrations can replace Clusterio's patched scripts.
 The first start may fail with `clusterio_private.update_instance` reporting that
@@ -208,17 +210,23 @@ There is no automatic rollback. Before updating, take a coordinated
 [backup](recovery.md#back-up-a-deployment) and note the installed plugin version,
 mod pack contents and the desired-state file revision. To roll back:
 
-1. Stop the affected instances through the normal save-preserving procedure.
-2. Reinstall the previous plugin version with the same `npm install --save-exact`
+1. While the newer version still runs, finish every transfer, resolve every
+   [quarantined platform](recovery.md#resolve-a-quarantined-copy) and unlock what is
+   left. On each server `/lock-status` must answer `No platforms are currently locked`.
+   Since 0.13.0-beta.4 a protected platform's hub is switched off and its storage is
+   closed. Older versions do not know this: they release the platform, but its hub
+   keeps requesting and sending nothing.
+2. Stop the affected instances through the normal save-preserving procedure.
+3. Reinstall the previous plugin version with the same `npm install --save-exact`
    route on the controller, hosts and control clients, and restart the controller
    and hosts.
-3. Restore the previous mod pack (a desired-state file from the previous revision
+4. Restore the previous mod pack (a desired-state file from the previous revision
    applied with the reconcile tool, or edit the pack by hand) and restart the
    instances on their existing saves.
-4. Verify loaded versions in the web interface and run one supervised transfer.
+5. Verify loaded versions in the web interface and run one supervised transfer.
 
-Saves written by a newer plugin keep their travel histories and recovery journals;
-an older plugin that predates those fields ignores them but does not remove them.
-Never reset saves or volumes to roll back. Fresh-install acceptance does not
-establish compatibility with every historical save or code rollback, so rehearse
-the rollback on a copy first.
+Saves written by a newer plugin keep their travel histories and recovery journals.
+An older plugin that predates those fields does not use or remove them, which is why
+step 1 comes first.
+Never reset saves or volumes to roll back. The release tests do not cover every
+historical save or a code rollback, so rehearse the rollback on a copy first.

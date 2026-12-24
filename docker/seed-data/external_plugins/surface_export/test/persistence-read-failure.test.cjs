@@ -124,10 +124,13 @@ test("transaction load failure keeps the history already served from memory", as
 	assert.match(message, /restart/);
 });
 
-test("degraded platform-storage load refuses to overwrite the unreadable file", async () => {
+for (const [corruptBytes, reason] of [
+	["[{not valid json]\n", /Expected property name or/],
+	['{"1:old":{"exportId":"1:old"}}', /expected a list of exports/],
+	['[{"platformName":"old"}]', /expected a list of exports/],
+]) test(`degraded platform-storage load refuses to overwrite the unreadable file ${corruptBytes.trim()}`, async () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-storage-"));
 	const file = path.join(dir, "exports.json");
-	const corruptBytes = "[{not valid json]\n";
 	fs.writeFileSync(file, corruptBytes);
 	const { logger, errors } = loggerSpy();
 	const plugin = Object.create(ControllerPlugin.prototype);
@@ -137,7 +140,7 @@ test("degraded platform-storage load refuses to overwrite the unreadable file", 
 
 	await plugin.loadStorage();
 	const originalLoadError = plugin.storageLoadError;
-	assert.match(originalLoadError, /Expected property name or/);
+	assert.match(originalLoadError, reason);
 	plugin.platformStorage.set("1:new", { exportId: "1:new", exportData: { important: true } });
 	await plugin.persistStorage();
 

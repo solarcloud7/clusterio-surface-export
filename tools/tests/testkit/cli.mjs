@@ -66,7 +66,8 @@ async function cmdCoverage() {
 	}
 	if (rest[0] === "status") {
 		if (rest.length > 1) fail("usage: coverage status");
-		const { arrivalDifferences, coverageOffline, remaining } = await import("./coverage.mjs");
+		const { arrivalDifferences, coverageOffline } = await import("./coverage.mjs");
+		const { remaining } = await import("./coverage-text.mjs");
 		const { acceptedRuns, galleryEvidence } = await import("./property-evidence.mjs");
 		const { loadIndex } = await import("./api-oracle.mjs");
 		const { latestRun } = await import("../../shared/verification-run.mjs");
@@ -104,7 +105,8 @@ async function cmdCoverage() {
 		class: { type: "string" }, md: { type: "string" }, json: { type: "string" },
 	} });
 	if (positionals.length) fail("usage: coverage [--class A,B] [--md <path>] [--json <path>]");
-	const { coverageOffline, renderChecklist, summarize } = await import("./coverage.mjs");
+	const { coverageOffline } = await import("./coverage.mjs");
+	const { renderChecklist, summarize } = await import("./coverage-text.mjs");
 	const report = coverageOffline({ classes: values.class?.split(",").map(s => s.trim()) });
 	const { mkdirSync, writeFileSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");

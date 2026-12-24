@@ -90,7 +90,6 @@ GameUtils.TYPE_TO_CATEGORY = {
   ["rocket-silo-rocket"] = "rocket-silo",
   ["rocket-silo-rocket-shadow"] = "rocket-silo",
   ["selector-combinator"] = "combinator",
-  ["storage-tank"] = "fluid-storage",
   ["temporary-container"] = "container",
 }
 
@@ -131,9 +130,6 @@ function GameUtils.parse_quality_key(key)
   else
     return key, GameUtils.QUALITY_NORMAL
   end
-end
-
-function GameUtils.debug_log(message)
 end
 
 
@@ -177,25 +173,6 @@ GameUtils.ENERGY_STORAGE_TYPES = {
 
 function GameUtils.script_enabled(entity)
   return entity.is_updatable == true and entity.disabled_by_script == false
-end
-
-local FILTER_CIRCUIT_SETTING = {
-  inserter = "circuit_set_filters", loader = "circuit_set_filters", ["loader-1x1"] = "circuit_set_filters",
-  splitter = "set_filter", ["lane-splitter"] = "set_filter", ["asteroid-collector"] = "set_filter",
-}
-
-function GameUtils.circuit_sets_filters(entity)
-  local behavior = entity.get_control_behavior()
-  if not (behavior and behavior[FILTER_CIRCUIT_SETTING[entity.type]]) then return false end
-  for _, connector in pairs(entity.get_wire_connectors(false)) do
-    if connector.connection_count > 0 then return true end
-  end
-  return false
-end
-
-function GameUtils.record_circuit_sets_filters(record)
-  local setting = (record.control_behavior or {})[FILTER_CIRCUIT_SETTING[record.type]]
-  return setting == true and next(record.circuit_connections or {}) ~= nil
 end
 
 -- Beacons raise the heat and the ingredients a machine can hold. When one stops, heat above the lower

@@ -7,7 +7,7 @@ import { checkEnginePins } from "../../tools/shared/engine-pins.mjs";
 import { REPO_ROOT, seededInstances } from "../../tools/shared/seeded-instances.mjs";
 
 const API_DIR = "docker/seed-data/external_plugins/surface_export/scripts";
-const COPIED = ["docker-compose.yml", ".github/workflows/ci.yml", ".env.example", `${API_DIR}/factorio-api-index.json`,
+const COPIED = ["docker-compose.yml", ".env.example", `${API_DIR}/factorio-api-index.json`,
 	`${API_DIR}/factorio-api-floor-index.json`,
 	...seededInstances().map(h => `docker/seed-data/hosts/${h.host}/${h.instance}/instance.json`)];
 
@@ -37,7 +37,6 @@ for (const [name, path, change, expected] of [
 	["compose client tag", "docker-compose.yml", text => text.replace(/FACTORIO_CLIENT_TAG=\S+/, "FACTORIO_CLIENT_TAG=2.1.99"), /FACTORIO_CLIENT_TAG is 2\.1\.99/],
 	["compose client mount", "docker-compose.yml", text => text.replace(/- factorio-client-\d+:\/opt/, "- factorio-client-2199:/opt"), /mounts client volume factorio-client-2199/],
 	["compose volume declaration", "docker-compose.yml", text => text.replace(/^ {2}factorio-client-\d+:/m, "  factorio-client-2199:"), /does not declare factorio-client-\d+ as an external volume/],
-	["CI client volume", ".github/workflows/ci.yml", text => text.replace(/docker volume create factorio-client-\d+/, "docker volume create factorio-client-2199"), /ci\.yml creates factorio-client-2199/],
 	["example environment tag", ".env.example", text => `${text}\n# FACTORIO_CLIENT_TAG=2.1.17\n`, /\.env\.example sets FACTORIO_CLIENT_TAG/],
 	["API index", `${API_DIR}/factorio-api-index.json`, text => text.replace(/"application_version":"[^"]+"/, '"application_version":"2.1.99"'), /factorio-api-index\.json is for 2\.1\.99/],
 	["API floor newer than the pin", `${API_DIR}/factorio-api-floor-index.json`, text => text.replace(/"application_version":"[^"]+"/, '"application_version":"2.1.99"'), /factorio-api-floor-index\.json \(2\.1\.99/],

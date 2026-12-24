@@ -131,15 +131,11 @@ The plan compares decisions with the Git merge base. Each run saves
 `scope.json` with old and new values, history, API files and behavioral checks
 to inspect. A missing comparison needs investigation. Review the diff for
 changes to what the tests actually require, including rationale edits.
-On a PR, the separate **Owner decisions** job flags possible reductions.
-Only the repository owner can accept one by commenting
-`/approve-scope <full head SHA> <full base SHA>` and rerunning that job.
-The check flags changes to its own workflow and comparator. It covers the
-starting stacks, removing a board fixture, redirecting a measurement,
+The plan and the handoff point out possible reductions and never block a merge.
+The comparison covers the starting stacks, removing a board fixture, redirecting a measurement,
 changing the operation, dropping or changing an existing assertion, accepting
 a destination failure, skipping a fixture or paste field, and reducing a detailed audit to totals.
-The required GitHub check on `main` enforces these decisions.
-Local tests can still run. Decisions recovered before the first merge are
+Decisions recovered before the first merge are
 compared with their first committed version on the branch.
 
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
@@ -164,17 +160,17 @@ The [investigation history](lab-gallery/findings.md) travels with the checkout.
 | Directory or runner | Scope |
 |---|---|
 | `tests/integration/gallery-suite/` | The Gallery suite. `npm run gallery` and CI start it on their own servers, and it refuses to run on any others. |
-| `tests/lua/` | Standalone Lua regressions with simulated engine objects. |
+| `tests/lua/` | Standalone Lua regressions with simulated engine objects. Node tests start the files in `harness/`. |
 | [Gallery](lab-gallery/) | Baked save manifests, pads and physical observations. |
 
 Plugin Node regressions live under
 `docker/seed-data/external_plugins/surface_export/test/`.
 
-For local Lua checks, `./tools/tests/run-lua-tests.ps1 -List` lists the existing
-CI selection; `-Test tests/lua/chunk-operation-isolation.lua` runs one check in
-Lua 5.2 inside an isolated Docker container. Its elapsed time includes startup and
-is not Factorio profiling. Host-only test loaders are not evidence of availability
-inside Factorio's sandbox.
+For local Lua checks, `./tools/tests/run-lua-tests.ps1 -List` lists the files in
+`tests/lua/` and `tests/mods/`, which CI also runs. `-Test tests/lua/job-status.lua`
+runs one check in Lua 5.2 inside an isolated Docker container. Its elapsed time includes
+startup and is not Factorio profiling. Host-only test loaders are not evidence of
+availability inside Factorio's sandbox.
 
 Use `npm run gallery` for an isolated acceptance run. This is included in
 `npm run verify -- --all`. It builds into a fresh verification directory, uses

@@ -2,7 +2,6 @@ local Timing = require("modules/surface_export/utils/operation-timing")
 local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local ImportSession = require("modules/surface_export/core/import-session")
 local JobStatus = require("modules/surface_export/core/job-status")
-local ExportCache = require("modules/surface_export/utils/export-cache")
 local ExportPipeline = require("modules/surface_export/core/export-pipeline")
 local ImportPipeline = require("modules/surface_export/core/import-pipeline")
 local ImportCompletion = require("modules/surface_export/core/import-completion")
@@ -14,12 +13,8 @@ local AsyncProcessor = {}
 
 local config = {
 	batch_size = 50,
-	max_concurrent_jobs = 1,
 	show_progress = true,
-	sync_mode = false,
 }
-
-ExportCache.set_concurrency(config.max_concurrent_jobs)
 
 function AsyncProcessor.init()
 	storage.async_jobs = storage.async_jobs or {}
@@ -33,53 +28,12 @@ function AsyncProcessor.set_batch_size(value)
 	config.batch_size = value
 end
 
-function AsyncProcessor.set_sync_mode(value)
-	assert(type(value) == "boolean", "sync mode must be a boolean")
-	assert(not value or (storage.surface_export_config and storage.surface_export_config.debug_mode == true),
-		"sync mode requires debug_mode")
-	config.sync_mode = value
-	if value then
-		log("[AsyncProcessor] SYNC MODE ENABLED - all entities will be processed in single tick")
-	else
-		log("[AsyncProcessor] Sync mode disabled - normal async processing")
-	end
-end
-
-function AsyncProcessor.get_sync_mode()
-	if not (storage.surface_export_config and storage.surface_export_config.debug_mode == true) then
-		config.sync_mode = false
-	end
-	return config.sync_mode
-end
-
-function AsyncProcessor.set_max_concurrent_jobs(value)
-	assert(type(value) == "number" and value >= 1 and value % 1 == 0 and value < math.huge,
-		"max_concurrent_jobs must be a positive finite integer")
-	config.max_concurrent_jobs = value
-	ExportCache.set_concurrency(value)
-end
-
 function AsyncProcessor.set_show_progress(value)
 	config.show_progress = value
 end
 
-function AsyncProcessor.set_max_export_cache_size(value)
-	ExportCache.set_cap(value)
-end
-
-function AsyncProcessor.get_max_concurrent_jobs()
-	return config.max_concurrent_jobs
-end
-
 local function get_batch_size()
-	if AsyncProcessor.get_sync_mode() then
-		return 1000000
-	end
 	return config.batch_size
-end
-
-local function get_max_concurrent_jobs()
-	return AsyncProcessor.get_max_concurrent_jobs()
 end
 
 local function should_show_progress()
@@ -120,7 +74,7 @@ function AsyncProcessor.process_tick(recovery_only)
 				last_step = job.last_step_tick or -1})
 		end
 	end
-	-- Share the callback budget across both directions. Persist the last serviced
+	-- One job advances per tick, in either direction. Persist the last serviced
 	-- tick so a long export cannot starve a later import after a save/reload.
 	table.sort(job_list, function(a, b)
 		if a.last_step ~= b.last_step then return a.last_step < b.last_step end
@@ -140,59 +94,51 @@ function AsyncProcessor.process_tick(recovery_only)
 		end
 	end
 
-	local processed = 0
-	for _, entry in ipairs(job_list) do
-		if processed >= get_max_concurrent_jobs() then
-			break
-		end
+	if #job_list == 0 then return end
+	local job = job_list[1].job
+	job.last_step_tick = game.tick
 
-		local job = entry.job
-		job.last_step_tick = game.tick
-
-		if job.type == "export" then
-			local ok, err = pcall(function()
-				if job.entities_complete then
-					ExportPipeline.complete(job, get_batch_size())
-				else
-					local done = Timing.scope(job.job_id, "entities", ExportPipeline.process_batch, job, get_batch_size, should_show_progress)
-					if done then job.entities_complete = true end
-				end
-			end)
-			if not ok then
-				log("[Export] Job " .. tostring(job.job_id) .. " interrupted; automatic execution stopped: " .. tostring(err))
-				ExportPipeline.interrupt(job, err)
+	if job.type == "export" then
+		local ok, err = pcall(function()
+			if job.entities_complete then
+				ExportPipeline.complete(job, get_batch_size())
+			else
+				local done = Timing.scope(job.job_id, "entities", ExportPipeline.process_batch, job, get_batch_size, should_show_progress)
+				if done then job.entities_complete = true end
 			end
-		elseif job.type == "import" then
-			local ok, err = pcall(function()
-				if job.setup_cleanup then
-					ImportPipeline.process_setup_cleanup(job)
-				elseif job.setup_pending then
-					ImportPipeline.process_setup(job)
-				elseif job.pending_beacon_tick then
-					if game.tick >= job.pending_beacon_tick then
-						job.pending_beacon_tick = nil
-						job.phase2_started = true
-						ImportCompletion.run_phase2(job, get_batch_size())
-					end
-				elseif job.phase2_started then
+		end)
+		if not ok then
+			log("[Export] Job " .. tostring(job.job_id) .. " interrupted; automatic execution stopped: " .. tostring(err))
+			ExportPipeline.interrupt(job, err)
+		end
+	elseif job.type == "import" then
+		local ok, err = pcall(function()
+			if job.setup_cleanup then
+				ImportPipeline.process_setup_cleanup(job)
+			elseif job.setup_pending then
+				ImportPipeline.process_setup(job)
+			elseif job.pending_beacon_tick then
+				if game.tick >= job.pending_beacon_tick then
+					job.pending_beacon_tick = nil
+					job.phase2_started = true
 					ImportCompletion.run_phase2(job, get_batch_size())
-				elseif job.entities_complete or job.phase1_started then
-					ImportCompletion.run_phase1(job)
-				else
-					local done = ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
-					if done then
-						-- End this callback before starting completion work on the next tick.
-						job.entities_complete = true
-					end
 				end
-			end)
-			if not ok then
-				log("[Import] Job " .. tostring(job.job_id) .. " interrupted; automatic execution stopped: " .. tostring(err))
-				ImportCompletion.interrupt(job, err)
+			elseif job.phase2_started then
+				ImportCompletion.run_phase2(job, get_batch_size())
+			elseif job.entities_complete or job.phase1_started then
+				ImportCompletion.run_phase1(job)
+			else
+				local done = ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
+				if done then
+					-- End this callback before starting completion work on the next tick.
+					job.entities_complete = true
+				end
 			end
+		end)
+		if not ok then
+			log("[Import] Job " .. tostring(job.job_id) .. " interrupted; automatic execution stopped: " .. tostring(err))
+			ImportCompletion.interrupt(job, err)
 		end
-
-		processed = processed + 1
 	end
 end
 

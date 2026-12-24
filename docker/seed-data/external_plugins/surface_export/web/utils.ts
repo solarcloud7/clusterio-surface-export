@@ -74,7 +74,7 @@ export function summaryFromTransferInfo(transferInfo: JsonObject | null, lastEve
 		targetInstanceId: getNumber(transferInfo, "targetInstanceId", -1),
 		targetInstanceName: getString(transferInfo, "targetInstanceName", null),
 		status: getString(transferInfo, "status", "unknown"),
-		startedAt: getNumber(transferInfo, "startedAt", Date.now()),
+		startedAt: getNumber(transferInfo, "startedAt", null),
 		completedAt: getNumber(transferInfo, "completedAt", null),
 		failedAt: getNumber(transferInfo, "failedAt", null),
 		error: getString(transferInfo, "error", null),
@@ -92,16 +92,6 @@ export function mergeTransferSummary(existing: TransferSummary[], incoming: Tran
 	}
 
 	return Array.from(byId.values()).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
-}
-
-export function formatDuration(durationMs: number | null) {
-	if (typeof durationMs !== "number" || Number.isNaN(durationMs)) {
-		return "-";
-	}
-	if (durationMs >= 1000) {
-		return `${(durationMs / 1000).toFixed(1)}s (${Math.round(durationMs).toLocaleString()}ms)`;
-	}
-	return `${Math.round(durationMs).toLocaleString()}ms`;
 }
 
 export function formatNumeric(value: number | null, maxFractionDigits = 1) {
@@ -158,7 +148,6 @@ export function buildGanttRows(events: Array<LogEvent>, detailedSummary: JsonObj
 				key: `${row.key}#${i}`,
 				ganttStartPct: geometry.startPct,
 				ganttWidthPct: geometry.widthPct,
-				ganttMarkerPct: geometry.markerPct,
 			};
 		}),
 	};
@@ -261,7 +250,7 @@ export function findLatestEvent(events: Array<LogEvent>, predicate: (event: LogE
 	return null;
 }
 
-export function buildDetailedLogSummary(detail: JsonObject, transferId: string) {
+export function buildDetailedLogSummary(detail: JsonObject) {
 	const transferInfoRaw = detail?.transferInfo;
 	const transferInfo = transferInfoRaw && typeof transferInfoRaw === "object" && !Array.isArray(transferInfoRaw)
 		? transferInfoRaw as JsonObject
@@ -289,17 +278,6 @@ export function buildDetailedLogSummary(detail: JsonObject, transferId: string) 
 		|| getString(summary, "status", "unknown");
 	const operationType = (transferInfo ? getString(transferInfo, "operationType", null) : null)
 		|| getString(summary, "operationType", "transfer");
-	const resultRaw = summary.result;
-	let result = typeof resultRaw === "string" ? resultRaw : null;
-	if (!result) {
-		if (status === "completed") {
-			result = "SUCCESS";
-		} else if ([ "failed", "error", "cleanup_failed" ].includes(status)) {
-			result = "FAILED";
-		} else {
-			result = "IN_PROGRESS";
-		}
-	}
 
 	const startedAt = (transferInfo ? getNumber(transferInfo, "startedAt", null) : null)
 		|| getNumber(summary, "startedAt", null)
@@ -323,63 +301,23 @@ export function buildDetailedLogSummary(detail: JsonObject, transferId: string) 
 	const validation = (validationFromSummary && typeof validationFromSummary === "object" ? validationFromSummary : null)
 		|| (validationEvent?.validation && typeof validationEvent.validation === "object" ? validationEvent.validation : null)
 		|| null;
-	const sourceVerificationFromSummary = summary.sourceVerification;
-	let sourceVerification = (sourceVerificationFromSummary && typeof sourceVerificationFromSummary === "object" ? sourceVerificationFromSummary : null)
-		|| (transferCreatedEvent?.sourceVerification && typeof transferCreatedEvent.sourceVerification === "object" ? transferCreatedEvent.sourceVerification : null)
-		|| null;
-	if (!sourceVerification && validation && typeof validation === "object") {
-		const valObj = validation as Record<string, unknown>;
-		sourceVerification = {
-			itemCounts: (valObj.expectedItemCounts && typeof valObj.expectedItemCounts === "object" ? valObj.expectedItemCounts : {}) as Record<string, number>,
-			fluidCounts: (valObj.expectedFluidCounts && typeof valObj.expectedFluidCounts === "object" ? valObj.expectedFluidCounts : {}) as Record<string, number>,
-		};
-	}
 
-	const platformFromSummary = summary.platform;
-	const phasesFromSummary = summary.phases;
 	const exportFromSummary = summary.export;
-	const payloadFromSummary = summary.payload;
 	const importFromSummary = summary.import;
 
 	return {
-		transferId,
 		operationType,
-		result,
 		status,
 		totalDurationMs,
 		timing: summary?.timing,
-		totalDurationStr: getString(summary, "totalDurationStr", null) || formatDuration(totalDurationMs),
-		phases: (phasesFromSummary && typeof phasesFromSummary === "object" ? phasesFromSummary : null)
-			|| (completionEvent?.phases && typeof completionEvent.phases === "object" ? completionEvent.phases : null)
-			|| {},
-		platform: (platformFromSummary && typeof platformFromSummary === "object" ? platformFromSummary : null) || {
-			name: transferInfo ? getString(transferInfo, "platformName", "Unknown") : "Unknown",
-			source: {
-				instanceId: transferInfo ? getNumber(transferInfo, "sourceInstanceId", -1) : -1,
-				instanceName: transferInfo ? getString(transferInfo, "sourceInstanceName", null) : null,
-			},
-			destination: {
-				instanceId: transferInfo ? getNumber(transferInfo, "targetInstanceId", -1) : -1,
-				instanceName: transferInfo ? getString(transferInfo, "targetInstanceName", null) : null,
-			},
-		},
 		export: (exportFromSummary && typeof exportFromSummary === "object" ? exportFromSummary : null)
 			|| (transferCreatedEvent?.exportMetrics && typeof transferCreatedEvent.exportMetrics === "object" ? transferCreatedEvent.exportMetrics : null)
-			|| null,
-		payload: (payloadFromSummary && typeof payloadFromSummary === "object" ? payloadFromSummary : null)
-			|| (completionEvent?.payloadMetrics && typeof completionEvent.payloadMetrics === "object" ? completionEvent.payloadMetrics : null)
-			|| (transferCreatedEvent?.payloadMetrics && typeof transferCreatedEvent.payloadMetrics === "object" ? transferCreatedEvent.payloadMetrics : null)
 			|| null,
 		import: (importFromSummary && typeof importFromSummary === "object" ? importFromSummary : null)
 			|| (completionEvent?.importMetrics && typeof completionEvent.importMetrics === "object" ? completionEvent.importMetrics : null)
 			|| (validationEvent?.importMetrics && typeof validationEvent.importMetrics === "object" ? validationEvent.importMetrics : null)
 			|| null,
 		validation,
-		sourceVerification,
-		startedAt,
-		completedAt,
-		failedAt,
-		lastEventAt,
 		error: getString(summary, "error", null)
 			|| (transferInfo ? getString(transferInfo, "error", null) : null),
 	};

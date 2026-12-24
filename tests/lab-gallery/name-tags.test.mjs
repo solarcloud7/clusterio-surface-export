@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fixture from "./reference-save.json" with { type: "json" };
 import { tagClaims } from "./name-tags.mjs";
-import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { allRows, coverageOffline } from "../../tools/tests/testkit/coverage.mjs";
+import { renderChecklist } from "../../tools/tests/testkit/coverage-text.mjs";
 
 function observations() {
 	const pair = (prefix, unit) => ({

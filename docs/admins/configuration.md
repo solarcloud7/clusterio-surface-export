@@ -47,7 +47,6 @@ time, and refuses a number the instance would refuse when it starts. It shows
 | `show_progress` | `true` | In-game batch progress notifications. |
 | `belt_trace` | `false` | Additional belt positions after successful restoration; failures retain evidence independently. |
 | `profile_batches` | `false` | Up to 2,000 individual batch timing records per job. Phase totals remain available when off. |
-| `sectioned_codec` | `false` | Experimental section encoding/decoding spread over ticks. |
 | `debug_mode` | `false` | Diagnostic JSON output and development instruments. These include a tool for administrators that can copy items. Normal transfer logs and validation do not depend on this flag. |
 | `debug_destination_snapshot` | `false` | Additional full destination scan after successful validation; also requires debug mode. |
 
@@ -55,9 +54,8 @@ Leave `debug_mode`, `debug_destination_snapshot`, `belt_trace`, and `profile_bat
 unless investigating a problem. Up to 0.13.0-beta.3 the default for debug mode was `true`,
 and an instance created then keeps it. Set it to `false` there.
 
-Test commands, self-tests, cloning, and lifecycle fixtures require
-`debug_mode` to be explicitly `true` at invocation, including their JSON aliases.
-The leftover check remains available when it is off.
+Test commands, cloning, and lifecycle fixtures require `debug_mode` to be explicitly
+`true` at invocation.
 
 ### Planets on each instance
 

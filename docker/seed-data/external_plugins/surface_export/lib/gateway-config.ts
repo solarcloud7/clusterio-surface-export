@@ -1,5 +1,6 @@
 import type { Controller } from "@clusterio/controller";
 import * as messages from "../messages.js";
+import type { IControllerPlugin } from "./controller-types.js";
 import { getErrorMessage } from "../helpers.js";
 import { timed } from "./timing.js";
 import { instanceAddress } from "./platform-tree.js";
@@ -10,7 +11,7 @@ import { linkKey, linkPair, mayReach, type GatewayLinkPair } from "../shared/gat
 export class GatewayConfig {
 	constructor(
 		private readonly controller: Pick<Controller, "config" | "instances" | "hosts" | "sendTo">,
-		private readonly logger: messages.IControllerPlugin["logger"],
+		private readonly logger: IControllerPlugin["logger"],
 		private readonly context: {
 			isInstanceOnline(instanceId: number): boolean;
 			resolveInstanceName(instanceId: number): string | null;

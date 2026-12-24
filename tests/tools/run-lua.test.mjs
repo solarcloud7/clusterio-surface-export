@@ -138,6 +138,14 @@ test("a successful run sends the wrapped chunk to the named instance, prints out
 		set: { SURFACE: "nauvis" }, ok: true, ran: true, value: { tick: 99 }, output: ["printed by the chunk"] });
 });
 
+test("a chunk that returns nothing says so", async () => {
+	const io = capture();
+	assert.equal(await main(["--instance", "Dev One", "--file", "probe.lua", "--write"],
+		{ ...io, run: fakeCluster(result({ ok: true })), read: files({ "probe.lua": "local a = 1" }) }), 0);
+	assert.equal(io.text.out, "null\n");
+	assert.equal(io.text.err, "Dev One on dev: the chunk ran and returned nothing\n");
+});
+
 test("a Lua error, a reply without a result and a failure after the send exit 1 with {ok:false,error}, and each is recorded", async () => {
 	for (const [answer, pattern, ran] of [
 		[result({ ok: false, error: "[string \"...\"]:1: boom" }), /\[string "\.\.\."\]:1: boom/, true],
@@ -164,8 +172,8 @@ test("a Lua error, a reply without a result and a failure after the send exit 1 
 test("failures before the send say nothing was sent: an unknown cluster, a failed instance list, an unknown or stopped instance", async () => {
 	for (const [run, pattern] of [
 		[async () => { throw new Error("No cluster \"vm\" in tools/clusterio/remote-clusters.local.json. Known: none"); }, /nothing was sent: No cluster "vm"/],
-		[fakeCluster(result({ ok: true, value: 1 }), [], Object.assign(new Error("docker: error during connect"), { stderr: "error during connect: Docker Desktop is not running" })),
-			/nothing was sent: error during connect: Docker Desktop is not running/],
+		[fakeCluster(result({ ok: true, value: 1 }), [], new Error("clusterioctl instance list: error during connect: Docker Desktop is not running")),
+			/nothing was sent: clusterioctl instance list: error during connect: Docker Desktop is not running/],
 		[fakeCluster(result({ ok: true, value: 1 }), [], [{ name: "Other", id: 1, status: "running" }]), /nothing was sent: no instance matches "Gone"; instances: Other \(id 1, running\)/],
 		[fakeCluster(result({ ok: true, value: 1 }), [], [{ name: "Gone", id: 2, status: "stopped" }]), /nothing was sent: instance Gone \(id 2\) is stopped, not running/],
 		[fakeCluster(result({ ok: true, value: 1 }), [], [{ name: "Gone", id: 2, status: "running" }, { name: "Gone", id: 3, status: "running" }]), /nothing was sent: 2 instances match "Gone"/],

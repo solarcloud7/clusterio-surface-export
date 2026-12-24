@@ -115,22 +115,13 @@ function BeltRestoration.validate_side_groups(side_groups)
     return true
 end
 
-local function belt_item_state(stack, cache)
-    return InventoryScanner.capture_item_state(stack, cache)
-end
-
 local LINE_KEY_STRIDE = 16
-
-local BELT_CONNECTABLE_TYPES = {
-    ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true,
-    ["loader"] = true, ["loader-1x1"] = true, ["linked-belt"] = true,
-}
 
 local function connected_belts(entity)
     local candidates = {}
     local surface_index = entity.surface_index
     local function add(neighbour)
-        if neighbour and neighbour.valid and BELT_CONNECTABLE_TYPES[neighbour.type]
+        if neighbour and neighbour.valid and GameUtils.BELT_ENTITY_TYPES[neighbour.type]
             and neighbour.surface_index == surface_index then
             candidates[#candidates + 1] = neighbour
         end
@@ -255,7 +246,7 @@ local function collect_groups(belt_pairs, cache, root_of, states)
                     g.seen[uid] = true
                     local state = states[uid]
                     if state == nil then
-                        state = belt_item_state(it.stack, cache) or false
+                        state = InventoryScanner.capture_item_state(it.stack, cache) or false
                         states[uid] = state
                     end
                     g.slots[#g.slots + 1] = {
@@ -377,6 +368,10 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
     end
     local state_stats = { applied = 0, unmatched = 0, failed = 0, merge_discarded = 0, declined = 0 }
     local state_logged = 0
+    local function may_log()
+        state_logged = state_logged + 1
+        return state_logged <= 10
+    end
     local function line_ids(line)
         local ids = {}
         for _, item in ipairs(line.get_detailed_contents()) do ids[item.unique_id] = true end
@@ -393,12 +388,9 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
         local readable = landed_stack and landed_stack.valid_for_read
         if arrivals ~= 1 or not readable or landed_stack.count ~= count then
             state_stats.unmatched = state_stats.unmatched + 1
-            state_logged = state_logged + 1
-            if state_logged <= 10 then
-                log(string.format(
-                    "[BeltRestoration] STATE UNMATCHED: %d new stack(s) after the write, count %s vs %d written "
-                    .. "— item state not applied",
-                    arrivals, readable and tostring(landed_stack.count) or "nil", count))
+            if may_log() then
+                log(string.format("[BeltRestoration] STATE UNMATCHED: %d new stack(s) after the write, count %s vs %d written "
+                    .. "— item state not applied", arrivals, readable and tostring(landed_stack.count) or "nil", count))
             end
             return
         end
@@ -419,22 +411,17 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
                     wrote = true
                 else
                     refused = true
-                    state_logged = state_logged + 1
-                    if state_logged <= 10 then
+                    if may_log() then
                         log(string.format("[BeltRestoration] STATE export_string WRITE FAILED for %s: %s",
-                            tostring(stack_def.name), ok and ("import_stack returned " .. tostring(result))
-                            or tostring(result)))
+                            tostring(stack_def.name), ok and ("import_stack returned " .. tostring(result)) or tostring(result)))
                     end
                 end
             else
                 state_stats.declined = state_stats.declined + 1
-                state_logged = state_logged + 1
-                if state_logged <= 10 then
-                    log(string.format(
-                        "[BeltRestoration] STATE DECLINED export_string for %s (%s) x%d: the scratch preflight read "
+                if may_log() then
+                    log(string.format("[BeltRestoration] STATE DECLINED export_string for %s (%s) x%d: the scratch preflight read "
                         .. "%s — the live stack was not written",
-                        tostring(stack_def.name), tostring(stack_def.quality or QUALITY_NORMAL), count,
-                        tostring(seen)))
+                        tostring(stack_def.name), tostring(stack_def.quality or QUALITY_NORMAL), count, tostring(seen)))
                 end
             end
         end
@@ -444,8 +431,7 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
                 wrote = true
             else
                 refused = true
-                state_logged = state_logged + 1
-                if state_logged <= 10 then
+                if may_log() then
                     log(string.format("[BeltRestoration] STATE WRITE FAILED for %s: %s",
                         landed_stack.valid_for_read and landed_stack.name or "?", tostring(err)))
                 end
@@ -472,7 +458,7 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
         k = math.max(0, math.min(k, line.line_length * 256))
         VersionCompat.belt_force_insert_at(line, k / 256, stack_def, count)
         if before_ids then apply_state(line, before_ids, st, stack_def, count) end
-        return true, k -- retain the actual write coordinate for the diagnostic trace
+        return k -- the actual write coordinate, for the diagnostic trace
     end
     local side_before = {}
     local preexisting_ids = {}
@@ -504,17 +490,6 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
     for gi, g in ipairs(side_groups) do
         local exp = {}
         expected_by_side[gi] = exp
-        local function try_insert(line, w_entity, w_li, k, slot, wanted_key)
-            local landed, written_k = insert_with_state(line, k,
-                { name = slot.n, quality = slot.q, count = slot.ct }, slot.ct, slot.st)
-            if landed then
-                placed = placed + slot.ct
-                exp[wanted_key] = (exp[wanted_key] or 0) + slot.ct
-                ledger[#ledger + 1] = { e = w_entity, li = w_li, k = written_k, slot = slot, key = wanted_key }
-                return true
-            end
-            return nil
-        end
         for _, slot in ipairs(g.slots) do
           if not prototypes.item[slot.n] or (slot.q and not prototypes.quality[slot.q]) then
             unplaced = unplaced + slot.ct
@@ -525,16 +500,16 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
                     slot.n, tostring(slot.q), slot.ct))
             end
           else
-            local done = false
-            local wanted_key = item_key(slot.n, slot.q)
-            if slot.src then
-                local se = entity_map[slot.src.id]
-                if se and se.valid then
-                    local sline = se.get_transport_line(slot.src.li)
-                    done = try_insert(sline, se, slot.src.li, slot.src.k, slot, wanted_key) == true
-                end
-            end
-            if not done then
+            local src = slot.src
+            local belt = src and entity_map[src.id]
+            if belt and belt.valid then
+                local wanted_key = item_key(slot.n, slot.q)
+                local written_k = insert_with_state(belt.get_transport_line(src.li), src.k,
+                    { name = slot.n, quality = slot.q, count = slot.ct }, slot.ct, slot.st)
+                placed = placed + slot.ct
+                exp[wanted_key] = (exp[wanted_key] or 0) + slot.ct
+                ledger[#ledger + 1] = { e = belt, li = src.li, k = written_k, slot = slot, key = wanted_key }
+            else
                 pending[#pending + 1] = { slot = slot, gi = gi }
             end
           end

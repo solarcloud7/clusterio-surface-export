@@ -133,7 +133,6 @@ do
         ["utils/version-compat"] = dofile(root .. "utils/version-compat.lua"),
         ["utils/operation-timing"] = {start = noop, stop = noop, fail = noop, finish = noop,
             scope = function(_, _, fn, ...) return fn(...) end},
-        ["utils/phase-profiler"] = {start = noop, discard = noop},
         ["export_scanners/entity-scanner"] = {scan_items_on_ground = empty},
         ["export_scanners/fluid-registry"] = {list = empty},
         ["validators/verification"] = {count_all_items = empty, count_fluid_segments = empty},

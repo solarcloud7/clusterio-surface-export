@@ -1,6 +1,8 @@
-import type { IControllerPlugin, HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
+import type { HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
+import type { IControllerPlugin } from "./controller-types.js";
 import { getErrorMessage } from "../helpers.js";
 import { recoveryMode } from "../shared/recovery.js";
+import { hasRecordedOutcome } from "../shared/operation-lifecycle.js";
 
 export function modPackIdOf(value: unknown): number | null {
 	return typeof value === "number" && Number.isInteger(value) ? value : null;
@@ -37,38 +39,9 @@ export class PlatformTree {
 		return null;
 	}
 
-	resolveTargetInstance(target: unknown) {
-		const logger = this.plugin.logger;
-		logger.info(`[resolveTargetInstance] Looking up target=${target} (type=${typeof target})`);
-
-		const numericTarget = Number(target);
-		const direct = Number.isInteger(numericTarget) ? this.plugin.controller.instances.get(numericTarget) : undefined;
-		if (direct) {
-			logger.info(`[resolveTargetInstance] Direct ID match: ${numericTarget}`);
-			return { id: numericTarget, instance: direct };
-		}
-		logger.info(`[resolveTargetInstance] No direct ID match for ${target}, searching by name/host...`);
-
-		let checked = 0;
-		for (const inst of this.plugin.controller.instances.values()) {
-			checked += 1;
-			const id = inst.id;
-			const instName = inst.config && inst.config.get("instance.name");
-			const assignedHost = inst.config && inst.config.get("instance.assigned_host");
-
-			if (instName === String(target)) {
-				logger.info(`[resolveTargetInstance] Name match: '${instName}' -> id=${id}`);
-				return { id, instance: inst };
-			}
-			if (assignedHost === target) {
-				logger.info(`[resolveTargetInstance] Host ID match: host=${assignedHost} -> id=${id} (name='${instName}')`);
-				return { id, instance: inst };
-			}
-			logger.verbose(`[resolveTargetInstance]   Checked: id=${id}, name='${instName}', host=${assignedHost} - no match`);
-		}
-
-		logger.warn(`[resolveTargetInstance] FAILED: No instance found for target=${target} (checked ${checked} instances)`);
-		return null;
+	resolveTargetInstance(id: number) {
+		const instance = this.plugin.controller.instances.get(id);
+		return instance && !instance.isDeleted ? { id, instance } : null;
 	}
 
 	async requestInstancePlatforms(instanceId: number, forceName = "player") {
@@ -79,7 +52,8 @@ export class PlatformTree {
 			);
 			return {
 				platforms: Array.isArray(response?.platforms) ? response.platforms : [],
-				debugMode: response?.debugMode === true,
+				platformError: response?.platformError ?? null,
+				debugMode: response?.debugMode ?? null,
 				autoPause: typeof response?.autoPause === "boolean" ? response.autoPause : null,
 				tickPaused: typeof response?.tickPaused === "boolean" ? response.tickPaused : null,
 				recovery: response?.recovery,
@@ -99,7 +73,8 @@ export class PlatformTree {
 			return expectedUid;
 		}
 		const response = await this.requestInstancePlatforms(instanceId, forceName);
-		if (response.error) throw new Error(response.error);
+		const readError = response.error ?? response.platformError;
+		if (readError) throw new Error(readError);
 		const platform = response.platforms.find((p: PlatformModel) => p.platformIndex === platformIndex && (p.forceName || "player") === forceName);
 		if (!platform?.platformUid) throw new Error("Source platform identity is unavailable; refresh before exporting");
 		return platform.platformUid;
@@ -112,12 +87,11 @@ export class PlatformTree {
 			transferStatus: "idle",
 		}));
 
-		const terminalStatuses = new Set(["completed", "failed", "cleanup_failed", "error"]);
 		for (const transfer of this.plugin.activeTransfers.values()) {
 			if (transfer.sourceInstanceId !== instanceId) {
 				continue;
 			}
-			if (terminalStatuses.has(transfer.status)) {
+			if (hasRecordedOutcome(transfer.status)) {
 				continue;
 			}
 
@@ -193,13 +167,13 @@ export class PlatformTree {
 
 			if (host?.connected && node.status === "running") {
 				platformLoads.push((async () => {
-					const { platforms, error, recovery, debugMode, autoPause } = await this.requestInstancePlatforms(instanceId, forceName);
-					node.debugMode = debugMode === true;
+					const { platforms, platformError, error, recovery, debugMode, autoPause } = await this.requestInstancePlatforms(instanceId, forceName);
+					node.debugMode = debugMode ?? null;
 					node.autoPause = autoPause === true;
 					node.recovery = recovery;
 					node.platforms = this.applyActiveTransferState(platforms, instanceId)
 						.sort((a, b) => a.platformName.localeCompare(b.platformName));
-					node.platformError = error;
+					node.platformError = error ?? platformError ?? null;
 				})());
 			}
 		}

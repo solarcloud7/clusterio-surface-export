@@ -39,7 +39,7 @@ export type TransferTimeline = {
 	attribution: TimelineAttribution;
 };
 
-export type GanttGeometry = { startPct: number; widthPct: number; markerPct: number };
+export type GanttGeometry = { startPct: number; widthPct: number };
 
 export function toGanttGeometry(row: { startMs: number; endMs: number }, totalMs: number): GanttGeometry {
 	const scale = totalMs > 0 ? totalMs : 1;
@@ -49,11 +49,8 @@ export function toGanttGeometry(row: { startMs: number; endMs: number }, totalMs
 		widthPct: row.endMs > row.startMs
 			? Math.max(0.8, Math.min(100 - startPct, ((row.endMs - row.startMs) / scale) * 100))
 			: 0,
-		markerPct: Math.max(0, Math.min(100, (row.endMs / scale) * 100)),
 	};
 }
-
-const RESIDUAL_FLOOR_MS = 2;
 
 function finite(value: unknown): number | null {
 	if (typeof value !== "number") return null;
@@ -80,17 +77,6 @@ export function mergeIntervals(intervals: Array<[number, number]>): Array<[numbe
 		}
 	}
 	return merged;
-}
-
-export function gapsWithin(covered: Array<[number, number]>, totalMs: number): Array<[number, number]> {
-	const gaps: Array<[number, number]> = [];
-	let cursor = 0;
-	for (const [start, end] of mergeIntervals(covered)) {
-		if (start > cursor) gaps.push([cursor, Math.min(start, totalMs)]);
-		cursor = Math.max(cursor, end);
-	}
-	if (cursor < totalMs) gaps.push([cursor, totalMs]);
-	return gaps.filter(([a, b]) => b - a > RESIDUAL_FLOOR_MS);
 }
 
 export function buildTransferTimeline(events: readonly TimelineEventInput[] | null | undefined,

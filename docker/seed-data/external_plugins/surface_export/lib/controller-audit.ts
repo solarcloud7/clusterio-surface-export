@@ -4,15 +4,18 @@ import {
 } from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
 import { getErrorMessage } from "../helpers.js";
-import type { IControllerPlugin } from "../messages.js";
+import type { IControllerPlugin } from "./controller-types.js";
 
 type ControllerAuditState = Pick<IControllerPlugin,
-	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs">;
+	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs"> & { auditLoadError: string | null };
 
 export async function loadControllerAudit(state: ControllerAuditState) {
 	let retired = new Set<string>();
 	try {
-		let { rows, skipped } = await loadAuditLedger(state.auditLedgerPath);
+		let { rows, skipped } = await loadAuditLedger(state.auditLedgerPath).catch((err: unknown) => {
+			state.auditLoadError = getErrorMessage(err);
+			throw err;
+		});
 		if (!rows.length && state.persistedTransactionLogs.length) {
 			rows = await migrateControllerAudit(state);
 		}
@@ -32,14 +35,11 @@ export async function loadControllerAudit(state: ControllerAuditState) {
 	} catch (err: unknown) {
 		state.auditIndex = new Map();
 		state.auditRevisions = new Map();
-		state.logger.error(
-			`Audit ledger at ${state.auditLedgerPath} could not be read (${getErrorMessage(err)}). `
-			+ "The LIST falls back to the detail store, so history is limited to the retention window "
-			+ "(transaction_log_detail_entries) instead of every transfer ever run, until this is fixed "
-			+ "and the controller restarts. New transfers are still recorded. NOTE: the most likely "
-			+ "cause is not a read at all — migrateAuditLedger WRITES inside this same block, and "
-			+ "loadAuditLedger already tolerates a missing file and damaged lines on its own.",
-		);
+		state.logger.error(state.auditLoadError
+			? `Audit ledger ${state.auditLedgerPath} is unreadable: ${state.auditLoadError}. Instances that start now stay blocked. `
+				+ "Repair the file and restart the controller, then those instances."
+			: `Audit ledger ${state.auditLedgerPath} could not be written: ${getErrorMessage(err)}. `
+				+ "The transfer list shows only the retained details until this is fixed and the controller restarts.");
 	}
 	// Ledgers written before markers were retired at the handoff: the retained canonical record
 	// names its marker. Recorded in the ledger once, so it holds after that record ages out.
@@ -85,7 +85,7 @@ export async function retireQueueAuditRow(state: ControllerAuditState, queueId: 
 	}
 }
 
-export async function migrateControllerAudit(state: ControllerAuditState): Promise<AuditRow[]> {
+async function migrateControllerAudit(state: ControllerAuditState): Promise<AuditRow[]> {
 	const rows = [...state.persistedTransactionLogs]
 		.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0))
 		.map(entry => {

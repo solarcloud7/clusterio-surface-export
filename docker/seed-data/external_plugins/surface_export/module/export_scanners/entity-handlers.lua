@@ -204,10 +204,7 @@ EntityHandlers["loader"] = function(entity)
     fluidboxes = InventoryScanner.extract_fluidboxes(entity)
   }
 
-  local filter_mode = GameUtils.safe_get(entity, "loader_filter_mode")
-  if filter_mode ~= nil then
-    data.loader_filter_mode = filter_mode
-  end
+  data.loader_filter_mode = GameUtils.safe_get(entity, "loader_filter_mode")
 
   local stack_size_override = GameUtils.safe_get(entity, "loader_belt_stack_size_override")
   if stack_size_override ~= nil and stack_size_override > 0 then
@@ -225,10 +222,7 @@ EntityHandlers["linked-belt"] = function(entity)
     fluidboxes = InventoryScanner.extract_fluidboxes(entity)
   }
 
-  local linked_belt_type = GameUtils.safe_get(entity, "linked_belt_type")
-  if linked_belt_type ~= nil then
-    data.linked_belt_type = linked_belt_type
-  end
+  data.linked_belt_type = GameUtils.safe_get(entity, "linked_belt_type")
 
   local partner = GameUtils.safe_get(entity, "linked_belt_neighbour")
   if partner and partner.valid and partner.type == "linked-belt" and partner.unit_number
@@ -256,16 +250,10 @@ EntityHandlers["plant"] = function(entity)
 end
 
 EntityHandlers["valve"] = function(entity)
-  local data = {
-    fluidboxes = InventoryScanner.extract_fluidboxes(entity)
+  return {
+    fluidboxes = InventoryScanner.extract_fluidboxes(entity),
+    valve_threshold_override = GameUtils.safe_get(entity, "valve_threshold_override")
   }
-
-  local threshold_override = GameUtils.safe_get(entity, "valve_threshold_override")
-  if threshold_override ~= nil then
-    data.valve_threshold_override = threshold_override
-  end
-
-  return data
 end
 
 EntityHandlers["inserter"] = function(entity)
@@ -319,30 +307,11 @@ EntityHandlers["container"] = function(entity)
   end
 
   if entity.type == "infinity-container" then
-    local override_logistic_mode = GameUtils.safe_get(entity, "override_logistic_mode")
-    if override_logistic_mode ~= nil then
-      data.override_logistic_mode = override_logistic_mode
-    end
-
-    local saved_request_filters = GameUtils.safe_get(entity, "saved_request_filters")
-    if saved_request_filters ~= nil then
-      data.saved_request_filters = saved_request_filters
-    end
-
-    local saved_storage_filters = GameUtils.safe_get(entity, "saved_storage_filters")
-    if saved_storage_filters ~= nil then
-      data.saved_storage_filters = saved_storage_filters
-    end
-
-    local saved_request_from_buffers = GameUtils.safe_get(entity, "saved_request_from_buffers")
-    if saved_request_from_buffers ~= nil then
-      data.saved_request_from_buffers = saved_request_from_buffers
-    end
-
-    local saved_set_requests = GameUtils.safe_get(entity, "saved_set_requests")
-    if saved_set_requests ~= nil then
-      data.saved_set_requests = saved_set_requests
-    end
+    data.override_logistic_mode = GameUtils.safe_get(entity, "override_logistic_mode")
+    data.saved_request_filters = GameUtils.safe_get(entity, "saved_request_filters")
+    data.saved_storage_filters = GameUtils.safe_get(entity, "saved_storage_filters")
+    data.saved_request_from_buffers = GameUtils.safe_get(entity, "saved_request_from_buffers")
+    data.saved_set_requests = GameUtils.safe_get(entity, "saved_set_requests")
   end
 
   if entity.type == "linked-container" then
@@ -353,32 +322,15 @@ EntityHandlers["container"] = function(entity)
   end
 
   if entity.type == "proxy-container" then
+    -- The chosen inventory stays while nothing is linked.
     local target = entity.proxy_target_entity
+    data.proxy_target_inventory = entity.proxy_target_inventory
     if target and target.valid then
       data.proxy_target_id = target.unit_number or GameUtils.make_stable_id(target)
-      data.proxy_target_inventory = entity.proxy_target_inventory
     end
   end
 
   return data
-end
-
-EntityHandlers["fluid-storage"] = function(entity)
-  return {
-    fluidboxes = InventoryScanner.extract_fluidboxes(entity)
-  }
-end
-
-EntityHandlers["pipe"] = function(entity)
-  return {
-    fluidboxes = InventoryScanner.extract_fluidboxes(entity)
-  }
-end
-
-EntityHandlers["pipe-to-ground"] = function(entity)
-  return {
-    fluidboxes = InventoryScanner.extract_fluidboxes(entity)
-  }
 end
 
 EntityHandlers["pump"] = function(entity)
@@ -422,7 +374,7 @@ EntityHandlers["train"] = function(entity)
   return data
 end
 
-EntityHandlers["car"] = function(entity)
+local function capture_vehicle(entity)
   local data = {
     inventories = InventoryScanner.extract_all_inventories(entity)
   }
@@ -430,39 +382,34 @@ EntityHandlers["car"] = function(entity)
   if entity.grid and entity.grid.valid and #entity.grid.equipment > 0 then
     data.equipment_grid = InventoryScanner.extract_equipment_grid(entity.grid)
   end
-  
+
   data.enable_logistics_while_moving = GameUtils.safe_get(entity, "enable_logistics_while_moving")
-  
   data.driver_is_gunner = GameUtils.safe_get(entity, "driver_is_gunner")
-  
+
   -- intentional probe; failure expected, no log
   local gun_success, selected_gun_index = pcall(function() return entity.selected_gun_index end)
   if gun_success and selected_gun_index then
     data.selected_gun_index = selected_gun_index
   end
-  
-  if entity.orientation then
-    data.orientation = entity.orientation
-  end
-  
+
   data.color = GameUtils.extract_color(entity)
 
   return data
 end
 
-EntityHandlers["spider-vehicle"] = function(entity)
-  local data = {
-    inventories = InventoryScanner.extract_all_inventories(entity)
-  }
+EntityHandlers["car"] = function(entity)
+  local data = capture_vehicle(entity)
+  data.orientation = entity.orientation
+  return data
+end
 
-  if entity.grid and entity.grid.valid and #entity.grid.equipment > 0 then
-    data.equipment_grid = InventoryScanner.extract_equipment_grid(entity.grid)
-  end
+EntityHandlers["spider-vehicle"] = function(entity)
+  local data = capture_vehicle(entity)
 
   if entity.autopilot_destination then
     data.autopilot_destination = entity.autopilot_destination
   end
-  
+
   -- intentional probe; failure expected, no log
   local targeting_success, auto_targeting = pcall(function() return entity.vehicle_automatic_targeting_parameters end)
   if targeting_success and auto_targeting then
@@ -471,19 +418,7 @@ EntityHandlers["spider-vehicle"] = function(entity)
       auto_target_with_gunner = auto_targeting.auto_target_with_gunner
     }
   end
-  
-  -- intentional probe; failure expected, no log
-  local gun_success, selected_gun_index = pcall(function() return entity.selected_gun_index end)
-  if gun_success and selected_gun_index then
-    data.selected_gun_index = selected_gun_index
-  end
-  
-  data.driver_is_gunner = GameUtils.safe_get(entity, "driver_is_gunner")
-  
-  data.enable_logistics_while_moving = GameUtils.safe_get(entity, "enable_logistics_while_moving")
-  
-  data.color = GameUtils.extract_color(entity)
-  
+
   -- intentional probe; failure expected, no log
   local label_success, label = pcall(function() return entity.entity_label end)
   if label_success and label and label ~= "" then
@@ -500,15 +435,6 @@ EntityHandlers["combinator"] = function(entity)
   local desc_success, description = pcall(function() return entity.combinator_description end)
   if desc_success and description and description ~= "" then
     data.player_description = description
-  end
-
-  local cb = entity.get_control_behavior()
-  if cb then
-    -- intentional probe; failure expected, no log
-    local success, params = pcall(function() return cb.parameters end)
-    if success and params then
-      data.parameters = params
-    end
   end
 
   return data
@@ -552,34 +478,7 @@ EntityHandlers["turret"] = function(entity)
   end
   
   data.ignore_unprioritised_targets = GameUtils.safe_get(entity, "ignore_unprioritised_targets")
-  
-  local cb = entity.get_control_behavior()
-  if cb then
-    -- intentional probe; failure expected, no log
-    local success, ignore_condition = pcall(function() return cb.ignore_unlisted_targets_condition end)
-    if success and ignore_condition then
-      data.ignore_unlisted_targets_condition = ignore_condition
-    end
-    
-    -- intentional probe; failure expected, no log
-    local success2, set_ignore = pcall(function() return cb.set_ignore_unlisted_targets end)
-    if success2 and set_ignore then
-      data.set_ignore_unlisted_targets = set_ignore
-    end
-    
-    -- intentional probe; failure expected, no log
-    local success3, set_priority = pcall(function() return cb.set_priority_list end)
-    if success3 and set_priority then
-      data.set_priority_list = set_priority
-    end
-    
-    -- intentional probe; failure expected, no log
-    local success4, read_ammo = pcall(function() return cb.read_ammo end)
-    if success4 and read_ammo then
-      data.read_ammo = read_ammo
-    end
-  end
-  
+
   return data
 end
 
@@ -621,10 +520,7 @@ EntityHandlers["mining-drill"] = function(entity)
     end
   end
 
-  local drill_filter_mode = GameUtils.safe_get(entity, "mining_drill_filter_mode")
-  if drill_filter_mode ~= nil then
-    data.mining_drill_filter_mode = drill_filter_mode
-  end
+  data.mining_drill_filter_mode = GameUtils.safe_get(entity, "mining_drill_filter_mode")
 
   return data
 end
@@ -668,20 +564,9 @@ EntityHandlers["rocket-silo"] = function(entity)
     end
   end
 
-  local rocket_parts = GameUtils.safe_get(entity, "rocket_parts")
-  if rocket_parts then
-    data.rocket_parts = rocket_parts
-  end
-
-  local send_to_orbit_automatically = GameUtils.safe_get(entity, "send_to_orbit_automatically")
-  if send_to_orbit_automatically ~= nil then
-    data.send_to_orbit_automatically = send_to_orbit_automatically
-  end
-
-  local use_transitional_requests = GameUtils.safe_get(entity, "use_transitional_requests")
-  if use_transitional_requests ~= nil then
-    data.use_transitional_requests = use_transitional_requests
-  end
+  data.rocket_parts = GameUtils.safe_get(entity, "rocket_parts")
+  data.send_to_orbit_automatically = GameUtils.safe_get(entity, "send_to_orbit_automatically")
+  data.use_transitional_requests = GameUtils.safe_get(entity, "use_transitional_requests")
 
   return data
 end
@@ -809,10 +694,7 @@ EntityHandlers["display-panel"] = function(entity)
   data.display_panel_text = entity.display_panel_text
   data.display_panel_always_show = entity.display_panel_always_show
   data.display_panel_show_in_chart = entity.display_panel_show_in_chart
-  local display_panel_icon = GameUtils.safe_get(entity, "display_panel_icon")
-  if display_panel_icon ~= nil then
-    data.display_panel_icon = display_panel_icon
-  end
+  data.display_panel_icon = GameUtils.safe_get(entity, "display_panel_icon")
   local behavior = entity.get_control_behavior()
   if behavior and behavior.records and #behavior.records > 0 then
     data.display_panel_messages = behavior.records

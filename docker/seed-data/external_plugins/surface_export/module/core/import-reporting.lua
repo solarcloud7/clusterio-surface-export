@@ -3,25 +3,14 @@ local DebugExport = require("modules/surface_export/utils/debug-export")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
 local EntityScanner = require("modules/surface_export/export_scanners/entity-scanner")
 local clusterio_api = require("modules/clusterio/api")
-local TransactionHistory = require("modules/surface_export/utils/transaction-history")
 local Timing = require("modules/surface_export/utils/operation-timing")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
 local GameUtils = require("modules/surface_export/utils/game-utils")
-local Util = require("modules/surface_export/utils/util")
-local PhaseProfiler = require("modules/surface_export/utils/phase-profiler")
 local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
+local Verification = require("modules/surface_export/validators/verification")
 
 local ImportReporting = {}
-
-local function aggregate_fluid_counts_by_name(counts)
-	local totals = {}
-	for key, amount in pairs(counts or {}) do
-		local name, _ = Util.parse_fluid_temp_key(key)
-		totals[name] = (totals[name] or 0) + amount
-	end
-	return totals
-end
 
 local function scan_surface_with_registry(surface)
 	local registry = FluidRegistry.new()
@@ -94,13 +83,13 @@ function ImportReporting.bank_failure_black_box(job, result)
 		engine_version = script.active_mods and script.active_mods.base or nil,
 		mods = mods,
 		force_state = force_state,
-		expected = { items = result.expectedItemCounts, fluids = aggregate_fluid_counts_by_name(result.expectedFluidCounts) },
-		actual = { items = result.actualItemCounts, fluids = aggregate_fluid_counts_by_name(result.actualFluidCounts) },
+		expected = { items = result.expectedItemCounts, fluids = Verification.fluids_by_name(result.expectedFluidCounts) },
+		actual = { items = result.actualItemCounts, fluids = Verification.fluids_by_name(result.actualFluidCounts) },
 		diff = {
 			items = build_count_diff(result.expectedItemCounts, result.actualItemCounts),
 			fluids = build_count_diff(
-				aggregate_fluid_counts_by_name(result.expectedFluidCounts),
-				aggregate_fluid_counts_by_name(result.actualFluidCounts)
+				Verification.fluids_by_name(result.expectedFluidCounts),
+				Verification.fluids_by_name(result.actualFluidCounts)
 			),
 		},
 		physical_entities = physical_entities,
@@ -217,7 +206,6 @@ function ImportReporting.publish(job, validation_result, duration_ticks)
 				or "the destination refused the import"
 			event_payload.cleanup_failed = validation_result.cleanup_failed == true
 			event_payload.cleanup_error = validation_result.cleanup_error
-			event_payload.destination_preserved = validation_result.destinationPreserved == true
 		end
 
 		if job.transfer_id then
@@ -240,32 +228,6 @@ function ImportReporting.publish(job, validation_result, duration_ticks)
 		clusterio_api.send_json("surface_export_import_complete", event_payload)
 	end
 
-end
-
-function ImportReporting.record_performance(job, validation_result)
-	local perf = PhaseProfiler.get(job.job_id)
-	if perf then
-		local function phase_ms_display(name)
-			local ticks = PhaseRecorder.phase_ticks(job, name)
-			if not ticks then return "n/a" end
-			return string.format("%d ticks elapsed", ticks)
-		end
-		log({"", "[Perf] Import '", job.platform_name, "' (", job.total_entities, " entities)"})
-		log({"", "  Setup:         ", perf.queue_setup})
-		log({"", "  Tiles:         ", phase_ms_display("tiles")})
-		log({"", "  Beacons:       ", perf.beacons})
-		log({"", "  Entities:      ", phase_ms_display("entities")})
-		log({"", "  Hub restore:   ", perf.hub_restore})
-		log({"", "  Belts:         ", perf.belts})
-		log({"", "  State:         ", perf.state})
-		log({"", "  Inventories:   ", perf.inventories})
-		log({"", "  Validation:    ", perf.validation})
-		log({"", "  Activation:    ", perf.activation})
-		log({"", "  Fluids:        ", perf.fluids})
-		TransactionHistory.record_import(job, validation_result, perf)
-
-		PhaseProfiler.discard(job.job_id)
-	end
 end
 
 return ImportReporting

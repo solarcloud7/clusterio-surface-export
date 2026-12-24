@@ -634,7 +634,7 @@
 			"purpose": "Preserve a frozen mid-craft assembling-machine-1 beside an inactive empty-handed inserter - the construct-free target proving the synchronous held-item pass advances no tick.",
 			"saveRole": "source",
 			"platformName": "lab-omnibus-state-v1",
-			"note": "Script-built by tests/lab-gallery/seed-prep-ops.lua (build_no_tick_pair) onto the stamped no-tick-sync-frozen-pair cell at (8,22): an assembling-machine-1 at (13.5,27.5) set to iron-gear-wheel with 4 iron-plate in crafter_input and crafting_progress write-asserted to 0.42, then frozen; a plain west-facing inserter at (16.5,27.5), empty-handed, frozen. progress absorbs a crafting-progress ULP on save/load.",
+			"note": "Script-built onto the stamped no-tick-sync-frozen-pair cell at (8,22): an assembling-machine-1 at (13.5,27.5) set to iron-gear-wheel with 4 iron-plate in crafter_input and crafting_progress write-asserted to 0.42, then frozen; a plain west-facing inserter at (16.5,27.5), empty-handed, frozen. progress absorbs a crafting-progress ULP on save/load.",
 			"invariant": "The assembling-machine-1 is inactive with crafting_progress ~0.42, iron-gear-wheel set, and 4 iron-plate embodied; the neighboring inserter is inactive with an empty hand; every fixture entity is destructible=false.",
 			"fingerprint": {
 				"progress": 0.42000000000000004,
@@ -658,7 +658,7 @@
 			"purpose": "Preserve an ACTIVE empty-module beacon beside a frozen recipe-set crafter - the baked baseline for the engine-repin B8 pause-free rung (module population must raise crafting_speed in the SAME Lua execution, no ticks, no power).",
 			"saveRole": "source",
 			"platformName": "lab-omnibus-state-v1",
-			"note": "Script-built by tests/lab-gallery/seed-prep-ops.lua (build_repin_beacon) onto the stamped repin-beacon-speed cell at (36,22): an active beacon with an EMPTY beacon_modules inventory at (40.5,26.5) and a frozen (active=false) assembling-machine-2 with iron-gear-wheel set at (44.5,26.5), both indestructible. The batch rung inserts 2 speed modules, reads crafting_speed same-execution, clears, and confirms the baseline - single-use per golden load; reload restores the empty-module baseline. NAMING: this is engine-repin B8, DISTINCT from no-tick-sync B8 - always cite lab-prefixed.",
+			"note": "Script-built onto the stamped repin-beacon-speed cell at (36,22): an active beacon with an EMPTY beacon_modules inventory at (40.5,26.5) and a frozen (active=false) assembling-machine-2 with iron-gear-wheel set at (44.5,26.5), both indestructible. The batch rung inserts 2 speed modules, reads crafting_speed same-execution, clears, and confirms the baseline - single-use per golden load; reload restores the empty-module baseline. NAMING: this is engine-repin B8, DISTINCT from no-tick-sync B8 - always cite lab-prefixed.",
 			"invariant": "The beacon is active with an empty module inventory; the machine reads crafting_speed 0.75 (unboosted assembling-machine-2), is inactive with iron-gear-wheel set; both are indestructible.",
 			"fingerprint": {
 				"machineSpeed": 0.75,

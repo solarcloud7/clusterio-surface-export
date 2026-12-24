@@ -1,11 +1,10 @@
 // requires: Docker with the development controller container; tools/clusterio/remote-clusters.local.json naming each remote cluster's controller URL and a control token, token file or copied control config
 // produces: a cluster transport whose clusterioctl calls reach the named controller
-// does not: print or log the token, echo configuration content in errors, keep it anywhere but the ignored local file and a mode-600 temporary file that one container shell creates and removes (also on interrupt), or authorize state changes
-import { execFileSync } from "node:child_process";
+// does not: print or log the token, echo configuration content in errors, keep it anywhere but the ignored local file and a mode-600 temporary file that one container shell creates and removes when clusterioctl ends, also when this tool was interrupted and at the latest 10 s after its time limit, or authorize state changes
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import url from "node:url";
-import { CONTROLLER, createClusterTransport } from "./cluster-transport.mjs";
+import { CONTROLLER, createClusterTransport, execFileAsync, execFileBlocking } from "./cluster-transport.mjs";
 import { controllerToken, ctlConfig } from "./ctl-config.mjs";
 export { parseInstanceList } from "./cluster-instances.mjs";
 
@@ -47,22 +46,24 @@ export function readRemoteCluster(name, { file = REMOTE_CLUSTERS_FILE, read = re
 }
 
 export const REMOTE_CONFIG_PLACEHOLDER = "<remote-control-config>";
-export const REMOTE_SCRIPT = "umask 077; f=$(mktemp) || exit 1; trap 'rm -f \"$f\"' EXIT INT TERM HUP; "
-	+ "cat > \"$f\" && npx clusterioctl --log-level error --config \"$f\" \"$@\"";
+// Stopping the docker client does not stop this shell. Its own limit, just after the client's, makes it end and remove the file.
+export const remoteScript = seconds => "umask 077; f=$(mktemp) || exit 1; trap 'rm -f \"$f\"' EXIT INT TERM HUP; "
+	+ `cat > "$f" && timeout -k 5 ${seconds} npx clusterioctl --log-level error --config "$f" "$@"`;
 
 export function remoteExec(exec, controller, config) {
-	return (program, args, options = {}) => {
+	return (program, args, options) => {
 		const configIndex = args.indexOf(REMOTE_CONFIG_PLACEHOLDER);
 		if (program !== "docker" || args[0] !== "exec" || configIndex < 0) return exec(program, args, options);
 		const rest = args.slice(configIndex + 1);
-		return exec("docker", ["exec", "-i", controller, "sh", "-c", REMOTE_SCRIPT, "sh", ...rest],
+		return exec("docker", ["exec", "-i", controller, "sh", "-c", remoteScript(Math.ceil(options.timeout / 1000) + 5), "sh", ...rest],
 			{ ...options, input: config, stdio: ["pipe", "pipe", "pipe"] });
 	};
 }
 
-export async function withCluster(name, fn, { exec = execFileSync, controller = CONTROLLER, read } = {}) {
-	if (name === DEVELOPMENT) return await fn(createClusterTransport({ controller, exec }));
+export async function withCluster(name, fn, { exec = execFileBlocking, execAsync = execFileAsync, controller = CONTROLLER, read, ...limits } = {}) {
+	if (name === DEVELOPMENT) return await fn(createClusterTransport({ controller, exec, execAsync, ...limits }));
 	const { url: controllerUrl, token } = readRemoteCluster(name, read ? { read, exists: () => true } : undefined);
 	const config = JSON.stringify(ctlConfig({ controllerUrl, token }));
-	return await fn(createClusterTransport({ controller, config: REMOTE_CONFIG_PLACEHOLDER, hosts: {}, exec: remoteExec(exec, controller, config) }));
+	return await fn(createClusterTransport({ controller, config: REMOTE_CONFIG_PLACEHOLDER, hosts: {},
+		exec: remoteExec(exec, controller, config), execAsync: remoteExec(execAsync, controller, config), ...limits }));
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // requires: Docker with the development controller container (its /clusterio/seed-data/mods holds the mod ZIPs to upload); a desired-state file such as tools/clusterio/desired/vm.json; for a remote cluster, its entry in tools/clusterio/remote-clusters.local.json; when the desired file sets gatewayLinks, the surface_export plugin's `surface-export gateways` and `set-gateway-links` commands
 // produces: `plan`: the exact clusterioctl commands that bring stored mods, the desired mod pack (also as the controller's default mod pack unless the desired file sets `defaultModPack: false` or names `controller.default_mod_pack_id` itself), and controller, host and instance config to the desired state, including the rename of an existing instance that a desired entry names by `instanceId`, and the gateway links (`gatewayLinks`, a list of instance-name pairs, is the complete set: a pair the controller has that is not listed is unlinked), with blocked items and the instances that need a restart; `apply --yes`: runs them in order, stops at the first failure, re-plans after success, and reports configuration convergence separately from runtime (restart pending, or restarted and running)
-// does not: accept a desired file that still sets serverDestinations, the removed surfexp-gateway-instances or surfexp-gateway-layout setting, the removed surface_export.gateway_mode or surface_export.discord_invite controller field, or the removed surface_export.max_concurrent_jobs or surface_export.max_export_cache_size instance field (it is blocked), replace a stored mod version, delete stored mods, other mod packs or instances, create instances or rename one whose desired entry carries no `instanceId`, remove settings, set empty values, restart instances unless --restart is given (and then only running ones), read back what the running games loaded, or authorize a change on a shared cluster
+// does not: accept a desired file that still sets serverDestinations, the removed surfexp-gateway-instances or surfexp-gateway-layout setting, the removed surface_export.gateway_mode or surface_export.discord_invite controller field, or the removed surface_export.max_concurrent_jobs, surface_export.max_export_cache_size or surface_export.sectioned_codec instance field (it is blocked), replace a stored mod version, delete stored mods, other mod packs or instances, create instances or rename one whose desired entry carries no `instanceId`, remove settings, set empty values, restart instances unless --restart is given (and then only running ones), read back what the running games loaded, or authorize a change on a shared cluster
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -111,8 +111,11 @@ export const REMOVED_DESTINATIONS_SETTING = "surfexp-gateway-instances";
 export const REMOVED_LAYOUT_SETTING = "surfexp-gateway-layout";
 export const REMOVED_GATEWAY_MODE_FIELD = "surface_export.gateway_mode";
 export const REMOVED_DISCORD_INVITE_FIELD = "surface_export.discord_invite";
-export const REMOVED_JOBS_PER_TICK_FIELD = "surface_export.max_concurrent_jobs";
-export const REMOVED_EXPORT_CACHE_FIELD = "surface_export.max_export_cache_size";
+const REMOVED_INSTANCE_FIELDS = {
+	"surface_export.max_concurrent_jobs": "an instance advances one job per tick",
+	"surface_export.max_export_cache_size": "an instance keeps 10 exports in its save",
+	"surface_export.sectioned_codec": "every transfer uses the normal format",
+};
 
 function configValue(value) {
 	return typeof value === "string" ? value : JSON.stringify(value);
@@ -218,12 +221,8 @@ export function planChanges(desired, live, { modFile = localModFile } = {}) {
 		}
 		for (const [field, value] of Object.entries(fields)) {
 			if (field === INSTANCE_ID_FIELD) continue;
-			if (field === REMOVED_JOBS_PER_TICK_FIELD) {
-				errors.push(`${REMOVED_JOBS_PER_TICK_FIELD} is no longer an instance setting: an instance advances one job per tick; remove it from instance ${instance}`);
-				continue;
-			}
-			if (field === REMOVED_EXPORT_CACHE_FIELD) {
-				errors.push(`${REMOVED_EXPORT_CACHE_FIELD} is no longer an instance setting: an instance keeps 10 exports in its save; remove it from instance ${instance}`);
+			if (REMOVED_INSTANCE_FIELDS[field]) {
+				errors.push(`${field} is no longer an instance setting: ${REMOVED_INSTANCE_FIELDS[field]}; remove it from instance ${instance}`);
 				continue;
 			}
 			if (JSON.stringify(config[field]) !== JSON.stringify(value)) {

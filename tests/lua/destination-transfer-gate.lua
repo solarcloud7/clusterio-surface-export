@@ -146,6 +146,15 @@ do
     print("PASS a release or a refused hold restores the visibility and pause the platform had")
 end
 
+do
+    local staged, hold = holds.stage("owner", platform, force, true)
+    local second, reason = holds.stage("other", platform, force, true)
+    assert(staged and not second and reason:find("already held by transfer_id owner", 1, true), "two transfers held one ship")
+    assert(holds.get("owner") == hold and not holds.get("other") and holds.verify("owner"), "a refused second hold changed the first")
+    assert(holds.go_live("owner") and not platform.hidden and not platform.paused, "a refused second hold changed what the first restores")
+    print("PASS a ship held by one transfer cannot be held by another")
+end
+
 platform.paused = true
 platform.get_schedule = function() return {current = 2} end
 local staged, route_hold = holds.stage("route", platform, force, true)

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import { parseCanonicalTransferId } from "../shared/utils.js";
-import type { ActiveTransfer } from "../messages.js";
+import type { ActiveTransfer } from "./controller-types.js";
 
 export interface QueuedTransferRequest {
 	sourceInstanceId: number; sourcePlatformIndex: number; targetInstanceId: number;

@@ -1,5 +1,5 @@
 .se-logs { --se-border: rgba(150,170,195,.2); --se-muted: #a8b4c5; }
-.se-logs h2, .se-logs h3, .se-log-preview h2, .se-log-preview h3 { margin: 0; color: inherit; }
+.se-logs h2, .se-logs h3 { margin: 0; color: inherit; }
 .se-logs-heading, .se-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .se-logs-heading p { margin: 6px 0 0; }
 .se-muted { color: var(--se-muted, #a8b4c5); }
@@ -48,8 +48,6 @@
 .se-transfer-detail pre { max-height: 440px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .se-transfer-detail .ant-collapse { margin-top: 16px; }
 .se-loading { padding: 50px 0; text-align: center; }
-.se-log-preview { --se-muted: #a8b4c5; }
-.se-preview-controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
 @media (max-width: 1279px) { .se-logs-layout { grid-template-columns: 1fr; } }
 @media (max-width: 600px) {
  .se-transfer-detail { padding: 12px; }

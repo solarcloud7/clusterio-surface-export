@@ -14,7 +14,7 @@ function makeInstanceHarness() {
 	plugin.instance = {
 		id: 22,
 		sendTo: async (_dst, msg) => {
-			if (msg.constructor.name !== "OperationTimingEvent") calls.sent.push(msg.toJSON ? msg.toJSON() : msg);
+			if (msg.constructor.name !== "OperationTimingEvent") calls.sent.push(msg);
 			return { success: true };
 		},
 	};

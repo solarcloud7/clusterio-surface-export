@@ -1,3 +1,5 @@
+local BeltRestoration = require("modules/surface_export/import_phases/belt_restoration")
+
 -- Keep each captured side group's write and physical delta check in one callback.
 -- Connected groups may yield: existing cargo can move before the next group's
 -- before-snapshot. A group remains indivisible and may exceed the soft work budget.
@@ -153,6 +155,106 @@ function BeltBatches.plan(groups, entity_map, budget)
         current.cost = current.cost + cost
     end
     return { batches = batches, cursor = 1, networks = networks }
+end
+
+local function carries_belt_items(records)
+    for _, record in ipairs(records) do
+        local lines = record.specific_data and record.specific_data.items
+        for _, line in ipairs(type(lines) == "table" and lines or {}) do
+            if type(line) == "table" and line.line ~= nil and type(line.items) == "table" and #line.items > 0 then return true end
+        end
+    end
+    return false
+end
+
+local function plan_job(job, side_groups, entity_map)
+    local cfg = storage.surface_export_config or {}
+    local ok_plan, plan = pcall(BeltBatches.plan, side_groups, entity_map, cfg.belt_batch_size or 500)
+    if not ok_plan then
+        log("[Import] Belt batch planning failed; using one atomic batch: " .. tostring(plan))
+        local indices = {}; for i in ipairs(side_groups) do indices[#indices + 1] = i end
+        plan = { batches = {{ indices = indices, cost = 0 }}, cursor = 1, networks = 1 }
+    end
+    plan.placed, plan.unplaced, plan.anomalies, plan.state = 0, 0, 0, {}
+    job.belt_batches = plan
+    job.metrics.belt_networks = plan.networks
+    log(string.format("[Import] Belt restoration: %d network(s), %d batch(es)%s", plan.networks,
+        #plan.batches, plan.atomic_reason and ("; atomic: " .. plan.atomic_reason) or ""))
+end
+
+-- Fills the belts of the next batch. Returns whether it was the last one.
+function BeltBatches.restore_next(job)
+    local entity_map = job.entity_map or {}
+    local side_groups = job.platform_data and job.platform_data.belt_side_groups
+    local placed = 0
+    local more_belts = false
+    if side_groups and #side_groups > 0 then
+        local unplaced, anomalies
+        local shape_ok, shape_err = true, nil
+        if not job.belt_batches then shape_ok, shape_err = BeltRestoration.validate_side_groups(side_groups) end
+        if not shape_ok then
+            log(string.format("[Import] belt_side_groups REFUSED (malformed payload): %s", tostring(shape_err)))
+            job.metrics.belt_shape_error = tostring(shape_err)
+            unplaced, anomalies = 0, 1
+        else
+            if not job.belt_batches then plan_job(job, side_groups, entity_map) end
+            local progress = job.belt_batches
+            local batch = progress.batches[progress.cursor]
+            local slice = {}; for _, i in ipairs(batch.indices) do slice[#slice + 1] = side_groups[i] end
+            job.metrics.belt_restore_batches = (job.metrics.belt_restore_batches or 0) + 1
+            job.metrics.belt_max_batch_work = math.max(job.metrics.belt_max_batch_work or 0, batch.cost)
+            local ok_restore, r_placed, r_unplaced, r_anomalies, _, r_state = pcall(BeltRestoration.restore_side_groups, slice,
+                entity_map, job.target_platform and job.target_platform.name or job.platform_name)
+            if not ok_restore then
+                log(string.format("[Import] belt side-restore THREW (routed to verdict, never error()): %s",
+                    tostring(r_placed)))
+                job.metrics.belt_restore_error = tostring(r_placed)
+                placed, unplaced, anomalies = progress.placed, progress.unplaced, progress.anomalies + 1
+            else
+                progress.placed = progress.placed + r_placed
+                progress.unplaced = progress.unplaced + r_unplaced
+                progress.anomalies = progress.anomalies + r_anomalies
+                placed, unplaced, anomalies = progress.placed, progress.unplaced, progress.anomalies
+                if r_state then
+                    for key, value in pairs(r_state) do progress.state[key] = (progress.state[key] or 0) + value end
+                    r_state = progress.state
+                    job.metrics.belt_state_applied = r_state.applied
+                    job.metrics.belt_state_unmatched = r_state.unmatched
+                    job.metrics.belt_state_failed = r_state.failed
+                    job.metrics.belt_state_merge_discarded = r_state.merge_discarded
+                    job.metrics.belt_state_declined = r_state.declined
+                end
+                if not r_state or r_state.failed ~= 0 or r_state.declined ~= 0
+                    or r_state.unmatched ~= 0 or r_state.merge_discarded ~= 0 then
+                    job.metrics.belt_restore_error = "Belt stack state restoration incomplete"
+                    anomalies = anomalies + 1
+                end
+                progress.cursor = progress.cursor + 1
+                more_belts = unplaced == 0 and anomalies == 0 and progress.cursor <= #progress.batches
+                    and (progress.state.failed or 0) == 0 and (progress.state.unmatched or 0) == 0
+                    and (progress.state.declined or 0) == 0
+            end
+        end
+        job.metrics.belt_side_groups = #side_groups
+        job.metrics.belt_unplaced = unplaced
+        job.metrics.belt_anomalies = anomalies
+        if unplaced > 0 then
+            log(string.format("[Import] Side restore UNPLACED: placed=%d unplaced=%d", placed, unplaced))
+        end
+        if anomalies > 0 then
+            log(string.format("[Import] BELT ANOMALIES: %d (placed=%d unplaced=%d) — verdict will refuse",
+                anomalies, placed, unplaced))
+        end
+    elseif carries_belt_items(job.entities_to_create or {}) then
+        log("[Import] REFUSED: payload carries belt items but no belt_side_groups (export predates captured source positions)"
+            .. " — re-export from the source with the current version")
+        job.metrics.belt_shape_error = "payload predates captured source positions (no belt_side_groups); the legacy restore is deleted"
+        job.metrics.belt_anomalies = 1
+    end
+    job.metrics.belt_items_restored = placed
+    if more_belts then return false end
+    job.belt_batches = nil
+    return true
 end
 
 return BeltBatches

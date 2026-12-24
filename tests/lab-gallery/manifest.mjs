@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { seededInstances } from "../../tools/shared/seeded-instances.mjs";
-import { FAIL_SAFE_HOOKS, NON_DESTRUCTIVE_HOOKS } from "../../docker/seed-data/external_plugins/surface_export/scripts/fail-safe-hooks.mjs";
 
+// The faults in suite-faults.lua.
+const FAULTS = new Set(["test_force_item_loss", "test_force_fluid_loss", "test_force_validation_failure",
+	"test_force_entity_failure", "test_force_census_omission"]);
 
 export function loadGalleryManifest(repoRoot) {
 	return JSON.parse(readFileSync(new URL("tests/lab-gallery/manifest.json", repoRoot), "utf8"));
@@ -55,7 +57,7 @@ export function validateGalleryManifest(manifest, { requireArtifacts = true } = 
 		else if (fixture.saveRole === "destination") destinationFixtures += 1;
 		else throw new Error(`invalid save role for ${fixture.id}`);
 		if (!fixture.fingerprint || typeof fixture.fingerprint !== "object") throw new Error(`missing fingerprint for ${fixture.id}`);
-		if (!["pad", "platform", "surface"].includes(fixture.padKind)) throw new Error(`invalid padKind for ${fixture.id}`);
+		if (!["pad", "platform"].includes(fixture.padKind)) throw new Error(`invalid padKind for ${fixture.id}`);
 		if (fixture.padKind === "pad" && (!fixture.origin || !Number.isInteger(fixture.origin.x) || !Number.isInteger(fixture.origin.y))) {
 			throw new Error(`pad ${fixture.id} needs an integer origin {x,y}`);
 		}
@@ -64,8 +66,8 @@ export function validateGalleryManifest(manifest, { requireArtifacts = true } = 
 	return { fixtures: manifest.fixtures.length, sourceFixtures, destinationFixtures };
 }
 
-const LIFECYCLE_ACTS = new Set(["copy-paste", "transfer", "clone"]);
-const PHYSICAL_READS = new Set(["item_count", "held", "crafting_progress", "spoil_percent", "fluid", "entity_present", "platform_present", "surface_entity_count", "surface_entity_count_stable", "engine_item_count_mismatches", "fluid_stats", "infinity_pipe_filter", "property", "belt_stats"]);
+const LIFECYCLE_ACTS = new Set(["copy-paste", "transfer"]);
+const PHYSICAL_READS = new Set(["item_count", "held", "spoil_percent", "fluid", "surface_entity_count_stable", "engine_item_count_mismatches", "fluid_stats", "infinity_pipe_filter", "property", "belt_stats"]);
 const CHECK_OPS = new Set(["eq", "approx", "ge", "le", "between", "monotone"]);
 const REPORT_FIELD_OPS = new Set(["eq"]);
 const LIFECYCLE_ENDS = new Set(["source", "dest"]);
@@ -82,7 +84,7 @@ function validateLifecycle(fixture) {
 		if (name !== "vault" && !anchorNames.has(name)) throw new Error(`lifecycle for ${id}: mutable "${name}" is not a named anchor`);
 	}
 	const act = lc.act ?? "copy-paste";
-	if (!Array.isArray(act) && !LIFECYCLE_ACTS.has(act)) throw new Error(`lifecycle for ${id}: invalid act ${act}`);
+	if (!LIFECYCLE_ACTS.has(act)) throw new Error(`lifecycle for ${id}: invalid act ${act}`);
 	const expect = lc.expect ?? "success";
 	if (!LIFECYCLE_EXPECTS.has(expect)) throw new Error(`lifecycle for ${id}: invalid expect ${expect}`);
 	if (expect === "gate-failure" && act !== "transfer") {
@@ -101,16 +103,11 @@ function validateLifecycle(fixture) {
 			hasDestSabotage = true;
 		}
 		if (op.op === "arm_hook") {
-			if (!FAIL_SAFE_HOOKS.has(op.name) && !NON_DESTRUCTIVE_HOOKS.has(op.name)) {
-				throw new Error(`lifecycle for ${id}: arm_hook "${op.name}" is not in the fail-safe allowlist`);
-			}
+			if (!FAULTS.has(op.name)) throw new Error(`lifecycle for ${id}: unknown fault "${op.name}"`);
 		} else if (op.op === "mutate_force") {
 			if (op.restore !== true) throw new Error(`lifecycle for ${id}: mutate_force requires restore:true`);
-		} else if (op.op === "lua") {
-			if (typeof op.reason !== "string" || !op.reason.trim()) throw new Error(`lifecycle for ${id}: lua op requires a reason`);
-		} else if (op.op === "spawn_item" || op.op === "spawn_fluid" || op.op === "set_stack_field" || op.op === "set_health") {
-			const target = op.into ?? op.locator?.anchor;
-			const targetName = typeof target === "string" ? target.replace(/^anchor:/, "") : null;
+		} else if (op.op === "spawn_item" || op.op === "spawn_fluid") {
+			const targetName = typeof op.into === "string" ? op.into.replace(/^anchor:/, "") : null;
 			if (!targetName || (targetName !== "vault" && !mutable.has(targetName))) {
 				throw new Error(`lifecycle for ${id}: ${op.op} targets "${targetName}" which is not a declared mutable anchor`);
 			}
@@ -184,8 +181,6 @@ function validateLifecycle(fixture) {
 					`here, not after the transfer has already run`);
 			}
 			hasReportField = true;
-		} else if (check.check === "log_line") {
-			if (act !== "transfer" && act !== "clone") throw new Error(`lifecycle for ${id}: log_line checks require a transfer/clone act`);
 		} else if (check.check === "census_pass") {
 			if (act !== "transfer") throw new Error(`lifecycle for ${id}: census_pass checks require act "transfer"`);
 			if (expect !== "success") throw new Error(`lifecycle for ${id}: census_pass checks require expect "success"`);

@@ -8,7 +8,8 @@ import { recordChecks } from "../../tools/shared/verification-run.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { faultEvidence, galleryEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
 import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mjs";
-import { allRows, coverageOffline, renderChecklist } from "../../tools/tests/testkit/coverage.mjs";
+import { allRows, coverageOffline } from "../../tools/tests/testkit/coverage.mjs";
+import { renderChecklist } from "../../tools/tests/testkit/coverage-text.mjs";
 import { galleryVerdict } from "./verdict.mjs";
 import { observeRoundTrip } from "./roundtrip.mjs";
 import { arrivedState, expectedState, finishedWork, openWork, storedCharge } from "./state-cases.mjs";
@@ -78,7 +79,7 @@ test("a missing reading cannot stand in for false and a return cannot stand in f
 function stateSample(engine) {
 	const defaults = { send_to_orbit_automatically: false, use_transitional_requests: true,
 		saved_request_from_buffers: "unset", saved_set_requests: "unset" };
-	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1,
+	return { engine, index: 8, tick: 800000, ms: 100, defaults, vacant: 1, met: true,
 		power: { charge: storedCharge, capacity: 5000000, sun: 0, shared: false }, values: {
 		...expectedState, last_user: "player", tick_grown: 400000, character_corpse_tick_of_death: 300000,
 		loader_belt_stack_size_override: 0, mining_drill_filter_mode: 0, send_to_orbit_automatically: true,
@@ -87,13 +88,13 @@ function stateSample(engine) {
 }
 
 function beaconSample(gone, live) {
-	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8", "iron-gear-wheel 1 true"];
+	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
 	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
 			ownership: { ...proof, transfer: "beacons-refused", from: { success: true, platform: 9, original: true, locked: false }, to: gone } },
-		moved: { hub: { late: 0, locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
+		moved: { hub: { late: 0, during: "stone-wall", locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
 }
 
 function scenarioSamples(gone, live) {
@@ -187,13 +188,15 @@ function fault(file) {
 		platformRefusal: lost("platform", 8, "gallery-preservation", "gallery-preservation #7",
 			"LuaSpacePlatform.name on space-platform-hub #30 differs: source=gallery-preservation live=gallery-preservation #7"),
 		combinatorRefusal: lost("combinator", 9, -7, -6,
-			"LuaArithmeticCombinatorControlBehavior.parameters.second_constant on arithmetic-combinator #33 differs: source=-7 live=-6"),
+			"Setting circuit arithmetic_conditions on arithmetic-combinator #33 differs: source={second_constant=-7} live={second_constant=-6}"),
 		filterRefusal: lost("filter", 10, "rare", "normal",
-			"LuaEntity.filters on turbo-loader #35 differs: source=1:iron-plate/any/any 2:iron-plate/rare/= 4:copper-plate/uncommon/> live=1:iron-plate/any/any 2:iron-plate/normal/= 4:copper-plate/uncommon/>"),
-		armRefusal: lost("arm", 10, "rare", "normal", "Inserter filters on bulk-inserter #36 slot 3 live quality differs"),
+			"Setting filters on turbo-loader #35 differs: source={2={quality=rare}} live={2={quality=normal}}"),
+		armRefusal: lost("arm", 10, "rare", "normal", "Setting filters on bulk-inserter #36 differs: source={3={quality=rare}} live={3={quality=normal}}"),
 		handRefusal: lost("hand", 10, 7, 10, "LuaEntity.held_stack on bulk-inserter #36 live.ammo differs"),
 		recipeRefusal: lost("recipe", 10, "electronic-circuit", "iron-gear-wheel",
-			"Ghost setting recipe on entity-ghost #37 differs: source=electronic-circuit live=iron-gear-wheel"),
+			"Setting recipe on entity-ghost #37 differs: source=electronic-circuit live=iron-gear-wheel"),
+		wireRefusal: lost("wire", 10, 1, 0, "Setting wires on decider-combinator #38 differs: source=entity_38 3 to entity_40 1 live=nothing"),
+		damageRefusal: lost("damage", 10, 175, 350, "LuaEntity.health on stone-wall #41 differs: source=175 live=350"),
 		fuelRefusal: lost("fuel", 10, 1234567.890625, 1234566.890625,
 			"LuaBurner.remaining_burning_fuel on burner-inserter #34 differs: source=1234567.890625 live=1234566.890625"),
 		upgradeRefusal: lost("upgrade", 10, true, false,
@@ -380,7 +383,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.nameRefusal.fault.before = "Hellberg"; }, d => { d.state.nameRefusal.mismatch = "other refusal"; },
 		d => { d.state.nameRefusal.original.values.backer_name[0] = "Someone else"; },
 		d => { d.state.nameRefusal.ownership.transfer = d.state.energyRefusal.ownership.transfer; },
-		...["requestRefusal", "signalRefusal", "platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "recipeRefusal", "fuelRefusal",
+		...["requestRefusal", "signalRefusal", "platformRefusal", "combinatorRefusal", "filterRefusal", "armRefusal", "handRefusal", "recipeRefusal", "wireRefusal", "damageRefusal", "fuelRefusal",
 			"upgradeRefusal", "removalRefusal", "packRefusal", "floorRefusal"].flatMap(field => [
 			d => { delete d.state[field]; }, d => { d.state[field].fault.count = 0; }, d => { d.state[field].fault.left = 1; },
 			d => { d.state[field].fault.after = d.state[field].fault.before; }, d => { d.state[field].mismatch = "other refusal"; },

@@ -10,16 +10,7 @@ local function ensure_storage()
 	end
 end
 
-local function snapshot_profilers(perf)
-	if not perf then return {} end
-	local snapshot = {}
-	for phase_name, profiler_obj in pairs(perf) do
-		snapshot[phase_name] = {"", profiler_obj}
-	end
-	return snapshot
-end
-
-function TransactionHistory.record_import(job, validation_result, perf)
+function TransactionHistory.record_import(job, validation_result)
 	ensure_storage()
 	
 	local hist = storage.transaction_history
@@ -33,7 +24,6 @@ function TransactionHistory.record_import(job, validation_result, perf)
 		entity_count = job.total_entities,
 		duration_ticks = game.tick - (job.started_tick or game.tick),
 		status = "complete",
-		phase_snapshots = snapshot_profilers(perf),
 		validation = validation_result and {
 			success = validation_result.success,
 			mismatch_summary = validation_result.mismatchDetails,
@@ -58,7 +48,7 @@ function TransactionHistory.record_import(job, validation_result, perf)
 		entry.seq, entry.platform_name, entry.entity_count))
 end
 
-function TransactionHistory.record_export(job, perf)
+function TransactionHistory.record_export(job)
 	ensure_storage()
 	
 	local hist = storage.transaction_history
@@ -74,7 +64,6 @@ function TransactionHistory.record_export(job, perf)
 		entity_count = job.total_entities,
 		duration_ticks = duration_ticks,
 		status = "complete",
-		phase_snapshots = snapshot_profilers(perf),
 		destination_instance_id = job.destination_instance_id,
 		export_id = job.export_id or ("export_" .. hist.sequence)
 	}

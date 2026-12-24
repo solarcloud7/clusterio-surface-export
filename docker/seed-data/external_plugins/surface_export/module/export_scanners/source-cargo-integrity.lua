@@ -31,15 +31,6 @@ local function item_key_delta(expected, actual)
     return delta
 end
 
-local function aggregate_fluids_by_name(fluid_counts)
-    local by_name = {}
-    for fluid_key, volume in pairs(fluid_counts or {}) do
-        local name = Util.parse_fluid_temp_key(fluid_key)
-        by_name[name] = (by_name[name] or 0) + (volume or 0)
-    end
-    return by_name
-end
-
 local function fluid_name_delta(expected_by_name, actual_by_name)
     local delta, names = {}, {}
     for name in pairs(expected_by_name) do names[name] = true end
@@ -76,7 +67,6 @@ function SourceCargoIntegrity.new(fluid_registry)
         serialized_fluids = {},
         mismatches = {},
         measurement_errors = {},
-        property_findings = {},
         entity_count = 0,
         fluid_registry = fluid_registry,
         seen_segment_refs = {},
@@ -148,8 +138,8 @@ end
 
 function SourceCargoIntegrity.verdict(acc)
     local item_delta = item_key_delta(acc.physical_items, acc.serialized_items)
-    local phys_fluids_by_name = aggregate_fluids_by_name(acc.physical_fluids)
-    local ser_fluids_by_name = aggregate_fluids_by_name(acc.serialized_fluids)
+    local phys_fluids_by_name = Verification.fluids_by_name(acc.physical_fluids)
+    local ser_fluids_by_name = Verification.fluids_by_name(acc.serialized_fluids)
     local fluid_delta = fluid_name_delta(phys_fluids_by_name, ser_fluids_by_name)
 
     local items_exact = next(item_delta) == nil
@@ -162,7 +152,6 @@ function SourceCargoIntegrity.verdict(acc)
         measurementErrors = acc.measurement_errors,
         flagError = acc.flag_error,
         mismatches = acc.mismatches,
-        property_findings = acc.property_findings,
         totals = {
             entity_count = acc.entity_count,
             physical_items = acc.physical_items,
