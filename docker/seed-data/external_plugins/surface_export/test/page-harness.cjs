@@ -156,6 +156,8 @@ async function startPage({ libraries = false } = {}) {
 				said, questions, canvas, settle, button,
 				text: () => clean(container.textContent),
 				find: test => container.all().find(node => node.nodeType === 1 && test(node.props, node)),
+				/** The person opens another page. */
+				leave: () => settle(() => app.unmount()),
 				update: next => settle(() => app.render(createElement(Component, { ...props, ...next }))),
 				click: async label => {
 					const found = button(label);

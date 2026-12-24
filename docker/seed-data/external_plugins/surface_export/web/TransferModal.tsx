@@ -31,9 +31,9 @@ export default function TransferModal({ source, presetTargetInstanceId = null, o
 	const submitting = pendingSources.has(sourceKey);
 	const planetOptions = usePlanetOptions();
 	const fieldId = useId();
-	/** The dialog can be closed, or show another platform, before the answer comes. */
+	/** The dialog can be closed, show another platform, or disappear with the whole page before the answer comes. */
 	const shownSource = useRef("");
-	useEffect(() => { shownSource.current = sourceKey; }, [sourceKey]);
+	useEffect(() => { shownSource.current = sourceKey; return () => { shownSource.current = ""; }; }, [sourceKey]);
 
 	useEffect(() => {
 		setTargetInstanceId(presetTargetInstanceId);

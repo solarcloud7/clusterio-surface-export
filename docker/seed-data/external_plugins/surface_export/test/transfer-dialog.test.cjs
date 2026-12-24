@@ -122,6 +122,20 @@ test("an answer that comes after the dialog was closed is still told, and never 
 	assert.equal(shown.closed(), 0, "the accepted transfer of ship 4 closed the dialog of ship 5");
 });
 
+test("an answer that comes after somebody left the page with the open dialog is still told", async t => {
+	for (const [answer, level, text] of [[({ resolve }) => resolve({ success: false, error: "ship 3 is flying." }), "error", /^ship 3: The transfer did not start\. ship 3 is flying\.$/],
+		[({ reject }) => reject(new SessionLost("Session Lost")), "warning", /^ship 3: It is unknown whether the transfer to server 2 started/]]) {
+		const plugin = waiting();
+		const shown = await dialog(t, plugin);
+		await shown.settle(() => { void shown.button(START).props.onClick(); });
+		await shown.leave();
+		await shown.settle(() => answer(plugin.answers[0]));
+		assert.equal(shown.said.length, 1, "nobody was told");
+		assert.equal(shown.said[0].level, level);
+		assert.match(words(shown.said[0].content), text);
+	}
+});
+
 test("a platform that the page cannot identify is not sent and not called unknown", async t => {
 	const plugin = waiting();
 	const shown = await dialog(t, plugin, { ...ship(3), platformUid: null });
