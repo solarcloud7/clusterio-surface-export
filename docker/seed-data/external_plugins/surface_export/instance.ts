@@ -670,9 +670,10 @@ export class InstancePlugin {
 			if (!exportResult || exportResult.toLowerCase() === "nil") {
 				return { success: false, admissionUncertain: true, error: "Export admission unconfirmed - no export_id returned" };
 			}
-			if (exportResult.toUpperCase().startsWith("EXPORT_FAILED")) {
-				const parts = exportResult.split(":");
-				const reason = parts.length > 1 ? parts.slice(1).join(":").trim() : "";
+			// The reason can name a platform whose name has a line break, so the last line alone does not show the refusal.
+			const failed = /^EXPORT_FAILED(?::([\s\S]*))?/im.exec(String(rconResult ?? ""));
+			if (failed) {
+				const reason = (failed[1] ?? "").trim().replace(/\s*[\r\n]+\s*/g, " ");
 				if (hasTargetInstance && reason) return { success: false, error: reason };
 				return { success: false, error: reason ? `Export failed - ${reason}` : "Export failed" };
 			}
