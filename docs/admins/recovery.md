@@ -147,6 +147,10 @@ confirmed step. If a reply is lost or a server is offline, submit the same reque
 ID again: the resolution continues from its last confirmed step and never starts a
 second action. A different action needs a new request ID.
 
+**Refused** means that nothing was done. When the controller had a problem of its own,
+the page says so instead and the controller's log has the details. **Retry**, or the same
+request ID, then continues the same step.
+
 **Abandon** ends a resolution that has not yet deleted a copy or changed the
 registry, for example a deletion that keeps being refused. The copy returns to its
 previous protection, and the other copy of a right **Delete** on a duplicate is
@@ -187,7 +191,9 @@ locked. No platform can be exported, transferred or unlocked.
 If the controller stops or restarts during this check, the server waits. It repeats
 the whole check as soon as the controller is back, and otherwise after growing pauses
 of 10 seconds up to 5 minutes. No restart is needed. A platform that the controller
-confirmed before it went away can already be in use.
+confirmed before it went away can already be in use. In Save game mode, a restored
+platform that the controller accepted just before the connection broke is accepted again,
+as long as it is the same start of the server.
 
 The log of the server names the wait once:
 
@@ -216,10 +222,12 @@ was found.
 | `surface_export_pending_transfers.json` | Transfers that are not finished | See the next section. |
 | `surface_export_transfer_queue.json` | Waiting transfers and exports that were already sent | No transfer can start. Servers that start stay blocked. A platform that was sent from the game stays locked. |
 | `surface_export_lineage_registry.json` | Which server has the current copy of each platform | No transfer can start and no quarantined copy can be resolved. Servers that start stay blocked. |
+| `surface_export_player_locations.json` | The server on which each player was last | After each start of the controller, the first change of server of a player is not announced. Servers can start. |
 
 Stop the controller, repair the file or restore it from a backup, then start the
 controller. Restart any server that stays blocked. If a file could not be saved, check
-the free space and the permissions of the directory.
+the free space and the permissions of the directory. Waiting transfers are tried again
+within half a minute after the disk has space, without a restart.
 
 Single damaged lines in `surface_export_transaction_audit.jsonl` are skipped. The page
 says so, the log names the lines, and servers can start.
