@@ -141,9 +141,10 @@ test("a late export push cannot replace an artifact already recovered by reading
 	assert.equal(plugin.platformStorage.get("1:source-job"), first);
 });
 
-test("controller loadStorage migrates legacy raw source export ids without dropping unmigratable entries", async () => {
+test("controller loadStorage migrates legacy raw source export ids without dropping unmigratable entries", async t => {
 	const { plugin, calls } = makeControllerHarness();
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-export-storage-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	plugin.storagePath = path.join(dir, "exports.json");
 	fs.writeFileSync(plugin.storagePath, JSON.stringify([
 		{ exportId: "001_test", platformName: "legacy", platformIndex: 1, instanceId: 7, exportData: {}, timestamp: 1, size: 2 },

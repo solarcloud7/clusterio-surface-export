@@ -16,8 +16,9 @@ const {
 	AUDIT_ERROR_MAX_CHARS,
 } = require(path.join(distNode, "lib", "audit-ledger.js"));
 
-function ledgerPath(label) {
+function ledgerPath(t, label) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), `surface-export-${label}-`));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	return path.join(dir, "surface_export_transaction_audit.jsonl");
 }
 
@@ -40,8 +41,8 @@ function row(transferId, overrides = {}) {
 	});
 }
 
-test("a well-formed line that is not an audit row is rejected, not half-loaded", async () => {
-	const file = ledgerPath("notarow");
+test("a well-formed line that is not an audit row is rejected, not half-loaded", async t => {
+	const file = ledgerPath(t, "notarow");
 	await appendAuditRow(file, row("1:001"));
 	await fsp.appendFile(file, '{"hello":"world"}\n', "utf8");
 
@@ -66,8 +67,8 @@ const {
 	generationPath,
 } = require(path.join(distNode, "lib", "audit-ledger.js"));
 
-test("ROTATED ROWS ARE STILL LOADED — the property rotation must never break", async () => {
-	const file = ledgerPath("rotate-load");
+test("ROTATED ROWS ARE STILL LOADED — the property rotation must never break", async t => {
+	const file = ledgerPath(t, "rotate-load");
 	await appendAuditRow(file, row("1:001"), { maxBytes: 1 });
 	await appendAuditRow(file, row("1:002"), { maxBytes: 1 });
 	await appendAuditRow(file, row("1:003"), { maxBytes: 1 });
@@ -78,8 +79,8 @@ test("ROTATED ROWS ARE STILL LOADED — the property rotation must never break",
 		"every transfer must load, in chronological order, across the rotation boundary");
 });
 
-test("generations shift down and the oldest beyond the cap is dropped", async () => {
-	const file = ledgerPath("rotate-shift");
+test("generations shift down and the oldest beyond the cap is dropped", async t => {
+	const file = ledgerPath(t, "rotate-shift");
 	for (const id of ["1:001", "1:002", "1:003", "1:004"]) {
 		await appendAuditRow(file, row(id), { maxBytes: 1, maxFiles: 2 });
 	}
