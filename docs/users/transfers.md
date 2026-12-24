@@ -21,6 +21,8 @@ because the other server gives every arrival to `player`. Such a platform is ref
 stays as it is. Without mods or commands that create forces, every platform belongs to
 `player`.
 
+A platform without a name is refused until it has one.
+
 This applies to the dashboard, `clusterioctl`, the window in the game and all commands.
 The game shows the reason at once. For a transfer from the dashboard or `clusterioctl`,
 open **Transaction Logs**. A refused platform can still be exported as a copy, because the
