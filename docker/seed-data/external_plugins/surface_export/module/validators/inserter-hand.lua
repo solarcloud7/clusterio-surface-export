@@ -1,4 +1,5 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 -- Read from the actual owner on each side. An empty hand has a valid stack
 -- object and an explicit false. A missing stack is never evidence of emptiness.
@@ -38,43 +39,48 @@ end
 -- witness. Identify the first differing field even within a nested stack.
 local function difference(expected, actual, path)
   if expected == actual then return end
-  if expected == nil or actual == nil then return path .. " missing", true end
-  if type(expected) ~= "table" or type(actual) ~= "table" then
-    return path .. " differs", type(expected) ~= type(actual)
+  local what = path and "held item (" .. path .. ")" or "held item"
+  if type(expected) ~= type(actual) or type(expected) ~= "table" then
+    return {what = what, expected = expected, actual = actual, unknown = type(expected) ~= type(actual)}
   end
   local shared = InventoryScanner.shares_list(expected, actual)
   for k, v in pairs(expected) do
     if not (shared and k == "filters") and not InventoryScanner.same_reading(expected, k, v, actual[k]) then
-      local detail, unknown = difference(v, actual[k], path .. "." .. k)
-      if detail then return detail, unknown end
+      local found = difference(v, actual[k], path and path .. "." .. k or tostring(k))
+      if found then return found end
     end
   end
-  for k in pairs(actual) do
-    if expected[k] == nil then return path .. "." .. k .. " missing from source", true end
+  for k, v in pairs(actual) do
+    if expected[k] == nil then return difference(nil, v, path and path .. "." .. k or tostring(k)) end
   end
 end
 
 return function(entity, record, source, capture)
-  local label = "LuaEntity.held_stack on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   local ok, live = pcall(read_hand, entity)
-  if not ok then return label .. " unreadable: " .. tostring(live), true end
+  if not ok then return MachineText.unread(record, "held item", live), true end
   if capture then source.hand = live end
   local hand = source and source.hand
   if type(hand) ~= "table" or type(hand.occupied) ~= "boolean" or type(hand.name) ~= "string"
       or type(hand.position) ~= "table" or type(hand.position.x) ~= "number" or type(hand.position.y) ~= "number" then
-    return label .. " missing independent source hand", true
+    return MachineText.missing(record, "held item", "the original's readings"), true
   end
   if hand.name ~= record.name or hand.name ~= live.name or hand.position.x ~= live.position.x
       or hand.position.y ~= live.position.y then
-    return label .. " owner differs", false
+    return MachineText.name(record) .. " stands elsewhere on the copy, or is another machine there", false
   end
-  if hand.occupied ~= live.occupied then return label .. " occupancy differs", false end
+  if hand.occupied ~= live.occupied then
+    local function held(side) return side.occupied and (side.item or {}).name or false end
+    return MachineText.differs(record, "held item", held(hand), held(live)), false
+  end
   local payload = record.specific_data.held_item
   if hand.occupied ~= (hand.item ~= nil) or hand.occupied ~= (payload ~= nil)
       or (hand.occupied and (type(hand.item) ~= "table" or type(payload) ~= "table")) then
-    return label .. " missing or inconsistent held item", true
+    return MachineText.missing(record, "held item", "the saved ship"), true
   end
-  local detail, unknown = difference(hand.item, payload, label .. " payload")
-  if detail then return detail, unknown end
-  if not capture then return difference(hand.item, live.item, label .. " live") end
+  local lost = difference(hand.item, payload)
+  if lost and lost.unknown then return MachineText.missing(record, lost.what, "the saved ship"), true end
+  if lost then return MachineText.not_saved(record, lost.what), false end
+  local changed = not capture and difference(hand.item, live.item)
+  if changed and changed.unknown then return MachineText.missing(record, changed.what, "the copy or the original's readings"), true end
+  if changed then return MachineText.differs(record, changed.what, changed.expected, changed.actual), false end
 end

@@ -2,6 +2,7 @@ local ConnectionRestoration = require("modules/surface_export/import_phases/conn
 local Util = require("modules/surface_export/utils/util")
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local Deserializer = {}
 
@@ -666,34 +667,34 @@ function Deserializer.restore_entity_state(entity, entity_data)
     local burning = burner_data.currently_burning
     if burning and burning.name then
       if prototypes.item[burning.name] then
-        safe_call(string.format("burner currently_burning for %s", entity.name), function()
+        safe_call("burning fuel of " .. MachineText.name(entity), function()
           entity.burner.currently_burning = {
             name = burning.name,
             quality = burning.quality or Util.QUALITY_NORMAL
           }
         end)
       else
-        log(string.format("[Deserializer] Skipped burner currently_burning '%s' for %s (unknown item, mod missing?)",
-          tostring(burning.name), entity.name))
+        log(string.format("[Deserializer] Skipped burning fuel '%s' of %s (unknown item, mod missing?)",
+          tostring(burning.name), MachineText.name(entity)))
       end
     else
       -- A new burner inserter starts with free wood.
-      safe_call(string.format("clear burner currently_burning for %s", entity.name),
+      safe_call("clearing the fuel of " .. MachineText.name(entity),
         function() entity.burner.currently_burning = nil end)
     end
     if burner_data.remaining_burning_fuel then
-      safe_call(string.format("burner remaining_burning_fuel for %s", entity.name),
+      safe_call("remaining fuel of " .. MachineText.name(entity),
         function() entity.burner.remaining_burning_fuel = burner_data.remaining_burning_fuel end)
     end
   end
 
   if data.energy ~= nil then
-    safe_call(string.format("energy for %s", entity.name),
+    safe_call("stored energy of " .. MachineText.name(entity),
       function() entity.energy = data.energy end)
   end
 
   if data.temperature ~= nil then
-    safe_call(string.format("temperature for %s", entity.name),
+    safe_call("temperature of " .. MachineText.name(entity),
       function() entity.temperature = data.temperature end)
   end
 

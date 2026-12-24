@@ -183,22 +183,21 @@ function GameUtils.run_beacons(beacons, running)
   end
 end
 
--- Returns whether every machine could hold its heat.
+-- Returns whether every machine could hold its heat, and the first that could not.
 function GameUtils.write_burner_heat(stored)
-  local complete = true
+  local first
+  local function place(entity) return string.format("%s at (%.1f, %.1f)", entity.name, entity.position.x, entity.position.y) end
   for _, row in ipairs(stored) do
+    local entity, held = row.entity, false
     local ok, err = pcall(function()
-      if not row.entity.valid then return end
-      local burner = row.entity.burner
-      burner.heat = row.heat
-      complete = complete and burner.heat == row.heat
+      if not entity.valid then held = true return end
+      entity.burner.heat = row.heat
+      held = entity.burner.heat == row.heat
     end)
-    if not ok then
-      complete = false
-      log("[Heat] Burner heat write failed: " .. tostring(err))
-    end
+    if not ok then log(string.format("[Heat] Burner heat write failed for %s: %s", place(entity), tostring(err))) end
+    if not held then first = first or entity end
   end
-  return complete
+  return first == nil, first and place(first)
 end
 
 GameUtils.BELT_ENTITY_TYPES = {

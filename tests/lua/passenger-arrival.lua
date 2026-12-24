@@ -126,7 +126,7 @@ env.require = function(name)
 	if name:find("game-utils", 1, true) then return {read_limit = noop} end
 	if name:find("inventory-scanner", 1, true) then return scanner end
 	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
-	if name:find("connection_restoration", 1, true) then return {} end
+	if name:find("connection_restoration", 1, true) or name:find("machine-text", 1, true) then return {} end
 	error(name)
 end
 scanner = assert(loadfile(root .. "export_scanners/inventory-scanner.lua", "t", env))()
@@ -137,7 +137,7 @@ env.require = function(name)
 	if name:find("planet-policy", 1, true) then return {default_surface = function() return nauvis end} end
 	if name:find("transfer-receipts", 1, true) then return assert(loadfile(root .. "utils/transfer-receipts.lua", "t", env))() end
 	if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, pcall_warn = function(_, fn) fn() end, write_burner_heat = function() return true end} end
-	if name:find("core/gateway", 1, true) then return {} end
+	if name:find("core/gateway", 1, true) or name:find("machine-text", 1, true) then return {} end
 	if name:find("route-alerts", 1, true) then return {raise = function() end} end
 	if name:find("surface-lock", 1, true) then return {complete_cargo_pods = function() return 0, 0, 0 end} end
 	if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end

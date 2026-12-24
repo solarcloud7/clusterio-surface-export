@@ -5,6 +5,7 @@ local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local Receipts = require("modules/surface_export/utils/transfer-receipts")
 local platform_identity = require("modules/surface_export/utils/platform-identity")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local DestinationHold = {}
 
@@ -329,13 +330,16 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 		local written, write_error = pcall(function()
 			if stored.entity.valid then stored.entity.energy = stored.energy end
 		end)
-		if not written then log("[DestinationHold] Stored energy write failed: " .. tostring(write_error)) end
+		if not written then
+			log(string.format("[DestinationHold] Stored energy write failed for %s: %s", MachineText.name(stored.entity), tostring(write_error)))
+		end
 	end
 	local restored, kept_inactive = restore_active_states(surface, hold.active_states)
 	GameUtils.pcall_warn("[DestinationHold] restarting hub deliveries", function() restart_hub_deliveries(surface, hold) end)
 	-- The hold stopped the beacons, which cut the heat again. They run now and nothing has burned.
-	if not GameUtils.write_burner_heat(hold.burner_heat or {}) then
-		log("[DestinationHold] Some burner heat could not be put back on release")
+	local heated, lost_heat = GameUtils.write_burner_heat(hold.burner_heat or {})
+	if not heated then
+		log("[DestinationHold] Burner heat could not be put back on release, first in " .. tostring(lost_heat))
 	end
 	force.set_surface_hidden(surface, hold.original_hidden == true)
 	if hold.original_platform_hidden ~= nil then

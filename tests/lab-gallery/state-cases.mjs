@@ -307,7 +307,7 @@ function checkGhostRefusal(proof, index, pin, used) {
 	checkRequests(fault.peer, peer[2]);
 	assert.equal(row.stage, "entities");
 	assert.equal(row.available, true);
-	assert.equal(row.mismatch, `LuaEntity.item_requests on entity-ghost #${fault.id} differs: source=${fault.before.length} live=0`);
+	assert.equal(row.mismatch, `planned assembling-machine-3 at (${x}, 7.5) differs in its number of requested items: original ${fault.before.length}, copy 0`);
 	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
 		settled(ownership, true), "Ghost refusal did not restore ownership");
 	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
@@ -356,7 +356,7 @@ function checkSourceRefusal(proof) {
 	assert.equal(row.source, 1);
 	assert.equal(row.present, true);
 	assert.equal(row.locked, false);
-	assert.equal(row.reason, "LuaEntity.name_tag on turbo-loader #" + row.unit + " differs from source");
+	assert.match(row.reason, /^The name tag of turbo-loader at \(-?\d+\.\d, -?\d+\.\d\) was not saved as it is on the original\. Send the ship again\.$/);
 	assert.deepEqual(row.after, { n: 1, unit: row.unit });
 }
 
@@ -428,58 +428,58 @@ export const storedCharge = 1234567.890625;
 const losses = [
 	{ field: "energyRefusal", key: "sx_gallery_energy", name: "storedEnergy", transfer: "lost-charge",
 		before: storedCharge, after: storedCharge - 1,
-		refusal: /^LuaEntity\.energy on accumulator #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
+		refusal: /^accumulator at \(-?\d+\.\d, -?\d+\.\d\) differs in its stored energy: original 1234567\.890625, copy 1234566\.890625$/ },
 	{ field: "nameRefusal", key: "sx_gallery_name", name: "backerName", transfer: "lost-name",
 		before: "Gallery lab", after: "Someone else",
-		refusal: /^LuaEntity\.backer_name on lab #\d+ differs: source=Gallery lab live=Someone else$/ },
+		refusal: /^lab at \(33\.5, 14\.5\) differs in its name: original Gallery lab, copy Someone else$/ },
 	{ field: "platformRefusal", key: "sx_gallery_platform", name: "platformName", transfer: "lost-platform-name",
 		before: "gallery-preservation", after: "gallery-preservation #7",
-		refusal: /^LuaSpacePlatform\.name on space-platform-hub #\d+ differs: source=gallery-preservation live=gallery-preservation #7$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its platform name: original gallery-preservation, copy gallery-preservation #7$/ },
 	{ field: "combinatorRefusal", key: "sx_gallery_combinator", name: "combinatorSettings", transfer: "lost-constant",
 		before: -7, after: -6,
-		refusal: /^Setting circuit arithmetic_conditions on arithmetic-combinator #\d+ differs: source=.*second_constant=-7.* live=.*second_constant=-6/ },
+		refusal: /^arithmetic-combinator at \(16\.5, 12\.0\) differs in its circuit setting arithmetic_conditions: original .*second_constant=-7.*, copy .*second_constant=-6/ },
 	{ field: "requestRefusal", key: "sx_gallery_request", name: "hubRequest", transfer: "lost-request",
 		before: 7, after: 8,
-		refusal: /^LuaLogisticSection\.filters on space-platform-hub #\d+ section 3 slot 1 min differs: source=7 live=8$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its section 3 slot 1 minimum: original 7, copy 8$/ },
 	{ field: "signalRefusal", key: "sx_gallery_signal", name: "combinatorSignal", transfer: "lost-signal",
 		before: 42, after: 43,
-		refusal: /^LuaLogisticSection\.filters on constant-combinator #\d+ section 1 slot 1 min differs: source=42 live=43$/ },
+		refusal: /^constant-combinator at \(-?\d+\.\d, -?\d+\.\d\) differs in its section 1 slot 1 minimum: original 42, copy 43$/ },
 	{ field: "filterRefusal", key: "sx_gallery_filter", name: "loaderFilter", transfer: "lost-filter",
 		before: "rare", after: "normal",
-		refusal: /^Setting filters on turbo-loader #\d+ differs: source=.*quality=rare.* live=.*quality=normal/ },
+		refusal: /^turbo-loader at \(-?\d+\.\d, -?\d+\.\d\) differs in its filters: original .*quality=rare.*, copy .*quality=normal/ },
 	{ field: "armRefusal", key: "sx_gallery_arm", name: "inserterFilter", transfer: "lost-arm-filter",
 		before: "rare", after: "normal",
-		refusal: /^Setting filters on bulk-inserter #\d+ differs: source=.*quality=rare.* live=.*quality=normal/ },
+		refusal: /^bulk-inserter at \(-?\d+\.\d, -?\d+\.\d\) differs in its filters: original .*quality=rare.*, copy .*quality=normal/ },
 	{ field: "handRefusal", key: "sx_gallery_hand", name: "heldMagazine", transfer: "lost-rounds",
 		before: 7, after: 10,
-		refusal: /^LuaEntity\.held_stack on bulk-inserter #\d+ live\.ammo differs$/ },
+		refusal: /^bulk-inserter at \(-?\d+\.\d, -?\d+\.\d\) differs in its held item \(ammo\): original 7, copy 10$/ },
 	{ field: "recipeRefusal", key: "sx_gallery_ghost_recipe", name: "ghostRecipe", transfer: "lost-ghost-recipe",
 		before: "electronic-circuit", after: "iron-gear-wheel",
-		refusal: /^Setting recipe on entity-ghost #\d+ differs: source=electronic-circuit live=iron-gear-wheel$/ },
+		refusal: /^planned assembling-machine-3 at \(8\.5, -4\.5\) differs in its recipe: original electronic-circuit, copy iron-gear-wheel$/ },
 	{ field: "fuelRefusal", key: "sx_gallery_fuel", name: "burnerFuel", transfer: "lost-fuel",
 		before: 1234567.890625, after: 1234566.890625,
-		refusal: /^LuaBurner\.remaining_burning_fuel on burner-inserter #\d+ differs: source=1234567\.890625 live=1234566\.890625$/ },
+		refusal: /^burner-inserter at \(16\.5, 14\.5\) differs in its remaining fuel: original 1234567\.890625, copy 1234566\.890625$/ },
 	{ field: "upgradeRefusal", key: "sx_gallery_upgrade", name: "upgradeOrder", transfer: "lost-upgrade",
 		before: true, after: false,
-		refusal: /^LuaEntity\.upgrade_target on burner-inserter #\d+ differs: source=fast-inserter\/rare live=false$/ },
+		refusal: /^burner-inserter at \(20\.5, 14\.5\) differs in its upgrade order: original fast-inserter\/rare, copy none$/ },
 	{ field: "removalRefusal", key: "sx_gallery_removal", name: "removalOrder", transfer: "lost-removal",
 		before: true, after: false,
-		refusal: /^LuaEntity\.to_be_deconstructed on stone-wall #\d+ differs: source=true live=false$/ },
+		refusal: /^stone-wall at \(25\.5, -8\.5\) differs in its removal order: original yes, copy no$/ },
 	{ field: "packRefusal", key: "sx_gallery_pack", name: "startedPack", transfer: "lost-started-pack",
 		before: 0.375, after: 0,
-		refusal: /^LuaEntity\.get_stored_durability\.packs on lab #\d+ differs: source=logistic-science-pack\/rare:0\.375 live=$/ },
+		refusal: /^lab at \(33\.5, 14\.5\) differs in its started science packs: original logistic-science-pack\/rare:0\.375, copy none$/ },
 	{ field: "wireRefusal", key: "sx_gallery_wire", name: "circuitWire", transfer: "lost-wire",
 		before: 1, after: 0,
-		refusal: /^Setting wires on [\w-]+ #\d+ differs: source=.* to entity_\d+ \d+.* live=/ },
+		refusal: /^[\w-]+ at \(-?\d+\.\d, -?\d+\.\d\) differs in its wires: original red wire to [\w-]+ at \(-?\d+\.\d, -?\d+\.\d\), copy none$/ },
 	{ field: "damageRefusal", key: "sx_gallery_damage", name: "machineDamage", transfer: "lost-damage",
 		before: 175, after: 350,
-		refusal: /^LuaEntity\.health on stone-wall #\d+ differs: source=175 live=350$/ },
+		refusal: /^stone-wall at \(24\.5, 1\.5\) differs in its health: original 175, copy 350$/ },
 	{ field: "floorRefusal", key: "sx_gallery_floor", name: "floorDamage", transfer: "lost-floor-damage",
 		before: 1, after: 0,
-		refusal: /^LuaSpacePlatform\.damaged_tiles on space-platform-hub #\d+ differs: source=34,-9:12\.5 live=$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its floor damage: original 34,-9:12\.5, copy none$/ },
 	{ field: "pavedRefusal", key: "sx_gallery_paved", name: "coveredFoundation", transfer: "lost-covered-foundation",
 		before: "space-platform-foundation", after: "empty-space",
-		refusal: /^LuaSpacePlatform\.weight on space-platform-hub #\d+ differs: source=\d+ live=\d+$/ },
+		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its floor weight: original \d+, copy \d+$/ },
 ];
 
 // The arrival charges as soon as it is released. Work back to its charge at that tick.

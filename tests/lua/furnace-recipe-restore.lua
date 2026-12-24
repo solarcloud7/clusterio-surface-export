@@ -1,6 +1,7 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 package.preload["modules/surface_export/core/entity-flags"] = function() return dofile(root .. "core/entity-flags.lua") end
 package.preload["modules/surface_export/utils/ghost-settings"] = function() return {} end
+package.preload["modules/surface_export/utils/machine-text"] = function() return dofile(root .. "utils/machine-text.lua") end
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name, quality) return name .. "@" .. quality end }
 end

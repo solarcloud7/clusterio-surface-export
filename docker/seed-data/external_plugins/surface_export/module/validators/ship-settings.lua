@@ -2,6 +2,7 @@
 -- it leaves and one of the copy. Whatever differs was lost, even a setting this plugin has never heard of.
 local ConnectionScanner = require("modules/surface_export/export_scanners/connection-scanner")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
+local MachineText = require("modules/surface_export/utils/machine-text")
 local ShipSettings = {}
 
 local PADDING = 4
@@ -124,7 +125,7 @@ function ShipSettings.read(surface, records, entity_map)
       for number, blueprint in ipairs(blueprints or {}) do
         local owner = owners[number]
         local record = record_of[owner.unit_number]
-        assert(record or entity_map, owner.name .. " was not saved")
+        if not (record or entity_map) then error(MachineText.name(owner) .. " was not saved", 0) end
         for _, wire in ipairs(blueprint.wires or {}) do
           add_wire(key(owners[wire[1]].unit_number), wire[2], key(owners[wire[3]].unit_number), wire[4])
         end
@@ -136,7 +137,7 @@ function ShipSettings.read(surface, records, entity_map)
     local id = entity.unit_number
     local record = id and record_of[id]
     if record and not settings[key(id)] then
-      assert(record.type ~= "entity-ghost", "the game returned no settings for a planned machine")
+      if record.type == "entity-ghost" then error("the game returned no settings for " .. MachineText.name(record), 0) end
       settings[key(id)] = settings_of(read_directly(entity), record)
       for connector_id, connector in pairs(entity.get_wire_connectors(false)) do
         for _, wire in ipairs(connector.connections) do
@@ -175,11 +176,36 @@ function ShipSettings.pack(settings)
 end
 
 -- Both texts from just before the first difference.
-local function show(wanted, found)
+local function shorten(wanted, found)
   local at = 1
   while at <= #wanted and wanted:byte(at) == found:byte(at) do at = at + 1 end
   at = math.max(1, at - 60)
-  return string.format("source=%s live=%s", wanted:sub(at, at + 160), found:sub(at, at + 160))
+  return wanted:sub(at, at + 160), found:sub(at, at + 160)
+end
+
+local WORDS = {recipe = "recipe", recipe_quality = "recipe quality", wires = "wires",
+  filters = "filters", filter = "filters", fluid_filter = "filters", ["chunk-filter"] = "filters"}
+local function describe(field)
+  local list, circuit = field:match("^list (.+)$"), field:match("^circuit (.+)$")
+  return WORDS[field] or list and "request list " .. list or circuit and "circuit setting " .. circuit or "setting " .. field
+end
+
+-- The wires of a machine that the other world lacks.
+local function describe_wires(wires, other, machine, records)
+  local colours, names, there, words = {}, {}, {}, {}
+  for name, id in pairs(defines.wire_connector_id) do
+    colours[tostring(id)] = name:match("red") or name:match("green") or name:match("copper")
+  end
+  for _, record in ipairs(records) do names["entity_" .. tostring(record.entity_id)] = record end
+  for wire in other:gmatch("[^,]+") do there[wire:match("%S.*")] = true end
+  for wire in wires:gmatch("[^,]+") do
+    local from, from_id, to, to_id = wire:match("^%s*(.-) (%d+) to (.-) (%d+)$")
+    if from and not there[wire:match("%S.*")] then
+      if from ~= machine then to, from_id = from, to_id end
+      words[#words + 1] = (colours[from_id] or "") .. " wire to " .. (names[to] and MachineText.name(names[to]) or to)
+    end
+  end
+  return table.concat(words, ", ")
 end
 
 -- groups holds the named lists each force of the destination already had. The copy uses those as they are.
@@ -196,8 +222,12 @@ function ShipSettings.differences(packed, live, records, groups)
       for field in pairs(fields) do
         local theirs = joined[field:match("^list (.+)$") or ""]
         if wanted[field] ~= copy[field] and not theirs and (fields == wanted or wanted[field] == nil) and #found < MAX_SHOWN then
-          found[#found + 1] = string.format("Setting %s on %s #%s differs: %s", field, tostring(record.name),
-            tostring(record.entity_id), show(wanted[field] or "nothing", copy[field] or "nothing"))
+          local original, live = wanted[field] or "", copy[field] or ""
+          if field == "wires" then
+            original, live = describe_wires(original, live, machine, records), describe_wires(live, original, machine, records)
+            if live == original then live = live .. " at another connector" end
+          end
+          found[#found + 1] = MachineText.differs(record, describe(field), shorten(original, live))
         end
       end
     end

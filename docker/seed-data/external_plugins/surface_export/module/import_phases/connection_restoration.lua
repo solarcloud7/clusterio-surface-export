@@ -1,3 +1,4 @@
+local MachineText = require("modules/surface_export/utils/machine-text")
 local ConnectionRestoration = {}
 
 function ConnectionRestoration.restore_circuit_connections(entity, entity_data, entity_map)
@@ -41,16 +42,17 @@ function ConnectionRestoration.restore_circuit_connections(entity, entity_data, 
             connected_count = connected_count + 1
           end
         else
-          log(string.format("[WARN] Could not get connectors: source=%s, target=%s",
-            tostring(source_connector), tostring(target_connector)))
+          log(string.format("[WARN] Failed to connect a wire from %s to %s: no connector on the %s one",
+            MachineText.name(entity), MachineText.name(target), source_connector and "second" or "first"))
         end
       end)
       if not success then
-        log(string.format("[WARN] Failed to connect wire: %s", tostring(err)))
+        log(string.format("[WARN] Failed to connect a wire from %s to %s: %s",
+          MachineText.name(entity), MachineText.name(target), tostring(err)))
       end
     else
-      log(string.format("[FactorioSurfaceExport] Warning: Could not find target entity %s for circuit connection from %s",
-        tostring(conn.target_entity_id), entity.name))
+      log(string.format("[WARN] Failed to connect a wire from %s: the copy has no machine %s",
+        MachineText.name(entity), tostring(conn.target_entity_id)))
     end
   end
 

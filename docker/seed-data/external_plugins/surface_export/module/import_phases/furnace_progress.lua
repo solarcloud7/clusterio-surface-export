@@ -1,3 +1,4 @@
+local MachineText = require("modules/surface_export/utils/machine-text")
 local FurnaceProgress = {}
 local START_TIMEOUT = 300
 
@@ -30,8 +31,7 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
     local recipe = prototypes.recipe[data.recipe]
     local input = entity.get_inventory(defines.inventory.crafter_input)
     local function refuse(reason)
-        error(string.format("Cannot restore %s in %s at (%s, %s): %s", data.recipe, entity.name,
-            entity.position.x, entity.position.y, reason))
+        error(string.format("Cannot restore %s in %s: %s", data.recipe, MachineText.name(entity), reason), 0)
     end
     if not recipe or not input or not next(recipe.ingredients) then refuse("missing recipe or input") end
     if not same_inputs(data.furnace_ingredients, recipe.ingredients) then

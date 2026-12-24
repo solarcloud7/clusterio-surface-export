@@ -79,11 +79,12 @@ local function scenario(options)
             mark("beacon")
             return options.largeInventory and env.storage.async_jobs.test.entity_map[2] or {valid = true, type = "beacon", name = "beacon", get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
         end,
-        new_item_state_session = function() return {applied = 0, failed = 0, declined = options.declined and 1 or 0} end,
+        new_item_state_session = function() return {applied = 0, failed = 0, declined = 0} end,
         release_item_state_session = noop,
         restore_deferred_control_behavior = function() return 0 end,
-        restore_inventories = function(entity)
+        restore_inventories = function(entity, _, _, session)
             mark("inventory")
+            if options.declined and entity.type == "inserter" then session.declined = session.declined + 1 end
             if options.largeInventory and entity.type ~= "beacon" then
                 assert(env.storage.async_jobs.test.entity_map[2].disabled_by_script == (options.beacons == "stopped"),
                     "a machine is filled with the beacons that ran on the original")
@@ -174,7 +175,7 @@ local function scenario(options)
         target_surface = {valid = true}, target_platform = {name = "test", valid = true, paused = true},
         entity_map = {[1] = {valid = true, type = "inserter", name = "inserter", disabled_by_script = true, get_upgrade_target = noop, get_control_behavior = noop, to_be_deconstructed = noop, get_max_inventory_index = none,
             position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
-        entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter"},
+        entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter", position = {x = 1.5, y = 0.5}},
             {entity_id = 2, name = "beacon", type = "beacon"}},
         platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
             verification = {item_counts = {}, fluid_counts = {}}}}
@@ -247,7 +248,7 @@ local function scenario(options)
         job.entity_map[1].pickup_from_left_lane = options.flagFailure == "reset" or options.flagFailure == "changed"
     end
     if options.storedEnergy then
-        local record = {entity_id = 3, name = "accumulator", type = "accumulator", specific_data = {energy = 500}}
+        local record = {entity_id = 3, name = "accumulator", type = "accumulator", position = {x = 4.5, y = 6}, specific_data = {energy = 500}}
         table.insert(job.entities_to_create, record)
         -- Placed with 500, then charged by sunlight while later phases ran.
         job.entity_map[3] = {valid = true, name = "accumulator", type = "accumulator", energy = 9750, get_logistic_point = noop, get_upgrade_target = noop, to_be_deconstructed = noop, get_max_inventory_index = none}
@@ -255,12 +256,12 @@ local function scenario(options)
         job.platform_data.verification.entity_flags.entity_3 = {energy = options.storedEnergy == "lost" and 501 or 500}
     end
     if options.order == "floor" then
-        table.insert(job.entities_to_create, {entity_id = 7, name = "deconstructible-tile-proxy", type = "deconstructible-tile-proxy", specific_data = {}})
+        table.insert(job.entities_to_create, {entity_id = 7, name = "deconstructible-tile-proxy", type = "deconstructible-tile-proxy", position = {x = 7, y = 8}, specific_data = {}})
     end
     if options.order then
-        table.insert(job.entities_to_create, {entity_id = 6, name = "item-request-proxy", type = "item-request-proxy", specific_data = {}})
+        table.insert(job.entities_to_create, {entity_id = 6, name = "item-request-proxy", type = "item-request-proxy", position = {x = 2, y = 9}, specific_data = {}})
         job.entity_map[1].get_logistic_point = noop
-        job.marked_items = {{valid = true, order_deconstruction = function() mark("order") return options.order ~= "loose" end}}
+        job.marked_items = {{valid = true, position = {x = 3, y = 1}, order_deconstruction = function() mark("order") return options.order ~= "loose" end}}
         job.platform_data.verification.entity_flags.entity_6 = {order = {proxy_target = false, insert_plan = "", removal_plan = ""}}
     end
     if options.ghosts then
@@ -414,15 +415,15 @@ local function scenario(options)
         assert(result.validation.success and stored.entity == job.entity_map[3] and stored.energy == 500)
     elseif options.storedEnergy then
         assert(result.validation.success == false and #eventTicks("hold") == 0)
-        assert(result.validation.mismatchDetails:find("LuaEntity.energy on accumulator #3", 1, true))
+        assert(result.validation.mismatchDetails:find("The stored energy of accumulator at (4.5, 6.0) was not saved as it is on the original", 1, true), result.validation.mismatchDetails)
     end
     if options.order then
         before("inventory", "order"); before("held_items", "order"); before("order", "validate")
         assert(#eventTicks("order") == 2 and eventTicks("order")[1] == eventTicks("validate")[1], "a held platform could act on an order before the check")
         assert(result.validation.success == (options.order == "kept"), tostring(result.validation.mismatchDetails))
         if options.order ~= "kept" then
-            local reason = ({lost = "no matching live entity", floor = "deconstructible-tile-proxy was not restored"})[options.order]
-                or "lost its removal order"
+            local reason = ({lost = "item-request-proxy at (2.0, 9.0) is missing from the copy", floor = "removal order for the floor at (7.0, 8.0) could not be placed on the copy"})[options.order]
+                or "An item on the floor at (3.0, 1.0) lost its removal order"
             assert(result.validation.mismatchDetails:find(reason, 1, true) and #eventTicks("hold") == 0)
         end
     end
@@ -454,9 +455,10 @@ local function scenario(options)
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
+            assert(result.validation.mismatchDetails:find("An item in inserter at (1.5, 0.5) could not be restored completely", 1, true))
         end
         if options.flagFailure then
-            assert(result.validation.mismatchDetails:find("pickup_from_left_lane"))
+            assert(result.validation.mismatchDetails:find("pickup from the left lane", 1, true))
             assert(#eventTicks("hold") == 0 and #eventTicks("activate") == 0)
             if options.flagFailure ~= "reset" and options.flagFailure ~= "changed" then
                 assert(result.validation.measurementAvailable == false)

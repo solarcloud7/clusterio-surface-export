@@ -20,6 +20,7 @@ local PhaseRecorder = require("modules/surface_export/utils/phase-recorder")
 local JobResults = require("modules/surface_export/core/job-results")
 local PlatformIdentity = require("modules/surface_export/utils/platform-identity")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local ImportReporting = require("modules/surface_export/core/import-reporting")
 
@@ -213,7 +214,11 @@ local function restore_inventories(job, budget)
 						GameUtils.run_beacons(job.running_beacons, true)
 						beacons_on = true
 					end
+					local lost = inv_item_state.declined + inv_item_state.failed
 					Deserializer.restore_inventories(entity, entity_data, job.inventory_overflow_losses, inv_item_state)
+					if inv_item_state.declined + inv_item_state.failed > lost then
+						job.incomplete_item = job.incomplete_item or MachineText.name(entity_data)
+					end
 					if cursor.beacons and ran_on_original(job, entity_data.entity_id) then
 						table.insert(job.running_beacons, entity)
 					end
@@ -260,7 +265,7 @@ local function restore_stored_energy(records, entity_map)
 		local entity = energy and entity_map[record.entity_id]
 		if entity and entity.valid then
 			local ok, err = pcall(function() entity.energy = energy end)
-			if not ok then log(string.format("[Import] Stored energy write failed for %s: %s", record.name, tostring(err))) end
+			if not ok then log(string.format("[Import] Stored energy write failed for %s: %s", MachineText.name(record), tostring(err))) end
 			stored[#stored + 1] = { entity = entity, energy = energy }
 		end
 	end
@@ -273,6 +278,9 @@ local function restore_hub_cargo(job)
 	local ok, err = pcall(PlatformHubMapping.restore_hub, job, item_state)
 	Deserializer.release_item_state_session(item_state)
 	record_item_state(job, item_state)
+	if item_state.declined + item_state.failed > 0 then
+		job.incomplete_item = job.incomplete_item or MachineText.name(job.hub_entity_data or {name = "space-platform-hub"})
+	end
 	PhaseRecorder.stop(job, "hub")
 	if not ok then error(err, 0) end
 end
@@ -288,7 +296,7 @@ local function restore_orders(job, records, entity_map)
 	for _, record in ipairs(records) do
 		local entity = record.orders and entity_map[record.entity_id]
 		if entity and entity.valid then
-			restore("An order on " .. entity.name, GameUtils.write_orders, entity, record.orders, platform.force)
+			restore("An order on " .. MachineText.name(entity), GameUtils.write_orders, entity, record.orders, platform.force)
 		end
 		for _, tile in ipairs(record.type == "space-platform-hub" and record.specific_data.damaged_tiles or {}) do
 			restore("Floor damage", platform.damage_tile, {position = tile.position, damage = tile.damage})
@@ -296,7 +304,8 @@ local function restore_orders(job, records, entity_map)
 	end
 	for _, item in ipairs(job.marked_items or {}) do
 		if not (item.valid and item.order_deconstruction(platform.force)) then
-			job.lost_order = "An item on the floor lost its removal order"
+			job.lost_order = MachineText.name({name = "An item on the floor", position = item.valid and item.position})
+				.. " lost its removal order"
 		end
 	end
 end
@@ -310,8 +319,8 @@ local function restore_item_orders(job, records, entity_map)
 			local made = ok and order and order.valid
 			if made then entity_map[record.entity_id] = order
 			else
-				job.lost_order = record.type .. " was not restored: " .. tostring(ok and "nothing to attach it to" or order)
-				log("[Import] " .. job.lost_order)
+				job.lost_order = MachineText.name(record) .. " could not be placed on the copy"
+				log("[Import] " .. job.lost_order .. ": " .. tostring(ok and "nothing to attach it to" or order))
 			end
 			local count = made and "entities_created" or "entities_failed"
 			job.metrics[count] = (job.metrics[count] or 0) + 1
@@ -442,7 +451,9 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.success = false
 			result.failedStage = result.failedStage or "entities"
 			result.mismatchDetails = (result.mismatchDetails and (result.mismatchDetails .. "; ") or "")
-				.. string.format("%d entities failed to restore", job.failed_entity_losses.entity_count)
+				.. (job.first_loss or "Something") .. " could not be placed on the copy"
+				.. (job.failed_entity_losses.entity_count > 1
+					and string.format(", and %d more", job.failed_entity_losses.entity_count - 1) or "")
 		end
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
 		if job.platform_data._standaloneImport ~= true and job.metrics then
@@ -450,7 +461,8 @@ function ImportCompletion.run_phase2(job, batch_size)
 			result.exportStringWrites = writes
 			if success and ((writes.failed or 0) > 0 or (writes.declined or 0) > 0) then
 				success, result.success, result.failedStage = false, false, "items"
-				result.mismatchDetails = "An item could not be restored completely"
+				result.mismatchDetails = "An item in " .. (job.incomplete_item or "the ship")
+					.. " could not be restored completely. The server log gives the reason."
 			end
 		end
 		if success and job.platform_data._standaloneImport ~= true then

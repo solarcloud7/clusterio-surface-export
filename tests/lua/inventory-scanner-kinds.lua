@@ -261,7 +261,9 @@ do
     assert(reads("plan", "pasted plan") and destroyed == 1, "the game's own result was refused")
     assert(not reads("plan", "pasted other") and not reads("broken", "pasted broken") and destroyed == 3, "another text was accepted")
 
-    local hand_env = setmetatable({require = function() return scanner end}, {__index = env})
+    local hand_env = setmetatable({require = function(name)
+        return name:find("machine-text", 1, true) and dofile(root .. "utils/machine-text.lua") or scanner
+    end}, {__index = env})
     local check_hand = assert(loadfile(root .. "validators/inserter-hand.lua", "t", hand_env))()
     local food = {spoil_percent = 0.5, health = 1}
     local arm = {valid = true, type = "inserter", name = "inserter", position = {x = 1, y = 2}}

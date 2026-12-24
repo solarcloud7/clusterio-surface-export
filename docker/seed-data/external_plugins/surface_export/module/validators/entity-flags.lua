@@ -1,6 +1,18 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local check_hand = require("modules/surface_export/validators/inserter-hand")
 local LogisticRequests = require("modules/surface_export/validators/logistic-requests")
+local MachineText = require("modules/surface_export/utils/machine-text")
+local ORIGINAL, SAVED = "the original's readings", "the saved ship"
+local WORDS = {
+  pickup_from_left_lane = "pickup from the left lane", pickup_from_right_lane = "pickup from the right lane",
+  linked_belt_neighbour = "linked belt", proxy_target_entity = "target", proxy_target_inventory = "target inventory",
+  proxy_target = "target", insert_plan = "items to put in", removal_plan = "items to take out",
+  upgrade_target = "upgrade order", to_be_deconstructed = "removal order",
+  limits = "inventory limits", packs = "started science packs",
+  name = "platform name", damaged_tiles = "floor damage", weight = "floor weight",
+  currently_burning = "burning fuel", remaining_burning_fuel = "remaining fuel", heat = "stored heat",
+}
+local function gone(record) return MachineText.name(record) .. " is missing from the copy", true end
 local by_type = {}
 for field, kind in pairs(require("modules/surface_export/core/entity-flags")) do
   by_type[kind] = by_type[kind] or {}
@@ -12,30 +24,23 @@ local EntityFlags = {}
 -- Read back from the engine independently of safe_get and the setter. A required
 -- false must survive both boundaries, even when every cargo count matches.
 local function compare(entity, record, field, source, capture)
-  local label = string.format("LuaEntity.%s on %s #%s", field, tostring(record.name), tostring(record.entity_id))
+  local what = WORDS[field] or field
   local data = record.specific_data
   if type(data) ~= "table" or type(data[field]) ~= "boolean" then
-    return label .. " is unknown in the payload", true
+    return MachineText.missing(record, what, SAVED), true
   end
-  if not (entity and entity.valid) or entity.type ~= record.type then
-    return label .. " has no matching live entity", true
-  end
+  if not (entity and entity.valid) or entity.type ~= record.type then return gone(record) end
   if not capture then
     if type(source) ~= "table" or type(source[field]) ~= "boolean" then
-      return label .. " has no independent source reading. Update both servers and export again.", true
+      return MachineText.missing(record, what, ORIGINAL), true
     end
-    if source[field] ~= data[field] then
-      return label .. " changed between source measurement and import", false
-    end
+    if source[field] ~= data[field] then return MachineText.not_saved(record, what), false end
   end
   local ok, actual = pcall(function() return entity[field] end)
-  if not ok or type(actual) ~= "boolean" then
-    local detail = label .. " could not be read: " .. tostring(actual)
-    log("[Transfer] " .. detail)
-    return detail, true
-  end
+  if not ok or type(actual) ~= "boolean" then return MachineText.unread(record, what, actual), true end
   if actual ~= data[field] then
-    return label .. " differs: payload=" .. tostring(data[field]) .. " live=" .. tostring(actual), false
+    if capture then return MachineText.not_saved(record, what), false end
+    return MachineText.differs(record, what, data[field], actual), false
   end
   if capture then source[field] = actual end
 end
@@ -59,36 +64,38 @@ end
 
 local function check_magazines(entity, record, source, capture)
   local ok, live = pcall(read_magazines, entity)
-  if not ok then return "LuaItemStack.ammo unreadable: " .. tostring(live), true end
+  if not ok then return MachineText.unread(record, "magazines", live), true end
   local payload = {}
   for _, inventory in ipairs(record.specific_data and record.specific_data.inventories or {}) do
     for _, stack in ipairs(inventory.items or {}) do
       if stack.name == "firearm-magazine" then
         local key = "slot_" .. tostring(stack.slot)
         if not stack.slot or payload[key] or type(stack.ammo) ~= "number" then
-          return "LuaItemStack.ammo missing or ambiguous in payload", true
+          return MachineText.missing(record, "rounds of each magazine", SAVED), true
         end
         payload[key] = stack
       end
     end
   end
   if capture then source.magazines = live end
-  if not source or type(source.magazines) ~= "table" then return "Missing source magazine readings", true end
+  if not source or type(source.magazines) ~= "table" then return MachineText.missing(record, "magazines", ORIGINAL), true end
+  local function slot_of(key) return "magazine in slot " .. key:match("%d+") end
   for key, item in pairs(source.magazines) do
     local actual, saved = live[key], payload[key]
-    if not actual or not saved then return "Missing magazine " .. key, true end
+    if not saved then return MachineText.missing(record, slot_of(key), SAVED), true end
+    if not actual then return MachineText.missing(record, slot_of(key), "the copy"), true end
     for _, field in ipairs({"quality", "count", "ammo"}) do
-      if item[field] == nil or saved[field] ~= item[field] then
-        return "Magazine " .. key .. " " .. field .. " differs from source in payload", item[field] == nil
-      end
-      if actual[field] ~= item[field] then
-        return "LuaItemStack." .. field .. " " .. key .. " differs: payload=" .. tostring(item[field])
-          .. " live=" .. tostring(actual[field]), false
-      end
+      local what = slot_of(key) .. (field == "ammo" and " (rounds)" or " (" .. field .. ")")
+      if item[field] == nil then return MachineText.missing(record, what, ORIGINAL), true end
+      if saved[field] ~= item[field] then return MachineText.not_saved(record, what), false end
+      if actual[field] ~= item[field] then return MachineText.differs(record, what, item[field], actual[field]), false end
     end
   end
-  for key in pairs(live) do if not source.magazines[key] then return "Unmeasured magazine " .. key, true end end
-  for key in pairs(payload) do if not source.magazines[key] then return "Unexpected magazine " .. key, true end end
+  for _, side in ipairs({live, payload}) do
+    for key in pairs(side) do
+      if not source.magazines[key] then return MachineText.missing(record, slot_of(key), ORIGINAL), true end
+    end
+  end
 end
 
 -- The restore writes insert_plan. Read the requests the engine actually exposes
@@ -118,43 +125,43 @@ local function read_ghost(entity)
 end
 
 local function check_ghost(entity, record, source, capture)
-  local label = "LuaEntity.item_requests on entity-ghost #" .. tostring(record.entity_id)
-  if not (entity and entity.valid and entity.type == "entity-ghost" and record.type == entity.type) then
-    return label .. " has no matching live ghost", true
-  end
+  if not (entity and entity.valid and entity.type == "entity-ghost" and record.type == entity.type) then return gone(record) end
   local ok, live = pcall(read_ghost, entity)
-  if not ok then return label .. " unreadable: " .. tostring(live), true end
+  if not ok then return MachineText.unread(record, "requested items", live), true end
   local data = record.specific_data
   if type(data) ~= "table" or type(data.ghost_name) ~= "string" or type(live.name) ~= "string" then
-    return label .. " missing ghost identity", true
+    return MachineText.missing(record, "name", SAVED), true
   end
   if capture then source.ghost = live end
   local original = type(source) == "table" and source.ghost
   if type(original) ~= "table" or type(original.name) ~= "string" or type(original.plan) ~= "number"
       or type(original.x) ~= "number" or type(original.y) ~= "number"
       or type(original.requests) ~= "table" or original.size ~= table_size(original.requests) then
-    return label .. " missing source reading", true
+    return MachineText.missing(record, "requested items", ORIGINAL), true
   end
   for i = 1, original.size do
-    if not valid_request(original.requests[i]) then return label .. " incomplete source request", true end
+    if not valid_request(original.requests[i]) then return MachineText.missing(record, "requested items", ORIGINAL), true end
   end
   if data.ghost_name ~= original.name or live.name ~= original.name or live.x ~= original.x or live.y ~= original.y then
-    return label .. " changed ghost or position", false
+    return MachineText.name(record) .. " stands elsewhere on the copy, or is another machine there", false
   end
   if live.size ~= original.size then
-    return label .. " differs: source=" .. original.size .. " live=" .. live.size, false
+    return MachineText.differs(record, "number of requested items", original.size, live.size), false
   end
   for i, item in ipairs(live.requests) do
     local wanted = original.requests[i]
     if item.name ~= wanted.name or item.quality ~= wanted.quality or item.count ~= wanted.count then
-      return label .. " differs for " .. wanted.name .. "/" .. wanted.quality, false
+      local function text(row) return string.format("%s/%s x%d", row.name, row.quality, row.count) end
+      return MachineText.differs(record, "requested items", text(wanted), text(item)), false
     end
   end
-  if live.plan ~= original.plan then return label .. " changed insert plan length", false end
-  if (original.plan > 0 or data.insert_plan ~= nil) and type(data.insert_plan) ~= "table" then
-    return label .. " missing insert plan", true
+  if live.plan ~= original.plan then
+    return MachineText.differs(record, "number of planned deliveries", original.plan, live.plan), false
   end
-  if data.insert_plan and #data.insert_plan ~= original.plan then return label .. " changed plan in payload", false end
+  if (original.plan > 0 or data.insert_plan ~= nil) and type(data.insert_plan) ~= "table" then
+    return MachineText.missing(record, "planned deliveries", SAVED), true
+  end
+  if data.insert_plan and #data.insert_plan ~= original.plan then return MachineText.not_saved(record, "planned deliveries"), false end
 end
 
 -- The named lists the destination already had. The copy uses those as they are.
@@ -164,51 +171,43 @@ local function joined_lists(entity, groups)
 end
 
 local function check_tag(entity, record, source)
-  local label = "LuaEntity.name_tag on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   local tag = type(source) == "table" and source.name_tag
-  if type(tag) ~= "string" or tag == "" or record.name_tag ~= tag then
-    return label .. " missing or inconsistent source tag", true
-  end
-  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
-    return label .. " has no matching live entity", true
-  end
+  if type(tag) ~= "string" or tag == "" then return MachineText.missing(record, "name tag", ORIGINAL), true end
+  if record.name_tag ~= tag then return MachineText.not_saved(record, "name tag"), true end
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then return gone(record) end
   local ok, owner, actual = pcall(function() return game.get_entity_by_tag(tag), entity.name_tag end)
-  if not ok then return label .. " ownership unreadable: " .. tostring(owner), true end
+  if not ok then return MachineText.unread(record, "name tag", owner), true end
   if owner ~= nil and owner ~= entity then
-    return label .. " collision: " .. tag .. " belongs to another entity", false
+    return "The name tag " .. tag .. " of " .. MachineText.name(record)
+      .. " already belongs to something else on this server. Change one of the two.", false
   end
-  if owner ~= entity or actual ~= tag then return label .. " was not restored", false end
+  if owner ~= entity or actual ~= tag then return MachineText.differs(record, "name tag", tag, actual or false), false end
 end
 
 -- A new lab, radar or roboport gets a random name, so a lost one never reads as missing.
 local function check_backer_name(entity, record, source)
-  local label = "LuaEntity.backer_name on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
   local name = type(source) == "table" and source.backer_name
-  if type(name) ~= "string" then return label .. " missing source reading", true end
-  if type(record.backer_name) ~= "string" then return label .. " missing from the payload", true end
-  if record.backer_name ~= name then return label .. " differs from source in payload", false end
-  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
-    return label .. " has no matching live entity", true
-  end
+  if type(name) ~= "string" then return MachineText.missing(record, "name", ORIGINAL), true end
+  if type(record.backer_name) ~= "string" then return MachineText.missing(record, "name", SAVED), true end
+  if record.backer_name ~= name then return MachineText.not_saved(record, "name"), false end
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then return gone(record) end
   local ok, live = pcall(function() return entity.backer_name end)
-  if not ok or type(live) ~= "string" then return label .. " unreadable: " .. tostring(live), true end
-  if live ~= name then return label .. " differs: source=" .. name .. " live=" .. live, false end
+  if not ok or type(live) ~= "string" then return MachineText.unread(record, "name", live), true end
+  if live ~= name then return MachineText.differs(record, "name", name, live), false end
 end
 
 local function check_energy(entity, record, source, capture)
-  local label = "LuaEntity.energy on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
-  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
-    return label .. " has no matching live entity", true
-  end
+  local what = "stored energy"
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then return gone(record) end
   local ok, live = pcall(function() return entity.energy end)
-  if not ok or type(live) ~= "number" then return label .. " unreadable: " .. tostring(live), true end
+  if not ok or type(live) ~= "number" then return MachineText.unread(record, what, live), true end
   local saved = type(record.specific_data) == "table" and record.specific_data.energy
-  if type(saved) ~= "number" then return label .. " missing from the payload", true end
+  if type(saved) ~= "number" then return MachineText.missing(record, what, SAVED), true end
   if capture then source.energy = live end
   local original = type(source) == "table" and source.energy
-  if type(original) ~= "number" then return label .. " missing source reading", true end
-  if saved ~= original then return label .. " differs from source in payload", false end
-  if live ~= original then return string.format("%s differs: source=%.17g live=%.17g", label, original, live), false end
+  if type(original) ~= "number" then return MachineText.missing(record, what, ORIGINAL), true end
+  if saved ~= original then return MachineText.not_saved(record, what), false end
+  if live ~= original then return MachineText.differs(record, what, original, live), false end
 end
 
 -- The payload names the fuel. The game returns its prototype.
@@ -280,7 +279,7 @@ end
 -- the game lists in a blueprint are compared for the whole ship, in ship-settings.
 local required = {
   {
-    key = "damage", member = "LuaEntity", fields = {"health"},
+    key = "damage", what = "health", fields = {"health"},
     recorded = function() return false end,
     applies = function(entity) return entity.health ~= nil and entity.health < entity.max_health end,
     read = function(entity) return {health = string.format("%.9g", entity.health)} end,
@@ -292,7 +291,7 @@ local required = {
   },
   {
     -- A blueprint leaves these out. A link that leaves the ship belongs to the mod that made it.
-    key = "links", member = "LuaEntity", fields = {"linked_belt_neighbour", "proxy_target_entity", "proxy_target_inventory"},
+    key = "links", what = "link", fields = {"linked_belt_neighbour", "proxy_target_entity", "proxy_target_inventory"},
     applies = function(owner) return owner.type == "linked-belt" or owner.type == "proxy-container" end,
     read = function(entity)
       local function place(target)
@@ -309,7 +308,7 @@ local required = {
   },
   {
     -- A blueprint leaves these out too. On a built inserter core/entity-flags.lua covers them.
-    key = "ghost_lanes", member = "LuaEntity", fields = {"pickup_from_left_lane", "pickup_from_right_lane"},
+    key = "ghost_lanes", what = "pickup lanes", fields = {"pickup_from_left_lane", "pickup_from_right_lane"},
     recorded = function() return false end,
     applies = function(entity) return entity.type == "entity-ghost" and entity.ghost_type == "inserter" end,
     read = function(entity)
@@ -317,7 +316,7 @@ local required = {
     end,
   },
   {
-    key = "order", member = "LuaEntity", fields = {"proxy_target", "insert_plan", "removal_plan"},
+    key = "order", what = "items to put in or take out", fields = {"proxy_target", "insert_plan", "removal_plan"},
     applies = function(owner) return owner.type == "item-request-proxy" end,
     read = function(entity)
       local target = entity.proxy_target
@@ -333,14 +332,14 @@ local required = {
     end,
   },
   {
-    key = "work_orders", member = "LuaEntity", fields = {"upgrade_target", "to_be_deconstructed"},
+    key = "work_orders", what = "orders", fields = {"upgrade_target", "to_be_deconstructed"},
     recorded = function(record) return record.orders ~= nil end,
     applies = function(entity) return GameUtils.read_orders(entity) ~= nil end,
     read = function(entity) return orders_text(GameUtils.read_orders(entity)) end,
     saved = function(record) return orders_text(record.orders) end,
   },
   {
-    key = "inventory_limits", member = "LuaInventory", fields = {"limits"},
+    key = "inventory_limits", what = "inventory limits", fields = {"limits"},
     -- A proxy container shows the inventory of its target, which has its own record.
     recorded = function(record) return record.type ~= "proxy-container" and saved_limits(record).limits ~= "" end,
     applies = function(entity)
@@ -351,13 +350,13 @@ local required = {
     read = limits_text, saved = saved_limits,
   },
   {
-    key = "started_packs", member = "LuaEntity.get_stored_durability", fields = {"packs"},
+    key = "started_packs", what = "started science packs", fields = {"packs"},
     applies = function(owner) return owner.type == "lab" end,
     read = function(entity) return packs_text(GameUtils.read_started_packs(entity)) end,
     saved = function(record) return packs_text(record.specific_data.started_packs) end,
   },
   {
-    key = "platform", member = "LuaSpacePlatform", fields = {"name", "damaged_tiles", "weight"},
+    key = "platform", what = "name or floor", fields = {"name", "damaged_tiles", "weight"},
     applies = function(owner) return owner.type == "space-platform-hub" end,
     read = function(entity)
       local platform = entity.surface.platform
@@ -375,7 +374,7 @@ local required = {
     end,
   },
   {
-    key = "burner", member = "LuaBurner", fields = {"currently_burning", "remaining_burning_fuel", "heat"},
+    key = "burner", what = "fuel or heat", fields = {"currently_burning", "remaining_burning_fuel", "heat"},
     applies = function(entity) return entity.burner ~= nil end,
     recorded = function(record) return type(record.specific_data) == "table" and record.specific_data.burner ~= nil end,
     read = function(entity, lock_heat)
@@ -402,28 +401,24 @@ local function required_kinds(entity, record, reading)
 end
 
 local function check_required(kind, entity, record, source, capture, heat)
-  local owner = " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id)
-  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then
-    return kind.member .. owner .. " has no matching live entity", true
-  end
+  if not (entity and entity.valid and entity.name == record.name and entity.type == record.type) then return gone(record) end
   local ok, live = pcall(kind.read, entity, heat)
-  if not ok then return kind.member .. owner .. " unreadable: " .. tostring(live), true end
+  if not ok then return MachineText.unread(record, kind.what, live), true end
   local saved
   if kind.saved then
     ok, saved = pcall(kind.saved, record)
-    if not ok then return kind.member .. owner .. " missing from the payload: " .. tostring(saved), true end
+    if not ok then return MachineText.missing(record, kind.what, SAVED, saved), true end
   end
   if capture then source[kind.key] = live end
   local original = type(source) == "table" and source[kind.key]
-  local function show(value) return type(value) == "number" and string.format("%.17g", value) or tostring(value) end
   for _, field in ipairs(kind.fields) do
-    local label = kind.member .. "." .. field .. owner
+    local what = WORDS[field] or field
     local wanted = type(original) == "table" and original[field]
-    if type(original) ~= "table" or wanted == nil then return label .. " missing source reading", true end
-    if saved and saved[field] ~= wanted then return label .. " differs from source in payload", false end
-    if live[field] == nil then return label .. " unreadable", true end
+    if type(original) ~= "table" or wanted == nil then return MachineText.missing(record, what, ORIGINAL), true end
+    if saved and saved[field] ~= wanted then return MachineText.not_saved(record, what), false end
+    if live[field] == nil then return MachineText.unread(record, what, "the game returned nothing"), true end
     if live[field] ~= wanted and not (kind.accepts and kind.accepts(field, wanted, live[field], entity)) then
-      return label .. " differs: source=" .. show(wanted) .. " live=" .. show(live[field]), false
+      return MachineText.differs(record, what, wanted, live[field]), false
     end
   end
 end
@@ -436,12 +431,10 @@ local function check(entity, record, readings, capture, seen, heat, groups)
   local tag = record.name_tag
   if capture then
     -- A failed safe_get in the scanner must not turn into an absent tag or name.
-    for _, field in ipairs({"name_tag", "backer_name"}) do
+    for field, what in pairs({name_tag = "name tag", backer_name = "name"}) do
       local ok, actual = pcall(function() return entity[field] end)
-      if not ok then return "LuaEntity." .. field .. " unreadable: " .. tostring(actual), true end
-      if actual ~= record[field] then
-        return "LuaEntity." .. field .. " on " .. tostring(record.name) .. " #" .. tostring(record.entity_id) .. " differs from source", true
-      end
+      if not ok then return MachineText.unread(record, what, actual), true end
+      if actual ~= record[field] then return MachineText.not_saved(record, what), true end
     end
   end
   local key = "entity_" .. tostring(record.entity_id)
@@ -462,12 +455,13 @@ local function check(entity, record, readings, capture, seen, heat, groups)
   local kinds = required_kinds(entity, record, not capture and readings[key])
   if not fields and not chest and not ghost and not tagged and not named and not requests and not energy
       and #kinds == 0 then return end
-  if not record.entity_id then return "Missing entity identity for required settings", true end
+  if not record.entity_id then return MachineText.missing(record, "number", SAVED), true end
+  local twice = MachineText.name(record) .. " was saved twice. Send the ship again."
   if capture then
-    if readings[key] then return "Duplicate source identity " .. key, true end
+    if readings[key] then return twice, true end
     readings[key] = {name_tag = tag, backer_name = record.backer_name, requests = requests}
   else
-    if seen[key] then return "Duplicate destination identity " .. key, true end
+    if seen[key] then return twice, true end
     seen[key] = true
   end
   if tagged and not capture then
@@ -496,9 +490,7 @@ local function check(entity, record, readings, capture, seen, heat, groups)
     if detail then return detail, unknown end
   end
   if chest then
-    if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then
-      return "Missing or mismatched steel chest", true
-    end
+    if not (entity and entity.valid and record.name == entity.name and record.type == entity.type) then return gone(record) end
     return check_magazines(entity, record, readings[key], capture)
   end
   for _, field in ipairs(fields or {}) do
@@ -516,14 +508,17 @@ end
 
 function EntityFlags.check_destination(records, entity_map, readings, groups)
   if readings == nil then readings = {} end
-  if type(readings) ~= "table" then return "Invalid entity flag measurements", true end
+  if type(readings) ~= "table" then return "The readings of the original cannot be used. Update both servers and send the ship again.", true end
   local seen = {}
   for _, record in ipairs(records) do
     local detail, unknown = check(entity_map[record.entity_id], record, readings, false, seen, nil, groups)
     if detail then return detail, unknown end
   end
   for key in pairs(readings) do
-    if not seen[key] then return "No destination record for measured " .. tostring(key), true end
+    if not seen[key] then
+      log("[Check] No saved record for the measured " .. tostring(key))
+      return "Something that was measured on the original is missing from the saved ship. Send the ship again.", true
+    end
   end
 end
 

@@ -1,5 +1,6 @@
 local Deserializer = require("modules/surface_export/core/deserializer")
 local Verification = require("modules/surface_export/validators/verification")
+local MachineText = require("modules/surface_export/utils/machine-text")
 local EntityCreation = {}
 
 local ORIENTED_BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true }
@@ -83,6 +84,7 @@ local function add_losses(job, entity_data)
     end
   end
   losses.entity_count = losses.entity_count + 1
+  job.first_loss = job.first_loss or MachineText.name(entity_data)
   losses.total_items = losses.total_items + items
   losses.total_fluids = losses.total_fluids + fluids
   return losses, items, fluids

@@ -236,7 +236,7 @@ local base_require = env.require
 env.require = function(name)
 	if name:find("utils/util", 1, true) then return util_stub end
 	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
-	if name:find("connection_restoration", 1, true) then return {} end
+	if name:find("connection_restoration", 1, true) or name:find("machine-text", 1, true) then return {} end
 	return base_require(name)
 end
 deserializer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()

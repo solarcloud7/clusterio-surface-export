@@ -1,6 +1,7 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local Deserializer = require("modules/surface_export/core/deserializer")
 local FurnaceProgress = require("modules/surface_export/import_phases/furnace_progress")
+local MachineText = require("modules/surface_export/utils/machine-text")
 
 local ActiveStateRestoration = {}
 
@@ -27,8 +28,8 @@ local function restore_inserter_held(entity, entity_data)
     entity.inserter_stack_size_override = limit
     if by_circuit then control.circuit_set_stack_size = true end
     if not ok or not placed then
-        log(string.format("[Import] Failed to restore held item '%s' x%d for inserter: %s",
-            sd.held_item.name or "?", want, tostring(ok and err or placed)))
+        log(string.format("[Import] Failed to restore held item '%s' x%d of %s: %s",
+            sd.held_item.name or "?", want, MachineText.name(entity), tostring(ok and err or placed)))
     end
     local got = entity.held_stack.valid_for_read and entity.held_stack.count or 0
     return got, math.max(0, want - got)
