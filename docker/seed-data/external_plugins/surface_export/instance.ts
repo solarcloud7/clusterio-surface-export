@@ -15,7 +15,7 @@ import { parseSourceTransferLockStateJson } from "./lib/source-lock-state.js";
 import { SourceRetirementJournal, journalHubMatch, type SourceRetirement } from "./lib/source-retirement-journal.js";
 import type { LineageVerdict, PlatformFacts } from "./lib/lineage-classifier.js";
 import { isGeneration, isLineage } from "./lib/lineage-registry.js";
-import { recoveryMode, type InstanceRecoveryStatus } from "./shared/recovery.js";
+import { recoveryMode, type InstanceRecoveryStatus, type RecoveryNotice } from "./shared/recovery.js";
 import { configuredPlanets } from "./shared/planets.js";
 import { importBlueprint } from "./shared/blueprint-import.js";
 
@@ -27,6 +27,18 @@ type PermissiveLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
 	sendTo(dst: "controller", message: unknown): Promise<messages.SimpleResponse & { transferId?: string; safeToUnlockSource?: boolean }>;
 };
+
+type LineagePresence = NonNullable<ReturnType<typeof messages.LineagePresenceRequest.Response.fromJSON>["lineages"]>[number];
+type LuaList<T> = T[] | Record<string, T>; // an empty list of the game arrives as {}
+
+/** What the game answers when it accepts a step of the startup check. */
+interface SourceRecoveryReplies {
+	begin: { platforms?: LuaList<Record<string, unknown>> };
+	reconcile: { quarantined?: boolean; notice?: RecoveryNotice };
+	finish: { quarantined?: number };
+	identity: { missing: true } | { missing?: undefined; platformUid: string; surfaceIndex: number; lineage?: string; generation?: number; hubUnitNumber?: number };
+	presence: { lineages?: LuaList<LineagePresence> };
+}
 
 export class InstancePlugin {
 	private static readonly instances = new WeakMap<Instance, InstancePlugin>();
@@ -199,10 +211,10 @@ export class InstancePlugin {
 		this.logger.info("Instance started - Surface Export recovery reconciled and plugin ready");
 	}
 
-	private async sourceRecoveryCall(action: "begin" | "reconcile" | "finish" | "identity" | "presence", ...args: Array<string | number | boolean | null>): Promise<any> {
+	private async sourceRecoveryCall<Action extends keyof SourceRecoveryReplies>(action: Action, ...args: Array<string | number | boolean | null>): Promise<SourceRecoveryReplies[Action]> {
 		const response = this.parseLuaJson(await this.lua.sourceRecovery(action, ...args), `Source recovery ${action}`);
 		if (response?.success !== true) throw new Error(String(response?.error || "Source recovery refused"));
-		return response;
+		return response as SourceRecoveryReplies[Action];
 	}
 
 	/**
@@ -248,7 +260,7 @@ export class InstancePlugin {
 		assertCurrent();
 		const mode = recoveryMode(policy.mode);
 		const journal = this.retirementJournal.snapshot();
-		const call = async (action: "begin" | "reconcile" | "finish", ...args: Array<string | number | boolean | null>) => {
+		const call = async <Action extends "begin" | "reconcile" | "finish">(action: Action, ...args: Array<string | number | boolean | null>) => {
 			assertCurrent();
 			const response = await this.sourceRecoveryCall(action, ...args);
 			assertCurrent();
@@ -256,7 +268,7 @@ export class InstancePlugin {
 		};
 		const begin = await call("begin", epoch, journal.id, journal.retirements.length > 0, mode, policy.allowAdoption === true);
 		this.recoveryStatus.mode = mode;
-		const roster = (Array.isArray(begin.platforms) ? begin.platforms : Object.values(begin.platforms || {})) as Array<Record<string, unknown>>;
+		const roster = Object.values(begin.platforms ?? {});
 		const protectedIndexes = policy.protectedSourceIndexes ?? (policy.allowAdoption ? [] : [-1]);
 		const facts = roster.map(entry => this.platformFacts(entry, journal.retirements, protectedIndexes));
 		if (protectedIndexes.includes(-1) && facts.some(platform => platform.lockKind === "startup" && !platform.journalUidMatch)) {
@@ -284,7 +296,7 @@ export class InstancePlugin {
 		await this.i.sendTo("controller", new messages.RecoveryPolicyRequest({ instanceId: this.i.id, epoch, action: "finish", planets: applied }));
 		this.assertRecoveryRuntime(epoch);
 		this.appliedPlanets = applied;
-		this.recoveryStatus.quarantined = Number.isSafeInteger(finished.quarantined) ? finished.quarantined : quarantined;
+		this.recoveryStatus.quarantined = Number.isSafeInteger(finished.quarantined) ? finished.quarantined! : quarantined;
 		this.recoveryStatus.state = "ready";
 		await this.handlePlatformStateChanged({ force_name: "player" });
 		if (quarantined) this.logger.warn(`${quarantined} platform(s) restored from a save remain protected or quarantined; review the recovery notices.`);
@@ -363,8 +375,7 @@ export class InstancePlugin {
 		const epoch = this.timingEpoch;
 		const response = await this.sourceRecoveryCall("presence", JSON.stringify(request.lineages));
 		this.assertRecoveryRuntime(epoch);
-		const lineages = Array.isArray(response.lineages) ? response.lineages : Object.values(response.lineages || {});
-		return { success: true, epoch, lineages: lineages as Array<{ lineage: string; present: boolean; generation?: number; held?: boolean; platformIndex?: number; platformUid?: string; platformName?: string; forceName?: string; passengers?: number }> };
+		return { success: true, epoch, lineages: Object.values(response.lineages ?? {}) };
 	}
 
 	private appliedDebugMode?: boolean;
@@ -1034,7 +1045,7 @@ export class InstancePlugin {
 				retirement = { platformUid: identity.platformUid, surfaceIndex: identity.surfaceIndex,
 					platformIndex, forceName, exportId: request.exportId,
 					...(isLineage(identity.lineage) && isGeneration(identity.generation) ? { lineage: identity.lineage, generation: identity.generation } : {}),
-					...(Number.isSafeInteger(identity.hubUnitNumber) && identity.hubUnitNumber > 0 ? { hubUnitNumber: identity.hubUnitNumber } : {}) };
+					...(Number.isSafeInteger(identity.hubUnitNumber) && identity.hubUnitNumber! > 0 ? { hubUnitNumber: identity.hubUnitNumber } : {}) };
 				await this.retirementJournal.retire(retirement);
 			}
 			const result = await this.lua.deleteSourcePlatform(
