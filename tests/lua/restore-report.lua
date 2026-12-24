@@ -56,7 +56,7 @@ local function ship()
     return job, {wall = wall, first = first, second = second, section = section}
 end
 local function cargo(changes)
-    local result = {measurementAvailable = true, expectedItemCounts = {["iron-plate"] = 100, ["iron-plate:rare"] = 7},
+    local result = {measurementAvailable = true, itemCountMatch = true, fluidCountMatch = true, expectedItemCounts = {["iron-plate"] = 100, ["iron-plate:rare"] = 7},
         actualItemCounts = {["iron-plate"] = 100, ["iron-plate:rare"] = 7},
         expectedFluidCounts = {["water@15.0C"] = 30.5}, actualFluidCounts = {["water@20.0C"] = 30.5}}
     for key, value in pairs(changes or {}) do result[key] = value end
@@ -84,6 +84,12 @@ check("a ship that came back as it was has nothing to report", function()
     assert(logged("Ark"), "the log does not say that the ship was compared")
 end)
 
+-- The game splits a fluid between tanks, so the sum can change in its last digits.
+check("amounts that a transfer accepts are not listed", function()
+    local report = RestoreReport.read(ship(), cargo{actualFluidCounts = {["water@15.0C"] = 30.4999991}})
+    assert(report.differences == 0, text(report))
+end)
+
 check("each difference is named once, with its machine and both values", function()
     local job, on = ship()
     on.wall.health, on.first.energy, on.second.energy = 100, 499, 0
@@ -94,7 +100,7 @@ check("each difference is named once, with its machine and both values", functio
     job.lost_order = "An item on the floor at (3.0, 3.0) lost its removal order"
     job.metrics.belt_anomalies = 1
     job.belt_orientation = {mismatched = 1, samples = {{name = "transport-belt", position = {x = 6.5, y = 0.5}}}}
-    local report = RestoreReport.read(job, cargo{actualItemCounts = {["iron-plate"] = 95, coal = 2}, actualFluidCounts = {}, tileLossByType = {concrete = 3}})
+    local report = RestoreReport.read(job, cargo{itemCountMatch = false, actualItemCounts = {["iron-plate"] = 95, coal = 2}, fluidCountMatch = false, actualFluidCounts = {}, tileLossByType = {concrete = 3}})
     has(report, "iron-plate: 100 in the stored copy, 95 on the ship")
     has(report, "iron-plate (rare): 7 in the stored copy, 0 on the ship")
     has(report, "coal: 0 in the stored copy, 2 on the ship")
@@ -179,7 +185,7 @@ check("what cannot be read on the ship is unknown, not equal and not lost", func
     setmetatable(wall, {__index = function(_, key) if key == "health" then error("no answer") end end})
     ShipSettings.read = function() error("no blueprint") end
     job.target_platform.valid = false
-    local report = RestoreReport.read(job, cargo{measurementAvailable = false, mismatchDetails = "surface gone"})
+    local report = RestoreReport.read(job, cargo{measurementAvailable = false, itemCountMatch = false, fluidCountMatch = false, mismatchDetails = "surface gone"})
     ShipSettings.read = function() return live_settings end
     assert(report.differences == 0 and not report.lines, text(report))
     assert(#report.notes == 1 and report.notes[1] == "Could not be compared: the amounts of items and fluids, the state of 1 machine, "
@@ -204,7 +210,7 @@ check("a long list is cut and tells how many more there are", function()
         job.entity_map[id], job.entities_to_create[#job.entities_to_create + 1] = wall, record(wall, id)
         settings.machines["entity_" .. id] = 1
     end
-    local report = RestoreReport.read(job, cargo{actualItemCounts = {["iron-plate"] = 99, ["iron-plate:rare"] = 7}})
+    local report = RestoreReport.read(job, cargo{itemCountMatch = false, actualItemCounts = {["iron-plate"] = 99, ["iron-plate:rare"] = 7}})
     assert(report.differences == 61 and #report.lines == 21, report.differences .. " differences in " .. #report.lines .. " lines")
     assert(report.lines[1]:find("iron-plate", 1, true) and report.lines[21] == "and 41 more", report.lines[21])
 end)

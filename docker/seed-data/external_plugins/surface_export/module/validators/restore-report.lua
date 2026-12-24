@@ -37,8 +37,10 @@ end
 
 local function compare_cargo(add, cargo)
   if not cargo.measurementAvailable then error(cargo.mismatchDetails, 0) end
-  list_amounts(add, cargo.expectedItemCounts, cargo.actualItemCounts)
-  list_amounts(add, Verification.fluids_by_name(cargo.expectedFluidCounts), Verification.fluids_by_name(cargo.actualFluidCounts))
+  if not cargo.itemCountMatch then list_amounts(add, cargo.expectedItemCounts, cargo.actualItemCounts) end
+  if not cargo.fluidCountMatch then
+    list_amounts(add, Verification.fluids_by_name(cargo.expectedFluidCounts), Verification.fluids_by_name(cargo.actualFluidCounts))
+  end
   for name, lost in pairs(cargo.tileLossByType or {}) do
     add(string.format("Floor: %s tiles of %s are missing", number_text(lost), name))
   end
