@@ -21,8 +21,9 @@ export function importableSnapshot(value: unknown): { payload: Record<string, un
 	return { payload, fromBlackBox };
 }
 
-export function snapshotAvailability(value: unknown): { restorable: boolean; restoreUnavailableReason: string | null } {
-	if (!value) return {restorable: false, restoreUnavailableReason: "The stored snapshot is missing or has expired."};
+/** `unreadable` says why the stored exports are unknown. A missing snapshot may then still be in the file. */
+export function snapshotAvailability(value: unknown, unreadable: string | null = null): { restorable: boolean; restoreUnavailableReason: string | null } {
+	if (!value) return {restorable: false, restoreUnavailableReason: unreadable ?? "The stored snapshot is missing or has expired."};
 	try {
 		importableSnapshot(value);
 		return {restorable: true, restoreUnavailableReason: null};

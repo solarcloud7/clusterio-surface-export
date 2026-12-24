@@ -1,5 +1,6 @@
 import type {
 	JsonObject,
+	FileProblemModel,
 	HostNodeModel,
 	InstanceNodeModel,
 	TransferSummaryModel,
@@ -30,6 +31,7 @@ export type PlatformTreeState = {
 	forceName: string;
 	hosts: HostNodeModel[];
 	unassignedInstances: InstanceNodeModel[];
+	fileProblems: FileProblemModel[];
 	revision: number;
 	generatedAt: number;
 };
@@ -43,6 +45,8 @@ export type LogDetail = {
 	summary?: JsonObject | null;
 	events: Array<LogEvent>;
 	detailRetained?: boolean;
+	/** The file with the details could not be read. They may still be in it. */
+	detailUnreadable?: string;
 };
 
 export type LiveStatus = "live" | "reconnecting" | "offline" | "degraded";

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { fileProblemText } from "./controller-files.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
 import { isAdmissionSettled } from "../shared/operation-lifecycle.js";
 import { parseCanonicalTransferId } from "../shared/utils.js";
@@ -28,7 +29,9 @@ export class TransferRequestQueue {
 	private pumping = false;
 	private path?: string;
 	private unavailable?: Error;
-	get admissionError(): string | undefined { return this.unavailable?.message; }
+	private failure: "unreadable" | "unsaved" = "unreadable";
+	/** For people. The thrown error carries the raw cause. */
+	get admissionError(): string | undefined { return this.unavailable && fileProblemText("transferQueue", this.failure); }
 
 	constructor(private hooks: {
 		run(entry: QueueEntry): Promise<void>;
@@ -36,13 +39,14 @@ export class TransferRequestQueue {
 		busyInstances(): number[];
 		capacity?(): number;
 		error(error: unknown): void;
+		save?(write: () => Promise<void>): Promise<void>;
 	}) {}
 
 	async init(path: string, legacyIds: Iterable<string> = []) {
 		this.path = path;
 		try { await this.load(legacyIds); this.wake(); }
 		catch (error) {
-			this.unavailable = new Error(`Transfer queue unavailable; repair its journal and restart: ${String(error)}`);
+			this.unavailable = new Error(`Transfer queue ${path} unavailable; repair its journal and restart: ${String(error)}`);
 			this.hooks.error(this.unavailable);
 		}
 	}
@@ -128,12 +132,14 @@ export class TransferRequestQueue {
 				if (admission) entries.push(admission);
 				const value = JSON.stringify({ v: 2, handoffs, entries: entries.map(entry => ({ ...entry,
 					operation: { ...entry.operation, validationTimeout: undefined, timing: undefined } })) });
-				await writeOutputFile(path, value);
+				const write = () => writeOutputFile(path, value);
+				await (this.hooks.save ? this.hooks.save(write) : write());
 				if (admission) this.entries.set(admission.id, admission);
 			} catch (error) {
+				this.failure = "unsaved";
 				if (!handoff) throw error;
 				// Fence already queued writes before they can publish the failed binding.
-				this.unavailable = new Error(`Transfer admission could not be persisted; restart after repairing the journal: ${String(error)}`);
+				this.unavailable = new Error(`Transfer admission could not be persisted; restart after repairing the journal ${path}: ${String(error)}`);
 				throw this.unavailable;
 			}
 		});

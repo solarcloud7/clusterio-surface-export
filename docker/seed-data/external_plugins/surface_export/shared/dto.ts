@@ -64,6 +64,12 @@ export interface TransferSummaryModel {
 	lastEventAt: number | null;
 	registrySource?: "active" | "persisted";
 }
+/** A file of the controller that it could not read or save. */
+export interface FileProblemModel {
+	file: string;
+	title: string;
+	description: string;
+}
 export interface StoredExportSummaryModel {
 	exportId: string;
 	sourceExportId: string | null;

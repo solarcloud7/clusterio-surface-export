@@ -174,14 +174,37 @@ copy that save game mode accepted is not listed. An offline instance is unverifi
 not empty, and a server whose startup recovery is blocked shows its error above the
 list.
 
+## When the controller cannot read or save a file
+
+The page names each file that the controller could not read or save, what does not
+work because of it, and what to do. A refused transfer, a server whose startup is
+blocked and `clusterioctl surface-export list` name the file too. The controller's
+log has the full path and the original error. The files are in the controller's
+database directory. A file that could not be read is never written, so it stays as it
+was found.
+
+| File | Holds | While it cannot be read |
+|---|---|---|
+| `surface_export_storage.json` | Stored exports and snapshots | Older downloads and snapshots are not available. No quarantined copy can be deleted. |
+| `surface_export_transaction_logs.json` | Details of transfers, exports and imports | Earlier details are shown as unreadable. Servers that start stay blocked. |
+| `surface_export_transaction_audit.jsonl` | List of all transfers | Earlier transfers can be missing from the list. Servers that start stay blocked. |
+| `surface_export_pending_transfers.json` | Transfers that are not finished | See the next section. |
+| `surface_export_transfer_queue.json` | Waiting transfers and exports that were already sent | No transfer can start. Servers that start stay blocked. A platform that was sent from the game stays locked. |
+| `surface_export_lineage_registry.json` | Which server has the current copy of each platform | No transfer can start and no quarantined copy can be resolved. Servers that start stay blocked. |
+
+Stop the controller, repair the file or restore it from a backup, then start the
+controller. Restart any server that stays blocked. If a file could not be saved, check
+the free space and the permissions of the directory.
+
+Single damaged lines in `surface_export_transaction_audit.jsonl` are skipped. The page
+says so, the log names the lines, and servers can start.
+
 ## When the list of open transfers cannot be read
 
-`surface_export_pending_transfers.json` in the controller's database directory lists
-the transfers that are not finished. It says which server owns their platforms. If
-the controller cannot read it at startup:
+`surface_export_pending_transfers.json` lists the transfers that are not finished. It
+says which server owns their platforms. If the controller cannot read it at startup:
 
-- The file is never written, so it stays as it was found. A missing file is not
-  damage; it means that no transfer has run yet.
+- A missing file is not damage. It means that no transfer has run yet.
 - New transfers are refused, and the message names the file. A platform that was sent
   from the game is released again on its server, and the reason is printed there.
 - Unfinished transfers wait. Neither copy is deleted or released.
@@ -200,10 +223,10 @@ blocked. Do not delete the file: the controller would then forget the open trans
    existing copy. Confirm once.
 4. Follow the new import operation and inspect its validation and recovery result.
 
-An expired or missing payload disables the action with an explanation. Diagnostic
-files without a supported replay payload cannot be imported. The controller reads
-the stored snapshot and replaces old transfer-routing metadata. The new import
-does not delete a source or change the original operation's outcome.
+An expired, missing or unreadable payload disables the action with an explanation.
+Diagnostic files without a supported replay payload cannot be imported. The
+controller reads the stored snapshot and replaces old transfer-routing metadata. The
+new import does not delete a source or change the original operation's outcome.
 
 For an authenticated Clusterio CLI installation with the plugin registered:
 

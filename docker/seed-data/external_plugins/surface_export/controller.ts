@@ -22,7 +22,9 @@ import { TransactionLogger } from "./lib/transaction-logger.js";
 import { SubscriptionManager } from "./lib/subscription-manager.js";
 import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
 import { buildAuditRow } from "./lib/audit-ledger.js";
-import { controllerFileName, fileProblemText } from "./lib/controller-files.js";
+import {
+	controllerFileName, fileProblemText, reportSave, serverStartRefusal, unreadableFile, type ControllerFile,
+} from "./lib/controller-files.js";
 import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
 import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
 import type { AuditRow } from "./lib/audit-ledger.js";
@@ -88,6 +90,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	lastTreeForceName!: string;
 	storagePath!: string;
 	storageLoadError!: string | null;
+	unsavedFiles?: Set<ControllerFile>;
+	auditSkippedLines?: number;
 	savedExports: ReadonlySet<string> = new Set();
 	exportWritesRunning = 0;
 	gatewayConfig?: GatewayConfig;
@@ -135,8 +139,8 @@ export class ControllerPlugin implements IControllerPlugin {
 		const database = String(this.c.config.get("controller.database_directory"));
 		const file = (name: string) => path.resolve(database, name);
 		this.storagePath = file(STORAGE_FILENAME);
-		this.transactionLogPath = file("surface_export_transaction_logs.json");
-		this.auditLedgerPath = file("surface_export_transaction_audit.jsonl");
+		this.transactionLogPath = file(controllerFileName("transferDetails"));
+		this.auditLedgerPath = file(controllerFileName("transferHistory"));
 		this.auditIndex = new Map();
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
@@ -171,7 +175,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			this.lineageRegistry.markUnreadable("the file is missing although completed transfers or stored exports show it was written");
 		}
 		if (this.lineageRegistry.loadError) this.logger.error(this.lineageRegistry.loadError);
-		await this.orchestrator.requestQueue.init(file("surface_export_transfer_queue.json"),
+		await this.orchestrator.requestQueue.init(file(controllerFileName("transferQueue")),
 			[...this.platformStorage.keys(), ...this.auditIndex.keys(), ...this.pendingTransfers.keys(),
 				...this.persistedTransactionLogs.map(log => log.transferId)]);
 		this.orchestrator.restoreImportObservations();
@@ -238,10 +242,8 @@ export class ControllerPlugin implements IControllerPlugin {
 		if (!Number.isInteger(request.instanceId) || !this.c.instances.get(request.instanceId) || !request.epoch) {
 			throw new Error("Invalid recovery instance or epoch");
 		}
-		if (this.pendingTransfersLoadError || this.transactionLogLoadError || this.orchestrator.requestQueue.admissionError
-			|| this.lineageRegistry.loadError || this.auditLoadError) {
-			throw new Error("Controller recovery state is unavailable");
-		}
+		const refusal = serverStartRefusal(this);
+		if (refusal) throw new lib.UnavailableError(refusal);
 		if (request.action === "begin") {
 			const existing = this.recoveryReservations.get(request.instanceId);
 			if (existing?.epoch === request.epoch) return existing;
@@ -286,7 +288,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async handleListLineageConflictsRequest(request: messages.ListLineageConflictsRequest) {
-		if (this.lineageRegistry.loadError) throw new Error(this.lineageRegistry.loadError);
+		const unreadable = unreadableFile(this, "platformHistories");
+		if (unreadable) throw new lib.UnavailableError(unreadable);
 		return this.resolver.list(request.instanceId ?? null);
 	}
 
@@ -298,9 +301,8 @@ export class ControllerPlugin implements IControllerPlugin {
 		const known = this.lineageRegistry?.listResolutions().some(record => record.requestId === request.requestId);
 		const clusterPaused = known ? null : this.clusterPauseRefusal([request.instanceId]);
 		if (clusterPaused) return { success: false, error: `${clusterPaused} Nothing was resolved.` };
-		if (!known && this.pendingTransfersLoadError) {
-			return { success: false, error: `${fileProblemText("openTransfers", "unreadable")} Nothing was resolved.` };
-		}
+		const unreadable = known ? null : unreadableFile(this, "openTransfers") ?? unreadableFile(this, "platformHistories");
+		if (unreadable) return { success: false, error: `${unreadable} Nothing was resolved.` };
 		const result = await this.resolver.resolve(request);
 		this.subscriptions?.queueTreeBroadcast(this.lastTreeForceName || "player");
 		return result;
@@ -514,6 +516,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async handleListExportsRequest() {
+		const unreadable = unreadableFile(this, "exports");
+		if (unreadable) throw new lib.UnavailableError(unreadable);
 		return this.listStoredExports();
 	}
 
@@ -521,7 +525,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		const { exportId } = request;
 		const stored = this.platformStorage.get(exportId);
 		if (!stored) {
-			return { success: false, error: `Export not found: ${exportId}` };
+			return { success: false, error: unreadableFile(this, "exports") ?? `Export not found: ${exportId}` };
 		}
 
 		return {
@@ -635,7 +639,9 @@ export class ControllerPlugin implements IControllerPlugin {
 		try { this.requireRecoveryReady(targetInstanceId); }
 		catch (error) { return {success: false, error: getErrorMessage(error)}; }
 		const snapshot = restoreExportId ? this.platformStorage.get(restoreExportId) : undefined;
-		if (restoreExportId && !snapshot) return { success: false, error: "This snapshot is no longer available. No platform was imported." };
+		if (restoreExportId && !snapshot) {
+			return { success: false, error: `${unreadableFile(this, "exports") ?? "This snapshot is no longer available."} No platform was imported.` };
+		}
 		const suppliedData = snapshot ? snapshot.exportData : request.exportData;
 		let extracted;
 		try { extracted = importableSnapshot(suppliedData); }
@@ -943,6 +949,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			forceName,
 			hosts: tree.hosts,
 			unassignedInstances: tree.unassignedInstances,
+			fileProblems: tree.fileProblems,
 		};
 	}
 
@@ -975,10 +982,11 @@ export class ControllerPlugin implements IControllerPlugin {
 
 	async readTransactionLog(request: { transferId?: string }) {
 		const { transferId } = request;
+		const detailUnreadable = unreadableFile(this, "transferDetails");
 
 		if (!transferId || transferId === "latest") {
 			if (this.persistedTransactionLogs.length === 0) {
-				return { success: false, error: "No transaction logs available" };
+				return { success: false, error: detailUnreadable ?? "No transaction logs available" };
 			}
 			const latestLog = this.persistedTransactionLogs[this.persistedTransactionLogs.length - 1];
 			return {
@@ -1023,6 +1031,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				transferId,
 				events: [],
 				detailRetained: false,
+				...(detailUnreadable ? { detailUnreadable } : {}),
 				transferInfo: {
 					transferId: auditRow.transferId,
 					operationType: auditRow.operationType,
@@ -1044,7 +1053,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			};
 		}
 
-		return { success: false, error: `Transaction log not found for transfer: ${transferId}` };
+		return { success: false, error: detailUnreadable ?? unreadableFile(this, "transferHistory") ?? `Transaction log not found for transfer: ${transferId}` };
 	}
 
 	async loadStorage() {
@@ -1106,10 +1115,10 @@ export class ControllerPlugin implements IControllerPlugin {
 				throw new Error(`Recovery intent unavailable for ${requiredTransferId}`);
 			}
 			const payload = JSON.stringify(Array.from(this.pendingTransfers.values()), null, 2);
-			await enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload));
+			await reportSave(this, "openTransfers", () => enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload)));
 		} catch (err: unknown) {
 			this.logger.error(`Failed to persist pending transfers: ${getErrorMessage(err)}`);
-			if (requiredTransferId) throw err;
+			if (requiredTransferId) throw this.unsavedFiles?.has("openTransfers") ? new Error(fileProblemText("openTransfers", "unsaved")) : err;
 		}
 	}
 

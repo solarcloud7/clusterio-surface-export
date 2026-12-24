@@ -1,5 +1,6 @@
 import type { HostNodeModel, PlatformModel, InstanceNodeModel } from "../messages.js";
 import type { IControllerPlugin } from "./controller-types.js";
+import { fileProblems } from "./controller-files.js";
 import { getErrorMessage } from "../helpers.js";
 import { recoveryMode } from "../shared/recovery.js";
 import { hasRecordedOutcome } from "../shared/operation-lifecycle.js";
@@ -188,6 +189,6 @@ export class PlatformTree {
 		const hosts = Array.from(hostNodes.values())
 			.sort((a, b) => a.hostName.localeCompare(b.hostName));
 
-		return { hosts, unassignedInstances };
+		return { hosts, unassignedInstances, fileProblems: fileProblems(this.plugin) };
 	}
 }

@@ -4,81 +4,17 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { Address, atomicOverwriteFile } = require("@clusterio/lib");
-const { database, messages, startController } = require("./controller-harness.cjs");
+const { atomicOverwriteFile } = require("@clusterio/lib");
+const { messages, pageRequest, sendFromGame, sendFromPage, server, transferCluster, verdict } = require("./controller-harness.cjs");
 
-const OPEN = "surface_export_pending_transfers.json", LINKS = "surface_export_gateways.json", REGISTRY = "surface_export_lineage_registry.json";
+const OPEN = "surface_export_pending_transfers.json";
 const ID = "1:job";
-const server = id => new Address(Address.instance, id);
-
-function shipExport(jobId, platformIndex, lineage) {
-	return new messages.PlatformExportEvent({ exportId: jobId, platformName: `ship ${platformIndex}`, platformIndex, instanceId: 1, timestamp: Date.now(),
-		exportData: { platform_name: `ship ${platformIndex}`, platform: { name: `ship ${platformIndex}`, force: "player" }, entities: [], lineage, generation: 0 } });
-}
-
-/** Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2. */
-function servers() {
-	const world = { sent: [], hold: null, sourceState: "pre_commit" };
-	world.count = name => world.sent.filter(entry => entry.name === name).length;
-	world.answer = async (instanceId, message) => {
-		const name = message.constructor.name;
-		world.sent.push({ instanceId, name, action: message.action, operationId: message.operationId });
-		if (message instanceof messages.InstanceListPlatformsRequest) {
-			return { autoPause: false, tickPaused: false, platforms: [{ platformIndex: 3, platformName: "ship 3", platformUid: "boot:3", forceName: "player" }] };
-		}
-		if (message instanceof messages.LineagePresenceRequest) return { success: true, lineages: message.lineages.map(lineage => ({ lineage, present: false })) };
-		if (message instanceof messages.ImportPlatformRequest) {
-			if (message.exportData._transferId) world.hold = { transferId: message.exportData._transferId, lineage: message.exportData._lineage, generation: 1 };
-			return { success: true, jobId: "import", epoch: "boot" };
-		}
-		if (message instanceof messages.DestinationTransferGateRequest) {
-			return world.hold?.transferId === message.transferId ? { success: true, ...world.hold } : { success: false, error: "No verified destination hold" };
-		}
-		if (message instanceof messages.GetSourceTransferLockStateRequest) return { state: world.sourceState, transferId: message.transferId };
-		if (message instanceof messages.DeleteSourcePlatformRequest) return { success: true, passengers: [] };
-		if (message instanceof messages.UnlockSourcePlatformRequest) { world.sourceState = "unlocked"; return { success: true }; }
-		if (message instanceof messages.JobsStatusRequest) {
-			return { version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(job => ({ ...job, state: "unavailable" })) };
-		}
-		if (message instanceof messages.ExportPlatformRequest) {
-			await world.controller.request(shipExport("job", message.platformIndex, "lineage:boot:3"), server(1));
-			return { success: true, exportId: "job" };
-		}
-		return { success: true };
-	};
-	return world;
-}
-
-async function cluster(t) {
-	const db = await database(t), world = servers();
-	await db.write(LINKS, { version: 2, links: [[1, 2]] });
-	await db.write(REGISTRY, { version: 1, entries: [] });
-	const start = async () => world.controller = await startController(t, db.dir, world.answer);
-	return { db, world, start };
-}
-
-/** Sends the ship as the game does it: the ship is already locked and exported when the controller is asked. */
-async function sendFromGame(controller, jobId = "job", platformIndex = 3) {
-	await controller.request(shipExport(jobId, platformIndex, `lineage:boot:${platformIndex}`), server(1));
-	return controller.request(new messages.TransferPlatformRequest({ exportId: `1:${jobId}`, targetInstanceId: 2,
-		sourceInstanceId: 1, sourceExportId: jobId }), server(1));
-}
-
-const sendFromPage = (controller, platformIndex = 3) => controller.request(new messages.StartPlatformTransferRequest({ sourceInstanceId: 1,
-	sourcePlatformIndex: platformIndex, sourcePlatformUid: `boot:${platformIndex}`, targetInstanceId: 2, forceName: "player" }));
-
-const verdict = success => new messages.TransferValidationEvent({ transferId: ID, platformName: "ship 3", sourceInstanceId: 1, success,
-	validation: success ? { itemCountMatch: true, fluidCountMatch: true } : { itemCountMatch: false, mismatchDetails: "3 iron plates are missing" } });
 
 /** A ship is under way, the controller stops, and its list of open transfers is damaged. */
 async function damaged(t) {
-	const { db, world, start } = await cluster(t);
+	const { db, world, start } = await transferCluster(t);
 	let controller = await start();
-	assert.equal((await sendFromPage(controller)).success, true);
-	for (let i = 0; i < 200 && controller.plugin.activeTransfers.get(ID)?.status !== "awaiting_validation"; i++) {
-		await controller.plugin.orchestrator.requestQueue.pump();
-		await new Promise(resolve => setTimeout(resolve, 5));
-	}
+	await sendFromPage(controller, ID);
 	await db.written(OPEN);
 	await controller.stop();
 	const intact = await db.text(OPEN);
@@ -101,7 +37,7 @@ function assertRefusal(error) {
 
 test("a transfer from the page is refused, and the damaged list keeps every byte", async t => {
 	const { world, controller, unchanged } = await damaged(t);
-	const result = await sendFromPage(controller, 4);
+	const result = await controller.request(pageRequest(4));
 	assert.equal(result.success, false, "a transfer was queued although open transfers are unknown");
 	assertRefusal(result.error);
 	assert.match(result.error, /Nothing was locked or exported/);
@@ -195,7 +131,7 @@ test("downloads and imports still work", async t => {
 });
 
 test("a controller without the file starts transfers as before", async t => {
-	const { db, start } = await cluster(t);
+	const { db, start } = await transferCluster(t);
 	const controller = await start();
 	assert.equal((await sendFromGame(controller)).success, true);
 	await db.written(OPEN);
@@ -203,13 +139,16 @@ test("a controller without the file starts transfers as before", async t => {
 });
 
 test("the original is not deleted while its entry cannot be written, and the transfer is finished afterwards", async t => {
-	const { db, world, start } = await cluster(t);
+	const { db, world, start } = await transferCluster(t);
 	const controller = await start();
 	db.onWrite(OPEN, async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); });
 	assert.equal((await sendFromGame(controller)).success, true);
 	await controller.request(verdict(true), server(2));
 	assert.equal(world.count("DeleteSourcePlatformRequest"), 0, "the original was deleted without a saved entry");
-	assert.equal(controller.plugin.activeTransfers.get(ID).status, "cleanup_failed");
+	const waiting = controller.plugin.activeTransfers.get(ID);
+	assert.equal(waiting.status, "cleanup_failed");
+	assert.match(waiting.error, new RegExp(OPEN));
+	assert.doesNotMatch(waiting.error, /ENOSPC/, "the raw error belongs in the log");
 	db.onWrite(OPEN, atomicOverwriteFile);
 	await controller.plugin.orchestrator.recoverPendingTransfers();
 	assert.equal(world.count("DeleteSourcePlatformRequest"), 1);

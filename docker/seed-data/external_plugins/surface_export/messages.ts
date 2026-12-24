@@ -9,6 +9,7 @@ import type {
 	PassengerCarry,
 	PassengerManifestEntry,
 	GatewayListingResponse,
+	FileProblemModel,
 } from "./shared/dto.js";
 import type { GatewayLinkPair } from "./shared/gateway-links.js";
 export type { GatewayLinkPair } from "./shared/gateway-links.js";
@@ -30,6 +31,7 @@ export type {
 	PassengerManifestEntry,
 	AuditRow,
 	GatewayListingResponse,
+	FileProblemModel,
 } from "./shared/dto.js";
 export {
 	GATEWAY_PREFIX,
@@ -662,11 +664,13 @@ export class GetPlatformTreeRequest {
 				forceName: { type: "string" },
 				hosts: { type: "array", items: { type: "object" } },
 				unassignedInstances: { type: "array", items: { type: "object" } },
+				fileProblems: { type: "array", items: { type: "object" } },
 			},
-			required: ["revision", "generatedAt", "forceName", "hosts", "unassignedInstances"],
+			required: ["revision", "generatedAt", "forceName", "hosts", "unassignedInstances", "fileProblems"],
 		} as JsonSchema,
 		fromJSON(json: unknown) {
-			return json as { revision: number; generatedAt: number; forceName: string; hosts: unknown[]; unassignedInstances: unknown[] };
+			return json as { revision: number; generatedAt: number; forceName: string; hosts: unknown[]; unassignedInstances: unknown[];
+				fileProblems: FileProblemModel[] };
 		},
 	};
 }
@@ -1721,12 +1725,13 @@ export class GetTransactionLogRequest {
 	static fromJSON(json: { transferId: string }) { return new GetTransactionLogRequest(json); }
 
 	static Response = {
-		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, transferId: { type: "string" }, events: { type: "array" }, detailRetained: { type: "boolean" }, transferInfo: { type: ["object", "null"] }, summary: { type: ["object", "null"] }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
+		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, transferId: { type: "string" }, events: { type: "array" }, detailRetained: { type: "boolean" }, detailUnreadable: { type: "string" }, transferInfo: { type: ["object", "null"] }, summary: { type: ["object", "null"] }, error: { type: "string" } }, required: ["success"] } as JsonSchema,
 		fromJSON(json: unknown) {
 			return json as SimpleResponse & {
 				transferId?: string;
 				events?: TransactionLogEntryModel[];
 				detailRetained?: boolean;
+				detailUnreadable?: string;
 				transferInfo?: Record<string, unknown> | null;
 				summary?: Record<string, unknown> | null;
 			};

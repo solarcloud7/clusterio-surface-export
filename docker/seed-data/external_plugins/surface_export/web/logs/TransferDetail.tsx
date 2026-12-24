@@ -34,7 +34,7 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 	const failed = ["failed", "error"].includes(model.status);
 	const failureTitle = model.operation === "import" ? "Import failed" : model.operation === "export" ? "Export failed" : "Transfer failed";
 	const canDownload = !!plugin && !!row.downloadable && !!row.exportId;
-	const unavailableReason = "The stored platform export is no longer available for this operation.";
+	const unavailableReason = (!row.downloadable && row.restoreUnavailableReason) || "The stored platform export is no longer available for this operation.";
 	const download = async () => {
 		if (!canDownload || !plugin || !row.exportId) return;
 		setDownloading(true);
@@ -77,7 +77,7 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 		<Descriptions size="small" column={1} bordered items={[
 			{ key: "id", label: "Operation ID", children: row.transferId },
 			{ key: "size", label: "Stored export size", children: row.artifactSizeBytes == null ? "Not recorded" : formatBytes(row.artifactSizeBytes) },
-			{ key: "retention", label: "Detail retention", children: !detail ? "Unavailable" : model.retained ? "Retained" : "Expired; summary only" },
+			{ key: "retention", label: "Detail retention", children: !detail ? "Unavailable" : model.retained ? "Retained" : detail.detailUnreadable ? "Could not be read; summary only" : "Expired; summary only" },
 		]} />
 		{model.validation.inventoryOverflowLosses != null && <Alert type="warning" message="Inventory overflow exclusions recorded" description="The audit may exclude items recorded as overflow loss. Inspect the validation evidence below for exact quantities and affected entities." />}
 		{record(model.validation.failureBlackBox).file != null && <p>Server diagnostic reference: <code>{String(record(model.validation.failureBlackBox).file)}</code>. This reference is not a downloadable browser file.</p>}
@@ -122,7 +122,8 @@ export default function TransferDetail({ row, detail, loading, error, onRetry, p
 		</header>
 		{loading && !detail ? <div className="se-loading" role="status"><Spin /><p>Loading recorded evidence…</p></div> : error ?
 			<Alert type="error" showIcon message="Could not load operation details" description={error} action={<Button onClick={onRetry}>Retry</Button>} /> : <>
-			{detail?.detailRetained === false && <Alert type="info" showIcon message="Detailed evidence has expired" description="The operation summary remains available. Timing and cargo measurements are no longer retained; you can still download a summary report." />}
+			{detail?.detailUnreadable && <Alert type="error" showIcon message="Detailed evidence could not be read" description={detail.detailUnreadable} />}
+			{detail?.detailRetained === false && !detail.detailUnreadable && <Alert type="info" showIcon message="Detailed evidence has expired" description="The operation summary remains available. Timing and cargo measurements are no longer retained; you can still download a summary report." />}
 			{!detail && <Empty description="Detailed evidence is unavailable" />}
 			<Tabs activeKey={activeTab} onChange={setActiveTab} items={[
 				{ key: "overview", label: "Overview", children: overview },

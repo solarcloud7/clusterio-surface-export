@@ -1,5 +1,6 @@
 "use strict";
 
+const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
@@ -7,6 +8,8 @@ const { Address, atomicOverwriteFile } = require("@clusterio/lib");
 const { ControllerPlugin } = require("../dist/node/controller.js");
 const { enqueueWrite, setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue.js");
 const messages = require("../dist/node/messages.js");
+
+const server = id => new Address(Address.instance, id);
 
 async function database(t) {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-controller-"));
@@ -60,4 +63,73 @@ async function startController(t, dir, answer = () => { throw new Error("No serv
 	};
 }
 
-module.exports = { database, messages, startController };
+function shipExport(jobId, platformIndex, lineage) {
+	return new messages.PlatformExportEvent({ exportId: jobId, platformName: `ship ${platformIndex}`, platformIndex, instanceId: 1, timestamp: Date.now(),
+		exportData: { platform_name: `ship ${platformIndex}`, platform: { name: `ship ${platformIndex}`, force: "player" }, entities: [], lineage, generation: 0 } });
+}
+
+/** Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2. */
+function servers() {
+	const world = { sent: [], hold: null, sourceState: "pre_commit" };
+	world.count = name => world.sent.filter(entry => entry.name === name).length;
+	world.answer = async (instanceId, message) => {
+		const name = message.constructor.name;
+		world.sent.push({ instanceId, name, action: message.action, operationId: message.operationId });
+		if (message instanceof messages.InstanceListPlatformsRequest) {
+			return { autoPause: false, tickPaused: false, platforms: [{ platformIndex: 3, platformName: "ship 3", platformUid: "boot:3", forceName: "player" }] };
+		}
+		if (message instanceof messages.LineagePresenceRequest) return { success: true, lineages: message.lineages.map(lineage => ({ lineage, present: false })) };
+		if (message instanceof messages.ImportPlatformRequest) {
+			if (message.exportData._transferId) world.hold = { transferId: message.exportData._transferId, lineage: message.exportData._lineage, generation: 1 };
+			return { success: true, jobId: "import", epoch: "boot" };
+		}
+		if (message instanceof messages.DestinationTransferGateRequest) {
+			return world.hold?.transferId === message.transferId ? { success: true, ...world.hold } : { success: false, error: "No verified destination hold" };
+		}
+		if (message instanceof messages.GetSourceTransferLockStateRequest) return { state: world.sourceState, transferId: message.transferId };
+		if (message instanceof messages.DeleteSourcePlatformRequest) return { success: true, passengers: [] };
+		if (message instanceof messages.UnlockSourcePlatformRequest) { world.sourceState = "unlocked"; return { success: true }; }
+		if (message instanceof messages.JobsStatusRequest) {
+			return { version: 1, epoch: "boot", observedTick: 1, jobs: message.jobs.map(job => ({ ...job, state: "unavailable" })) };
+		}
+		if (message instanceof messages.ExportPlatformRequest) {
+			await world.controller.request(shipExport("job", message.platformIndex, "lineage:boot:3"), server(1));
+			return { success: true, exportId: "job" };
+		}
+		return { success: true };
+	};
+	return world;
+}
+
+async function transferCluster(t) {
+	const db = await database(t), world = servers();
+	await db.write("surface_export_gateways.json", { version: 2, links: [[1, 2]] });
+	await db.write("surface_export_lineage_registry.json", { version: 1, entries: [] });
+	const start = async () => world.controller = await startController(t, db.dir, world.answer);
+	return { db, world, start };
+}
+
+/** Sends the ship as the game does it: the ship is already locked and exported when the controller is asked. */
+async function sendFromGame(controller, jobId = "job", platformIndex = 3) {
+	await controller.request(shipExport(jobId, platformIndex, `lineage:boot:${platformIndex}`), server(1));
+	return controller.request(new messages.TransferPlatformRequest({ exportId: `1:${jobId}`, targetInstanceId: 2,
+		sourceInstanceId: 1, sourceExportId: jobId }), server(1));
+}
+
+const pageRequest = platformIndex => new messages.StartPlatformTransferRequest({ sourceInstanceId: 1, sourcePlatformIndex: platformIndex,
+	sourcePlatformUid: `boot:${platformIndex}`, targetInstanceId: 2, forceName: "player" });
+
+/** Sends ship 3 from the page and waits until the destination has it. */
+async function sendFromPage(controller, transferId) {
+	assert.equal((await controller.request(pageRequest(3))).success, true);
+	for (let i = 0; i < 200 && controller.plugin.activeTransfers.get(transferId)?.status !== "awaiting_validation"; i++) {
+		await controller.plugin.orchestrator.requestQueue.pump();
+		await new Promise(resolve => setTimeout(resolve, 5));
+	}
+}
+
+/** What server 2 reports after it has checked ship 3. */
+const verdict = success => new messages.TransferValidationEvent({ transferId: "1:job", platformName: "ship 3", sourceInstanceId: 1, success,
+	validation: success ? { itemCountMatch: true, fluidCountMatch: true } : { itemCountMatch: false, mismatchDetails: "3 iron plates are missing" } });
+
+module.exports = { database, messages, pageRequest, sendFromGame, sendFromPage, server, startController, transferCluster, verdict };

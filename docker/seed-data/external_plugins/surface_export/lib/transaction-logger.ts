@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import { snapshotAvailability } from "../shared/snapshot.js";
 import { enqueueWrite, writeOutputFile } from "./persist-queue.js";
+import { reportSave, unreadableFile } from "./controller-files.js";
 import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "./controller-types.js";
@@ -90,8 +91,7 @@ export class TransactionLogger {
 		this.plugin.persistedTransactionLogs = this.applyDetailRetention([...this.plugin.persistedTransactionLogs, entry]);
 		await this.plugin.recordAuditRow(buildAuditRow({ transferId: id, rowKind: "terminal", savedAt: entry.savedAt,
 			eventCount: 0, lastEventAt: info.failedAt, info }));
-		if (!this.plugin.transactionLogLoadError) await enqueueWrite(this.plugin.transactionLogPath,
-			() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
+		if (!this.plugin.transactionLogLoadError) await this.writeDetails();
 	}
 
 	getObservedDuration(transfer: ActiveTransfer): number | null {
@@ -217,6 +217,11 @@ export class TransactionLogger {
 		}
 	}
 
+	private writeDetails() {
+		return reportSave(this.plugin, "transferDetails", () => enqueueWrite(this.plugin.transactionLogPath,
+			() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2))));
+	}
+
 	private scheduleTimingWrite(id: string) {
 		if (this.timingWrites.has(id)) return;
 		this.timingWrites.set(id, setTimeout(() => {
@@ -230,8 +235,7 @@ export class TransactionLogger {
 		const active = this.plugin.activeTransfers.get(id);
 		if (active) await this.persistTransactionLog(id, false);
 		else if (!this.plugin.transactionLogLoadError) {
-			await enqueueWrite(this.plugin.transactionLogPath,
-				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
+			await this.writeDetails();
 		}
 		const summary = active ? this.buildDetailedTransferSummary(id, active)
 			: this.plugin.persistedTransactionLogs.find(entry => entry.transferId === id)?.summary;
@@ -322,7 +326,7 @@ export class TransactionLogger {
 			exportId: info.exportId || null,
 			artifactSizeBytes,
 			downloadable,
-			...snapshotAvailability(storedExport?.exportData),
+			...snapshotAvailability(storedExport?.exportData, unreadableFile(this.plugin, "exports")),
 			snapshotTimestamp: storedExport?.timestamp ?? null,
 			platformName: info.platformName,
 			sourceInstanceId: info.sourceInstanceId,
@@ -504,7 +508,7 @@ export class TransactionLogger {
 					queuedRequestId: summary.queuedRequestId ?? this.plugin.persistedTransactionLogs.find(log => log.transferId === summary.transferId)?.transferInfo.queuedRequestId,
 					artifactSizeBytes: summary.artifactSizeBytes ?? storedExport?.size ?? null,
 					downloadable: Boolean(storedExport?.exportData),
-					...snapshotAvailability(storedExport?.exportData),
+					...snapshotAvailability(storedExport?.exportData, unreadableFile(this.plugin, "exports")),
 					snapshotTimestamp: storedExport?.timestamp ?? null,
 				};
 			})
@@ -653,8 +657,7 @@ export class TransactionLogger {
 
 			// The audit append can yield to a newer checkpoint. Serialize the current
 			// window when this write runs, so an older snapshot cannot undo it.
-			await enqueueWrite(this.plugin.transactionLogPath,
-				() => writeOutputFile(this.plugin.transactionLogPath, JSON.stringify(this.plugin.persistedTransactionLogs, null, 2)));
+			await this.writeDetails();
 		} catch (err: unknown) {
 			failed = true;
 			this.plugin.logger.error(`Failed to persist transaction log: ${getErrorMessage(err)}`);

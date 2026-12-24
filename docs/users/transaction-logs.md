@@ -54,5 +54,11 @@ can be sensitive.
 
 Payload downloads and detailed logs have separate retention settings. A summary
 can remain after its payload or detailed rows are removed. An unavailable payload
-disables snapshot restoration with an explanation. Restoring creates a new import
+disables snapshot restoration with an explanation.
+
+A snapshot or a detail that the controller could not read is shown as unreadable, not
+as expired. It may still be in the file: tell an administrator before you give up on
+the platform. See [files the controller cannot read](../admins/recovery.md#when-the-controller-cannot-read-or-save-a-file).
+
+Restoring creates a new import
 record; it does not overwrite the original failure or replay source deletion.

@@ -1,3 +1,4 @@
+import { unreadableFile } from "./controller-files.js";
 import { TransferAdmission, type TransferStartResult } from "./transfer-admission.js";
 import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./timing.js";
@@ -274,7 +275,8 @@ export class TransferOrchestrator {
 		// Automatic gateway requests reach this path without browser queue admission.
 		// An unreadable journal cannot prove that an earlier delivery never happened.
 		if (this.requestQueue.admissionError) {
-			return {success: false, safeToUnlockSource: false, error: this.requestQueue.admissionError};
+			return {success: false, safeToUnlockSource: false, error: `${this.requestQueue.admissionError} `
+				+ "A platform that is already locked for this transfer stays locked: only the file shows whether it has left."};
 		}
 		const transferId = this.plugin.platformStorage.get(exportId)?.exportId || exportId;
 		const starting = this.startingTransfers.get(transferId);
@@ -298,7 +300,7 @@ export class TransferOrchestrator {
 	private async startTransfer(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null, transferStartedAt: number | null, targetPlanet: string | null): Promise<TransferStartResult> {
 		const exportData = this.plugin.platformStorage.get(exportId);
 		if (!exportData) {
-			return { success: false, error: `Export not found: ${exportId}`, safeToUnlockSource: true };
+			return { success: false, error: unreadableFile(this.plugin, "exports") ?? `Export not found: ${exportId}`, safeToUnlockSource: true };
 		}
 
 		const transferId = exportData.exportId || exportId;
@@ -325,8 +327,8 @@ export class TransferOrchestrator {
 				error: `Export ${transferId} already belongs to a handoff.${existingTransfer?.validationResult?.destinationPreserved ? " Its destination was PRESERVED." : ""} Create a NEW export, or use Restore from snapshot for deliberate recovery.`};
 		}
 		// The readable queue journal showed above that this export was never handed to a destination, so its source may be released.
-		const openTransfersUnknown = this.admission.openTransfersRefusal();
-		if (openTransfersUnknown) return { success: false, safeToUnlockSource: true, error: `${openTransfersUnknown} The source platform is unchanged.` };
+		const unreadable = this.admission.unreadableFileRefusal();
+		if (unreadable) return { success: false, safeToUnlockSource: true, error: `${unreadable} The source platform is unchanged.` };
 		if ([exportData.instanceId, targetInstanceId].some(id => this.plugin.recoveryReservations?.has(id))) {
 			return { success: false, error: "Instance is reconciling its loaded save; retry after recovery completes",
 				safeToUnlockSource: !this.plugin.recoveryReservations?.has(exportData.instanceId) };
@@ -354,9 +356,6 @@ export class TransferOrchestrator {
 		if (!isLineage(innerData?.lineage) || !isGeneration(innerData?.generation)) {
 			return { success: false, safeToUnlockSource: true,
 				error: "This export has no platform lineage and cannot be transferred. Create a new export; download is unaffected." };
-		}
-		if (this.plugin.lineageRegistry.loadError) {
-			return { success: false, safeToUnlockSource: true, error: this.plugin.lineageRegistry.loadError };
 		}
 		if (innerData.purpose === "resolution") {
 			return { success: false, safeToUnlockSource: false,
@@ -763,7 +762,7 @@ export class TransferOrchestrator {
 
 	private async handleTransferValidationMeasured(event: TransferValidationEvent) {
 		const settled = this.plugin.activeTransfers.get(event.transferId);
-		const openTransfersUnknown = this.admission.openTransfersRefusal();
+		const openTransfersUnknown = unreadableFile(this.plugin, "openTransfers");
 		if (settled && openTransfersUnknown && (settled.awaitingLateVerdict || settled.status === "awaiting_validation")) {
 			// Without its saved entry a verdict can neither delete nor release. The destination repeats it after the repair.
 			if (settled.error === openTransfersUnknown) return;
@@ -916,7 +915,7 @@ export class TransferOrchestrator {
 				platformName: transfer.platformName, forceName: transfer.forceName || "player",
 			} : null;
 			if (commit) {
-				const refusal = this.plugin.lineageRegistry.precheckTransfer(commit);
+				const refusal = unreadableFile(this.plugin, "platformHistories") ?? this.plugin.lineageRegistry.precheckTransfer(commit);
 				if (refusal) return rollbackBeforeDelete(`Lineage registry refused this transfer: ${refusal}`);
 			}
 

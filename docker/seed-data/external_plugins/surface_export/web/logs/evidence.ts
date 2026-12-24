@@ -117,7 +117,7 @@ export type Audit = Evidence["items"];
 
 export function diagnosticReport(row: TransferSummary, detail?: LogDetail) {
 	return { schemaVersion: 1, exportedAt: new Date().toISOString(), transferId: row.transferId,
-		detailRetention: !detail ? "unavailable" : detail.detailRetained === false ? "summary-only" : "retained",
+		detailRetention: !detail ? "unavailable" : detail.detailUnreadable ? "unreadable" : detail.detailRetained === false ? "summary-only" : "retained",
 		operation: row, transferInfo: detail?.transferInfo ?? null, summary: detail?.summary ?? null, events: detail?.events ?? [] };
 }
 export function downloadJson(value: unknown, filename: string) {

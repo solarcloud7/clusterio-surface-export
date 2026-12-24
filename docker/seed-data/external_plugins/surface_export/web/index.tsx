@@ -483,6 +483,7 @@ export class WebPlugin {
 						forceName: String(getProp(treeResponse, "forceName", "player")),
 						hosts: getProp(treeResponse, "hosts", []) as NonNullable<SurfaceExportState["tree"]>["hosts"],
 						unassignedInstances: getProp(treeResponse, "unassignedInstances", []) as NonNullable<SurfaceExportState["tree"]>["unassignedInstances"],
+						fileProblems: getProp(treeResponse, "fileProblems", []) as NonNullable<SurfaceExportState["tree"]>["fileProblems"],
 						revision: snapshot.watermark ?? 0,
 						generatedAt: Number(getProp(treeResponse, "generatedAt", Date.now())),
 					},
@@ -558,6 +559,7 @@ export class WebPlugin {
 		let events = Array.isArray(responseEvents) ? responseEvents as Array<LogEvent> : existing.events || [];
 		let summary = getProp(response, "summary", null) as JsonObject | null || existing.summary || null;
 		let detailRetained = getProp(response, "detailRetained", true) as boolean;
+		let detailUnreadable = getProp(response, "detailUnreadable", undefined) as string | undefined;
 		// A log push can arrive while the snapshot request is in flight. Preserve its evidence and outcome.
 		if (existing !== before && existing.events?.length) {
 			const latest = (entries: LogEvent[]) => Math.max(0, ...entries.map(entry => Number(entry.timestampMs) || 0));
@@ -565,6 +567,7 @@ export class WebPlugin {
 				transferInfo = existing.transferInfo || transferInfo;
 				summary = existing.summary || summary;
 				detailRetained = existing.detailRetained !== false;
+				detailUnreadable = existing.detailUnreadable;
 			}
 			const identity = (entry: LogEvent) => JSON.stringify([entry.timestampMs, entry.eventType, entry.message]);
 			const merged = new Map(events.map(entry => [identity(entry), entry]));
@@ -576,6 +579,7 @@ export class WebPlugin {
 			summary,
 			events,
 			detailRetained,
+			detailUnreadable,
 		};
 
 		const transferSummary = summaryFromTransferInfo(transferInfo, events.length ? events[events.length - 1].timestampMs : null);
@@ -604,13 +608,14 @@ export class WebPlugin {
 		if (!isFreshRevision(revision, this.state.lastTreeRevision)) {
 			return;
 		}
-		const tree = (event.tree ?? {}) as { hosts?: Array<unknown>; unassignedInstances?: Array<unknown> };
+		const tree = (event.tree ?? {}) as { hosts?: Array<unknown>; unassignedInstances?: Array<unknown>; fileProblems?: Array<unknown> };
 
 		this.setState({
 			tree: {
 				forceName: String(event.forceName || "player"),
 				hosts: (tree.hosts || []) as NonNullable<SurfaceExportState["tree"]>["hosts"],
 				unassignedInstances: (tree.unassignedInstances || []) as NonNullable<SurfaceExportState["tree"]>["unassignedInstances"],
+				fileProblems: (tree.fileProblems || []) as NonNullable<SurfaceExportState["tree"]>["fileProblems"],
 				revision,
 				generatedAt: Number(event.generatedAt ?? Date.now()),
 			},
@@ -662,6 +667,7 @@ export class WebPlugin {
 		const detail = {
 			...existing,
 			detailRetained: true,
+			detailUnreadable: undefined,
 			transferInfo: (event.transferInfo as JsonObject) || existing.transferInfo || null,
 			summary: (event.summary as JsonObject) || existing.summary || null,
 			events,
