@@ -4,8 +4,9 @@ Open **Surface Export → Transaction Logs** to inspect transfers, exports and
 imports. Choose a platform from the platform list, which puts the most recently
 active platforms first, or search by platform, instance or operation ID, then select
 an operation in **Recent activity**. The filters and count cover the loaded
-history. New arrivals leave the selected report open. **Clear filters** returns
-to the newest operation.
+history. New arrivals leave the selected report open. It also stays open when its
+operation finishes and no longer matches the filters. **Clear filters** returns to
+the newest operation.
 
 ## Outcome and recovery
 

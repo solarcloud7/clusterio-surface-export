@@ -40,8 +40,9 @@ export default function TransactionLogsTab({ plugin, state, onOpenImport }: {
 	const selectedIndex = filtered.findIndex(entry => entry.transferId === selected);
 	const currentPage = selectedIndex >= 0 ? Math.floor(selectedIndex / 10) + 1 : Math.min(page, Math.max(1, Math.ceil(filtered.length / 10)));
 	const visible = filtered.slice((currentPage - 1) * 10, currentPage * 10);
-	// A direct link to an unavailable operation must never open a different ship.
-	const row = selected ? filtered[selectedIndex] : visible[0];
+	// A direct link to an unavailable operation must never open a different ship. An operation that finishes
+	// while its report is open can leave the filtered list, and its report stays.
+	const row = selected ? sorted.find(entry => entry.transferId === selected) : visible[0];
 	const id = row?.transferId;
 	const historyList = useRef<HTMLDivElement>(null);
 	useEffect(() => {

@@ -430,6 +430,30 @@ test("new arrivals leave the chosen report open and import uses the existing per
 const performancePage = (t, props) => page.open(t, "/web/PerformanceTab.tsx", { active: true, ...props });
 const selectMeasure = (view, label, value) => view.settle(() => view.find(p => p["aria-label"] === label).props.onChange(value));
 
+test("an open report stays when its operation finishes and no longer matches the filter", async t => {
+	const row = { transferId: "watched", platformName: "Hauler", operationType: "transfer", status: "awaiting_validation", startedAt: 1000 };
+	const other = { ...row, transferId: "other", platformName: "Miner", startedAt: 2000 };
+	const rows = (...transferSummaries) => tab(row, {}, { transferSummaries });
+	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", rows(row, other));
+	const listed = id => Boolean(shown.find(props => props["data-transfer-id"] === id));
+	const report = () => shown.find(props => props["data-testid"] === "transfer-detail")?.textContent ?? "";
+	await filterOutcome(shown, "active");
+	await shown.settle(() => shown.find(props => props["data-transfer-id"] === "watched").props.onClick());
+	assert.match(report(), /Hauler.*Validating/);
+
+	await shown.update(rows({ ...row, status: "completed", completedAt: 3000 }, other));
+	assert.deepEqual([listed("watched"), listed("other")], [false, true], "the list follows the filter");
+	assert.match(report(), /Hauler.*Completed/);
+	assert.doesNotMatch(shown.text(), /outside the loaded results/);
+
+	await filterOutcome(shown, "active");
+	assert.match(report(), /Miner/, "a new choice of filter opens an operation that matches it");
+	await shown.settle(() => shown.find(props => props["data-transfer-id"] === "other").props.onClick());
+	await shown.update(rows(row));
+	assert.equal(report(), "", "an operation that left the history must not be replaced by another ship");
+	assert.match(shown.text(), /outside the loaded results/);
+});
+
 test("Performance compares the retained pair before rounding, and reversing it reverses the differences", async t => {
 	const props = pair();
 	const loaded = [];
