@@ -149,6 +149,8 @@ arrival area do not, so run the tool before opening the server.
    and control-client plugin versions aligned.
 2. Finish transfers where possible. Preserve evidence for unresolved operations and
    take a coordinated [backup](recovery.md#back-up-a-deployment) before updating.
+   From a checkout of this repository, `node tools/clusterio/online-players.mjs --cluster <name> --require-idle`
+   exits 0 only when no server has a player online, a locked platform or unfinished work; its last line names what is in the way.
 3. Install the chosen package version through the same Clusterio deployment mechanism
    used for the original installation. Update the mod pack when that release requires it.
 4. Restart the affected processes and instances while retaining saves, configuration,

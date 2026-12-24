@@ -5,6 +5,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import url from "node:url";
 import { parseCtlJson } from "../shared/cluster-instances.mjs";
+import { report } from "../shared/cluster-transport.mjs";
 import { DEVELOPMENT, withCluster } from "../shared/remote-cluster.mjs";
 
 export const MAX_COMMAND_BYTES = 3900;
@@ -131,11 +132,6 @@ function ranSentence(ran) {
 	return "Whether the chunk ran is not known.";
 }
 
-function report(stream, context, error, code) {
-	stream.write(`${context}${String(error?.stderr || error?.message || error).trim()}\n`);
-	return code;
-}
-
 export async function main(argv, { run = withCluster, out = process.stdout, err = process.stderr,
 	read = readFileSync, append = appendFileSync, now = () => new Date() } = {}) {
 	let options;
@@ -165,7 +161,7 @@ export async function main(argv, { run = withCluster, out = process.stdout, err 
 		}));
 	} catch (error) {
 		const context = sent ? "the command failed after it was sent, so whether the chunk ran is not known: " : "nothing was sent: ";
-		result = { ok: false, ran: sent ? null : false, error: `${context}${String(error?.stderr || error?.message || error).trim()}`, output: [] };
+		result = { ok: false, ran: sent ? null : false, error: `${context}${error.message}`, output: [] };
 	}
 	let recordFailed = false;
 	if (options.out) {
@@ -173,7 +169,7 @@ export async function main(argv, { run = withCluster, out = process.stdout, err 
 		try { append(options.out, `${JSON.stringify(record)}\n`); }
 		catch (error) {
 			recordFailed = sent;
-			result = { ...result, recordError: String(error?.message || error) };
+			result = { ...result, recordError: error.message };
 			report(err, `${options.out}: the run record was not written (${ranSentence(result.ran)}): `, error, EXIT_RECORD_FAILED);
 		}
 	}
@@ -183,6 +179,7 @@ export async function main(argv, { run = withCluster, out = process.stdout, err 
 		if (result.ok) out.write(`${JSON.stringify(result.value, null, 2)}\n`);
 	}
 	if (!result.ok) err.write(`${instance} on ${cluster}: ${result.error}\n`);
+	else if (result.value === null && !options.json) err.write(`${instance} on ${cluster}: the chunk ran and returned nothing\n`);
 	if (recordFailed) return EXIT_RECORD_FAILED;
 	return result.ok ? 0 : 1;
 }

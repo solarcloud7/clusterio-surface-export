@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import { parseCtlJson } from "../shared/cluster-instances.mjs";
-import { CONTROLLER } from "../shared/cluster-transport.mjs";
+import { CONTROLLER, report } from "../shared/cluster-transport.mjs";
 import { expectedModuleBuild } from "../shared/module-build.mjs";
 import { DEVELOPMENT, readRemoteCluster, withCluster } from "../shared/remote-cluster.mjs";
 
@@ -26,8 +26,6 @@ in the controller's checkout. Remote clusters use the plugin version served by t
 Instances are probed by id, so two instances with one name are told apart.
 Exit 0 when every instance matches; 1 on any MISMATCH or UNREADABLE (or no instances);
 3 when an instance was only reported because nothing could be compared; 2 for usage.`;
-
-const firstLine = error => String(error?.stderr || error?.message || error).split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? String(error);
 
 export function parseArgs(argv) {
 	const options = { cluster: DEVELOPMENT, json: false, help: false };
@@ -79,7 +77,7 @@ export function verdictFor(observed, expected) {
 export function developmentExpectation(transport) {
 	let checkout;
 	try { checkout = String(transport.docker(["inspect", CONTROLLER, "--format", WORKING_DIR])).trim(); }
-	catch (error) { return { error: `cannot read ${CONTROLLER}'s compose working_dir label: ${firstLine(error)}` }; }
+	catch (error) { return { error: `cannot read ${CONTROLLER}'s compose working_dir label: ${error.message}` }; }
 	if (!checkout || checkout === "<no value>") return { error: `${CONTROLLER} has no compose working_dir label, so the checkout it runs from is unknown` };
 	const moduleDir = path.join(checkout, PLUGIN_DIR, "module");
 	const packageFile = path.join(checkout, PLUGIN_DIR, "package.json");
@@ -87,7 +85,7 @@ export function developmentExpectation(transport) {
 		const version = JSON.parse(readFileSync(packageFile, "utf8")).version;
 		if (typeof version !== "string" || !VERSION.test(version)) return { checkout, error: `${packageFile} has no plugin version` };
 		return { checkout, version, ...expectedModuleBuild(moduleDir), source: `${packageFile}, ${moduleDir}` };
-	} catch (error) { return { checkout, error: `cannot read the expected build in ${checkout}: ${firstLine(error)}` }; }
+	} catch (error) { return { checkout, error: `cannot read the expected build in ${checkout}: ${error.message}` }; }
 }
 
 export async function remoteExpectation(cluster, { read = readRemoteCluster, fetchJson } = {}) {
@@ -106,7 +104,7 @@ export async function remoteExpectation(cluster, { read = readRemoteCluster, fet
 		if (typeof plugin?.version !== "string" || !VERSION.test(plugin.version)) return { note: `${target} lists no surface_export version` };
 		return { version: plugin.version, source: target };
 	} catch (error) {
-		return { note: `the controller's installed plugin version is unavailable (${target ?? "no controller URL"}: ${firstLine(error)})` };
+		return { note: `the controller's installed plugin version is unavailable (${target ?? "no controller URL"}: ${error.message})` };
 	}
 }
 
@@ -114,8 +112,8 @@ export async function probeLoadedBuilds(cluster, { run = withCluster, expectFor 
 	return run(cluster, async transport => {
 		const expected = expectFor ? await expectFor(cluster, transport)
 			: cluster === DEVELOPMENT ? developmentExpectation(transport) : await remoteExpectation(cluster);
-		const rows = parseCtlJson(transport.ctl("instance", "list", "--output", "json"), "instance list");
-		const instances = rows.map(row => {
+		const rows = parseCtlJson(await transport.ctlAsync("instance", "list", "--output", "json"), "instance list");
+		const instances = await Promise.all(rows.map(async row => {
 			const id = Number.isSafeInteger(row?.id) ? row.id : null;
 			const status = String(row?.status ?? "");
 			let observed;
@@ -123,12 +121,12 @@ export async function probeLoadedBuilds(cluster, { run = withCluster, expectFor 
 			else if (status !== "running") observed = { error: `instance ${status || "status unknown"}, not probed` };
 			else {
 				try {
-					const reply = transport.ctl("instance", "send-rcon", String(id), PROBE);
+					const reply = await transport.ctlAsync("instance", "send-rcon", String(id), PROBE);
 					observed = parseProbeReply(reply) ?? { error: `no module version in the reply: ${String(reply).trim().slice(0, 160) || "(empty)"}` };
-				} catch (error) { observed = { error: `RCON failed: ${firstLine(error)}` }; }
+				} catch (error) { observed = { error: `RCON failed: ${error.message}` }; }
 			}
 			return { id, name: String(row?.name ?? ""), status, version: observed.version ?? null, buildId: observed.buildId ?? null, ...verdictFor(observed, expected) };
-		});
+		}));
 		return { cluster, expected, instances };
 	});
 }
@@ -154,21 +152,16 @@ function describe(report) {
 	return lines.join("\n");
 }
 
-function refuse(stream, text, code) {
-	stream.write(`${text}\n`);
-	return code;
-}
-
 export async function main(argv, { out = process.stdout, err = process.stderr, probe = probeLoadedBuilds } = {}) {
 	let options;
 	try { options = parseArgs(argv); }
-	catch (error) { return refuse(err, `${error.message}\n${USAGE}`, 2); }
+	catch (error) { return report(err, `${USAGE}\n\n`, error, 2); }
 	if (options.help) { out.write(`${USAGE}\n`); return 0; }
-	let report;
-	try { report = await probe(options.cluster); }
-	catch (error) { return refuse(err, firstLine(error), 1); }
-	const code = exitCode(report);
-	out.write(options.json ? `${JSON.stringify({ ...report, ok: code === 0 }, null, 2)}\n` : `${describe(report)}\n`);
+	let builds;
+	try { builds = await probe(options.cluster); }
+	catch (error) { return report(err, `${options.cluster}: the loaded builds could not be read: `, error, 1); }
+	const code = exitCode(builds);
+	out.write(options.json ? `${JSON.stringify({ ...builds, ok: code === 0 }, null, 2)}\n` : `${describe(builds)}\n`);
 	return code;
 }
 

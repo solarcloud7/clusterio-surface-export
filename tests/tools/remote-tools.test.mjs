@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseInstanceList, readRemoteCluster, REMOTE_SCRIPT, withCluster } from "../../tools/shared/remote-cluster.mjs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { parseInstanceList, readRemoteCluster, remoteScript, withCluster } from "../../tools/shared/remote-cluster.mjs";
+import { execFileAsync } from "../../tools/shared/cluster-transport.mjs";
 import { isReadOnly, main as ctlMain } from "../../tools/clusterio/ctl.mjs";
 import { diffSnapshots, snapshotLua, takeSnapshot } from "../../tools/surface-export/player-state.mjs";
 
@@ -28,20 +33,40 @@ test("a remote call writes, uses and removes its private config inside one conta
 	const calls = [];
 	const exec = (program, args, options) => { calls.push({ program, args, options }); return "name | status\nfact1 | running\n"; };
 	const read = () => JSON.stringify({ vm: { url: "https://vm.example/", token: TOKEN } });
-	const output = await withCluster("vm", transport => transport.ctl("instance", "list"), { exec, controller: "local-controller", read });
-	assert.match(output, /fact1/);
-	assert.equal(calls.length, 1, "no separate write or cleanup call can be skipped by an interrupt");
-	const [call] = calls;
-	assert.deepEqual(call.args.slice(0, 5), ["exec", "-i", "local-controller", "sh", "-c"]);
-	assert.equal(call.args[5], REMOTE_SCRIPT);
-	assert.match(REMOTE_SCRIPT, /umask 077; f=\$\(mktemp\) \|\| exit 1; trap 'rm -f "\$f"' EXIT INT TERM HUP;/);
-	assert.deepEqual(call.args.slice(6), ["sh", "instance", "list"]);
-	assert.match(call.options.input, new RegExp(TOKEN));
-	assert.equal(call.options.stdio[0], "pipe", "the transport's ignored stdin must not swallow the config");
-	assert.ok(!call.args.join(" ").includes(TOKEN), "the token never appears in a command line");
+	for (const method of ["ctl", "ctlAsync"]) {
+		calls.length = 0;
+		const output = await withCluster("vm", transport => transport[method]("instance", "list"), { exec, execAsync: async (...args) => exec(...args), controller: "local-controller", read, requestTimeoutMs: 60_000, readTimeoutMs: 60_000 });
+		assert.match(output, /fact1/);
+		assert.equal(calls.length, 1, "no separate write or cleanup call can be skipped by an interrupt");
+		const [call] = calls;
+		assert.deepEqual(call.args.slice(0, 5), ["exec", "-i", "local-controller", "sh", "-c"]);
+		assert.equal(call.args[5], remoteScript(65), "the shell gives up just after the docker client did");
+		assert.match(call.args[5], /umask 077; f=\$\(mktemp\) \|\| exit 1; trap 'rm -f "\$f"' EXIT INT TERM HUP;/);
+		assert.deepEqual(call.args.slice(6), ["sh", "instance", "list"]);
+		assert.match(call.options.input, new RegExp(TOKEN));
+		assert.equal(call.options.stdio[0], "pipe", "the transport's ignored stdin must not swallow the config");
+		assert.ok(!call.args.join(" ").includes(TOKEN), "the token never appears in a command line");
+	}
+	const echoed = await execFileAsync(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], { encoding: "utf8", input: TOKEN });
+	assert.equal(echoed, TOKEN, "the parallel call really hands its input to the child");
 	const devCalls = [];
 	await withCluster("dev", transport => transport.ctl("instance", "list"), { exec: (p, a) => { devCalls.push(a); return ""; } });
 	assert.ok(devCalls[0].includes("/clusterio/tokens/config-control.json"), "the development cluster keeps its own config");
+});
+
+const shell = spawnSync("sh", ["-c", "command -v timeout mktemp"], { stdio: "ignore" }).status === 0;
+test("a clusterioctl that never answers does not keep the private config in the container", { skip: shell ? false : "sh, timeout and mktemp are not on the PATH" }, t => {
+	const dir = mkdtempSync(join(tmpdir(), "sx-remote-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const [bin, temporary] = ["bin", "tmp"].map(name => join(dir, name));
+	for (const folder of [bin, temporary]) mkdirSync(folder);
+	writeFileSync(join(bin, "npx"), '#!/bin/sh\necho "started with $4 holding $(cat "$5")"\nexec sleep 60\n');
+	chmodSync(join(bin, "npx"), 0o755);
+	const ended = spawnSync("sh", ["-c", remoteScript(1), "sh", "instance", "list"], { encoding: "utf8", input: TOKEN, timeout: 20_000,
+		env: { ...process.env, TMPDIR: temporary, PATH: bin + delimiter + process.env.PATH } });
+	assert.equal(ended.stdout, `started with --config holding ${TOKEN}\n`);
+	assert.equal(ended.status, 124, "the shell ended by itself");
+	assert.deepEqual(readdirSync(temporary), []);
 });
 
 test("a malformed local config is reported without echoing its content", () => {
@@ -66,6 +91,39 @@ test("ctl refuses global options anywhere and local-config commands on remote cl
 	}
 	assert.deepEqual(ran, [], "nothing reached clusterioctl");
 	assert.equal(await ctlMain(["--write", "config", "list"], { run, out: sink(), err: sink() }), 0, "the local dev cluster may inspect its own config");
+});
+
+test("ctl sends nothing when Git Bash rewrote a slash command, and never mistakes other text for one", async () => {
+	const ran = [];
+	const run = async (cluster, fn) => fn({ ctl: (...args) => { ran.push(args.at(-1)); return "ok"; } });
+	const send = async text => { const err = sink(); return [await ctlMain(["--write", "instance", "send-rcon", "Delta", text], { run, out: sink(), err }), err.text()]; };
+	// The left side is what Git Bash made of the right side.
+	for (const [rewritten, typed] of [
+		["C:/Program Files/Git/lock-status", "/lock-status"],
+		["C:/Program Files/Git/sc game.print(1)", "/sc game.print(1)"],
+		["C:/Program Files/Git/c game.print(1)", "/c game.print(1)"],
+		["C:/Program Files (x86)/Git/players online", "/players online"],
+		["C:/Users/someone/AppData/Local/Programs/Git/lock-status", "/lock-status"],
+		["D:/PortableGit/lock-status", "/lock-status"],
+		["H:/", "/h"],
+	]) {
+		const [code, text] = await send(rewritten);
+		assert.equal(code, 2, rewritten);
+		assert.ok(text.startsWith(`Nothing was sent to Delta: Git Bash rewrote "${typed}" to "${rewritten}".`), text);
+		assert.match(text, /MSYS_NO_PATHCONV=1 node tools\/clusterio\/ctl\.mjs/);
+	}
+	// With a URL in it the text becomes a list of paths: its other characters change too, so the message cannot say what was typed.
+	for (const rewritten of ["C:\\Program Files\\Git\\shout see https;\\example.com", 'C:\\Program Files\\Git\\sc rcon.print("x;C:\\Program Files\\Git\\y")',
+		"C:\\Users\\someone\\AppData\\Local\\Programs\\Git\\w bob http;\\\\a\\b"]) {
+		const [code, text] = await send(rewritten);
+		assert.equal(code, 2, rewritten);
+		assert.ok(text.startsWith(`Nothing was sent to Delta: Git Bash rewrote the slash command to "${rewritten}". Repeat the command with MSYS_NO_PATHCONV=1`), text);
+	}
+	assert.deepEqual(ran, []);
+	const legitimate = ["/lock-status", "/shout see https://example.com", "/sc rcon.print('C:/Program Files/Git/lock-status')", "Git/hello", "hello C:/Program Files/Git/", "C:/Users/someone/source/Git/repo has the map",
+		"C: is full", "//lock-status", "see D:/maps/save.zip"];
+	for (const text of legitimate) assert.equal((await send(text))[0], 0, text);
+	assert.deepEqual(ran, legitimate);
 });
 
 test("ctl allows only read-only commands without --write", async () => {

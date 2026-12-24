@@ -41,6 +41,7 @@ cp.execFileSync = (file, args) => {
  if (args.includes('list-transfers')) return JSON.stringify([{transferId:'1:transfer_1',operationType:'transfer',sourceInstanceId:1,targetInstanceId:2,status:'failed',error:'our transfer failed'}]);
  return '';
 };
+cp.spawnSync = (...call) => ({ status: 0, stdout: cp.execFileSync(...call), stderr: '' });
 syncBuiltinESMExports();
 process.argv = [process.execPath, 'tools/surface-export/probe-transfer.mjs', '--name', 'probe-test'];
 process.on('exit', () => console.log('CALLS:'+JSON.stringify(calls)));

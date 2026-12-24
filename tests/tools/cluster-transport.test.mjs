@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createClusterTransport, developmentCluster } from "../../tools/shared/cluster-transport.mjs";
+import { inspect } from "node:util";
+import { createClusterTransport, developmentCluster, execFileAsync, execFileBlocking, failureReason } from "../../tools/shared/cluster-transport.mjs";
+import { withCluster } from "../../tools/shared/remote-cluster.mjs";
 import { createBatchLifecycle } from "../lab-gallery/batch-lifecycle.mjs";
 
 const HOSTS = JSON.stringify([{ name: "clusterio-host-1", id: 379776037 }, { name: "clusterio-host-2", id: 814790840 }]);
@@ -44,6 +46,64 @@ test("invalid JSON and transport exceptions never produce a successful result or
 	assert.throws(() => createClusterTransport({ instances: pinned(1, "a"), exec: () => "missing output" }).lua(1, "return {}"), /Invalid Lua JSON/);
 	assert.deepEqual(createClusterTransport({ instances: pinned(1, "a"), exec: () => '{"success":false,"error":"rejected"}' }).lua(1, "return {}"),
 		{ success: false, error: "rejected" });
+});
+
+test("the blocking and the parallel call give the same reason for every way a real child can fail", async () => {
+	const script = {
+		"exited with code 7 and printed nothing": "process.exitCode = 7",
+		"exited with code 7 and printed a last line": "console.log('a first line\\na last line'); process.exitCode = 7",
+		"No instance named Nope": "console.error('[error] Error running command: No instance named Nope'); process.exitCode = 1",
+		"no answer within 0.4 s": "setInterval(() => {}, 1000)",
+		"stopped by signal SIGKILL before it answered": process.platform === "win32" ? "process.exit(137)" : "process.kill(process.pid, 'SIGKILL')",
+		"the answer was longer than 1000 bytes": "process.stdout.write('x'.repeat(5000))",
+		"docker could not be started: it is not installed or not on the PATH": null,
+	};
+	for (const [reason, code] of Object.entries(script)) {
+		const child = run => (_, args, options) => run(code === null ? "no-such-docker-command" : process.execPath, code === null ? [] : ["-e", code], options);
+		const limit = reason.startsWith("no answer") ? 400 : 60_000;
+		const transport = createClusterTransport({ exec: child(execFileBlocking), execAsync: child(execFileAsync), requestTimeoutMs: limit, readTimeoutMs: limit, maxBufferBytes: 1000 });
+		const args = ["instance", "send-rcon", "Dev One", "/sc rcon.print(1)"];
+		const message = error => {
+			assert.equal(error.message, `clusterioctl instance send-rcon Dev One: ${reason.startsWith("No instance") ? "Error running command: " : ""}${reason}`);
+			assert.doesNotMatch(JSON.stringify(Object.entries(error)) + error.stack, /Command failed|\/sc|node\.exe|spawnargs/, "nothing on the error carries the command line");
+			return true;
+		};
+		assert.throws(() => transport.ctl(...args), message);
+		await assert.rejects(transport.ctlAsync(...args), message);
+	}
+	const missing = createClusterTransport({ exec: (_, args, options) => execFileBlocking("no-such-docker-command", args, options) });
+	assert.throws(() => missing.docker(["exec", "host-1", "sh", "-c", "a script"]), /^Error: container host-1: docker could not be started/);
+	assert.throws(() => missing.docker(["inspect", "host-1"]), /^Error: docker inspect: docker could not be started/);
+	const copied = createClusterTransport({ exec: (_, args, options) => execFileBlocking(process.execPath, ["-e", "console.error('Successfully copied 2kB')"], options) });
+	assert.equal(copied.docker(["cp", "host-1:/a", "b"]), "", "docker itself reports success on stderr");
+});
+
+test("a control config that a failed command prints is nowhere on the error, whatever field a caller shows", async () => {
+	const token = "secret-token-value";
+	const echo = run => (_, args, options) => run(process.execPath, ["-e", "process.stdin.on('data', d => { process.stdout.write(d); process.stderr.write(d); }).on('end', () => { process.exitCode = 1; })"], options);
+	const read = () => JSON.stringify({ x: { url: "https://controller.example/", token } });
+	for (const method of ["ctl", "ctlAsync"]) {
+		await assert.rejects(withCluster("x", async transport => transport[method]("instance", "list"), { exec: echo(execFileBlocking), execAsync: echo(execFileAsync), read }), error => {
+			assert.equal(error.message, "clusterioctl instance list: [control config]");
+			assert.ok(!inspect(error, { showHidden: true, depth: null }).includes(token));
+			return true;
+		});
+	}
+});
+
+test("the reason is the line a person can act on, taken from what clusterioctl really prints", () => {
+	const reason = stderr => failureReason({ status: 1, stderr, stdout: "" });
+	assert.equal(reason("[\u001b[31m\u001b[1merror\u001b[22m\u001b[39m] Error running command: No instance named NoSuchInstance\n"), "Error running command: No instance named NoSuchInstance");
+	assert.equal(reason("clusterioctl instance list\n\nOptions:\n  --help  Show help  [boolean]\n\nUnknown argument: bogus\n"), "Unknown argument: bogus");
+	assert.equal(reason("[error] Error sending request:\nRequestError: Instance is not running\n    at Link.send (link.js:1:2)\nnpm notice New version of npm available\n"),
+		"Error sending request: RequestError: Instance is not running");
+	assert.equal(reason("[error] \n+----+\n| Unable to to start clusterioctl |\n+----+\nError: Invalid token\n    at x (y.js:1)\n"), "Error: Invalid token");
+	assert.equal(reason("node:internal/modules/package_json_reader:301\n  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);\n        ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'x' imported from /clusterio/index.js\n    at x (y.js:1) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v24.24.0\n"),
+		"Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'x' imported from /clusterio/index.js");
+	assert.equal(reason("npm error could not determine executable to run\nnpm error A complete log of this run can be found in: /root/.npm/_logs/x-debug-0.log\n"), "npm error could not determine executable to run");
+	assert.equal(reason("npm error code ENOENT\nnpm error syscall open\nnpm error path /x/package.json\nnpm error errno -2\nnpm error enoent Could not read package.json\nnpm error A complete log of this run can be found in: /x.log\n"), "npm error enoent Could not read package.json");
+	assert.equal(reason('controller_token="hunter2" was refused'), 'controller_token="[REDACTED]" was refused');
+	assert.equal(failureReason({ code: null, killed: true, stderr: "still connecting\n" }, { timeout: 60_000 }), "no answer within 60 s; it had printed: still connecting");
 });
 
 test("instances resolve by assigned host, not by seed name, and the list is read once", () => {

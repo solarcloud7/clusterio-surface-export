@@ -103,7 +103,7 @@ test("a remote expectation is the controller's plugin version, or only a note wh
 
 function cluster(rows, answer) {
 	const calls = [];
-	const ctl = (...args) => {
+	const ctlAsync = async (...args) => {
 		calls.push(args);
 		if (args[0] === "instance" && args[1] === "list") {
 			return `[warn] noise\n${JSON.stringify(rows.map(([id, name, status]) => ({ id, name, status, assignedHost: 1 })))}\n`;
@@ -111,13 +111,13 @@ function cluster(rows, answer) {
 		if (args[0] === "instance" && args[1] === "send-rcon") return answer(args[2], args[3]);
 		throw new Error(`unexpected ctl ${args.join(" ")}`);
 	};
-	return { calls, run: async (_name, fn) => fn({ ctl, rcon: () => assert.fail("instances are probed by id through ctl, not by name") }) };
+	return { calls, run: async (_name, fn) => fn({ ctlAsync, rcon: () => assert.fail("instances are probed by id through ctl, not by name") }) };
 }
 
 test("each instance is probed by id only while running, and an RCON failure is unreadable, not a mismatch", async () => {
 	const answers = {
 		"11": () => reply("1.0.0", BUILD),
-		"13": () => { throw Object.assign(new Error("Command failed"), { stderr: "[error] Error sending request: Instance is not running.\n" }); },
+		"13": () => { throw new Error("clusterioctl instance send-rcon 13: Error sending request: Instance is not running."); },
 		"14": () => reply("1.0.0", OTHER),
 		"15": () => "",
 	};
@@ -129,7 +129,7 @@ test("each instance is probed by id only while running, and an RCON failure is u
 	assert.deepEqual(fake.calls[0], ["instance", "list", "--output", "json"]);
 	assert.deepEqual(fake.calls.slice(1).map(args => args[2]), ["11", "13", "14", "15"]);
 	assert.equal(report.instances[1].detail, "instance stopped, not probed");
-	assert.equal(report.instances[2].detail, "RCON failed: [error] Error sending request: Instance is not running.");
+	assert.equal(report.instances[2].detail, "RCON failed: clusterioctl instance send-rcon 13: Error sending request: Instance is not running.");
 	assert.match(report.instances[5].detail, /no integer id \("x"\), not probed/);
 });
 
@@ -155,7 +155,7 @@ test("the exit code is 1 on any mismatch, unreadable instance or empty list, 3 w
 	assert.equal(JSON.parse(out.text()).ok, true);
 	const err = sink();
 	assert.equal(await main([], { probe: async () => { throw new Error("No cluster \"vm\""); }, out: sink(), err }), 1);
-	assert.match(err.text(), /No cluster "vm"/);
+	assert.equal(err.text(), "dev: the loaded builds could not be read: No cluster \"vm\"\n");
 });
 
 test("arguments select the cluster and output form and reject anything else", async () => {
