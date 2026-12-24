@@ -314,6 +314,20 @@ test("a result that arrives while the closing is saved replaces it completely, a
 	}
 });
 
+test("a repeated restore whose first try was closed without a result is not called started", async t => {
+	const { world, start } = await transferCluster(t);
+	const controller = await start();
+	await controller.deliver(new messages.PlatformExportEvent({ exportId: "download", platformName: "ship 3", platformIndex: 3, instanceId: 1, timestamp: Date.now(),
+		exportData: { platform_name: "ship 3", platform: { name: "ship 3", force: "player" }, entities: [], lineage: "lineage:boot:3", generation: 0 } }));
+	const restore = () => controller.request(new messages.ImportUploadedExportRequest({ targetInstanceId: 2, exportData: {}, restoreExportId: "1:download",
+		restoreRequestId: "4f1c0000-0000-4000-8000-000000000001" }));
+	const first = await restore();
+	assert.deepEqual([first.success, first.outcomeUnknown], [true, undefined]);
+	assert.deepEqual(await controller.plugin.orchestrator.closeUnknownUpload(first.operationId), { success: true });
+	assert.deepEqual([await restore()].map(({ operationId, outcomeUnknown }) => [operationId, outcomeUnknown]), [[first.operationId, true]]);
+	assert.equal(world.count("ImportPlatformRequest"), 1, "the ship was restored a second time");
+});
+
 test("an upload to a server that was deleted can be closed", async t => {
 	const { start } = await transferCluster(t);
 	const controller = await start();

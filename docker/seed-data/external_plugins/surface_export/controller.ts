@@ -574,7 +574,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			}
 			return { success: !["failed", "error", "cleanup_failed"].includes(String(prior.status)), operationId: id,
 				platformName: prior.platformName, targetInstanceId: prior.targetInstanceId,
-				error: prior.error || undefined };
+				error: prior.error || undefined, ...(prior.status === "unknown" && { outcomeUnknown: true }) };
 		}
 		if (this.snapshotRequests.size >= 100) return { success: false, error: "Too many pending restorations" };
 		const result = this.observeUploadedImport(request);
