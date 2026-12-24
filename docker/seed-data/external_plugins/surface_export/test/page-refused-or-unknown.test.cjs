@@ -172,3 +172,27 @@ test("when servers cannot be loaded again, the last known ones stay and are call
 	assert.match(shown.text(), /servers could not be loaded.*out of date/);
 	assert.deepEqual(shown.lines(), ["link:1|2"]);
 });
+
+test("a server that waits for the controller is shown as waiting, not as blocked", async t => {
+	const at = (instanceId, instanceName, recovery, extra) => ({ ...server(instanceId, instanceName), recovery: { epoch: "boot", notices: [], ...recovery }, ...extra });
+	const shown = await page.open(t, "/web/RecoveryWarnings.tsx", { state: { tree: { ...tree, hosts: [], unassignedInstances: [
+		at(1, "Nauvis", { state: "reconciling", waitingForController: true }), at(2, "Vulcanus", { state: "blocked", error: "The file is damaged." }),
+		at(3, "Gleba", { state: "reconciling" }), at(4, "Fulgora", { state: "reconciling", waitingForController: true }, { connected: false })] } } });
+	const alerts = name => { const found = shown.find(props => props["data-testid"] === name); return [found.props["data-type"], found.textContent]; };
+	const [type, text] = alerts("recovery-waiting");
+	assert.equal(type, "info");
+	assert.match(text, /Waiting for the controller · Nauvis.*that the controller has not confirmed stay locked.*by itself/);
+	assert.doesNotMatch(text, /blocked|refused|Vulcanus|Gleba|Fulgora/);
+	assert.deepEqual([alerts("recovery-blocked")[0], shown.text().match(/recovery blocked/g).length], ["error", 1]);
+	assert.doesNotMatch(shown.text(), /Gleba|Fulgora/);
+});
+
+test("the settings say that a server waits for the controller", async () => {
+	const { appliedMode } = await page.load("/web/SettingsTab.tsx");
+	const says = (recovery, extra) => appliedMode({ status: "running", connected: true, recovery, ...extra }, "save_game");
+	assert.equal(says({ state: "reconciling", waitingForController: true }), "applied mode unverified · waiting for the controller");
+	assert.equal(says({ mode: "plugin_history", state: "reconciling", waitingForController: true }), "Plugin history applied · restart required · waiting for the controller");
+	assert.equal(says({ mode: "save_game", state: "blocked" }), "Save game applied · recovery not ready");
+	assert.equal(says({ mode: "save_game", state: "ready" }), "Save game applied");
+	assert.equal(says({ mode: "save_game", state: "ready" }, { connected: false }), "applied mode unverified");
+});

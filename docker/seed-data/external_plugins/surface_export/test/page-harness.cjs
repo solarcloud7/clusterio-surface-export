@@ -150,6 +150,7 @@ async function startPage({ libraries = false } = {}) {
 			await settle(() => app.render(createElement(Component, props)));
 			t.after(() => act(async () => app.unmount()));
 			const clean = text => text.replaceAll(/\s+/g, " ").trim();
+			// Compare an element only as present or missing. A failed comparison of the element itself prints the whole tree and takes all memory.
 			const button = label => container.all().find(node => node.nodeName === "BUTTON" && clean(node.textContent) === label);
 			return {
 				said, questions, canvas, settle, button,

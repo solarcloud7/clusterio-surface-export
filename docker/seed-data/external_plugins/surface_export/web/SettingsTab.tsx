@@ -5,7 +5,7 @@ import { ControlContext, useAccount } from "@clusterio/web_ui";
 import { Config, ConfigAccess, ControllerConfig, ControllerConfigGetRequest, ControllerConfigSetRequest } from "@clusterio/lib";
 import { getErrorMessage } from "./utils.js";
 import "./settings.css";
-import type { SurfaceExportState } from "./view-models.js";
+import type { InstanceNodeModel, SurfaceExportState } from "./view-models.js";
 import InstanceSettings from "./InstanceSettings.js";
 
 const fields = [
@@ -24,6 +24,15 @@ const groups = [
 ];
 
 type Values = Record<string, ReturnType<ControllerConfig["get"]>>;
+
+/** Which mode a server really uses. It takes a changed setting only when it starts. */
+export function appliedMode({ status, connected, recovery }: Pick<InstanceNodeModel, "status" | "connected" | "recovery">, configured: unknown): string {
+	if (status !== "running" || !connected) return "applied mode unverified";
+	const waiting = recovery?.waitingForController ? " · waiting for the controller" : "";
+	if (!recovery?.mode) return `applied mode unverified${waiting}`;
+	return `${recovery.mode === "save_game" ? "Save game" : "Plugin history"} applied${recovery.mode !== configured ? " · restart required" : ""}${
+		waiting || (recovery.state !== "ready" ? " · recovery not ready" : "")}`;
+}
 
 export default function SettingsTab({ active, state }: { active: boolean; state?: SurfaceExportState }) {
 	const control = useContext(ControlContext);
@@ -125,8 +134,7 @@ export default function SettingsTab({ active, state }: { active: boolean; state?
 													<p><strong>Save game:</strong> Accept a restored platform with a warning only when the server recorded as holding its current copy confirms the copy is gone. Example: reload yesterday’s save on both servers to recover a destroyed platform. A copy that another server still holds, or that cannot be checked, stays quarantined.</p>
 													<p><strong>Plugin history:</strong> Protect restored copies that already transferred away. Example: roll back one instance while keeping the platform that arrived elsewhere.</p>
 													</details>
-													{instances.map(instance => <p className="se-setting-status" key={instance.instanceId}>{instance.instanceName}: {instance.status !== "running" || !instance.connected || !instance.recovery?.mode
-														? "applied mode unverified" : `${instance.recovery.mode === "save_game" ? "Save game" : "Plugin history"} applied${instance.recovery.mode !== saved[field.name] ? " · restart required" : ""}${instance.recovery.state !== "ready" ? " · recovery not ready" : ""}`}</p>)}
+													{instances.map(instance => <p className="se-setting-status" key={instance.instanceId}>{instance.instanceName}: {appliedMode(instance, saved[field.name])}</p>)}
 												</>}
 											</div>
 											{field.kind === "boolean" ? <Form.Item name={field.name} valuePropName="checked">
