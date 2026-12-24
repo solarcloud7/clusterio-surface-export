@@ -103,7 +103,7 @@ jobs:
           npm run build
 
       - name: Restore the last main branch observations for comparison only
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ci-artifacts/gallery-history.json
           key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -114,7 +114,7 @@ jobs:
 
       - name: Retain the completed observations for future comparisons
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ci-artifacts/gallery-history.json
           key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
