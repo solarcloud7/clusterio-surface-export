@@ -5,7 +5,7 @@ local modules = {
 	["modules/surface_export/utils/game-utils"] = {platform_has_hub = function() return true end},
 	["modules/surface_export/core/source-recovery"] = {platform_uid = function() return "uid-1" end},
 	["modules/surface_export/utils/platform-lineage"] = {get = function() return "lineage-1", 1 end},
-	["modules/surface_export/core/transfer-refusal"] = assert(loadfile(root .. "core/transfer-refusal.lua"))(),
+	["modules/surface_export/core/transfer-refusal"] = assert(loadfile(root .. "core/transfer-refusal.lua", "t", setmetatable({storage = {source_recovery_ready = true}}, {__index = _G})))(),
 }
 local platform = {
 	valid = true, index = 3, name = "Ship", force = {name = "player"}, speed = 1.5, state = 1, space_location = nil,

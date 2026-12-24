@@ -40,7 +40,7 @@ end
 local parked, locked, releasing = "surfexp_gateway_hub", false, false
 local gateway_targets = {{instanceId = 2, instanceName = "Two", targetGateway = "surfexp_gateway_hub", online = true}}
 local platform = {valid = true, index = 7, name = "Ship", force = {name = "player"}, space_location = {name = "surfexp_gateway_hub"}}
-local transfer_refusal = assert(loadfile(root .. "core/transfer-refusal.lua"))()
+local transfer_refusal = assert(loadfile(root .. "core/transfer-refusal.lua", "t", setmetatable({storage = {source_recovery_ready = true}}, {__index = _G})))()
 local force = {name = "player", platforms = {[7] = platform}}
 platform.surface = {platform = platform}
 local started = {}

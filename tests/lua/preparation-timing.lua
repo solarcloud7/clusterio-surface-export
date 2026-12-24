@@ -26,7 +26,7 @@ local function scenario(side, fault)
     local schedule = {records = {}}
     local modules = {
         ["core/construction-requests"] = dofile(root .. "core/construction-requests.lua"),
-        ["core/transfer-refusal"] = dofile(root .. "core/transfer-refusal.lua"),
+        ["core/transfer-refusal"] = assert(loadfile(root .. "core/transfer-refusal.lua", "t", setmetatable({storage = {source_recovery_ready = true}}, {__index = _G})))(),
         ["utils/operation-timing"] = timing,
 		["core/source-recovery"] = {platform_uid = function() return "fixture:3" end, export_job_id = function(counter, name) return string.format("%03d_%s_test-epoch", counter, name) end},
         ["utils/game-utils"] = {platform_has_hub = function() return true end, cross_surface_linked_belts = function() return fault == "crossing" and 1 or 0 end,

@@ -130,6 +130,16 @@ for _, ship in ipairs({
 end
 print("PASS a flying ship is refused in every way before it is touched, also paused or without a route, and can still be copied")
 
+for way in pairs(world().ways) do
+	local w = world()
+	w.env.storage.source_recovery_ready = false
+	local started, why = w.ways[way]()
+	assert(not started and next(w.env.storage.async_jobs) == nil and #w.touched == 0,
+		way .. " touched a ship before the check after the start was finished: " .. table.concat(w.touched, ", "))
+	assert(why:find("still checking its platforms", 1, true) or why == "Startup recovery is not ready", way .. " did not say why: " .. tostring(why))
+end
+print("PASS a ship is refused before it is touched while the check after the start still runs")
+
 refused({force = "enemy"}, "Only platforms of the force 'player' can be sent")
 refused({force = "enemy", flying = true, state = states.on_the_path}, "force")
 copied({force = "enemy"})
