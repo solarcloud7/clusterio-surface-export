@@ -7,7 +7,18 @@ type ExportStorageState = Pick<IControllerPlugin, "logger" | "platformStorage"> 
 	storagePath: string;
 	storageLoadError: string | null;
 	consecutiveStorageWriteFailures: number;
+	savedExports?: ReadonlySet<string>;
+	exportWritesRunning?: number;
 };
+
+/** "unsaved": only in memory, and nothing is writing it. */
+export type SnapshotState = "saved" | "writing" | "unsaved" | "missing";
+
+export function snapshotState(state: Pick<ExportStorageState, "platformStorage" | "savedExports" | "exportWritesRunning">, exportId: string): SnapshotState {
+	if (!state.platformStorage.has(exportId)) return "missing";
+	if (state.savedExports?.has(exportId)) return "saved";
+	return state.exportWritesRunning ? "writing" : "unsaved";
+}
 
 function canonicalizeStoredExport(state: Pick<ExportStorageState, "logger">, entry: StoredExport): StoredExport {
 	const parsed = parseCanonicalTransferId(entry.exportId);
@@ -34,6 +45,7 @@ export async function loadStoredExports(state: ExportStorageState) {
 			const stored = canonicalizeStoredExport(state, entry);
 			state.platformStorage.set(stored.exportId, stored);
 		}
+		state.savedExports = new Set(state.platformStorage.keys());
 		state.storageLoadError = null;
 		state.logger.info(`Loaded ${state.platformStorage.size} stored platforms from disk`);
 	} catch (err: unknown) {
@@ -62,9 +74,14 @@ export async function persistStoredExports(state: ExportStorageState) {
 		);
 		return false;
 	}
+	state.exportWritesRunning = (state.exportWritesRunning ?? 0) + 1;
 	try {
+		const exportIds = new Set(state.platformStorage.keys());
 		const payload = JSON.stringify(Array.from(state.platformStorage.values()), null, 2);
-		await enqueueWrite(state.storagePath, () => writeOutputFile(state.storagePath, payload));
+		await enqueueWrite(state.storagePath, async () => {
+			await writeOutputFile(state.storagePath, payload);
+			state.savedExports = exportIds;
+		});
 		state.consecutiveStorageWriteFailures = 0;
 		return true;
 	} catch (err: unknown) {
@@ -77,5 +94,7 @@ export async function persistStoredExports(state: ExportStorageState) {
 			: "";
 		state.logger.error(`Failed to persist Surface Export storage: ${getErrorMessage(err)}.${suffix}`);
 		return false;
+	} finally {
+		state.exportWritesRunning -= 1;
 	}
 }

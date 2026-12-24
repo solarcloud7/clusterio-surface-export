@@ -2,13 +2,15 @@ import type { Request } from "@clusterio/lib";
 import type { ControllerPlugin } from "../controller.js";
 import { getErrorMessage, parseCanonicalTransferId } from "../helpers.js";
 import * as messages from "../messages.js";
+import { snapshotState } from "./export-storage.js";
 import type { ResolverHost } from "./lineage-resolution.js";
 import { RELEASING_RESOLUTIONS } from "../shared/lineage-resolution.js";
 import { classifyPlatform, lineageKey, type ClassifyContext, type ControllerHints, type LineageVerdict, type PlatformFacts, type Presence } from "./lineage-classifier.js";
 import { hasUnresolvedPlatformOwnership } from "../shared/operation-lifecycle.js";
 
 type LineageState = Pick<ControllerPlugin, "controller" | "logger" | "lineageRegistry" | "recoveryReservations"
-	| "activeTransfers" | "pendingTransfers" | "persistedTransactionLogs" | "auditIndex" | "platformStorage" | "isInstanceOnline">;
+	| "activeTransfers" | "pendingTransfers" | "persistedTransactionLogs" | "auditIndex" | "platformStorage" | "isInstanceOnline"
+	| "storageLoadError" | "savedExports" | "exportWritesRunning">;
 
 // Startup classification and manual resolution must use the same ownership evidence.
 // Read through the host because retention and registry loads can replace the collections.
@@ -21,7 +23,9 @@ export class ControllerLineage implements ResolverHost {
 	get platformStorage() { return this.host.platformStorage; }
 	get recoveryReservations() { return this.host.recoveryReservations; }
 	get logger() { return this.host.logger; }
+	get storageLoadError() { return this.host.storageLoadError; }
 
+	snapshotState(exportId: string) { return snapshotState(this.host, exportId); }
 	isInstanceOnline(id: number) { return this.host.isInstanceOnline(id); }
 
 	instanceIds() {

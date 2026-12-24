@@ -90,7 +90,8 @@ button keeps instead:
 
 Safeguards apply to every choice:
 
-- **A snapshot is saved before any copy is deleted.** It can be downloaded or
+- **A snapshot is saved before any copy is deleted.** If it cannot be saved, the copy
+  is kept and the page says why. The snapshot can be downloaded or
   restored later, but it is not kept forever: the normal export limit removes older
   snapshots in time.
 - **Everything is checked again when the button is pressed.** If anything changed,

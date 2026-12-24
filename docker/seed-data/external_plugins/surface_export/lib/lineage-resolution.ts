@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { classifyPlatform, lineageKey, type ClassifyContext, type ControllerHints, type Presence } from "./lineage-classifier.js";
 import type { LineageRegistry } from "./lineage-registry.js";
 import { protectedSourceIndexes } from "../shared/recovery.js";
+import { fileProblemText } from "./controller-files.js";
+import type { SnapshotState } from "./export-storage.js";
 import { getErrorMessage } from "../helpers.js";
 import type { LineageEntry, LineageVerdict, PlatformFacts, ResolutionCandidate } from "../shared/lineage.js";
 import { resolutionActions, type ConflictEntry, type PublicResolutionRecord, type ResolutionAction, type ResolutionRecord } from "../shared/lineage-resolution.js";
@@ -12,6 +14,8 @@ export interface ResolverHost {
 	pendingTransfers: Map<string, PendingTransferIntent>;
 	activeTransfers: Map<string, ActiveTransfer>;
 	platformStorage: Map<string, StoredExport>;
+	storageLoadError: string | null;
+	snapshotState(exportId: string): SnapshotState;
 	recoveryReservations: Map<number, unknown>;
 	logger: { warn(message: string): void; info(message: string): void };
 	isInstanceOnline(instanceId: number): boolean;
@@ -55,6 +59,7 @@ type ApplyStep = "prepare_delete" | "retarget" | "authorize" | "mint" | "release
 
 const DELETE_ACTIONS: readonly ResolutionAction[] = ["stale_copy", "keep_other", "keep_this"];
 const RELEASE_ACTIONS: readonly ResolutionAction[] = ["keep_this", "adopt", "new_platform", "release"];
+const STEPS_BEFORE_DELETION = new Set(["admitted", "snapshot", "delete"]);
 const ABANDONABLE_STEPS = new Set(["admitted", "snapshot", "delete", "abandon", "minted"]);
 
 function factsOf(candidate: ResolutionCandidate): PlatformFacts {
@@ -199,6 +204,8 @@ export class LineageResolver {
 		return run.finally(() => this.running.delete(requestId));
 	}
 
+	private get storedExportsUnreadable() { return this.host.storageLoadError !== null; }
+
 	private refuse(request: ResolveRequest, error: string): ResolveResult {
 		return { success: false, requestId: request.requestId, error };
 	}
@@ -217,6 +224,9 @@ export class LineageResolver {
 
 	private async admit(request: ResolveRequest, signature: string): Promise<ResolveResult> {
 		const { instanceId, platformIndex, platformUid, action, requestId } = request;
+		if (DELETE_ACTIONS.includes(action) && this.storedExportsUnreadable) {
+			return this.refuse(request, `${fileProblemText("exports", "unreadable")} Nothing was deleted.`);
+		}
 		if (this.host.recoveryReservations.has(instanceId)) return this.refuse(request, "The instance is reconciling its loaded save; retry after recovery completes");
 		const listing = await this.candidates(instanceId);
 		const evaluated = await this.evaluate(instanceId, listing.epoch, listing.platforms);
@@ -365,11 +375,16 @@ export class LineageResolver {
 
 	private async advance(record: ResolutionRecord): Promise<ResolutionRecord | string> {
 		const deleting = DELETE_ACTIONS.includes(record.action);
+		if (deleting && STEPS_BEFORE_DELETION.has(record.step) && !record.deletionCommitted && this.storedExportsUnreadable) {
+			const error = `${fileProblemText("exports", "unreadable")} The copy is not deleted before its snapshot can be read; retry after the repair, or abandon.`;
+			await this.save(record, { error });
+			return error;
+		}
 		if (record.step === "abandon") {
 			const outcome = await this.apply(record.deleteInstanceId!, record, "restore", record.deletePlatformIndex!, record.deletePlatformUid!);
 			if ("pending" in outcome) return `${record.error}; restoring the copy's protection is pending: ${outcome.pending}`;
 			if (outcome.reply?.committed === true && record.snapshotExportId) {
-				return this.save(record, { step: "delete", error: `Abandon refused: ${outcome.reply.error || "the deletion is already committed"}; retry to finish it` });
+				return this.save(record, { step: "delete", deletionCommitted: true, error: `Abandon refused: ${outcome.reply.error || "the deletion is already committed"}; retry to finish it` });
 			}
 			if (!outcome.reply?.success) return `${record.error}; restoring the copy's protection was refused: ${outcome.reply?.error || "no reason"}`;
 			this.host.logger.warn(`Platform resolution ${record.requestId} abandoned: ${record.error}`);
@@ -390,6 +405,9 @@ export class LineageResolver {
 		if (record.step === "snapshot") return this.awaitSnapshot(record);
 		if (record.step === "delete") {
 			const instanceId = record.deleteInstanceId!;
+			if (!record.deletionCommitted && this.host.snapshotState(record.snapshotExportId!) !== "saved") {
+				return this.abandonRecord(record, "The snapshot of this copy is no longer among the stored exports, so the copy is kept; delete it again to take a new snapshot");
+			}
 			if (!this.host.isInstanceOnline(instanceId)) return `Instance ${instanceId} is offline or reconciling`;
 			const exportId = record.deleteExportId ?? record.jobId;
 			if (record.deleteExportId && record.deleteExportId !== record.jobId) {
@@ -440,8 +458,10 @@ export class LineageResolver {
 		const exportId = `${instanceId}:${record.jobId}`;
 		const deadline = Date.now() + this.options.snapshotWaitMs;
 		for (;;) {
-			if (this.host.platformStorage.has(exportId)) return this.save(record, { snapshotExportId: exportId, step: "delete" });
-			if (this.host.isInstanceOnline(instanceId)) {
+			const snapshot = this.host.snapshotState(exportId);
+			if (snapshot === "saved") return this.save(record, { snapshotExportId: exportId, step: "delete", error: null });
+			if (snapshot === "unsaved") return this.abandonRecord(record, `${fileProblemText("exports", "unsaved")} Nothing was deleted; delete the copy again after that`);
+			if (snapshot === "missing" && this.host.isInstanceOnline(instanceId)) {
 				try {
 					const batch = await this.host.send(instanceId, new this.messages.JobsStatusRequest([{ jobId: record.jobId! }]));
 					const status = Array.isArray(batch?.jobs) ? batch.jobs.find((job: { jobId?: string }) => job.jobId === record.jobId) : undefined;

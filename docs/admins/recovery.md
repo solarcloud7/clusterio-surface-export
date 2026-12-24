@@ -121,11 +121,20 @@ The list shows how many players are aboard each copy. They are moved to the
 default planet by the normal source-deletion path when their copy is deleted; the
 count does not block the action.
 
-Deletion first stores a snapshot of the copy with the other exports. **Snapshots are
-not pinned**: the normal export limit can remove one later, like any stored export.
-Download or restore it promptly if you may need it. A snapshot cannot be sent as a
-transfer. If the snapshot fails, the copy returns to its previous protection. The
-deletion itself uses the transfer source-deletion path, which records the source
+Deletion first stores a snapshot of the copy with the other exports. The copy is
+deleted only after `surface_export_storage.json` has been written with that snapshot.
+**Snapshots are not pinned**: the normal export limit can remove one later, like any
+stored export. Download or restore it promptly if you may need it. A snapshot cannot
+be sent as a transfer.
+
+If the snapshot fails or its file cannot be written, nothing is deleted, the copy
+returns to its previous protection and the page says why. Correct the cause, then
+delete the copy again. If the controller could not read the file when it started, new
+deletions are refused. A deletion that had begun waits: repair the file and restart
+the controller, then submit the same request ID again, or abandon it. A deletion that
+continues later checks again that its snapshot is stored.
+
+The deletion itself uses the transfer source-deletion path, which records the source
 retirement and a deletion receipt. A copy that was already retired by a transfer is
 deleted under that transfer's retirement.
 

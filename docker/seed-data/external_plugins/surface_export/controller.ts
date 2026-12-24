@@ -87,6 +87,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	lastTreeForceName!: string;
 	storagePath!: string;
 	storageLoadError!: string | null;
+	savedExports: ReadonlySet<string> = new Set();
+	exportWritesRunning = 0;
 	gatewayConfig?: GatewayConfig;
 	routeAlerts?: RouteAlertRelay;
 	clusterPause?: ClusterPauseParticipant;

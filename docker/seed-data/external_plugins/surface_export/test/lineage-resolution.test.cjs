@@ -32,6 +32,7 @@ function cluster({ registry = new LineageRegistry(), candidates = { [I]: [candid
 	const counters = { prepare: 0, delete: 0, release: 0, mint: 0, restore: 0, authorize: 0, retarget: 0 };
 	const host = {
 		lineageRegistry: registry, pendingTransfers: new Map(), activeTransfers: new Map(), platformStorage: storage,
+		storageLoadError: null, snapshotState: exportId => (storage.has(exportId) ? "saved" : "missing"),
 		get recoveryReservations() { return new Map([...behaviour.reserved].map(id => [id, {}])); },
 		logger: { warn() {}, info() {} },
 		isInstanceOnline: id => !behaviour.offline.has(id) && !behaviour.reserved.has(id),
