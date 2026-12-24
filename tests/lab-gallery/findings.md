@@ -1054,10 +1054,11 @@ exports with and three without the extra readings, in turn, in one game:
 | Ticks from start to end | 1,892 | 1,892 |
 | Longest single tick | 0.9 to 1.3 s | 1.4 to 1.8 s |
 | Script time of all ticks | 5.0 to 5.8 s | 6.4 to 6.9 s |
-| Stored copy | 0.71 MB | 1.77 MB |
+| Stored copy | 0.71 MB | 0.81 MB |
 
-A transfer of the same ship stores 1.77 MB too. The settings are read in the tick that also reads
-the ship a last time, so that they belong to the same moment.
+The readings are only in the compressed payload. A transfer of the same ship stores 1.77 MB,
+because it keeps them beside the payload as well. The settings are read in the tick that also
+reads the ship a last time, so that they belong to the same moment.
 
 ## Items with their own contents
 
