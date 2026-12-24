@@ -98,9 +98,9 @@ test("a transfer behind a waiting one on the same server keeps its place", async
 	for (const item of [entry("1", 1, 2), entry("2", 2, 3)]) await queue.add(item);
 	world.disk = failing("ENOSPC");
 	await queue.pump();
-	await queue.pump();
-	assert.deepEqual(started, []);
 	world.disk = atomicOverwriteFile;
+	await queue.pump();
+	assert.deepEqual(started, [], "the second one went first, or the first one did not wait");
 	world.now += 30_000;
 	await queue.pump();
 	assert.deepEqual(started, ["1"]);

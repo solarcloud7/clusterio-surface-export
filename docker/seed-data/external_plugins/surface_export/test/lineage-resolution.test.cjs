@@ -523,6 +523,19 @@ test("an unexpected error is logged with its stack, is not called a refusal, and
 	assert.deepEqual([c.counters.prepare, c.counters.delete], [1, 1], "the copy was locked or deleted a second time");
 });
 
+test("a server that does not answer is named, and is not called a refusal or a problem of the controller", async () => {
+	for (const [instanceId, action, lost] of [[I, "keep_other", "LineageCandidatesRequest"], [H, "keep_this", "LineagePresenceRequest"]]) {
+		const c = cluster();
+		await c.registry.update(draft => draft.set(L, entry()));
+		c.behaviour.lose.add(`${instanceId}:${lost}:`);
+		const stopped = await c.resolver.resolve(request({ action }));
+		assert.deepEqual([stopped.success, stopped.refused], [false, undefined]);
+		assert.match(stopped.error, new RegExp(`^Instance ${instanceId} did not answer`));
+		assert.deepEqual(c.errors, []);
+		assert.equal(c.registry.resolution("req-00000001"), undefined);
+	}
+});
+
 test("an unexpected error before anything was saved says that nothing changed, because there is no step to continue", async () => {
 	const c = cluster({ candidates: { [I]: [null] } });
 	const stopped = await c.resolver.resolve(request());
