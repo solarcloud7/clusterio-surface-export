@@ -238,6 +238,31 @@ export async function exerciseState(cluster, destinationId, pin, record) {
 	return proof;
 }
 
+// The destination locks the place and is told to park the next arrival there (see recovery.lua). It refuses before a copy
+// exists, so there is no import report to wait for. The refused upload keeps the reason.
+const lockedPlace = "solar-system-edge";
+async function refuseLockedPlace(cluster, destinationId, index) {
+	const name = "gallery-preservation";
+	const places = () => cluster.lua(2, 'return helpers.json_to_table(remote.call("surface_export","space_locations"))').locations;
+	const armed = cluster.lua(2, `game.forces.player.lock_space_location("${lockedPlace}") storage.sx_gallery_place={name="${lockedPlace}",count=0} return {ok=true}`);
+	assert.equal(armed.ok, true, armed.error);
+	const before = places();
+	const job = cluster.rcon(1, `/transfer-platform ${index} ${destinationId}`).match(/Export queued: ([\w.-]+)\s*$/m)?.[1];
+	assert.ok(job, "The export was not accepted");
+	const deadline = Date.now() + 120000;
+	let refused;
+	while (!(refused = cluster.lua(2, `for _,r in pairs(storage.import_sessions.records) do
+		if r.state=="rejected" and r.operation_id:sub(-${job.length + 1})==":${job}" then return {transfer=r.operation_id,reason=r.error} end end
+		return {}`.replace(/\s+/g, " "))).transfer) {
+		if (Date.now() >= deadline) throw new Error(`The destination did not refuse ${job}. ${refused.error ?? ""}`);
+		await cluster.sleep(500);
+	}
+	const ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index, name,
+		result: { platform_name: name, transfer_id: refused.transfer, validation_success: false }, rollback: true });
+	const { count } = cluster.lua(2, "local f=storage.sx_gallery_place storage.sx_gallery_place=nil return f");
+	return { reason: refused.reason, count, ownership, places: { before, after: places() } };
+}
+
 const ghosts = [{ field: "ghost_a_requests", x: 9.5 }, { field: "ghost_b_requests", x: 14.5 }];
 
 export async function exerciseStateRefusals(cluster, destinationId, pin, record, step) {
@@ -291,6 +316,11 @@ export async function exerciseStateRefusals(cluster, destinationId, pin, record,
 		checkGhostRefusal(proof, proof.refusals.length - 1, pin, used);
 		step("refusal." + field, true, row.mismatch + ", source unchanged and unlocked, copy discarded");
 	}
+	proof.placeRefusal = await refuseLockedPlace(cluster, destinationId, index);
+	proof.placeRefusal.original = read(1);
+	record(proof);
+	checkPlaceRefusal(proof, pin, used);
+	step("refusal.lockedPlace", true, proof.placeRefusal.reason + " Source unchanged and unlocked, the same places unlocked");
 	proof.residents.after = resident(cluster);
 	record(proof);
 	checkResidents(proof, false);
@@ -352,10 +382,24 @@ function checkLossRefusal(proof, field, pin, used) {
 	checkProtected(proof, proof[field], pin, used);
 }
 
+// A transfer never unlocks a place on the destination, also when it is refused.
+function checkPlaceRefusal(proof, pin, used) {
+	const { reason, count, places } = proof.placeRefusal ?? {};
+	assert.equal(count, 1, "The arrival place was not asked for once");
+	assert.equal(reason, `The place '${lockedPlace}' is not unlocked on the destination server. Choose another place to arrive at.`);
+	assert.deepEqual(places.before.find(p => p.name === lockedPlace), { name: lockedPlace, unlocked: false, planet: false });
+	assert.deepEqual(places.after, places.before, "The refused transfer changed the unlocked places");
+	checkReturned(proof, proof.placeRefusal, pin, used);
+}
+
+function checkProtected(proof, row, pin, used) {
+	assert.equal(row.stage, "entities");
+	assert.equal(row.available, true);
+	checkReturned(proof, row, pin, used);
+}
+
 // The refused transfer left the original as it was, unlocked, with no copy.
-function checkProtected(proof, { ownership, original, available, stage }, pin, used) {
-	assert.equal(stage, "entities");
-	assert.equal(available, true);
+function checkReturned(proof, { ownership, original }, pin, used) {
 	assert.ok(ownership.source === 1 && ownership.destination === 2 && ownership.index === proof.before.index &&
 		settled(ownership, true), "The refusal did not restore ownership");
 	assert.ok(typeof ownership.transfer === "string" && ownership.transfer && !used.has(ownership.transfer));
@@ -381,6 +425,7 @@ export function checkStateRefusals(proof, pin, used) {
 	checkSourceRefusal(proof);
 	checkResidents(proof, false);
 	for (const { field } of losses) checkLossRefusal(proof, field, pin, used);
+	checkPlaceRefusal(proof, pin, used);
 	assert.equal(proof.refusals.length, ghosts.length);
 	for (const i of ghosts.keys()) checkGhostRefusal(proof, i, pin, used);
 }

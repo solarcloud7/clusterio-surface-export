@@ -148,6 +148,8 @@ function control(file) {
 	assert.deepEqual(world.hosts, [1, 2, 2, 1]);
 }
 
+const lockedPlaces = () => [{ name: "nauvis", unlocked: true, planet: true }, { name: "solar-system-edge", unlocked: false, planet: false }];
+
 function fault(file) {
 	const world = measuredSource(file, true);
 	const ownership = { transfer: "refused", index: 3, source: 1, destination: 2,
@@ -175,6 +177,10 @@ function fault(file) {
 		sourceRefusal: { unit: 25, source: 1, index: 8, stage: "export", present: true, locked: false,
 			reason: "The name tag of turbo-loader at (9.5, 2.0) was not saved as it is on the original. Send the ship again.", after: { n: 1, unit: 25 } },
 		residents: { before: { list: "1 wood 8765", requests: false, signals: false }, after: { list: "1 wood 8765", requests: false, signals: false } },
+		placeRefusal: { original: { ...sample, tick: sample.tick + 25 }, count: 1,
+			reason: "The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.",
+			places: { before: lockedPlaces(), after: lockedPlaces() },
+			ownership: { ...ownership, index: 8, transfer: "place", from: { ...ownership.from, platform: 8 } } },
 		requestRefusal: lost("request", 5, 7, 8, "space-platform-hub at (0.0, 0.0) differs in its section 3 slot 1 minimum: original 7, copy 8"),
 		signalRefusal: lost("signal", 5, 42, 43, "constant-combinator at (20.5, 12.5) differs in its section 1 slot 1 minimum: original 42, copy 43"),
 		energyRefusal: { original: { ...sample, tick: sample.tick + 6 }, stage: "entities", available: true,
@@ -386,6 +392,12 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 		d => { d.state.sourceRefusal.locked = true; }, d => { d.state.sourceRefusal.reason = "unrelated"; },
 		d => { delete d.state.residents; }, d => { d.state.residents.after.list = "1 wood 4321"; },
 		d => { d.state.residents.after.requests = true; }, d => { d.state.residents.after.signals = true; },
+		d => { delete d.state.placeRefusal; }, d => { d.state.placeRefusal.count = 0; },
+		d => { d.state.placeRefusal.reason = "Startup recovery is not ready"; }, d => { d.state.placeRefusal.ownership.from.locked = true; },
+		d => { d.state.placeRefusal.ownership.to.platform = 5; }, d => { delete d.state.placeRefusal.places.after; },
+		d => { d.state.placeRefusal.places.after[1].unlocked = true; },
+		d => { for (const list of Object.values(d.state.placeRefusal.places)) list[1].unlocked = true; },
+		d => { d.state.placeRefusal.places = { before: [], after: [] }; },
 		d => { d.state.requestRefusal.original.values.hub_requests = ""; },
 		d => { d.state.requestRefusal.ownership.transfer = d.state.refusals[0].ownership.transfer; },
 		d => { delete d.state.energyRefusal; }, d => { d.state.energyRefusal.fault.count = 0; },

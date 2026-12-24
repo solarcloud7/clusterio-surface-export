@@ -1,8 +1,9 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local function noop() end
 local function fixture(fault, deletion, real_gateway)
-    local platforms, created, deletes = {}, 0, 0
+    local platforms, created, deletes, unlocked = {}, 0, 0, {nauvis = true}
     local force = {valid = true, name = "player", platforms = platforms,
+        is_space_location_unlocked = function(name) return unlocked[name] == true end,
         get_surface_hidden = function() return false end, set_surface_hidden = noop}
     local modules, platform = {}, nil
     local stub = setmetatable({}, {__index = function() return noop end})
@@ -28,8 +29,8 @@ local function fixture(fault, deletion, real_gateway)
         return platform
     end
     if real_gateway then
-        env.prototypes = {space_location = {surfexp_gateway_hub = {}, nauvis = {}}}
-        force.unlock_space_location = noop
+        env.prototypes = {space_location = {surfexp_gateway_hub = {}, nauvis = {}, ['solar-system-edge'] = {}}}
+        force.unlock_space_location = function(name) unlocked[name] = true end
     else
         modules['core/gateway'] = {evacuate_passengers = function() return {success=true,failures=0} end, arrival_park = function() return nil end}
     end
@@ -69,7 +70,7 @@ local function fixture(fault, deletion, real_gateway)
         return modules[key] or stub
     end
     local function load(key) return env.require('modules/surface_export/' .. key) end
-    return {env=env, load=load, modules=modules, stats=function() return created,deletes,platform end,
+    return {env=env, load=load, modules=modules, unlocked=unlocked, stats=function() return created,deletes,platform end,
         allow=function() deletion="success" end, reload=function() modules['core/async-processor']=nil;modules['core/import-pipeline']=nil end}
 end
 local function payload(transfer)
@@ -233,12 +234,13 @@ local function routed_job(platform_meta, records, config, policy)
     assert(id, tostring(err))
     local _,job=next(routed.env.storage.async_jobs)
     local _,_,platform=routed.stats()
-    return job, platform
+    return job, platform, routed.unlocked
 end
 local function stops(...) local list={} for i,station in ipairs({...}) do list[i]={station=station} end return list end
-local job,routed_platform=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops('nauvis','surfexp_gateway_hub'))
+local job,routed_platform,unlocked=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops('nauvis','surfexp_gateway_hub'))
 assert(job.park_target=='surfexp_gateway_hub' and routed_platform.space_location=='surfexp_gateway_hub',
     'a route arrival parks at the Gateway')
+assert(not unlocked.surfexp_gateway_hub, 'an arrival at the Gateway unlocked it for everybody')
 assert(job.resume_route==true and job.route_hold==false and job.route_hold_planet==nil, 'a planet arrival this server has resumes at release')
 job=routed_job({gateway_target='surfexp_gateway_hub'},stops('surfexp_gateway_hub','nauvis'))
 assert(#job.imported_schedule.records==1 and job.imported_schedule.records[1].station=='nauvis', 'a transfer that names no route stop drops its Gateway stops')
@@ -247,6 +249,42 @@ job=routed_job({gateway_target='surfexp_gateway_hub',route_stop='nauvis'},stops(
 assert(job.resume_route==false and job.route_hold==true and job.route_hold_planet=='nauvis',
     'a planet arrival this server does not have holds at release and names the planet')
 print('PASS a route arrival reaches the import job with its park target and resume flags')
+
+-- The import of a ship that shall arrive at the edge of the solar system. sectional: the upload was accepted before.
+local function import_to_edge(sectional, open, target_error)
+    local f=fixture(nil,'success',true)
+    f.unlocked['solar-system-edge']=open
+    f.modules['core/import-target']={resolve=function()
+        if target_error then return nil,nil,target_error end
+        return 'nauvis','solar-system-edge'
+    end}
+    local pipeline=f.load('core/import-pipeline')
+    local input=payload('edge')
+    if not sectional then return f,pipeline.queue(input,'fixture','player','RCON') end
+    local pending={type='import',job_id='import_7',started_tick=1,platform_name='fixture',force_name='player',
+        setup_pending=true,decoded_data=input,transfer_id='edge',source_instance_id=1}
+    f.env.storage.async_jobs.import_7=pending
+    pipeline.process_setup(pending)
+    return f,f.env.storage.async_jobs.import_7~=nil,(f.env.storage.async_job_results.import_7 or {}).error
+end
+for _,sectional in ipairs({false,true}) do
+    local f,accepted,reason=import_to_edge(sectional,false)
+    assert(not accepted and f.stats()==0 and next(f.env.storage.async_jobs)==nil,'a ship was created for a locked place')
+    assert(reason=="The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.",tostring(reason))
+    assert(not f.unlocked['solar-system-edge'],'a refused import unlocked its place')
+    if sectional then
+        local result=f.env.storage.async_job_results.import_7
+        assert(result.status=='failed' and result.completion.success==false and result.completion.transfer_id=='edge'
+            and result.completion.source_instance_id==1,'the sender got no verdict, so the original would stay locked')
+    end
+    f,accepted=import_to_edge(sectional,true)
+    local _,_,platform=f.stats()
+    assert(accepted and platform.space_location=='solar-system-edge' and platform.paused,'an unlocked place was refused')
+    f,accepted,reason=import_to_edge(sectional,true,'Planet is unavailable on this instance: gleba')
+    assert(not accepted and f.stats()==0 and next(f.env.storage.async_jobs)==nil and reason:find('gleba',1,true),
+        'an unavailable planet left the import without a verdict')
+end
+print('PASS a locked place refuses the import before a ship is created, and no import unlocks a place')
 
 local relay=fixture(nil,'success')
 local exported

@@ -91,6 +91,7 @@ const additional = [
 	["LuaEntity.direction", "aa7df42d:tests/integration/config-attrs/case.mjs:510", "Keep linked belt direction after restoring the output role", "entity-scanner"],
 	["Dump slots", "module/core/import-completion.lua", "Exclude only documented leftovers that no machine slot could accept", "strict validation"],
 	["Force bonuses", "manifest.json / force-bonus-held", "Fill an inserter hand without changing the destination's research", "active-state restoration"],
+	["Unlocked places / refusal", "tests/lab-gallery/recovery.lua", "A ship sent to a place that is locked there must be refused before a copy exists, stay unlocked at home and leave the destination's unlocked places as they were", "import-pipeline"],
 	["Passengers", "docs/admins/passenger-transfer.md", "Transfer passengers and their equipment via the passenger workflow", "passenger transfer"],
 ];
 

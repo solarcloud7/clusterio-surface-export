@@ -1019,9 +1019,22 @@ import lifts the limit while it fills the hand and then puts it back.
 
 - **Assumed.** An inserter owned by another force than the platform's is filled with
   that force's own bonuses. If its hand comes up short, the transfer is refused.
-- **Unknown.** The import also calls `unlock_space_location` for its parking location
-  on the destination force, and the hold hides the arriving surface until release.
-  Neither has been classified against these decisions.
+- **Unknown.** The hold hides the arriving surface until release. That has not been
+  classified against these decisions.
+
+Until 2026-12-24 the import also unlocked its arrival place when that was not a planet,
+and it stayed unlocked for everybody. That code is gone. Owner decision, 2026-12-24:
+refuse the transfer when the place is locked there, the player can choose another one.
+Measured offline in Factorio 2.1.25:
+
+- **The game does not need it.** A script put new ships at a locked planet (Vulcanus,
+  Aquilo), at the locked `solar-system-edge`, `shattered-planet` and Gateway. No error,
+  the place stayed locked, and the four ships read again 126 ticks later were still
+  there. A ship can also be created at a locked planet, but not at the edge of the solar
+  system, locked or not. So the refusal follows the decision, not a limit of the game.
+- **The Gateway can be locked again.** `reset_technology_effects` locks every place that
+  only a script had unlocked, and a new force starts with nothing unlocked. Before, the
+  next arrival unlocked the Gateway again. So an arrival there is not refused for this.
 
 ## Items with their own contents
 
