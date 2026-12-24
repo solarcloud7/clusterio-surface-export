@@ -75,6 +75,8 @@ local function scenario(side, fault)
                 assert(not export and #calls == 0, "exported a platform whose cargo was held elsewhere")
             else
                 assert(export and env.storage.async_jobs[export], "a linked belt blocked a non-destructive export")
+                assert(env.storage.async_jobs[export].export_data.platform.construction_requests,
+                    "a stored copy lacks what the hub no longer asks for, so a restored ship cannot get it back")
             end
             return
         end
