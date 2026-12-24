@@ -151,7 +151,7 @@ function orchestratorHarness(refusal) {
 		persistStorage: async () => {}, lineageRegistry: new LineageRegistry(), lineagePresence: presenceOf(),
 		platformStorage: { get: id => ({ exportId: id, exportData: withLineage({ platform: { force: "player" } }), platformName: "fixture",
 			platformIndex: 5, instanceId: 11, size: 10 }), delete: noop },
-		platformTree: { resolveInstanceName: id => `instance-${id}`, resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}` },
+		platformTree: { requestInstancePlatforms: async () => ({ platforms: [] }), resolveInstanceName: id => `instance-${id}`, resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}` },
 		activeTransfers: new Map(), transactionLogs: new Map(), persistedTransactionLogs: [], pendingTransfers: new Map(),
 		recordTransferStarted: async () => {},
 		retireQueueAuditRow: async () => {},

@@ -106,6 +106,8 @@ export interface PlatformModel {
 	currentTarget?: string | null;
 	speed?: number;
 	state?: string | null;
+	/** Why the game would not send this ship now. Null when it may leave, missing from a server with an older version. */
+	transferRefusal?: string | null;
 	transferId?: string | null;
 	transferStatus?: string;
 }

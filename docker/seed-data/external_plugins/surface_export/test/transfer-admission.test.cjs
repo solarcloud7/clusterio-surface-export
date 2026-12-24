@@ -57,6 +57,32 @@ test("the server reads its places from the game", async () => {
 	await assert.rejects(plugin.handleSpaceLocationsRequest());
 });
 
+const flying = "Platform 'ship 3' is flying. Wait until it has stopped at a planet or at the Gateway, then send it again.";
+
+test("a ship that may not leave is refused at once with the game's own reason, and nothing waits in the queue", async t => {
+	const cluster = await transferCluster(t);
+	cluster.world.refusal = flying;
+	const controller = await cluster.start();
+	const answer = await controller.request(pageRequest(3));
+	assert.deepEqual([answer.success, answer.error], [false, `${flying} Nothing was locked or exported.`]);
+	assertUntouched(cluster);
+	cluster.world.refusal = null;
+	assert.equal((await controller.request(pageRequest(3))).success, true, "the ship has stopped");
+	cluster.world.refusal = flying;
+	assert.match((await controller.request(pageRequest(3))).message, /already queued/, "a repeated request says what became of the first");
+});
+
+for (const [what, list] of [["is not in the list", { platforms: [] }], ["is on a server of an older version", { platforms: [{ platformIndex: 3, platformUid: "boot:3" }] }],
+	["cannot be read", { platforms: [], platformError: "RCON failed" }]]) {
+	test(`a ship whose state ${what} is not refused here, because the game checks it again before it locks the ship`, async t => {
+		const { world, start } = await transferCluster(t);
+		const answer = world.answer;
+		world.answer = async (id, message) => message instanceof messages.InstanceListPlatformsRequest ? { autoPause: false, tickPaused: false, ...list } : answer(id, message);
+		const started = await (await start()).request(pageRequest(3));
+		assert.equal(started.success, true, started.error);
+	});
+}
+
 // The answer of the game when an import stops before a ship exists, as finish_setup_failure in module/core/import-pipeline.lua sends it.
 const reason = "The place 'solar-system-edge' is not unlocked on the destination server. Choose another place to arrive at.";
 const refusedByTheGame = { job_id: "import", platform_name: "ship 3", success: false, failed_stage: "setup", error: reason,

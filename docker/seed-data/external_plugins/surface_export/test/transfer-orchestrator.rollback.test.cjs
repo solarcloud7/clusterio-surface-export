@@ -46,7 +46,7 @@ function makeHarness(importSendResult, sourceSendResult = () => ({ success: true
 			}),
 			delete: noop,
 		},
-		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: (id) => `instance-${id}` },
+		platformTree: { requestInstancePlatforms: async () => ({ platforms: [] }), resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`, resolveInstanceName: (id) => `instance-${id}` },
 		activeTransfers,
 		recordTransferStarted: async () => { calls.startRows = (calls.startRows || 0) + 1; },
 		retireQueueAuditRow: async (queueId, canonicalId) => { calls.retired = [...(calls.retired || []), [queueId, canonicalId]]; },

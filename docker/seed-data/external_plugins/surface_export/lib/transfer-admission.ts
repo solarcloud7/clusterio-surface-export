@@ -74,6 +74,13 @@ export class TransferAdmission {
 		return unreadableFile(this.plugin, "openTransfers") ?? unreadableFile(this.plugin, "platformHistories");
 	}
 
+	/** The source checks the ship again before it locks it, so a list that cannot be read refuses nothing here. */
+	private async shipRefusal(request: QueuedTransferRequest): Promise<string | null> {
+		const { platforms } = await this.plugin.platformTree.requestInstancePlatforms(request.sourceInstanceId, request.forceName || "player");
+		const refusal = platforms.find(platform => platform.platformIndex === request.sourcePlatformIndex)?.transferRefusal;
+		return typeof refusal === "string" && refusal ? refusal : null;
+	}
+
 	/** The destination checks the place again before it creates a ship, so an answer that cannot be read refuses nothing here. */
 	private async lockedPlaceRefusal(targetInstanceId: number, place: string | null | undefined): Promise<string | null> {
 		// The destination unlocks the Gateway by itself.
@@ -108,7 +115,7 @@ export class TransferAdmission {
 			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
 		}
 		if (!this.requestQueue.find(request)) {
-			const refusal = await this.lockedPlaceRefusal(target.id, request.targetPlanet);
+			const refusal = await this.shipRefusal(request) ?? await this.lockedPlaceRefusal(target.id, request.targetPlanet);
 			if (refusal) return reject(`${refusal} Nothing was locked or exported.`);
 		}
 		const existing = this.requestQueue.find(request);

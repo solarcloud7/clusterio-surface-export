@@ -285,6 +285,7 @@ function admission(t) {
 		isInstanceOnline: () => route.online,
 		autoPauseRefusal: async (id, role) => paused.has(id) ? `${role} instance-${id} has auto-pause on` : null,
 		platformTree: {
+			requestInstancePlatforms: async () => ({ platforms: [] }),
 			resolvePlatformUid: async (_id, index) => `fixture:${index}`,
 			resolveInstanceName: id => `instance-${id}`,
 			resolveTargetInstance: id => ({ id, instance: {} }),

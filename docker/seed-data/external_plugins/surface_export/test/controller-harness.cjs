@@ -80,15 +80,17 @@ function shipExport(jobId, platformIndex, lineage) {
 /**
  * Two servers with one ship under way from 1 to 2. `hold` is the copy that waits on server 2, `result` what it has kept about the import.
  * `locations` are the places server 2 knows. Without them it is a server that cannot answer that question.
+ * `refusal` is why server 1 does not let the ship leave.
  */
 function servers() {
-	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit", locations: null };
+	const world = { sent: [], hold: null, result: null, sourceState: "pre_commit", locations: null, refusal: null };
 	world.count = name => world.sent.filter(entry => entry.name === name).length;
 	world.answer = async (instanceId, message) => {
 		const name = message.constructor.name;
 		world.sent.push({ instanceId, name, action: message.action, operationId: message.operationId });
 		if (message instanceof messages.InstanceListPlatformsRequest) {
-			return { autoPause: false, tickPaused: false, platforms: [{ platformIndex: 3, platformName: "ship 3", platformUid: "boot:3", forceName: "player" }] };
+			return { autoPause: false, tickPaused: false, platforms: [{ platformIndex: 3, platformName: "ship 3", platformUid: "boot:3", forceName: "player",
+				transferRefusal: world.refusal }] };
 		}
 		if (message.constructor.name === "SpaceLocationsRequest") {
 			if (!world.locations) throw new Error("Unrecognized request surface_export:SpaceLocationsRequest");

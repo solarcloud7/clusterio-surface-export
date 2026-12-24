@@ -79,7 +79,7 @@ function makeHarness(dir) {
 		persistStorage: async () => {},
 		lineageRegistry: new LineageRegistry(), lineagePresence: presenceOf(),
 		platformStorage: stored,
-		platformTree: { resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`,
+		platformTree: { requestInstancePlatforms: async () => ({ platforms: [] }), resolvePlatformUid: async (_id, index, _force, uid) => uid || `fixture:${index}`,
 			resolveInstanceName: id => `instance-${id}`, resolveTargetInstance: id => ({ id }) },
 		activeTransfers: new Map(), transactionLogs: new Map(),
 		transactionLogPath: path.join(dir, "logs.json"), transactionLogLoadError: null,
