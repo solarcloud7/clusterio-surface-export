@@ -33,7 +33,7 @@ export class TransferAdmission {
 			interrupted,
 			capacity: () => {
 				const raw = this.plugin.controller?.config?.get("surface_export.max_inflight_transfers_per_instance");
-				return typeof raw === "number" ? raw : 1;
+				return raw === 2 ? 2 : 1;
 			},
 			busyInstances: () => {
 				const owned = new Set([...this.requestQueue.entries.values()].map(entry => entry.operation));

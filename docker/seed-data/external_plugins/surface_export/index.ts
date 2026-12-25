@@ -31,6 +31,7 @@ export const plugin = {
 	description: "Export and import Factorio space platforms between Clusterio instances",
 	instanceEntrypoint: "dist/node/instance.js",
 	controllerEntrypoint: "dist/node/controller.js",
+	migrationEntrypoint: "dist/node/lib/migration.js",
 	webEntrypoint: "./web",
 	routes: ["/surface-export"],
 	features: ["SavePatching", "ScriptCommands"],
@@ -121,10 +122,12 @@ export const plugin = {
 	controllerConfigFields: {
 		[`${PLUGIN_NAME}.max_inflight_transfers_per_instance`]: {
 			title: "Max in-flight transfers per instance",
-			description: "Transfers one instance takes part in at the same time, as source or destination (1–4). 1 runs them one after another. "
-				+ "Lua jobs share the instance tick budget; recovery blocks new admissions.",
+			description: "Incoming and outgoing transfers count together. 1 runs them in sequence. 2 allows overlap. "
+				+ "The next queue check uses the limit. Active transfers finish.",
 			type: "number",
-			initialValue: 2,
+			// Clusterio 2.1.2 checks enum membership before converting CLI strings to numbers.
+			enum: [1, 2, "1", "2"],
+			initialValue: 1,
 		},
 		[`${PLUGIN_NAME}.passenger_carry_armor`]: {
 			title: "Transfer player armor",
