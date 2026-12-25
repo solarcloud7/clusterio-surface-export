@@ -40,6 +40,10 @@ local function should_show_progress()
 	return config.show_progress
 end
 
+function AsyncProcessor.read_settings()
+	return {batch_size = get_batch_size(), show_progress = should_show_progress()}
+end
+
 local function calculate_progress(job)
 	if not job or not job.total_entities or job.total_entities == 0 then
 		return 0

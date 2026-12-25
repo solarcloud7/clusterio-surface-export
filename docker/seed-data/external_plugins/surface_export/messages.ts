@@ -1122,6 +1122,48 @@ export class InstanceListPlatformsRequest {
 }
 
 /** The places of a server and what its force has unlocked. */
+type SettingsQuery = { instanceId: number; scope: import("./shared/running-settings.js").SettingsScope };
+const settingsQuerySchema: JsonSchema = {
+	type: "object", properties: { instanceId: { type: "integer" }, scope: { type: "string", enum: ["instance", "passengers"] } },
+	required: ["instanceId", "scope"], additionalProperties: false,
+};
+const settingsResponse = {
+	jsonSchema: { type: "object", properties: {
+		instanceId: { type: "integer" }, epoch: { type: "string", minLength: 1 },
+		values: { type: "object", additionalProperties: { type: ["boolean", "number", "string"] } },
+	}, required: ["instanceId", "epoch", "values"], additionalProperties: false } as JsonSchema,
+	fromJSON(json: unknown) { return json as import("./shared/running-settings.js").RunningSettings; },
+};
+
+export class GetRunningSettingsRequest {
+	declare ["constructor"]: typeof GetRunningSettingsRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static jsonSchema = settingsQuerySchema;
+	static Response = settingsResponse;
+	static permission(user: import("@clusterio/lib").IUser, message: { data: unknown }) {
+		user.checkPermission(PERMISSIONS.UI_VIEW);
+		user.checkPermission((message.data as SettingsQuery).scope === "passengers"
+			? "core.controller.get_config" : "core.instance.get_config");
+	}
+	constructor(public instanceId: number, public scope: SettingsQuery["scope"]) {}
+	static fromJSON(json: SettingsQuery) { return new GetRunningSettingsRequest(json.instanceId, json.scope); }
+}
+
+export class ReadRunningSettingsRequest {
+	declare ["constructor"]: typeof ReadRunningSettingsRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "controller" as const;
+	static dst = "instance" as const;
+	static jsonSchema = settingsQuerySchema;
+	static Response = settingsResponse;
+	constructor(public instanceId: number, public scope: SettingsQuery["scope"]) {}
+	static fromJSON(json: SettingsQuery) { return new ReadRunningSettingsRequest(json.instanceId, json.scope); }
+}
+
 export class SpaceLocationsRequest {
 	declare ["constructor"]: typeof SpaceLocationsRequest;
 	static plugin = PLUGIN_NAME;

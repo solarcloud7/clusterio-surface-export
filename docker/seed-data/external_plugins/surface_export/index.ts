@@ -175,6 +175,8 @@ export const plugin = {
 	},
 	messages: [
 		messages.OperationTimingEvent,
+		messages.GetRunningSettingsRequest,
+		messages.ReadRunningSettingsRequest,
 		messages.ExportPlatformRequest,
 		messages.PlatformExportEvent,
 		messages.ImportPlatformRequest,

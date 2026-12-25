@@ -203,6 +203,12 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
 		this.c.handle(messages.ImportOperationCompleteEvent, this.handleImportOperationCompleteEvent.bind(this));
 		this.c.handle(messages.ArrivalWarningsRequest, this.handleArrivalWarningsRequest.bind(this));
+		this.c.handle(messages.GetRunningSettingsRequest, async ({ instanceId, scope }: messages.GetRunningSettingsRequest) => {
+			if (!this.isInstanceOnline(instanceId)) throw new Error("Server unavailable");
+			const report = await this.c.sendTo({ instanceId }, new messages.ReadRunningSettingsRequest(instanceId, scope));
+			if (!this.isInstanceOnline(instanceId) || report.instanceId !== instanceId) throw new Error("Server changed");
+			return report;
+		});
 		this.c.handle(messages.GetPlatformTreeRequest, this.handleGetPlatformTreeRequest.bind(this));
 		this.c.handle(messages.ListTransactionLogsRequest, this.handleListTransactionLogsRequest.bind(this));
 		this.c.handle(messages.GetTransactionLogRequest, this.handleGetTransactionLog.bind(this));

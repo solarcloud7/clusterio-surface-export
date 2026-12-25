@@ -1,4 +1,5 @@
 local RemoteInterface = {}
+local AsyncProcessor = require("modules/surface_export/core/async-processor")
 
 local Base = require("modules/surface_export/interfaces/remote/base")
 local SourceRecovery = require("modules/surface_export/core/source-recovery")
@@ -63,6 +64,18 @@ function RemoteInterface.register()
     import_platform_chunk = import_platform_chunk,
     
     configure = configure,
+    read_settings = function()
+      local result = AsyncProcessor.read_settings()
+      result.epoch = storage.source_recovery_epoch
+      result.configured = storage.surface_export_configuration_received
+      result.planets = PlanetPolicy.applied_planets()
+      local cfg = storage.surface_export_config or {}
+      for _, name in ipairs({"belt_batch_size", "belt_capture_budget", "belt_trace", "profile_batches",
+          "debug_mode", "debug_destination_snapshot", "passenger_carry_armor", "passenger_carry_inventory"}) do
+        result[name] = cfg[name]
+      end
+      return result
+    end,
     configure_planet_policy_json = function(json)
       local ok, result = pcall(PlanetPolicy.apply, helpers.json_to_table(json))
       if not ok then
