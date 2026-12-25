@@ -1,4 +1,5 @@
 import { INSTANCE_SETTINGS, PLANETS_FIELD } from "../shared/instance-settings.js";
+import { getErrorMessage } from "../shared/utils.js";
 import { configuredPlanets } from "../shared/planets.js";
 
 export type Target = "cluster" | number;
@@ -90,8 +91,8 @@ export function edit(draft: Draft, name: string, value: Value): Draft {
 // Never send a reviewed value again after a lost reply without checking what stuck.
 export async function saveTarget(draft: Draft, read: () => Promise<Snapshot>, write: (values: Values) => Promise<void>): Promise<Draft> {
 	let current: Snapshot;
-	try { current = await read(); } catch {
-		return { ...draft, problem: "Could not check saved values. Recheck before saving." };
+	try { current = await read(); } catch (error) {
+		return { ...draft, problem: "Could not check saved values. " + getErrorMessage(error) };
 	}
 	const pending: Values = {};
 	for (const [key, value] of Object.entries(draft.edits)) {
@@ -103,13 +104,14 @@ export async function saveTarget(draft: Draft, read: () => Promise<Snapshot>, wr
 	}
 	if (!Object.keys(pending).length) return { ...initial(current), notice: "Saved values confirmed" };
 	if (draft.unconfirmed) return { ...initial(current), edits: pending, problem: "Changes still needed. Review before retrying." };
-	try { await write(pending); } catch {
-		// A missing acknowledgement is ambiguous. A fresh read is authoritative.
+	let failure: string | undefined;
+	try { await write(pending); } catch (error) {
+		failure = getErrorMessage(error);
 	}
-	try { current = await read(); } catch {
-		return { ...draft, edits: pending, unconfirmed: true, problem: "Save unconfirmed. Check again before retrying." };
+	try { current = await read(); } catch (error) {
+		return { ...draft, edits: pending, unconfirmed: true, problem: "Save unconfirmed. Check again before retrying. " + getErrorMessage(error) };
 	}
 	const remaining = Object.fromEntries(Object.entries(pending).filter(([key, value]) => current.saved[key] !== value));
 	if (!Object.keys(remaining).length) return { ...initial(current), notice: "Saved values confirmed" };
-	return { ...draft, edits: remaining, problem: "Saved values did not match. Review before retrying." };
+	return { ...draft, edits: remaining, problem: failure || "Saved values did not match. Review before retrying." };
 }

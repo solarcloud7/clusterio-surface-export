@@ -25,7 +25,7 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 	const account = useAccount();
 	const [target, select] = useState<Target>("cluster");
 	const [drafts, setDrafts] = useState<Drafts>({});
-	const [reports, setReports] = useState<{ stamp: string; values: Record<number, Values> }>({ stamp: "", values: {} });
+	const [reports, setReports] = useState<{ stamp: string; values: Record<number, Values>; errors?: Record<number, string> }>({ stamp: "", values: {} });
 	const [review, setReview] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [revision, refresh] = useState(0);
@@ -109,6 +109,7 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 		if (!active || !live || !readable) return;
 		async function poll() {
 			const values: Record<number, Values> = {};
+			const errors: Record<number, string> = {};
 			await Promise.all(visible.map(async s => {
 				if (!s.connected || s.status !== "running" || s.recovery?.state !== "ready") return;
 				let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -118,14 +119,14 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 						new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error("Read timed out")), 8000); }),
 					]);
 					if (result.instanceId === s.instanceId && result.epoch === s.recovery.epoch) values[s.instanceId] = result.values;
-				} catch {
-					// Old plugins, failed reads and disconnections all leave the affected settings unknown.
+				} catch (error) {
+					errors[s.instanceId] = serverName(s, servers) + " · " + getErrorMessage(error);
 				} finally {
 					clearTimeout(deadline);
 				}
 			}));
 			if (!cancelled) {
-				setReports({ stamp, values });
+				setReports({ stamp, values, errors });
 				timer = setTimeout(poll, 15000);
 			}
 		}
@@ -193,6 +194,7 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 				<header><small>{target === "cluster" ? "Cluster settings" : "Server · #" + target}</small>
 					<h3>{target === "cluster" ? "All servers" : label(target)}</h3>
 					<p>{target === "cluster" ? "Each rule takes effect at the time shown below." : "Saved changes apply when this server next starts."}</p></header>
+				{reports.stamp === stamp && reports.errors && Object.keys(reports.errors).length > 0 && <Alert type="warning" message="Running values unavailable" description={Object.values(reports.errors).join(" · ")} />}
 				{!present ? <Alert message="This server is no longer available. Discard its draft to continue." type="warning" />
 					: !readable ? <Alert message="You don’t have permission to read this configuration." type="info" />
 					: error ? <Alert message={error} type="error" />
