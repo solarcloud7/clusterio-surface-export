@@ -53,10 +53,32 @@ done
 3. On any failure, stop and inspect the archive and volume before retrying.
    Do not overwrite a partially filled volume. To postpone the change, start the
    original stopped containers with `docker start`, controller first, then hosts.
-4. Compare archive contents with the new volumes using a one-off container and
-   `--entrypoint ls`. Verify mod archives, logs and installed version directories.
-   Recreate the three services with the same project and overrides. Check health,
+4. Compare the archives with the new volumes: mod archives, logs and installed
+   version directories. Keep `--no-deps`. Without it, Compose replaces and starts
+   the stopped controller before it lists the files of a host.
+
+```bash
+docker compose run --rm --no-deps --entrypoint ls surface-export-controller -A /clusterio/logs /clusterio/mods
+docker compose run --rm --no-deps --entrypoint ls surface-export-host-1 -A /clusterio/logs /opt/factorio
+docker compose run --rm --no-deps --entrypoint ls surface-export-host-2 -A /clusterio/logs /opt/factorio
+```
+
+5. Recreate the three services with the same project and overrides. Check health,
    assigned host IDs, game versions and loaded saves before removing any backups.
 
 For later upgrades, reuse these volumes. `docker compose down -v` deletes managed
 volumes, including the existing game data. Reserve that command for explicit resets.
+
+## An instance does not start after its host was killed during a Factorio download
+
+Clusterio 2.1.2 and earlier can keep a Factorio version that was only partly
+unpacked and never download it again
+([fix in progress](https://github.com/clusterio/clusterio/pull/1339)). The volume
+keeps that version when the container is recreated. The host log then shows
+`Factorio server unexpectedly shut down` for every instance on it. Stop those
+instances, delete the folder of the version and start them again. Clusterio
+downloads it anew. Saves are not in that folder.
+
+```bash
+docker exec surface-export-host-2 rm -rf /opt/factorio/<version>
+```
