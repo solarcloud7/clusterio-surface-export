@@ -110,30 +110,30 @@ and starter inventories remain the administrator's to prepare.
 The in-game **Instance** panel shows the applied instance name and unavailable
 planets. A configuration edit does not change that panel until restart applies it.
 
-## Announce exports in Discord
+## Announce arrivals in Discord
 
 [Chat Relay](https://github.com/PHIDIAS0303/chat_relay) is a separate Clusterio
 plugin that connects the servers to Discord. From version 2.2.0 it can post
-"Surface export finished" when the controller has saved an export of a platform.
-The notice is off until an administrator turns it on:
+"Odyssey arrived at Gleba" when a transfer has finished and the ship is live on its
+new server.
 
 1. Install Chat Relay and give it a bot and a channel, as its own guide describes.
-2. Open the **Chat Relay** page and find **Surface export finished** among its
+2. Open the **Chat Relay** page and find **Platform Transfer Complete** among its
    notifications. It is listed only while Surface Export is enabled on the controller.
-3. Turn it on and save. This needs `core.controller.update_config`.
+3. Turn it on and save. This needs `core.controller.update_config`. In 2.2.x the
+   notice starts off. Later versions start with it on.
 
-The notice goes to the channel that Chat Relay uses for the server the platform was
-exported from. Its text names that server when the message template of Chat Relay
-does. It never names the platform or a player.
+The notice goes to the channel that Chat Relay uses for the destination server. It
+names the ship as it is called there, for example `Odyssey #1` when that server
+already had an Odyssey. A slash in a name is shown as a similar character, because
+Chat Relay refuses text that looks like a path.
 
-Every transfer makes an export as well, so a transfer is announced when its export is
-saved. That does not mean that the platform has arrived. The
-[transaction log](../users/transaction-logs.md) shows the outcome. When many exports
-finish within a few seconds, Chat Relay leaves some of the notices out.
+Exports, imports and failed transfers are not announced. The
+[transaction log](../users/transaction-logs.md) shows those. When many ships arrive
+within a few seconds, Chat Relay leaves some of the notices out.
 
-A failed notice never stops an export or a transfer. The controller log then says
-`Surface export announcement unavailable`, or that Chat Relay cannot use the
-notifications.
+A failed notice never stops a transfer. The controller log then names the ship and
+the reason, or Chat Relay logs that it cannot use the notifications.
 
 ## Mod map setting
 

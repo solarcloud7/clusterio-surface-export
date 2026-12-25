@@ -12,7 +12,7 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 - The first upgrade to 0.13.0-beta.6 or later resets simultaneous transfers per server to 1. Set 2 to allow overlap again. Current transfers finish when you lower the limit.
 
-- Platform Transfer Complete replaces the export notice. With a compatible Chat Relay controller, the destination’s configured Discord route announces the actual ship name by default. Turn this event off in Chat Relay to keep ship names private. The old export preference does not control the new notice.
+- Platform Transfer Complete replaces the export notice. Chat Relay posts the name of the ship that arrived in the Discord channel of the destination server. In Chat Relay 2.2.x, turn the event on once: the switch of the old export notice does not carry over. Later versions start with it on.
 - Requires Clusterio 2.1.2 or later, also for the Cluster Pause plugin. On 2.1.0, `clusterioctl surface-export` commands
   ended with an error after the request was already sent.
 

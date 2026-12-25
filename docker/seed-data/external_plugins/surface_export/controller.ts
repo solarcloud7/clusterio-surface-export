@@ -394,6 +394,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	readonly chatRelay = new PlatformArrivals();
+	readonly chatRelayV1 = this.chatRelay.released;
 
 	async receivePlatformExport(event: messages.PlatformExportEvent, src: lib.Address) {
 		// Clusterio checks that the sending host owns src. Bind the payload to that address
@@ -1132,7 +1133,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		const retired = this.persistPendingTransfers();
 		if (arrivalName) {
 			void this.chatRelay.announce(this.c, intent, arrivalName, retired, current ?? watchDestination(this.c, intent.targetInstanceId))
-				.catch(() => this.logger.warn("Platform arrival notice unavailable"));
+				.catch(error => this.logger.warn(`Chat Relay did not get the arrival of ${JSON.stringify(arrivalName)} (transfer ${transferId}): ${getErrorMessage(error)}`));
 		}
 		await retired;
 	}

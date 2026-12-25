@@ -2,14 +2,19 @@ import type { Controller, InstanceRecord } from "@clusterio/controller";
 import type { PendingTransferIntent } from "./controller-types.js";
 
 type Arrival = { ship_name: string; destination_instance: string; source_instance: string };
-type Send = (instance: InstanceRecord, data: Arrival) => void;
+type Send = (instance: InstanceRecord, data: Arrival) => void | Promise<void>;
+type ReleasedSend = (instance: InstanceRecord, event: string, data: Pick<Arrival, "ship_name" | "destination_instance">) => Promise<void>;
 
-// Chat Relay blanks links and paths. Never send a sentence with a missing ship or destination.
+const LABEL = "Platform Transfer Complete";
+const DESCRIPTION = "Announce the ship’s final name on the destination after a successful transfer.";
+
+// Chat Relay refuses a name with a slash that looks like a path, and 2.2.x refuses every slash. Similar characters keep
+// the name readable. Never send a sentence with a missing ship or destination.
 function displayName(value: unknown): string {
 	if (typeof value !== "string") return "";
 	const name = value.replace(/\s+/g, " ").replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, "")
-		.replace(/\[\/?(?:color|font)(?:=[^\]]*)?\]/gi, "").trim();
-	if (/\[\/?(?:color|font)(?:=[^\]]*)?\]/i.test(name) || !/[^\s\u200d]/u.test(name) || /\w:\/|www\.|discord\.gg|discord(?:app)?\.com\/invite|\\|(?:^|[^\p{L}\p{M}\p{N}%+])\/[^\s\d]/iu.test(name)) return "";
+		.replace(/\[\/?(?:color|font)(?:=[^\]]*)?\]/gi, "").trim().replaceAll("/", "\u2215").replaceAll("\\", "\u2216");
+	if (/\[(?:color|font)(?:=[^\]]*)?\]/i.test(name) || !/[^\s\u200d]/u.test(name) || /www\.|discord\.gg/i.test(name)) return "";
 	// Keep the collision suffix visible within Chat Relay's display limit.
 	if (name.length <= 100) return name;
 	const suffix = / #\d{1,10}$/.exec(name)?.[0] ?? "";
@@ -34,8 +39,8 @@ export class PlatformArrivals {
 
 	readonly events = {
 		platform_transfer_complete: {
-			label: "Platform Transfer Complete",
-			description: "Announce the ship’s final name on the destination after a successful transfer.",
+			label: LABEL,
+			description: DESCRIPTION,
 			template: "`{ship_name}` arrived at {destination_instance}",
 			defaults: { enabled: true },
 			example: { ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis" },
@@ -45,6 +50,20 @@ export class PlatformArrivals {
 				return () => { if (this.emit === send) this.stop(); };
 			},
 		},
+	};
+
+	/** The same event for Chat Relay 2.2.x, which knows only this form. Later versions use `events` and then ignore this one. */
+	readonly released = {
+		events: [{
+			name: "platform_transfer_complete", label: LABEL, description: DESCRIPTION,
+			message: "{ship_name} arrived at {destination_instance}",
+			sample: { ship_name: "Odyssey", destination_instance: "Gleba" },
+		}],
+		subscribe: (send: ReleasedSend) => this.events.platform_transfer_complete.subscribe((instance, data) =>
+			// 2.2.x also refuses the character that joins two emoji into one.
+			send(instance, "platform_transfer_complete", {
+				ship_name: data.ship_name.replaceAll("\u200d", ""), destination_instance: data.destination_instance.replaceAll("\u200d", ""),
+			})),
 	};
 
 	stop() { this.emit = undefined; }
@@ -61,7 +80,7 @@ export class PlatformArrivals {
 			|| !destination.config.get("surface_export.load_plugin")) return;
 		const ship = displayName(arrivalName);
 		const name = displayName(destination.config.get("instance.name"));
-		if (!ship || !name) return;
+		if (!ship || !name) throw new Error(`Chat Relay does not accept the name of the ${ship ? "server" : "ship"}`);
 		const source = controller.instances.get(intent.sourceInstanceId);
 		return send(destination, {
 			ship_name: ship, destination_instance: name,

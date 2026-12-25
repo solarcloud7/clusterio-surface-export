@@ -79,7 +79,6 @@ function arrival(t) {
 
 test("announce one confirmed arrival to the destination after durable cleanup", async t => {
 	const {plugin, target, event, src, seen, id, notice} = arrival(t);
-	assert.equal(plugin.chatRelayV1, undefined);
 	assert.deepEqual(Object.keys(plugin.chatRelay.events), ["platform_transfer_complete"]);
 	assert.equal(notice.defaults.enabled, true);
 	assert.equal(notice.template, "`{ship_name}` arrived at {destination_instance}");
@@ -92,14 +91,52 @@ test("announce one confirmed arrival to the destination after durable cleanup", 
 	assert.equal(notice.variables.source_instance(seen[0][1]), "Nauvis");
 });
 
-test("rollback, missing names, unsafe names, failed persistence and inactive destinations stay silent", async t => {
+// Chat Relay 2.2.1 drops a value for which this is true, without saying so.
+const refusedByReleased = value => value.length > 100 || !value.trim() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\/]|\w+:\/|www\.|discord\.gg/iu.test(value);
+
+test("the released Chat Relay gets the same arrival in the form that it knows", async t => {
+	const {plugin, target, id} = arrival(t);
+	const [event, ...others] = plugin.chatRelayV1.events;
+	assert.deepEqual(others, []);
+	// It refuses an event with any other field, and a message that does not hold every field of the sample.
+	assert.deepEqual(Object.keys(event).sort(), ["description", "label", "message", "name", "sample"]);
+	assert.deepEqual(Object.keys(event.sample), [...event.message.matchAll(/\{(\w+)\}/g)].map(match => match[1]));
+	const seen = [];
+	const stop = plugin.chatRelayV1.subscribe(async (...args) => {seen.push(args);});
+	await plugin.removePendingTransfer(id, "Odyssey #1");
+	assert.deepEqual(seen, [[target, event.name, {ship_name: "Odyssey #1", destination_instance: "Gleba"}]]);
+	stop();
+	plugin.pendingTransfers.set(id, {transferId: id, sourceInstanceId: 1, targetInstanceId: 2});
+	await plugin.removePendingTransfer(id, "Odyssey #2");
+	assert.equal(seen.length, 1, "a stopped Chat Relay still gets arrivals");
+});
+
+test("a ship keeps its notice whatever slashes, colours or emoji its name has", async t => {
+	for (const [name, shown] of [["Iron/Copper hauler", "Iron\u2215Copper hauler"], ["Fuel \\ Ice", "Fuel \u2216 Ice"], ["/dev/ship", "\u2215dev\u2215ship"],
+		["[color=red]Red[/color] Baron", "Red Baron"], ["https://example.invalid", "https:\u2215\u2215example.invalid"], ["\u{1F468}\u200d\u{1F680}", "\u{1F468}\u{1F680}"]]) {
+		const {plugin, id, log} = arrival(t);
+		const seen = [];
+		plugin.chatRelayV1.subscribe(async (_instance, _event, data) => {seen.push(data.ship_name);});
+		await plugin.removePendingTransfer(id, name);
+		assert.deepEqual(seen, [shown]);
+		assert.equal(refusedByReleased(shown), false, shown);
+		assert.deepEqual(log.warnings, []);
+	}
+});
+
+test("a name that Chat Relay refuses is logged with the ship and the reason", async t => {
+	for (const name of ["www.example.invalid", "[color=red][/color]", "[co[color]lor=red]", "[co\u200Blor=red]", "\u200d"]) {
+		const {plugin, id, seen, log} = arrival(t);
+		await plugin.removePendingTransfer(id, name);
+		await new Promise(resolve => setImmediate(resolve));
+		assert.deepEqual(seen, []);
+		assert.deepEqual(log.warnings, [`Chat Relay did not get the arrival of ${JSON.stringify(name)} (transfer 1:job): Chat Relay does not accept the name of the ship`]);
+	}
+});
+
+test("rollback, a missing name, failed persistence and inactive destinations stay silent", async t => {
 	for (const prepare of [
 		() => undefined,
-		() => "https://example.invalid",
-		() => "[color=red][/color]",
-		() => "[co[color]lor=red]",
-		() => "[co\u200Blor=red]",
-		() => "\u200d",
 		({plugin}) => {plugin.pendingTransfersPath = path.dirname(plugin.storagePath); return "Ship";},
 		({target}) => {target.status = "stopped"; return "Ship";},
 		({fields}) => {fields["instance.is_template"] = true; return "Ship";},
@@ -115,13 +152,12 @@ test("rollback, missing names, unsafe names, failed persistence and inactive des
 test("a stale unsubscribe or a failed relay cannot break transfer cleanup", async t => {
 	const {plugin, notice, id, log} = arrival(t);
 	const stale = notice.subscribe(() => {});
-	notice.subscribe(() => {throw new Error("private");});
+	notice.subscribe(async () => {throw new Error("the bot is offline");});
 	stale();
 	await plugin.removePendingTransfer(id, "Odyssey");
 	assert.equal(plugin.pendingTransfers.size, 0);
 	await new Promise(resolve => setImmediate(resolve));
-	assert.equal(log.warnings.length, 1);
-	assert.doesNotMatch(JSON.stringify(log.warnings), /private/);
+	assert.deepEqual(log.warnings, ['Chat Relay did not get the arrival of "Odyssey" (transfer 1:job): the bot is offline']);
 });
 
 test("a forged source cannot seed the canonical slot or publish", async t => {
