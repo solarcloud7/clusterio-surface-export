@@ -8,8 +8,7 @@ For a plain-language overview, see
 
 ## Choose how restored saves are treated
 
-In **Surface Export → Settings → Transfer recovery**, set **Platform source of
-truth**. The configured value is applied on each instance's next restart. The
+In **Surface Export → Settings → Cluster → Queue & recovery**, set **Platform recovery**. The configured value is applied on each instance's next restart. The
 page shows the applied value and any outstanding restart requirement.
 
 | Mode | Effect | Example |

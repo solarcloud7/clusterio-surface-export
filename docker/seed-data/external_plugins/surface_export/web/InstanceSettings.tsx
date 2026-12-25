@@ -40,7 +40,7 @@ export function SettingRow({ field, draft, server, servers, reports, disabled, o
 	return <div className={"se-option" + (changed ? " is-edited" : "")} data-setting={name}>
 		<div className="se-option-body">
 			<label htmlFor={id}>{label}</label>
-			<p id={id + "-help"}>{field.help} {!server && <span className="se-when">{field.applies}.</span>}</p>
+			<p id={id + "-help"}>{field.help} {!server && <span className="se-when">Applies {field.applies[0].toLowerCase() + field.applies.slice(1)}.</span>}</p>
 			{kind === "planets" && server && planetNames.length > 0 && <IconPackScope modPackId={server.modPackId ?? undefined}>
 				<div className="se-planets">{planetNames.map((p, i) => <span key={p}><PlanetIcon name={p} size={20} title="" />
 					{p}{i === 0 && " (home)"}</span>)}</div>
@@ -49,7 +49,7 @@ export function SettingRow({ field, draft, server, servers, reports, disabled, o
 				<span>Saved <b>{display(saved)}</b></span>
 				{server && <span>Running <b>{display(running)}</b></span>}
 				{pending && <strong>Restart required</strong>}
-				{changed && <strong>Unsaved</strong>}
+				{changed && <strong>{draft.unconfirmed ? "Save unconfirmed" : "Unsaved"}</strong>}
 				{unavailable && <span>Enable debug mode to edit</span>}
 				{dependency && running === true && live?.[dependency] === false && <strong>Inactive while debug mode is off</strong>}
 			</div>
@@ -64,7 +64,7 @@ export function SettingRow({ field, draft, server, servers, reports, disabled, o
 				: kind === "boolean" ? <Switch {...props} checked={value === true} onChange={onEdit} className={name === profile ? "se-profile-switch" : undefined} />
 				: kind === "policy" || name === limit ? <Select<string | number> {...props} options={options} value={typeof value === "number" || typeof value === "string" ? value : undefined} onChange={onEdit} />
 				: <><InputNumber {...props} value={typeof value === "number" ? value : null} onChange={onEdit} status={bad ? "error" : undefined} />
-					<small>{field.unit}{field.max ? " · " + field.min + "–" + field.max.toLocaleString() : " · min " + field.min}</small></>}
+					<small>{field.unit}{field.max ? (field.unit ? " · " : "") + field.min + "–" + field.max.toLocaleString() : " · min " + field.min}</small></>}
 		</div>
 	</div>;
 }

@@ -37,13 +37,11 @@ requirements. Both modes retain active-transfer protections and existing outcome
 
 [InstancePlugin.sendConfigurationToLua](../../docker/seed-data/external_plugins/surface_export/instance.ts)
 sends these settings, except `planets`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
-applies them to Lua storage. The planet setting is applied as described in
+applies them to the game. The scheduler holds batch size and progress locally. The planet setting is applied as described in
 [planets on each instance](#planets-on-each-instance). Changing the configuration
 requires restarting the instance before its Lua behavior changes.
 
-The plugin's Settings tab edits these under **Instance settings**, one instance at a
-time, and refuses a number the instance would refuse when it starts. It shows
-`planets` without editing it; set that on the instance's own configuration page.
+In **Settings**, select a server under **Applies to**. The tab checks numeric limits before you save. Edit `planets` on the linked instance configuration page. The running list shows the home planet first, then other available planets in alphabetical order.
 
 | Field | Default | Behavior |
 |---|---|---|

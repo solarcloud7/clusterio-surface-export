@@ -34,6 +34,8 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 	const [results, setResults] = useState<Record<string, string>>({});
 	const handled = useRef(0);
 	const panel = useRef<HTMLElement>(null);
+	const outcomePanel = useRef<HTMLDivElement>(null);
+	useEffect(() => { outcomePanel.current?.scrollIntoView?.({ block: "nearest" }); }, [results]);
 	const live = state.liveStatus === "live";
 	const servers = [...(state.tree?.hosts.flatMap(host => host.instances) || []), ...(state.tree?.unassignedInstances || [])];
 	const ids: Target[] = ["cluster", ...servers.map(s => s.instanceId)];
@@ -50,7 +52,8 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 	const present = target === "cluster" || Boolean(server);
 	const draft = drafts[target];
 	const dirty = count(draft) > 0;
-	const edited = Object.keys(drafts).map(keyOf).filter(id => count(drafts[id]));
+	const edited = Object.keys(drafts).map(keyOf).filter(id => count(drafts[id]))
+		.sort((a, b) => ids.indexOf(a) - ids.indexOf(b));
 	const total = edited.reduce<number>((n, id) => n + count(drafts[id]), 0);
 	const fields = fieldsFor(target);
 	const needsCheck = edited.some(id => drafts[id].unconfirmed);
@@ -152,7 +155,6 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 			}
 			setDrafts(next);
 			setResults(outcomes);
-			panel.current?.scrollIntoView?.({ block: "nearest" });
 			setReview(false);
 			refresh(n => n + 1);
 		} finally { setSaving(false); }
@@ -173,7 +175,7 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 				{onPerformance && <Button icon={<ClockCircleOutlined />} onClick={onPerformance}>View measured timings</Button>}</div>
 		</header>
 		{!live && <Alert type="warning" message="Connection unavailable. Running values are unknown. Reconnect to save." />}
-		{Object.keys(results).length > 0 && <div className="se-outcomes" role="status">
+		{Object.keys(results).length > 0 && <div className="se-outcomes" ref={outcomePanel} role="status">
 			{Object.entries(results).map(([key, message]) => <div key={key}><b>{label(keyOf(key))}</b> · {message}</div>)}
 		</div>}
 		<div className="se-settings-layout">
@@ -186,7 +188,7 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 						{id === "cluster" ? <ClusterOutlined /> : <CloudServerOutlined />}
 						<span><b>{label(id)}</b><small>{id === "cluster" ? "All servers" : !item ? "Unavailable" :
 							!live || !item.connected ? "Disconnected" : item.status === "running" ? "Running" : item.status}</small>
-							{edits ? <strong>{edits} unsaved</strong> : pending ? <strong>Restart required</strong> : null}</span>
+							{edits ? <strong>{drafts[id].unconfirmed ? "Save unconfirmed" : edits + " unsaved"}</strong> : pending ? <strong>Restart required</strong> : null}</span>
 					</button>;
 				})}
 			</nav>
@@ -213,7 +215,7 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 					</>}
 			</article>
 		</div>
-		<footer><span aria-live="polite">{total ? total + " unsaved · " + edited.length + (edited.length === 1 ? " target" : " targets") : "No unsaved changes"}</span>
+		<footer className={total ? "has-changes" : undefined}><span aria-live="polite">{needsCheck ? "Save unconfirmed · Recheck values" : total ? total + " unsaved · " + edited.length + (edited.length === 1 ? " target" : " targets") : "No unsaved changes"}</span>
 			{dirty && <Button disabled={saving} onClick={discard}>Discard · {label(target)}</Button>}
 			<Button disabled={!total || saving} type="primary" onClick={() => setReview(true)}>Review changes</Button>
 		</footer>

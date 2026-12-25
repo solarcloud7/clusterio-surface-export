@@ -55,7 +55,9 @@
 .se-planets span { gap: 6px; }
 .se-invalid, .se-review p { color: #ffd28a; }
 .se-unavailable { padding: 14px 0; }
-.se-settings footer { position: sticky; bottom: 8px; z-index: 4; box-shadow: 0 -6px 18px #0a101c44; margin-top: 14px; padding: 14px 18px; }
+.se-settings footer { margin-top: 14px; padding: 14px 18px; }
+.se-settings footer.has-changes { position: sticky; bottom: 8px; z-index: 4; box-shadow: 0 -6px 18px #0a101c44; }
+.se-settings :is(input,button,a) { scroll-margin-block: 120px; }
 .se-settings footer > span { margin-right: auto; color: var(--st-muted); font-size: 13px; }
 .se-outcomes { margin: 12px 0; padding: 12px 18px; border-left: 3px solid var(--st-blue); }
 .se-settings .ant-alert { margin: 10px 0; }
@@ -71,10 +73,11 @@
 	.se-settings nav button { width: auto; flex: 1 1 132px; margin: 0; padding: 8px; }
 }
 @media (max-width: 610px) {
+	.se-settings nav button:first-of-type { flex-basis: 100%; }
 	.se-settings article { padding: 16px; }
 	.se-option { flex-wrap: wrap; gap: 10px; }
 	.se-option-control { text-align: left; }
-	.se-settings footer { padding: 10px; }
+	.se-settings footer, .se-settings footer.has-changes { position: static; padding: 10px; }
 	.se-settings footer .ant-btn { max-width: 100%; overflow: hidden; }
 	.se-settings footer > span { width: 100%; }
 }

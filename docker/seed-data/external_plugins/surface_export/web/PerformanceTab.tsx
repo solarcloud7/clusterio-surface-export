@@ -92,7 +92,7 @@ function Breakdown({ comparison, baseline, current }: { comparison: Comparison; 
 			<p>Elapsed is the end minus the start on one clock. Execution is the accumulated time inside instrumented batches.
 				The remainder is calculated by subtraction. The controller can start observing after the source export. Its duration may exclude earlier work. A batch can begin and end in one tick and still take milliseconds.
 				Multiple batches can run in the same tick. Changes use the original readings before rounding.</p>
-			<p>For future samples, see Instance settings → Diagnostics → Time each batch. Up to 2,000 batches per job can be recorded.</p>
+			<p>For future samples, open Profiling settings and enable Individual batch timings on the relevant servers. Up to 2,000 batches per job can be recorded.</p>
 		</details>
 	</div>;
 }

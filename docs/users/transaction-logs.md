@@ -92,7 +92,7 @@ The changes are B minus A, calculated before rounding. Other elapsed time is
 elapsed minus measured execution. It can include pauses between batches. When
 complete individual samples exist, the tab reports the measured gaps and the
 longest one. The records alone cannot identify why a gap occurred. For future
-samples, open **Profiling settings** and look under **Instance settings → Diagnostics**.
+samples, open **Profiling settings**. Choose each server, enable **Individual batch timings** under **Work & profiling**, then review and save. Restart the affected servers and confirm **Running On**.
 Changing the setting cannot add samples to existing records.
 
 Expand **All recorded steps by clock** for the controller, instance and game
