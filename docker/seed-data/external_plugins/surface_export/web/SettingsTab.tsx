@@ -33,6 +33,8 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 	const [loading, setLoading] = useState(false);
 	const [results, setResults] = useState<Record<string, string>>({});
 	const handled = useRef(0);
+	const focused = useRef(0);
+	const reading = useRef(false);
 	const panel = useRef<HTMLElement>(null);
 	const outcomePanel = useRef<HTMLDivElement>(null);
 	useEffect(() => { outcomePanel.current?.scrollIntoView?.({ block: "nearest" }); }, [results]);
@@ -84,22 +86,30 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 		select(server?.instanceId ?? servers[0].instanceId);
 	}, [active, profiling, servers.length]);
 	useEffect(() => {
-		if (active && profiling && server && draft && !loading) panel.current?.querySelector?.<HTMLElement>(".se-profile-switch")?.focus();
-	}, [active, profiling, target, loading]);
-
-	useEffect(() => {
 		let cancelled = false;
 		setError("");
-		if (!active || !live || !readable || !present || dirty || saving) { setLoading(false); return; }
-		setLoading(true);
+		reading.current = active && live && readable && present && !dirty && !saving;
+		setLoading(reading.current);
+		if (!reading.current) return;
 		read(target).then(snapshot => {
 			if (!cancelled) setDrafts(old => ({ ...old, [target]: initial(snapshot) }));
 		}).catch((err: unknown) => {
 			if (!cancelled) setError(getErrorMessage(err, "Could not load settings."));
-		}).finally(() => { if (!cancelled) setLoading(false); });
+		}).finally(() => {
+			if (cancelled) return;
+			reading.current = false;
+			setLoading(false);
+		});
 		return () => { cancelled = true; };
 		// Not when an edit returns to the saved value: reading replaces the field that somebody types in, as in 100 on the way to 1000.
 	}, [control, target, readable, present, active, live, revision, saving]);
+
+	// Once for each press of Profiling settings, and after the read that replaces the switch.
+	useEffect(() => {
+		if (!active || focused.current === profiling || reading.current || !server || !draft) return;
+		focused.current = profiling;
+		panel.current?.querySelector?.<HTMLElement>(".se-profile-switch")?.focus();
+	}, [active, profiling, target, loading]);
 
 	// Never reuse a previous startup's report or send it to the wrong server.
 	const scope = target === "cluster" ? "passengers" : "instance";

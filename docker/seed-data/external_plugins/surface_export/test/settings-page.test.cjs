@@ -94,6 +94,25 @@ test("a number that begins with the saved one can be typed", async t => {
 	assert.match(view.text(), /1 unsaved · 1 target/);
 });
 
+test("Profiling settings moves to its switch once for each press", async t => {
+	const view = await open(t);
+	const profile = () => view.find(p => p["aria-label"] === "Individual batch timings");
+	const jumps = [];
+	view.find((props, el) => el.nodeName === "ARTICLE").querySelector = () => profile() && { focus: () => jumps.push(profile()) };
+	await view.update({ profiling: 1 });
+	assert.equal(jumps.length, 1);
+	await view.pick(2);
+	assert.equal(jumps.length, 1, "another server was chosen, not Profiling settings");
+	await view.click("Refresh");
+	assert.equal(jumps.length, 1, "the settings were read again, nobody pressed Profiling settings");
+	// The settings of this server are known from before. They are read again, and that replaces the switch.
+	await view.update({ active: false, profiling: 1 });
+	await view.update({ profiling: 2 });
+	assert.equal(jumps.length, 2, "the second press");
+	assert.equal(jumps[1] === profile(), true, "it moved to a switch that is no longer on the page");
+	assert.match(view.text(), /Server · #2/);
+});
+
 test("review stops on invalid values and lost permissions", async t => {
 	let writable = true;
 	const view = await open(t, p => writable || !p.includes("update"));
