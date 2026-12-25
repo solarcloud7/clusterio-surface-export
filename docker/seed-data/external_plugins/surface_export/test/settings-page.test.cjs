@@ -20,7 +20,7 @@ const state = { liveStatus: "live", tree: { hosts: [{ instances: servers }], una
 
 async function open(t, may) {
 	const saved = [defaults(plugin.controllerConfigFields), defaults(plugin.instanceConfigFields), defaults(plugin.instanceConfigFields)];
-	const writes = [];
+	const writes = [], reads = [];
 	const control = { send: async request => {
 		const id = request.instanceId ?? 0;
 		if (request.constructor.name === "GetRunningSettingsRequest") {
@@ -31,7 +31,7 @@ async function open(t, may) {
 			if (id === 2) throw Error("write rejected");
 			for (const [name, value] of Object.entries(request.fields)) saved[id][name] = JSON.parse(value);
 			if (id === 1) throw Error("reply lost");
-		}
+		} else reads.push(id);
 		return { ...saved[id] };
 	} };
 	const view = await page.open(t, "/web/SettingsTab.tsx", { active: true, state }, { control, may });
@@ -45,7 +45,7 @@ async function open(t, may) {
 		assert.ok(input);
 		await view.settle(() => input.props.onChange(v));
 	};
-	return { ...view, pick, change, writes, saved };
+	return { ...view, pick, change, writes, reads, saved };
 }
 
 test("review by ID, keep a rejected edit and never repeat a confirmed write", async t => {
@@ -79,6 +79,19 @@ test("review by ID, keep a rejected edit and never repeat a confirmed write", as
 	await view.pick(2);
 	await view.click("Discard · Dev #2");
 	assert.match(view.text(), /No unsaved changes/);
+});
+
+test("a number that begins with the saved one can be typed", async t => {
+	const view = await open(t);
+	const field = () => view.find(p => p["aria-label"] === "Detailed transfer records");
+	const before = field(), reads = view.reads.length;
+	assert.equal(before.props["data-value"], 100);
+	for (const typed of [1, 10, 100]) await view.change("Detailed transfer records", typed);
+	assert.match(view.text(), /No unsaved changes/);
+	assert.equal(field() === before, true, "the field was replaced, so the next digit went nowhere");
+	assert.equal(view.reads.length, reads, "the settings were read again although nobody asked");
+	await view.change("Detailed transfer records", 1000);
+	assert.match(view.text(), /1 unsaved · 1 target/);
 });
 
 test("review stops on invalid values and lost permissions", async t => {

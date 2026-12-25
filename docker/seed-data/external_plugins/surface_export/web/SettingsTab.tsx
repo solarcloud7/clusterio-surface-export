@@ -98,7 +98,8 @@ export default function SettingsTab({ active, state, profiling = 0, onPerformanc
 			if (!cancelled) setError(getErrorMessage(err, "Could not load settings."));
 		}).finally(() => { if (!cancelled) setLoading(false); });
 		return () => { cancelled = true; };
-	}, [control, target, readable, present, dirty, active, live, revision, saving]);
+		// Not when an edit returns to the saved value: reading replaces the field that somebody types in, as in 100 on the way to 1000.
+	}, [control, target, readable, present, active, live, revision, saving]);
 
 	// Never reuse a previous startup's report or send it to the wrong server.
 	const scope = target === "cluster" ? "passengers" : "instance";
