@@ -8,6 +8,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## 0.13.0-beta.6
 
+- Update all servers together. This version and the earlier betas refuse each other's transfers. Export files from
+  earlier betas can still be imported here. Those betas refuse files exported by this one.
 - Settings groups changes by cluster and server, shows confirmed running values alongside saved values, and reviews all edits together. The Performance tab links directly to batch profiling.
 
 - The first upgrade to 0.13.0-beta.6 or later resets simultaneous transfers per server to 1. Set 2 to allow overlap again. Current transfers finish when you lower the limit.
@@ -16,6 +18,23 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - When a request of a user is refused or fails, its line in the controller log now ends with the reason.
 - Requires Clusterio 2.1.2 or later, also for the Cluster Pause plugin. On 2.1.0, `clusterioctl surface-export` commands
   ended with an error after the request was already sent.
+- A ship that is flying, has no name or belongs to a force other than `player` is refused before it is locked. So is a
+  transfer to a place that is not unlocked on the destination. The player sees the reason at once, and is told why a ship
+  stays locked after a refused transfer.
+- While a server starts, every ship on it stays locked until it is checked, also one that cannot be read or that an older
+  version had locked. The check goes on by itself when the controller returns.
+- Running crafts and the flight schedule are now compared too before the original is deleted. The heat of reactors and
+  heat pipes and the productivity bonus of furnaces and recyclers arrive exactly. A science pack that a lab has started no
+  longer makes a transfer fail.
+- A restored ship is compared with its stored copy. It is kept when it differs, and the page lists the differences. A
+  quarantined copy is deleted only after its snapshot is saved.
+- An import or upload is called unknown when its result was lost, not failed or started. An administrator can close an
+  upload whose result no longer exists. The game tells the player how `/plugin-import-file` ended.
+- Transaction Logs shows what a waiting transfer waits for and what could not be put back after an arrival. The new
+  Performance tab compares the measured times of two transfers.
+- The page names a file of the controller that cannot be read or saved, and says what to do. While the list of open
+  transfers is damaged, it is kept and no transfer starts.
+- The controller log names the user who moved, copied or decided about a ship. A failure that repeats is one line.
 
 ## 0.13.0-beta.5
 

@@ -30,7 +30,7 @@ second live copy of any platform, for example when every server was reset or
 restored from the same backup as the lost file.
 
 Stored exports made before platform history existed carry no lineage, and those made
-before `0.13.0-beta.5` lack readings that a transfer now needs. They can still be
+before `0.13.0-beta.6` lack readings that a transfer now needs. They can still be
 downloaded or restored as a snapshot, but not transferred; create a fresh export of
 the platform to transfer it.
 

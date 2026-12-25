@@ -10,7 +10,7 @@ outcome they are put back aboard or on the default planet.
 ## Requirements
 
 - Every instance and the controller must run the same plugin version. A server on
-  `0.13.0-beta.5` and one on an earlier beta refuse each other's transfers before the
+  `0.13.0-beta.6` and one on an earlier beta refuse each other's transfers before the
   original platform is deleted.
 - Each host needs a `publicAddress` that players can reach. The connect prompt and the
   **Join** button use that address and the instance's game port. Without it the prompt
