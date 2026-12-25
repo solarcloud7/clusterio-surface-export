@@ -1143,9 +1143,9 @@ export class GetRunningSettingsRequest {
 	static dst = "controller" as const;
 	static jsonSchema = settingsQuerySchema;
 	static Response = settingsResponse;
-	static permission(user: import("@clusterio/lib").IUser, message: { data: unknown }) {
+	static permission(user: import("@clusterio/lib").IUser, message: { data?: unknown }) {
 		user.checkPermission(PERMISSIONS.UI_VIEW);
-		user.checkPermission((message.data as SettingsQuery).scope === "passengers"
+		user.checkPermission((message.data as SettingsQuery | undefined)?.scope === "passengers"
 			? "core.controller.get_config" : "core.instance.get_config");
 	}
 	constructor(public instanceId: number, public scope: SettingsQuery["scope"]) {}

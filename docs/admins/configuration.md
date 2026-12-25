@@ -10,8 +10,15 @@ currently applied to an existing cluster.
 The [Settings tab](../../docker/seed-data/external_plugins/surface_export/web/SettingsTab.tsx)
 reads and writes Clusterio controller configuration. Reading requires
 `core.controller.get_config`; saving requires `core.controller.update_config`.
-It submits changed, writable fields together and reads the configuration back.
-There is no separate plugin settings store.
+Choose **Cluster** or a server in **Applies to**. Drafts stay with the target ID
+while you switch. **Review changes** includes every edited target. Each saves
+separately. The tab checks the stored values again, so a lost reply can be
+confirmed without repeating the write. Discarding a draft does not undo a save.
+
+**Running** shows the current game's report. A saved change can still need a
+restart. An unavailable, older or disconnected game can show **Unknown**.
+The tab does not restart servers. Use **View measured timings** to check
+batch evidence from a job after enabling individual timings.
 
 | Field | Default | Behavior |
 |---|---|---|

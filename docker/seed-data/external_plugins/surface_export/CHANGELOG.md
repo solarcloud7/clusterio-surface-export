@@ -6,6 +6,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Settings groups changes by cluster and server, shows confirmed running values alongside saved values, and reviews all edits together. The Performance tab links directly to batch profiling.
+
 - The first upgrade to 0.13.0-beta.6 or later resets simultaneous transfers per server to 1. Set 2 to allow overlap again. Current transfers finish when you lower the limit.
 
 - Platform Transfer Complete replaces the export notice. With a compatible Chat Relay controller, the destination’s configured Discord route announces the actual ship name by default. Turn this event off in Chat Relay to keep ship names private. The old export preference does not control the new notice.
