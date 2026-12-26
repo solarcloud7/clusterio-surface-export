@@ -147,7 +147,7 @@ end
 -- the schedule, after they were restored.
 do
     local upgrade, removal, floor = storage.sx_gallery_upgrade, storage.sx_gallery_removal, storage.sx_gallery_floor
-    local pack, paved, buried = storage.sx_gallery_pack, storage.sx_gallery_paved, storage.sx_gallery_buried
+    local pack, paved = storage.sx_gallery_pack, storage.sx_gallery_paved
     local wire, damage = storage.sx_gallery_wire, storage.sx_gallery_damage
     local craft, bonus = storage.sx_gallery_craft, storage.sx_gallery_bonus
     local heat, stop, stops = storage.sx_gallery_heat, storage.sx_gallery_stop, storage.sx_gallery_stops
@@ -209,9 +209,6 @@ do
         lose(paved, function() return p.surface.get_tile(36,24).hidden_tile end, function()
             for _, name in ipairs{"empty-space","concrete"} do p.surface.set_tiles({{name=name,position={36,24}}}) end
         end)
-    end
-    if buried then
-        lose(buried, function() return p.surface.get_hidden_tile({34,24}) end, function() p.surface.set_hidden_tile({34,24},"empty-space") end)
     end
 end
 -- Give the lab another name after its own was restored.

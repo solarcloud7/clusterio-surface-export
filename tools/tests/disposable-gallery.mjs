@@ -288,7 +288,17 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 			const check = "local detail, unknown = EntityFlags.check_destination(";
 			assert.equal(original.split(check).length, 2, "Expected one pre-commit check");
 			const fault = readFileSync(join(REPO_ROOT, "tests/lab-gallery/ghost-fault.lua"), "utf8");
-			writeFileSync(completion, original.replace(check, () => fault + "\n" + check));
+			// The floors are compared with the cargo, before the machines. This one has to be gone by then.
+			const cargo = "local success, result = TransferValidation.validate_import(";
+			assert.equal(original.split(cargo).length, 2, "Expected one check of cargo and floors");
+			writeFileSync(completion, original.replace(check, () => fault + "\n" + check).replace(cargo, () => `local buried = storage.sx_gallery_buried
+		if buried then
+			local surface = job.target_surface
+			buried.count, buried.before = buried.count + 1, surface.get_hidden_tile({34,24})
+			surface.set_hidden_tile({34,24}, "empty-space")
+			buried.after = surface.get_hidden_tile({34,24})
+		end
+		` + cargo));
 			cpSync(join(REPO_ROOT, "tests/lab-gallery/recovery.lua"), join(moduleDir, "gallery-recovery.lua"));
 			const remote = join(moduleDir, "interfaces/remote-interface.lua");
 			writeFileSync(remote, 'local gallery_recovery = require("modules/surface_export/gallery-recovery")\n'
