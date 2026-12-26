@@ -3,6 +3,8 @@
 # Uses pre-built images from ghcr.io/clusterio/clusterio-docker
 # See: https://github.com/clusterio/clusterio-docker
 #
+# Existing deployments: read docs/admins/compose-volumes.md before the first recreation.
+#
 # Architecture:
 #   - 1 Controller (manages cluster, seeds data on first run)
 #   - 2 Hosts (run Factorio instances)
@@ -55,6 +57,8 @@ services:
       - "${CONTROLLER_HTTP_PORT:-8080}:${CONTROLLER_HTTP_PORT:-8080}"
     volumes:
       - surface-export-controller-data:/clusterio/data
+      - surface-export-controller-logs:/clusterio/logs
+      - surface-export-controller-mods:/clusterio/mods
       # ExportManifest lives in the database; its locale/icons must survive container recreation too.
       - surface-export-controller-static:/clusterio/static
       - surface-export-tokens:/clusterio/tokens
@@ -97,6 +101,8 @@ services:
       - "34100-34109:34100-34109/udp"
     volumes:
       - surface-export-host-1-data:/clusterio/data
+      - surface-export-host-1-logs:/clusterio/logs
+      - surface-export-host-1-factorio:/opt/factorio
       - surface-export-tokens:/clusterio/tokens:ro
       - ./docker/seed-data/mods:/clusterio/seed-mods:ro
       - factorio-client-2125:/opt/factorio-client
@@ -117,6 +123,8 @@ services:
       - "34200-34209:34200-34209/udp"
     volumes:
       - surface-export-host-2-data:/clusterio/data
+      - surface-export-host-2-logs:/clusterio/logs
+      - surface-export-host-2-factorio:/opt/factorio
       - surface-export-tokens:/clusterio/tokens:ro
       - ./docker/seed-data/mods:/clusterio/seed-mods:ro
       # Mount external plugins (auto-discovered by install-plugins.sh)
@@ -129,8 +137,14 @@ networks:
 volumes:
   surface-export-controller-data:    # All controller persistent data
   surface-export-controller-static:  # Generated locale, prototypes, metadata and icon sheets
-  surface-export-host-1-data:        # Host 1 persistent data (config, instances, logs)
+  surface-export-host-1-data:        # Host 1 persistent data (config, instances)
   surface-export-host-2-data:        # Host 2 persistent data
+  surface-export-controller-logs:
+  surface-export-controller-mods:
+  surface-export-host-1-logs:
+  surface-export-host-1-factorio:
+  surface-export-host-2-logs:
+  surface-export-host-2-factorio:
   surface-export-tokens:             # Token exchange between controller and hosts
   factorio-client-2125:              # Full client at FACTORIO_CLIENT_TAG; the name tracks the seed engine (external — survives down -v).
     external: true                   # The old shared `factorio-client` volume (2.0.77) is untouched —
