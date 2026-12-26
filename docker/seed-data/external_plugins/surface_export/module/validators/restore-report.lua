@@ -161,6 +161,12 @@ local function compare_schedule(add, job)
   end
 end
 
+local function compare_surface_conditions(add, job)
+  local saved = job.platform_data.platform.ignore_surface_conditions
+  if job.target_surface.ignore_surface_conditions == saved then return end
+  add("Surface conditions are " .. (saved and "ignored in the stored copy and apply on the ship" or "ignored on the ship and apply in the stored copy"))
+end
+
 -- Asked in the tick in which everything is restored, before the machines are switched on.
 -- cargo: the result of TransferValidation.validate_import, or nil when the file has no amounts to compare with.
 -- Returns the number of differences, a line for each of the first ones, and notes on what could not be compared.
@@ -217,6 +223,7 @@ function RestoreReport.read(job, cargo)
   compare("the settings and wires of the machines", readings.settings ~= nil, compare_settings, add_uncounted, job, all_records, readings.settings, missing, turned)
   compare("the hub's automatic requests", saved.construction_requests ~= nil, compare_hub_requests, job)
   compare("the flight schedule", job.imported_schedule ~= nil, compare_schedule, job)
+  compare("whether surface conditions are ignored", saved.ignore_surface_conditions ~= nil, compare_surface_conditions, job)
 
   if differences > #lines then lines[#lines + 1] = string.format("and %d more", differences - #lines) end
   local notes = {}

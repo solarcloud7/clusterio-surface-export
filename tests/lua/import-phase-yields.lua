@@ -188,7 +188,7 @@ local function scenario(options)
             position = {x=1.5,y=0.5}, held_stack = {valid=true,valid_for_read=false}}},
         entities_to_create = {{entity_id = 1, name = "inserter", type = "inserter", position = {x = 1.5, y = 0.5}},
             {entity_id = 2, name = "beacon", type = "beacon"}},
-        platform_data = {_standaloneImport = options.snapshot, platform = {paused = true}, belt_side_groups = {{}, {}},
+        platform_data = {_standaloneImport = options.snapshot, platform = {paused = true, ignore_surface_conditions = options.conditions}, belt_side_groups = {{}, {}},
             verification = {item_counts = {}, fluid_counts = {}}}}
     if options.evacuation then
         cache["core/destination-hold"] = nil
@@ -356,6 +356,15 @@ local function scenario(options)
     if options.legacyWait then
         job.phase1_started, job.pending_beacon_tick = true, 103
     end
+    -- Building starts with surface conditions ignored. In one scenario the game does not take the last write.
+    local ignored = true
+    setmetatable(job.target_surface, {__index = function(_, key) if key == "ignore_surface_conditions" then return ignored end end,
+        __newindex = function(surface, key, value)
+            if key ~= "ignore_surface_conditions" then return rawset(surface, key, value) end
+            mark("conditions")
+            if options.conditionsStuck then return end
+            ignored = value
+        end})
     env.storage.async_jobs.test = job
     for _ = 1, 25 do
         -- Reload module locals each tick: progress must live in the saved job table.
@@ -436,6 +445,17 @@ local function scenario(options)
         assert(a and b and a < b, first .. " must precede " .. second)
     end
     assert(#eventTicks("publish") == 1, "completion must publish exactly once")
+    assert(#eventTicks("conditions") == 1, "the setting for surface conditions was not put back once")
+    assert(options.conditionsStuck or ignored == (options.conditions == true), "the ship did not get its own setting for surface conditions")
+    if options.conditions ~= nil then
+        before("hub_cargo", "conditions"); before("conditions", "validate")
+        if options.order then before("order", "conditions") end
+        assert(result.validation.success == not options.conditionsStuck, tostring(result.validation.mismatchDetails))
+        if options.conditionsStuck then
+            assert(result.validation.mismatchDetails == "The copy did not get the original's setting for ignoring surface conditions" and #eventTicks("hold") == 0,
+                tostring(result.validation.mismatchDetails))
+        end
+    end
     if options.keeps then
         assert(#eventTicks("discard") == 0 and job.target_platform.valid, "a restored ship was deleted, and its stored copy can be the last one")
         local verdict = result.validation
@@ -509,7 +529,7 @@ local function scenario(options)
         assert(options.settings == "lost" and found == "a setting differs" and not result.validation.measurementErrors
             or found:find("injected unreadable copy", 1, true) and result.validation.measurementAvailable == false, found)
     end
-    if options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or options.heat == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
+    if options.conditionsStuck or options.settings or options.reject or options.declined or options.beltFailure or options.holdFailure or options.orientationFailure or options.activationFailure or options.flagFailure or options.storedEnergy == "lost" or options.heat == "lost" or (options.order and options.order ~= "kept") or (options.ghosts and options.ghosts ~= "kept") then
         assert(result.validation.success == false)
         if options.declined then
             assert(result.validation.exportStringWrites.declined > 0 and #eventTicks("hold") == 0)
@@ -591,6 +611,9 @@ scenario({label = "an item order is made after the inventories, in the tick of t
 scenario({label = "a loose item that loses its removal order refuses the transfer", order = "loose"})
 scenario({label = "a lost item order refuses the import", order = "lost"})
 scenario({label = "floor that loses its removal order refuses the transfer", order = "floor"})
+scenario({label = "a ship that ignored surface conditions does so again when everything is in place", conditions = true, order = "kept"})
+scenario({label = "a ship under surface conditions is built without them and gets them back", conditions = false, order = "kept"})
+scenario({label = "a setting for surface conditions that the game does not take refuses the transfer", conditions = false, conditionsStuck = true})
 scenario({label = "a declined inventory write blocks commit even with equal totals", declined = true})
 for _, failure in ipairs({"missing", "unmeasured", "unreadable", "reset", "changed"}) do
     scenario({label = "refuse " .. failure .. " inserter setting despite matching cargo", flagFailure = failure})

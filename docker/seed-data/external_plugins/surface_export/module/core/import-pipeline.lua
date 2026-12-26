@@ -378,6 +378,9 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			log(string.format("[Import Queue] FAILED: Platform '%s' surface not valid after activation", final_name))
 			return refuse("Platform surface not valid after activation", "starter_pack")
 		end
+		-- Owner decision: no surface restriction may stand in the way while the ship is built. Its own setting comes back
+		-- when everything is in place.
+		new_platform.surface.ignore_surface_conditions = true
 		if is_transfer then
 			setup_job.preparation_visibility = {
 				surface_hidden = force.get_surface_hidden(new_platform.surface),

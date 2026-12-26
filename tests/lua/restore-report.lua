@@ -45,10 +45,11 @@ local function ship()
         entity_map = {[1] = wall, [2] = first, [3] = second},
         entities_to_create = {record(wall, 1), record(first, 2), record(second, 3)},
         imported_schedule = {current = 1, records = {{station = "nauvis"}}, interrupts = {}},
+        target_surface = {valid = true, ignore_surface_conditions = false},
         target_platform = {valid = true, name = "Ark", hub = {valid = true, request_missing_construction_materials = true,
             get_requester_point = function() return {sections = {section}} end}}}
     job.platform_data = {schema_version = VersionCompat.PAYLOAD_SCHEMA_VERSION,
-        platform = {schedule = job.imported_schedule, construction_requests = {enabled = true, size = 0, zeros = {}}},
+        platform = {schedule = job.imported_schedule, ignore_surface_conditions = false, construction_requests = {enabled = true, size = 0, zeros = {}}},
         verification = {settings = {combinations = {{recipe = "iron-gear-wheel"}}, machines = {entity_2 = 1}},
             entity_flags = {entity_1 = {damage = {health = "40"}}, entity_2 = {energy = 500}, entity_3 = {energy = 700}}}}
     live_settings = {entity_2 = {recipe = "iron-gear-wheel"}}
@@ -264,6 +265,16 @@ check("a long list is cut and tells how many more there are", function()
     local report = RestoreReport.read(job, cargo{itemCountMatch = false, actualItemCounts = {["iron-plate"] = 99, ["iron-plate:rare"] = 7}})
     assert(report.differences == 61 and #report.lines == 21, report.differences .. " differences in " .. #report.lines .. " lines")
     assert(report.lines[1]:find("iron-plate", 1, true) and report.lines[21] == "and 41 more", report.lines[21])
+end)
+
+check("a ship whose setting for surface conditions differs says so", function()
+    for _, saved in ipairs({true, false}) do
+        local job = ship()
+        job.platform_data.platform.ignore_surface_conditions, job.target_surface.ignore_surface_conditions = saved, not saved
+        local report = RestoreReport.read(job, cargo())
+        has(report, saved and "Surface conditions are ignored in the stored copy and apply on the ship" or "Surface conditions are ignored on the ship and apply in the stored copy")
+        assert(report.differences == 1 and not report.notes, text(report))
+    end
 end)
 
 check("another name of the ship and stops that this server does not have", function()

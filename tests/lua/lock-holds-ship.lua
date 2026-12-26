@@ -146,3 +146,11 @@ for _, paused in ipairs({true, false}) do
 	end
 end
 print("PASS the saved ship is paused only if it was paused before the lock")
+
+for _, ignored in ipairs({true, false}) do
+	local w = world(false)
+	w.ship.surface.ignore_surface_conditions = ignored
+	assert(w.storage.async_jobs[assert(w.queue(2))].export_data.platform.ignore_surface_conditions == ignored,
+		"the saved ship lost whether surface conditions are ignored")
+end
+print("PASS the saved ship says whether surface conditions are ignored")

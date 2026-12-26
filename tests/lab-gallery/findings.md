@@ -403,6 +403,18 @@ See `reference/surface-{source,destination}.jsonl` and
 `reference/surface-comparison.json`. This measures placing a ghost in
 one special save. Completion of construction and recipe execution are untested.
 
+### The setting itself comes along
+
+On 2026-12-26 the owner decided that an arriving ship gets back the setting it had on the
+source. This replaces the ruling to leave the difference alone. The import switches surface
+conditions off on the new platform, builds the ship and then writes the original value. A
+transfer refuses the copy when the value does not read back. A restored ship reports it.
+
+Two transfers of the reference ship on separate disposable servers, Factorio 2.1.25: in one
+the source ignored surface conditions, in the other they applied. Each arrival read the same
+as its source, so the Gallery no longer lists `LuaSurface.ignore_surface_conditions` as
+different. Placing a new machine on the arrival was not tried again.
+
 ### Starter platforms and already installed hardware
 
 At the commit that banked the fixture, `f9e994e7`, the generator in

@@ -154,6 +154,8 @@ assert(successful_id and successful.env.storage.async_jobs[successful_id] and su
 assert(not successful.env.storage.async_jobs[successful_id].setup_cleanup)
 local cleared=successful.env.storage.async_jobs[successful_id].target_platform.cleared
 assert(#cleared==1 and cleared[1].name=='empty-space' and cleared[1].position.x==-5,'the starter floor would fill a gap in the ship')
+assert(successful.env.storage.async_jobs[successful_id].target_surface.ignore_surface_conditions==true,
+    'surface conditions could hold back a machine while the ship is built')
 print('PASS successful setup clears the starter floor, queues normally and never attempts deletion')
 
 local ordered,records=fixture(nil,'false'),payload('ordered')

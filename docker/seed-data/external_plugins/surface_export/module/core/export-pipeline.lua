@@ -304,6 +304,7 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 			platform = {
 				force = force_name,
 				paused = paused,
+				ignore_surface_conditions = surface.ignore_surface_conditions,
 				schedule = platform_schedule,
 				construction_requests = construction_requests,
 				gateway_target = gateway_target,
