@@ -51,32 +51,127 @@ test("a failed write preserves the in-memory snapshot and dashboard update", asy
 	assert.equal(log.errors.length, 1);
 });
 
-test("one public notification follows durable storage, including a concurrent duplicate", async t => {
-	const {plugin, event, src, source} = setup(t);
+test("activation replies include the destination name, including replay", async () => {
+	const {InstancePlugin} = require("../dist/node/instance.js");
+	const instance = Object.create(InstancePlugin.prototype);
+	instance.withTiming = (_id, _job, _label, fn) => fn();
+	instance.lua = {destinationTransferGate: async () => JSON.stringify({
+		success: true, result: {platform_name: "Odyssey #1", warnings: [{code: "heat", count: 1, text: "Heat changed."}]},
+	})};
+	const reply = await instance.handleDestinationTransferGate({transferId: "1:job", action: "go_live"});
+	assert.deepEqual(reply, {success: true, arrivalName: "Odyssey #1", warnings: [{code: "heat", count: 1, text: "Heat changed."}]});
+});
+
+function arrival(t) {
+	const fixture = setup(t);
+	const {plugin, fields, source} = fixture;
+	fields["instance.name"] = "Nauvis";
+	const target = {id: 2, status: "running", config: {get: key => key === "instance.name" ? "Gleba" : fields[key]}};
+	plugin.controller.instances.set(2, target);
+	plugin.pendingTransfersPath = path.join(path.dirname(plugin.storagePath), "pending.json");
+	const id = "1:job";
+	plugin.pendingTransfers = new Map([[id, {transferId: id, sourceInstanceId: source.id, targetInstanceId: 2}]]);
 	const seen = [];
-	assert.equal(plugin.chatRelayV1.events[0].name, "export_finished");
-	const stop = plugin.chatRelayV1.subscribe((...args) => {
-		seen.push([fs.existsSync(plugin.storagePath), ...args]);
-		return new Promise(() => {});
-	});
+	const event = plugin.chatRelay.events.platform_transfer_complete;
+	event.subscribe((instance, data) => seen.push([instance, data]));
+	return {...fixture, target, id, seen, notice: event};
+}
+
+test("announce one confirmed arrival to the destination after durable cleanup", async t => {
+	const {plugin, target, event, src, seen, id, notice} = arrival(t);
+	assert.deepEqual(Object.keys(plugin.chatRelay.events), ["platform_transfer_complete"]);
+	assert.equal(notice.defaults.enabled, true);
+	assert.equal(notice.template, "`{ship_name}` arrived at {destination_instance}");
 	await Promise.all([plugin.receivePlatformExport(event, src), plugin.receivePlatformExport(event, src)]);
-	assert.deepEqual(seen, [[true, source, "export_finished", {}]]);
+	assert.deepEqual(seen, []);
+	await plugin.removePendingTransfer(id, "Odyssey #1");
+	await plugin.removePendingTransfer(id, "Odyssey #1");
+	assert.deepEqual(JSON.parse(fs.readFileSync(plugin.pendingTransfersPath, "utf8")), []);
+	assert.deepEqual(seen, [[target, {ship_name: "Odyssey #1", destination_instance: "Gleba", source_instance: "Nauvis"}]]);
+	assert.equal(notice.variables.source_instance(seen[0][1]), "Nauvis");
+});
+
+// Chat Relay 2.2.1 drops a value for which this is true, without saying so.
+const refusedByReleased = value => value.length > 100 || !value.trim() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\/]|\w+:\/|www\.|discord\.gg/iu.test(value);
+
+test("the released Chat Relay gets the same arrival in the form that it knows", async t => {
+	const {plugin, target, id} = arrival(t);
+	const [event, ...others] = plugin.chatRelayV1.events;
+	assert.deepEqual(others, []);
+	// It refuses an event with any other field, and a message that does not hold every field of the sample.
+	assert.deepEqual(Object.keys(event).sort(), ["description", "label", "message", "name", "sample"]);
+	assert.deepEqual(Object.keys(event.sample), [...event.message.matchAll(/\{(\w+)\}/g)].map(match => match[1]));
+	const seen = [];
+	const stop = plugin.chatRelayV1.subscribe(async (...args) => {seen.push(args);});
+	await plugin.removePendingTransfer(id, "Odyssey #1");
+	assert.deepEqual(seen, [[target, event.name, {ship_name: "Odyssey #1", destination_instance: "Gleba"}]]);
 	stop();
-	await plugin.receivePlatformExport({...event, exportId: "next"}, src);
-	assert.equal(seen.length, 1);
+	plugin.pendingTransfers.set(id, {transferId: id, sourceInstanceId: 1, targetInstanceId: 2});
+	await plugin.removePendingTransfer(id, "Odyssey #2");
+	assert.equal(seen.length, 1, "a stopped Chat Relay still gets arrivals");
+});
+
+test("a ship keeps its notice whatever slashes, colours or emoji its name has", async t => {
+	for (const [name, shown] of [["Iron/Copper hauler", "Iron\u2215Copper hauler"], ["Fuel \\ Ice", "Fuel \u2216 Ice"], ["/dev/ship", "\u2215dev\u2215ship"],
+		["[color=red]Red[/color] Baron", "Red Baron"], ["https://example.invalid", "https:\u2215\u2215example.invalid"], ["\u{1F468}\u200d\u{1F680}", "\u{1F468}\u{1F680}"]]) {
+		const {plugin, id, log} = arrival(t);
+		const seen = [];
+		plugin.chatRelayV1.subscribe(async (_instance, _event, data) => {seen.push(data.ship_name);});
+		await plugin.removePendingTransfer(id, name);
+		assert.deepEqual(seen, [shown]);
+		assert.equal(refusedByReleased(shown), false, shown);
+		assert.deepEqual(log.warnings, []);
+	}
+});
+
+test("a name that Chat Relay refuses is logged with the ship and the reason", async t => {
+	for (const name of ["www.example.invalid", "[color=red][/color]", "[co[color]lor=red]", "[co\u200Blor=red]", "\u200d"]) {
+		const {plugin, id, seen, log} = arrival(t);
+		await plugin.removePendingTransfer(id, name);
+		await new Promise(resolve => setImmediate(resolve));
+		assert.deepEqual(seen, []);
+		assert.deepEqual(log.warnings, [`Chat Relay did not get the arrival of ${JSON.stringify(name)} (transfer 1:job): Chat Relay does not accept the name of the ship`]);
+	}
+});
+
+test("rollback, a missing name, failed persistence and inactive destinations stay silent", async t => {
+	for (const prepare of [
+		() => undefined,
+		({plugin}) => {plugin.pendingTransfersPath = path.dirname(plugin.storagePath); return "Ship";},
+		({target}) => {target.status = "stopped"; return "Ship";},
+		({fields}) => {fields["instance.is_template"] = true; return "Ship";},
+		({fields}) => {fields["surface_export.load_plugin"] = false; return "Ship";},
+		({plugin}) => {plugin.controller.hosts.get(7).connected = false; return "Ship";},
+	]) {
+		const fixture = arrival(t);
+		await fixture.plugin.removePendingTransfer(fixture.id, prepare(fixture));
+		assert.deepEqual(fixture.seen, [], String(prepare));
+	}
+});
+
+test("a stale unsubscribe or a failed relay cannot break transfer cleanup", async t => {
+	const {plugin, notice, id, log} = arrival(t);
+	const stale = notice.subscribe(() => {});
+	notice.subscribe(async () => {throw new Error("the bot is offline");});
+	stale();
+	await plugin.removePendingTransfer(id, "Odyssey");
+	assert.equal(plugin.pendingTransfers.size, 0);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(log.warnings, ['Chat Relay did not get the arrival of "Odyssey" (transfer 1:job): the bot is offline']);
 });
 
 test("a forged source cannot seed the canonical slot or publish", async t => {
 	const {plugin, event, src} = setup(t);
 	const seen = [];
-	plugin.chatRelayV1.subscribe((...args) => seen.push(args));
+	plugin.chatRelay.events.platform_transfer_complete.subscribe((...args) => seen.push(args));
 	for (const address of [new Address(Address.host, 1), new Address(Address.instance, 2)]) {
 		await plugin.receivePlatformExport(event, address);
 	}
 	assert.equal(plugin.platformStorage.size, 0);
 	assert.equal(seen.length, 0);
 	await plugin.receivePlatformExport(event, src);
-	assert.equal(seen.length, 1);
+	assert.equal(seen.length, 0);
+	assert.equal(plugin.platformStorage.size, 1);
 });
 
 test("failed or refused storage, eviction, stale assignments and inactive sources are silent", async t => {
@@ -102,30 +197,10 @@ test("failed or refused storage, eviction, stale assignments and inactive source
 		prepare(fixture);
 		const {plugin, event, src} = fixture;
 		const seen = [];
-		plugin.chatRelayV1.subscribe((...args) => seen.push(args));
+		plugin.chatRelay.events.platform_transfer_complete.subscribe((...args) => seen.push(args));
 		await plugin.receivePlatformExport(event, src);
 		assert.equal(seen.length, 0, String(prepare));
 	}
-});
-
-test("recovered exports and late pushes share one notification, relay failures do not affect storage", async t => {
-	const {plugin, log, event, src} = setup(t);
-	const stale = plugin.chatRelayV1.subscribe(() => {});
-	let calls = 0;
-	plugin.chatRelayV1.subscribe(() => {
-		if (++calls === 1) throw new Error("private");
-		return Promise.reject(new Error("private"));
-	});
-	stale();
-	await plugin.handlePlatformExport(event);
-	await plugin.receivePlatformExport(event, src);
-	await plugin.receivePlatformExport({...event, exportId: "another"}, src);
-	await new Promise(resolve => setImmediate(resolve));
-	assert.equal(calls, 2);
-	assert.deepEqual(log.errors, []);
-	assert.equal(log.warnings.length, 2);
-	assert.doesNotMatch(JSON.stringify(log.warnings), /private/);
-	assert.equal(log.broadcasts, 2);
 });
 
 test("cache recovery after retention evicts a pending export does not announce it twice", async t => {
@@ -139,11 +214,26 @@ test("cache recovery after retention evicts a pending export does not announce i
 	const orchestrator = new TransferOrchestrator(plugin, messages);
 	t.after(() => orchestrator.stop());
 	const seen = [];
-	plugin.chatRelayV1.subscribe(async (...args) => {seen.push(args);});
+	plugin.chatRelay.events.platform_transfer_complete.subscribe(async (...args) => {seen.push(args);});
 	await plugin.receivePlatformExport(event, src);
 	await plugin.receivePlatformExport({...event, exportId: "second", timestamp: 2}, src);
 	assert.equal(plugin.platformStorage.has("1:job"), false);
 	await orchestrator.recoverExportArtifact(transfer, "E");
 	assert.equal(plugin.platformStorage.has("1:job"), true);
-	assert.equal(seen.length, 2);
+	assert.equal(seen.length, 0);
+});
+
+test("a replaced or reassigned destination never receives an earlier arrival", async t => {
+	for (const replace of [false, true]) {
+		const {plugin, target, id, fields, seen} = arrival(t);
+		const pending = plugin.removePendingTransfer(id, "Odyssey");
+		if (replace) {
+			plugin.controller.instances.set(2, {...target});
+		} else {
+			fields["instance.assigned_host"] = 8;
+			plugin.controller.hosts.set(8, {connected: true});
+		}
+		await pending;
+		assert.deepEqual(seen, []);
+	}
 });

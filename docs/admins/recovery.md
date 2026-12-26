@@ -8,8 +8,7 @@ For a plain-language overview, see
 
 ## Choose how restored saves are treated
 
-In **Surface Export → Settings → Transfer recovery**, set **Platform source of
-truth**. The configured value is applied on each instance's next restart. The
+In **Surface Export → Settings → Cluster → Queue & recovery**, set **Platform recovery**. The configured value is applied on each instance's next restart. The
 page shows the applied value and any outstanding restart requirement.
 
 | Mode | Effect | Example |
@@ -31,7 +30,7 @@ second live copy of any platform, for example when every server was reset or
 restored from the same backup as the lost file.
 
 Stored exports made before platform history existed carry no lineage, and those made
-before `0.13.0-beta.5` lack readings that a transfer now needs. They can still be
+before `0.13.0-beta.6` lack readings that a transfer now needs. They can still be
 downloaded or restored as a snapshot, but not transferred; create a fresh export of
 the platform to transfer it.
 

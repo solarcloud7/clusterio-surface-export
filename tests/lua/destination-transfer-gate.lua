@@ -73,6 +73,7 @@ assert(holds.stage("released", platform, force, true))
 assert(holds.go_live("released"))
 local firstReceipt = env.storage.surface_export_transfer_receipts.destination_live.records.released
 local replayOk, replayReceipt = holds.go_live("released")
+assert(replayReceipt.platform_name == "fixture", "replayed arrival lost the destination name")
 assert(replayOk and replayReceipt == firstReceipt, "lost activation reply cannot be retried")
 assert(#notices == 1 and notices[1] == "Platform 'fixture' arrived.", "release replay duplicated the arrival")
 platform.valid = false

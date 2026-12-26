@@ -1302,6 +1302,23 @@ test("the source passenger manifest is stored on the transfer and forwarded with
 	assert.deepEqual(gates[1].passengers, passengers);
 });
 
+test("an unavailable arrival snapshot cannot interrupt activation after source removal", async t => {
+	let activated = false;
+	const h = makeHarness(() => ({success: true}), msg => {
+		if (msg.action === "go_live") {
+			activated = true;
+			return {success: true, arrivalName: "Odyssey"};
+		}
+		return {success: true};
+	});
+	t.after(() => h.orch.stop());
+	h.plugin.controller.instances = new Map([[2, {config: {get() { throw new Error("lookup failed"); }}}]]);
+	const start = await h.orch.transferPlatform("1:export_1", 2);
+	await h.orch.handleTransferValidation({transferId: start.transferId, success: true});
+	assert.equal(onlyTransfer(h.activeTransfers).status, "completed");
+	assert.equal(activated, true);
+});
+
 for (const replayCarriesManifest of [false]) {
 	test(`a retried go_live forwards the same passengers (replay carries manifest=${replayCarriesManifest})`, async t => {
 		const passengers = [{name: "alice", items: [{name: "modular-armor", count: 1}]}];
@@ -1315,10 +1332,21 @@ for (const replayCarriesManifest of [false]) {
 			if (msg.constructor.name === "DestinationTransferGateRequest" && msg.action === "go_live") {
 				goLive.push(msg.passengers);
 				if (goLive.length === 1) return {success: false, error: "activation refused"};
+				return {success: true, arrivalName: "Odyssey #1"};
 			}
 			return {success: true};
 		});
 		t.after(() => h.orch.stop());
+		const arrivals = [];
+		const record = {config: {get: () => 8}};
+		h.plugin.controller.instances = new Map([[2, record]]);
+		h.plugin.removePendingTransfer = (id, name, current) => {
+			assert.equal(current(), true);
+			h.plugin.controller.instances.set(2, {...record});
+			assert.equal(current(), false);
+			arrivals.push([id, name]);
+			h.plugin.pendingTransfers.delete(id);
+		};
 		const start = await h.orch.transferPlatform("1:export_1", 2);
 		await h.orch.handleTransferValidation({transferId: start.transferId, success: true});
 		const transfer = onlyTransfer(h.activeTransfers);
@@ -1328,6 +1356,7 @@ for (const replayCarriesManifest of [false]) {
 		assert.equal(transfer.status, "completed");
 		assert.equal(deletes, 2);
 		assert.deepEqual(goLive, [passengers, passengers]);
+		assert.deepEqual(arrivals, [[start.transferId, "Odyssey #1"]]);
 		assert.equal(h.calls.importSends, 1);
 	});
 }

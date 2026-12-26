@@ -21,6 +21,10 @@ const RECOVERY = "surface_export.recovery.resolve";
 const REQUIRED = {
 	// Look at the page
 	GetPlatformTreeRequest: VIEW,
+	GetRunningSettingsRequest: {
+		instance: [VIEW, "core.instance.get_config"],
+		passengers: [VIEW, "core.controller.get_config"],
+	},
 	GetGatewaysRequest: VIEW,
 	ListLineageConflictsRequest: VIEW,
 	SetSurfaceExportSubscriptionRequest: VIEW, // live log details need LOGS as well, see below
@@ -45,12 +49,23 @@ const REQUIRED = {
 };
 
 const sentByUsers = registered => registered.filter(message => [message.src].flat().includes("control"));
-const permissionsOf = registered => Object.fromEntries(sentByUsers(registered).map(message => [message.name, message.permission]));
+function requirements(message) {
+	if (typeof message.permission !== "function") return message.permission;
+	const rules = {};
+	for (const scope of ["instance", "passengers"]) {
+		const requested = [];
+		message.permission({ checkPermission: name => requested.push(name) }, { data: { scope } });
+		rules[scope] = requested;
+	}
+	return rules;
+}
+const permissionsOf = registered => Object.fromEntries(sentByUsers(registered).map(message => [message.name, requirements(message)]));
 
 test("every message that a user can send needs the permission that the table names", () => {
 	assert.deepEqual(permissionsOf(plugin.messages), REQUIRED);
-	const offered = plugin.permissions.map(permission => permission.name);
-	assert.deepEqual([...new Set(Object.values(REQUIRED))].filter(name => !offered.includes(name)), [], "a role can grant each of them");
+	const offered = [...plugin.permissions.map(permission => permission.name), "core.controller.get_config", "core.instance.get_config"];
+	const required = Object.values(REQUIRED).flatMap(rule => typeof rule === "string" ? [rule] : Object.values(rule).flat());
+	assert.deepEqual([...new Set(required)].filter(name => !offered.includes(name)), [], "a role can grant each of them");
 });
 
 test("the table notices any changed permission, a new message and a removed one", () => {

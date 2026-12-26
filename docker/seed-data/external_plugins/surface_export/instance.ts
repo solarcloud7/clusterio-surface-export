@@ -1,4 +1,5 @@
 import fs from "fs";
+import { readSettings } from "./shared/running-settings.js";
 import { readEntityEvidence } from "./lib/entity-evidence.js";
 import { randomUUID } from "node:crypto";
 import { parseLuaTiming, TIMING_MARKER, TimingClock, timingContext, timed, timedSync } from "./lib/timing.js";
@@ -165,6 +166,7 @@ export class InstancePlugin {
 		this.i.handle(messages.GetSourceTransferLockStateRequest, this.handleGetSourceTransferLockState.bind(this));
 		this.link.handle(messages.TransferStatusUpdate, this.handleTransferStatusUpdate.bind(this));
 		this.link.handle(messages.InstanceListPlatformsRequest, this.handleInstanceListPlatformsRequest.bind(this));
+		this.i.handle(messages.ReadRunningSettingsRequest, this.readRunningSettings.bind(this));
 		this.i.handle(messages.SpaceLocationsRequest, this.handleSpaceLocationsRequest.bind(this));
 		this.link.handle(messages.PushGatewayConfigRequest, this.handlePushGatewayConfig.bind(this));
 		this.i.handle(messages.LineagePresenceRequest, this.handleLineagePresenceRequest.bind(this));
@@ -394,6 +396,16 @@ export class InstancePlugin {
 			this.logger.warn(`Could not read the auto_pause setting this server started with: ${getErrorMessage(err)}`);
 			return null;
 		}
+	}
+
+	async readRunningSettings({ instanceId, scope }: messages.ReadRunningSettingsRequest) {
+		const epoch = this.timingEpoch;
+		if (instanceId !== this.i.id || this.recoveryStatus?.state !== "ready") throw new Error("Startup incomplete");
+		const raw = await this.i.sendRcon(
+			'/sc if remote.interfaces.surface_export and remote.interfaces.surface_export.read_settings then rcon.print(helpers.table_to_json(remote.call("surface_export","read_settings"))) end',
+			false, PLUGIN_NAME);
+		this.assertRecoveryRuntime(epoch);
+		return readSettings(raw, instanceId, epoch, scope);
 	}
 
 	async readTickPaused(): Promise<{ paused: boolean; clusterPause: boolean } | null> {
@@ -1074,7 +1086,9 @@ export class InstancePlugin {
 				if (response.success !== true) return { success: false, error: String(response.error || "Destination gate refused") };
 				if (request.action !== "verify") {
 					const warnings = readArrivalWarnings(response.result?.warnings);
-					return warnings.length ? { success: true, warnings } : { success: true };
+					const name = request.action === "go_live" ? response.result?.platform_name : undefined;
+					return { success: true, ...(warnings.length ? { warnings } : {}),
+						...(typeof name === "string" ? { arrivalName: name } : {}) };
 				}
 				const reply: ReturnType<typeof messages.DestinationTransferGateRequest.Response.fromJSON> = { success: true };
 				if (isLineage(response.lineage) && isGeneration(response.generation)) { reply.lineage = response.lineage; reply.generation = response.generation; }

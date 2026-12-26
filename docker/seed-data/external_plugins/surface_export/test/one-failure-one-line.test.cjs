@@ -24,11 +24,12 @@ const failing = code => async file => {
 const entry = (id, source, target) => ({ id, request: { sourceInstanceId: source, targetInstanceId: target, sourcePlatformIndex: Number(id) },
 	operation: { transferId: id, status: "queued", sourceInstanceId: source, targetInstanceId: target } });
 
-/** A queue with its own clock. `pump` is one of the ten looks per second. */
+/** A queue with its own clock: its timer stands still until a test moves it. `pump` is one of the ten looks per second. */
 async function queueOnDisk(t, ends = async item => { item.operation.status = "awaiting_validation"; }) {
 	const db = await database(t), started = [], errors = [], busy = new Set();
 	const world = { now: 1000, tries: [], disk: atomicOverwriteFile };
 	t.mock.method(performance, "now", () => world.now);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const queue = new TransferRequestQueue({ run: item => { started.push(item.id); return ends(item); }, interrupted: async () => {},
 		busyInstances: () => [...busy], capacity: () => 1, error: error => errors.push(String(error?.message ?? error)) });
 	t.after(() => queue.stop());
@@ -119,21 +120,26 @@ test("a finished transfer leaves the file when the disk works again, also when n
 	world.disk = atomicOverwriteFile;
 	world.now += 30_000;
 	// Without another request only the timer of the queue looks again.
-	for (let i = 0; i < 100 && (await saved()).length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+	t.mock.timers.tick(100);
+	for (const end = Date.now() + 5000; Date.now() < end && (await saved()).length;);
 	assert.deepEqual(await saved(), [], "after a restart the finished transfer would be reported as interrupted");
 	assert.equal(errors.length, 1);
 });
 
 test("transfers that end while the disk is full do not add lines for the same reason", async t => {
-	const arrive = [];
+	const arrive = [], ends = [];
 	// The orchestrator saves the queue at the end of each transfer.
-	const { queue, world, started, errors, pump } = await queueOnDisk(t, item => new Promise(resolve => arrive.push(resolve))
-		.then(() => { item.operation.status = "completed"; return queue.persist(); }));
+	const { queue, world, started, errors, pump } = await queueOnDisk(t, item => {
+		const end = new Promise(resolve => arrive.push(resolve)).then(() => { item.operation.status = "completed"; return queue.persist(); });
+		ends.push(end);
+		return end;
+	});
 	for (const item of [entry("1", 1, 2), entry("2", 3, 4), entry("3", 5, 6)]) await queue.add(item);
 	await queue.pump();
 	assert.equal(started.length, 3);
 	world.disk = failing("ENOSPC");
 	for (const end of arrive) end();
+	for (const { reason } of await Promise.allSettled(ends)) assert.match(String(reason), /ENOSPC/);
 	await pump(5000);
 	assert.equal(queue.entries.size, 0);
 	assert.equal(errors.length, 1, errors.join("\n"));
@@ -144,9 +150,10 @@ test("transfers that end while the disk is full do not add lines for the same re
 test("an unexpected error in the queue is one line with its stack", async t => {
 	const { queue, errors, busy } = await queueOnDisk(t);
 	await queue.add(entry("1", 1, 2));
-	busy[Symbol.iterator] = () => { throw new TypeError("busy is broken"); };
-	for (let i = 0; i < 50 && !errors.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
-	await new Promise(resolve => setTimeout(resolve, 350));
+	let looks = 0;
+	busy[Symbol.iterator] = () => { looks++; throw new TypeError("busy is broken"); };
+	for (let i = 0; i < 5; i++) { t.mock.timers.tick(100); await new Promise(resolve => setImmediate(resolve)); }
+	assert.equal(looks, 5, "the queue stopped looking");
 	assert.equal(errors.length, 1);
 	assert.match(errors[0], /TypeError: busy is broken\n\s+at /);
 });
@@ -156,15 +163,21 @@ test("the page is told why a transfer cannot leave the queue, and the log has on
 	const controller = await start();
 	const { transferId } = await controller.request(pageRequest(3));
 	// The disk is full for every file.
-	db.onWrite(QUEUE, failing("ENOSPC"), failing("ENOSPC"));
-	let broadcasts = 0;
+	const full = failing("ENOSPC");
+	let broadcasts = 0, tries = 0;
+	db.onWrite(QUEUE, file => { tries++; return full(file); }, full);
 	controller.plugin.subscriptions.queueTreeBroadcast = () => { broadcasts++; };
-	for (let i = 0; i < 40; i++) {
+	const problems = async () => (await controller.request(new messages.GetPlatformTreeRequest({}))).fileProblems;
+	const transfer = controller.plugin.activeTransfers.get(transferId);
+	// Until the queue has failed three times and both files are known, however long a try takes.
+	const repeated = async () => tries >= 3 && transfer.status === "queued" && (await problems()).length === 2;
+	for (const end = Date.now() + 10_000; Date.now() < end && !await repeated();) {
 		await controller.plugin.orchestrator.requestQueue.pump();
 		await new Promise(resolve => setTimeout(resolve, 10));
 	}
-	assert.equal(controller.plugin.activeTransfers.get(transferId).status, "queued");
-	const { fileProblems } = await controller.request(new messages.GetPlatformTreeRequest({}));
+	assert.ok(tries >= 3, `the queue tried ${tries} times`);
+	assert.equal(transfer.status, "queued");
+	const fileProblems = await problems();
 	assert.deepEqual(fileProblems.map(problem => [problem.file, problem.stopsQueue]), [["surface_export_transaction_logs.json", undefined], [QUEUE, true]]);
 	assert.equal(broadcasts, fileProblems.length, "the page is told once for each file, when the state changes");
 	const lines = controller.log.filter(({ level }) => level === "warn" || level === "error").map(({ message }) => message);

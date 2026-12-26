@@ -10,8 +10,15 @@ currently applied to an existing cluster.
 The [Settings tab](../../docker/seed-data/external_plugins/surface_export/web/SettingsTab.tsx)
 reads and writes Clusterio controller configuration. Reading requires
 `core.controller.get_config`; saving requires `core.controller.update_config`.
-It submits changed, writable fields together and reads the configuration back.
-There is no separate plugin settings store.
+Choose **Cluster** or a server in **Applies to**. Drafts stay with the target ID
+while you switch. **Review changes** includes every edited target. Each saves
+separately. The tab checks the stored values again, so a lost reply can be
+confirmed without repeating the write. Discarding a draft does not undo a save.
+
+**Running** shows the current game's report. A saved change can still need a
+restart. An unavailable, older or disconnected game can show **Unknown**.
+The tab does not restart servers. Use **View measured timings** to check
+batch evidence from a job after enabling individual timings.
 
 | Field | Default | Behavior |
 |---|---|---|
@@ -19,7 +26,7 @@ There is no separate plugin settings store.
 | `transaction_log_detail_entries` | 100 | Saved Detailed Transfer Logs: retained timings and audit evidence, with failures prioritized. The UI accepts 10–5,000. Other operations retain summaries. |
 | `transfer_validation_timeout_seconds` | 30 | Delay before verifying job status after payload acceptance. Clamped to 5–120 seconds; takes effect on the next transfer. Queued or progressing work stays nonterminal. Missing status retains ownership for recovery. |
 | `platform_source_of_truth` | `plugin_history` | `plugin_history` quarantines every restored copy whose travel history is uncertain until an administrator decides. `save_game` additionally accepts a restored copy when the server recorded as holding the platform confirms it no longer has it; duplicates and unverifiable copies are quarantined in both modes. Applied at instance restart. See [recovery](recovery.md). |
-| `max_inflight_transfers_per_instance` | 2 | Max in-flight transfers per instance: transfers one instance takes part in at the same time, 1–4; 1 runs them one after another. Not exposed in the Settings tab. Unresolved recovery blocks admission. |
+| `max_inflight_transfers_per_instance` | 1 | Incoming and outgoing transfers share a limit of 1 or 2 per server. The next queue check uses the limit and active transfers finish. Unresolved recovery blocks admission. The first upgrade from before 0.13.0-beta.6 resets this to 1 once. Check any external configuration that reapplies 2. |
 | `passenger_carry_armor` | `true` | Transfer player armor: passengers take their worn armor through a gateway. Set it in the plugin's Settings tab under **Gateway passengers**; it is sent with the gateway configuration and applies to the next transfer. See [passenger transfer](passenger-transfer.md). |
 | `passenger_carry_inventory` | `false` | Transfer player inventory: passengers take their main inventory, weapons, ammunition and logistic trash. Set it in the plugin's Settings tab under **Gateway passengers**; it is sent with the gateway configuration and applies to the next transfer. |
 
@@ -30,13 +37,11 @@ requirements. Both modes retain active-transfer protections and existing outcome
 
 [InstancePlugin.sendConfigurationToLua](../../docker/seed-data/external_plugins/surface_export/instance.ts)
 sends these settings, except `planets`, at instance startup. [configure.lua](../../docker/seed-data/external_plugins/surface_export/module/interfaces/remote/configure.lua)
-applies them to Lua storage. The planet setting is applied as described in
+applies them to the game. The scheduler holds batch size and progress locally. The planet setting is applied as described in
 [planets on each instance](#planets-on-each-instance). Changing the configuration
 requires restarting the instance before its Lua behavior changes.
 
-The plugin's Settings tab edits these under **Instance settings**, one instance at a
-time, and refuses a number the instance would refuse when it starts. It shows
-`planets` without editing it; set that on the instance's own configuration page.
+In **Settings**, select a server under **Applies to**. The tab checks numeric limits before you save. Edit `planets` on the linked instance configuration page. The running list shows the home planet first, then other available planets in alphabetical order.
 
 | Field | Default | Behavior |
 |---|---|---|
@@ -105,30 +110,30 @@ and starter inventories remain the administrator's to prepare.
 The in-game **Instance** panel shows the applied instance name and unavailable
 planets. A configuration edit does not change that panel until restart applies it.
 
-## Announce exports in Discord
+## Announce arrivals in Discord
 
 [Chat Relay](https://github.com/PHIDIAS0303/chat_relay) is a separate Clusterio
 plugin that connects the servers to Discord. From version 2.2.0 it can post
-"Surface export finished" when the controller has saved an export of a platform.
-The notice is off until an administrator turns it on:
+"Odyssey arrived at Gleba" when a transfer has finished and the ship is live on its
+new server.
 
 1. Install Chat Relay and give it a bot and a channel, as its own guide describes.
-2. Open the **Chat Relay** page and find **Surface export finished** among its
+2. Open the **Chat Relay** page and find **Platform Transfer Complete** among its
    notifications. It is listed only while Surface Export is enabled on the controller.
-3. Turn it on and save. This needs `core.controller.update_config`.
+3. Turn it on and save. This needs `core.controller.update_config`. In 2.2.x the
+   notice starts off. Later versions start with it on.
 
-The notice goes to the channel that Chat Relay uses for the server the platform was
-exported from. Its text names that server when the message template of Chat Relay
-does. It never names the platform or a player.
+The notice goes to the channel that Chat Relay uses for the destination server. It
+names the ship as it is called there, for example `Odyssey #1` when that server
+already had an Odyssey. A slash in a name is shown as a similar character, because
+Chat Relay refuses text that looks like a path.
 
-Every transfer makes an export as well, so a transfer is announced when its export is
-saved. That does not mean that the platform has arrived. The
-[transaction log](../users/transaction-logs.md) shows the outcome. When many exports
-finish within a few seconds, Chat Relay leaves some of the notices out.
+Exports, imports and failed transfers are not announced. The
+[transaction log](../users/transaction-logs.md) shows those. When many ships arrive
+within a few seconds, Chat Relay leaves some of the notices out.
 
-A failed notice never stops an export or a transfer. The controller log then says
-`Surface export announcement unavailable`, or that Chat Relay cannot use the
-notifications.
+A failed notice never stops a transfer. The controller log then names the ship and
+the reason, or Chat Relay logs that it cannot use the notifications.
 
 ## Mod map setting
 

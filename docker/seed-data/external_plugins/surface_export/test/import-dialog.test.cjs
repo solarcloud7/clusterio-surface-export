@@ -98,7 +98,7 @@ test("a build whose answer was lost between the servers says that the result is 
 	assert.match(lost.error, /unknown whether the platform was built/);
 	assert.doesNotMatch(lost.error, /Session Lost/, "the raw error belongs in the log");
 	assert.ok(controller.log.some(({ level, message }) => level === "error" && message.includes("Session Lost")));
-	assert.match(controller.log.at(-1).message, /blueprint build of "Miner" on "server 2" \(2\): the result is unknown$/);
+	assert.match(controller.log.at(-1).message, /blueprint build of "Miner" on "server 2" \(2\): the result is unknown, "The server sent no result, .*"$/);
 	const shown = await submit(t, blueprint, { importBlueprint: async () => lost });
 	assert.match(shown.text(), /unknown whether "Miner" was built on Vulcanus/);
 	assert.match(shown.text(), /Look at the platforms of Vulcanus before you try again/);

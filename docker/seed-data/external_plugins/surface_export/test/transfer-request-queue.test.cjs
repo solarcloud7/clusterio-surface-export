@@ -202,6 +202,44 @@ test("bounded overlapping transfers retain ownership and stop admission during r
 	await orchestrator.requestQueue.pump(); await flush(); assert.deepEqual(started, ["1", "2", "3"]);
 });
 
+test("controller caps new admissions and drains existing work without cancelling it", async t => {
+	let limit = 4;
+	const plugin = { ...page, controller: { config: { get: () => limit } }, activeTransfers: new Map(), pendingTransfers: new Map() };
+	const orchestrator = new TransferOrchestrator(plugin, messages);
+	const queue = orchestrator.requestQueue;
+	t.after(() => queue.stop());
+	const started = [];
+	orchestrator.runQueuedRequest = async item => { started.push(item.id); item.operation.status = "awaiting_validation"; };
+	const items = [entry("1"), entry("2", 2, 1), entry("3"), entry("4", 3, 4)];
+	for (const item of items) {
+		plugin.activeTransfers.set(item.id, item.operation);
+		await queue.add(item);
+	}
+	await queue.pump(); await flush();
+	assert.deepEqual(started, ["1", "4"]);
+	limit = 2;
+	await queue.pump(); await flush();
+	assert.deepEqual(started, ["1", "4", "2"]);
+	limit = 1;
+	items[0].operation.status = "completed";
+	await queue.pump(); await flush();
+	assert.equal(items[1].operation.status, "awaiting_validation");
+	assert.deepEqual(started, ["1", "4", "2"]);
+	items[1].operation.status = "completed";
+	await queue.pump(); await flush();
+	assert.deepEqual(started, ["1", "4", "2", "3"]);
+});
+
+test("an isolated queue can exercise four active slots and hold the fifth", async t => {
+	const started = [];
+	const queue = new TransferRequestQueue({ capacity: () => 4, busyInstances: () => [],
+		run: async item => { started.push(item.id); }, interrupted: async () => {}, error: assert.fail });
+	t.after(() => queue.stop());
+	for (let i = 1; i <= 5; i++) await queue.add(entry(String(i)));
+	await queue.pump(); await flush();
+	assert.deepEqual(started, ["1", "2", "3", "4"]);
+});
+
 test("pipeline capacity never bypasses an orphan recovery or an invalid limit", async t => {
 	for (const capacity of [2, 4, 0, 5, NaN, 1.5]) {
 		const started = [];

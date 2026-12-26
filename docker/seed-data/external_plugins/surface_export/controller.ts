@@ -4,6 +4,7 @@ import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./lib/timing.js";
 import fs from "fs/promises";
 import path from "path";
+import { PlatformArrivals, watchDestination } from "./lib/chat-relay.js";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
 import { GatewayConfig } from "./lib/gateway-config.js";
@@ -202,6 +203,12 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.TransferValidationEvent, this.orchestrator.handleTransferValidation.bind(this.orchestrator));
 		this.c.handle(messages.ImportOperationCompleteEvent, this.handleImportOperationCompleteEvent.bind(this));
 		this.c.handle(messages.ArrivalWarningsRequest, this.handleArrivalWarningsRequest.bind(this));
+		this.c.handle(messages.GetRunningSettingsRequest, async ({ instanceId, scope }: messages.GetRunningSettingsRequest) => {
+			if (!this.isInstanceOnline(instanceId)) throw new Error("Server unavailable");
+			const report = await this.c.sendTo({ instanceId }, new messages.ReadRunningSettingsRequest(instanceId, scope));
+			if (!this.isInstanceOnline(instanceId) || report.instanceId !== instanceId) throw new Error("Server changed");
+			return report;
+		});
 		this.c.handle(messages.GetPlatformTreeRequest, this.handleGetPlatformTreeRequest.bind(this));
 		this.c.handle(messages.ListTransactionLogsRequest, this.handleListTransactionLogsRequest.bind(this));
 		this.c.handle(messages.GetTransactionLogRequest, this.handleGetTransactionLog.bind(this));
@@ -344,7 +351,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async onShutdown() {
-		this.publishExport = undefined;
+		this.chatRelay?.stop();
 		if (this.recoveryTimer) clearInterval(this.recoveryTimer);
 		this.orchestrator.stop();
 		this.gatewayConfig?.stop();
@@ -386,26 +393,8 @@ export class ControllerPlugin implements IControllerPlugin {
 		await this.gatewayConfig?.pushGatewayConfigToAllSources();
 	}
 
-	// Payload retention can be as low as one. Keep recent delivery attempts separate
-	// so a late push or recovery read cannot announce an evicted snapshot again.
-	private readonly announcedExports = new Set<string>();
-	private publishExport?: (source: InstanceRecord, name: string, data: Record<string, never>) => Promise<void>;
-
-	readonly chatRelayV1 = {
-		events: [{
-			name: "export_finished",
-			label: "Surface export finished",
-			description: "Announce when the controller saves a space platform export.",
-			message: "Surface export finished",
-			sample: {},
-		}],
-		subscribe: (emit: NonNullable<ControllerPlugin["publishExport"]>) => {
-			this.publishExport = emit;
-			return () => {
-				if (this.publishExport === emit) this.publishExport = undefined;
-			};
-		},
-	};
+	readonly chatRelay = new PlatformArrivals();
+	readonly chatRelayV1 = this.chatRelay.released;
 
 	async receivePlatformExport(event: messages.PlatformExportEvent, src: lib.Address) {
 		// Clusterio checks that the sending host owns src. Bind the payload to that address
@@ -450,26 +439,8 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (Number.isFinite(maxStorage) && this.platformStorage.size > maxStorage) {
 				this.cleanupOldExports(maxStorage);
 			}
-			const publish = this.publishExport;
-			const source = publish && this.c.instances.get(event.instanceId);
-			const host = source?.config.get("instance.assigned_host");
-			const saved = await timed("Artifact storage write", "inclusive", () => this.persistStorage());
+			await timed("Artifact storage write", "inclusive", () => this.persistStorage());
 			this.subscriptions.queueTreeBroadcast("player");
-			if (saved && publish && source && this.platformStorage.has(canonicalExportId)) {
-				// Never put user-provided platform names, artifact data or paths on Discord.
-				void Promise.resolve().then(() => {
-					if (publish !== this.publishExport || this.c.instances.get(event.instanceId) !== source
-						|| source.status !== "running" || source.config.get("instance.is_template")
-						|| !source.config.get("surface_export.load_plugin") || host == null
-						|| source.config.get("instance.assigned_host") !== host || !this.c.hosts.get(host)?.connected) return;
-					if (this.announcedExports.has(canonicalExportId)) return;
-					this.announcedExports.add(canonicalExportId);
-					if (this.announcedExports.size > 1024) {
-						this.announcedExports.delete(this.announcedExports.values().next().value!);
-					}
-					return publish(source, "export_finished", {});
-				}).catch(() => this.logger.warn("Surface export announcement unavailable"));
-			}
 		} catch (err: unknown) {
 			this.logger.error(`Error handling platform export: ${stackOf(err)}`);
 		}
@@ -1138,9 +1109,11 @@ export class ControllerPlugin implements IControllerPlugin {
 			const payload = JSON.stringify(Array.from(this.pendingTransfers.values()), null, 2);
 			await reportSave(this, "openTransfers", () => enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload)));
 			this.failures?.worked("openTransfers");
+			return true;
 		} catch (err: unknown) {
 			if ((this.failures ??= new FailureLog()).isNew("openTransfers", err)) this.logger.error(`Failed to persist pending transfers: ${stackOf(err)}`);
 			if (requiredTransferId) throw this.unsavedFiles?.has("openTransfers") ? new Error(fileProblemText("openTransfers", "unsaved")) : err;
+			return false;
 		}
 	}
 
@@ -1151,11 +1124,18 @@ export class ControllerPlugin implements IControllerPlugin {
 		void this.persistPendingTransfers();
 	}
 
-	removePendingTransfer(transferId: string): void {
-		if (this.pendingTransfers.delete(transferId)) {
-			this.clusterPauseHoldsChanged();
-			void this.persistPendingTransfers();
+	async removePendingTransfer(transferId: string, arrivalName?: string, current?: () => boolean): Promise<void> {
+		const intent = this.pendingTransfers.get(transferId);
+		if (!intent) return;
+		this.pendingTransfers.delete(transferId);
+		this.clusterPauseHoldsChanged();
+		// Only the caller that retires a durable recovery intent can announce its arrival.
+		const retired = this.persistPendingTransfers();
+		if (arrivalName) {
+			void this.chatRelay.announce(this.c, intent, arrivalName, retired, current ?? watchDestination(this.c, intent.targetInstanceId))
+				.catch(error => this.logger.warn(`Chat Relay did not get the arrival of ${JSON.stringify(arrivalName)} (transfer ${transferId}): ${getErrorMessage(error)}`));
 		}
+		await retired;
 	}
 
 	async autoPauseRefusal(instanceId: number, role: "source" | "destination"): Promise<string | null> {

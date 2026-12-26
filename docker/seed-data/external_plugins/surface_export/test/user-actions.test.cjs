@@ -1,6 +1,6 @@
 "use strict";
 
-// The log says which user asked for what. The lines never hold export data or a blueprint.
+// The log says which user asked for what, and why it was refused. The lines never hold a whole ship or blueprint.
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -42,33 +42,33 @@ const decide = extra => new messages.ResolvePlatformLineageRequest({ instanceId:
 const ACTIONS = {
 	"a transfer from the page": [pageRequest(3), /^User "anna": transfer of "Platform #3" \(platform 3\) from "server 1" \(1\) to "server 2" \(2\), operation "\S+": accepted$/],
 	"a refused transfer": [new messages.StartPlatformTransferRequest({ ...pageRequest(3), platformName: "Iron", targetInstanceId: 9 }),
-		/^User "anna": transfer of "Iron" \(platform 3\) from "server 1" \(1\) to an unknown server \(9\): did not succeed$/],
+		/^User "anna": transfer of "Iron" \(platform 3\) from "server 1" \(1\) to an unknown server \(9\): did not succeed, "Invalid source, destination or platform"$/],
 	"a transfer of a stored export": [new messages.TransferPlatformRequest({ exportId: "1:stored", targetInstanceId: 2 }),
 		/^User "anna": transfer of "Keeper" \(platform 5\) from "server 1" \(1\) to "server 2" \(2\), operation "1:stored": /],
 	"an import": [new messages.ImportUploadedExportRequest({ targetInstanceId: 2, exportData: upload }),
 		/^User "anna": import of "Hauler" from a file to "server 2" \(2\), operation "\S+": accepted$/],
 	"a refused import": [new messages.ImportUploadedExportRequest({ targetInstanceId: 9, exportData: upload }),
-		/^User "anna": import of "Hauler" from a file to an unknown server \(9\): did not succeed$/],
+		/^User "anna": import of "Hauler" from a file to an unknown server \(9\): did not succeed, "Target instance not found: 9"$/],
 	"a restore": [new messages.ImportUploadedExportRequest({ targetInstanceId: 2, exportData: {}, restoreExportId: "1:stored", restoreRequestId: RESTORE }),
 		new RegExp(`^User "anna": restore of "Keeper" from the stored export "1:stored" to "server 2" \\(2\\), operation "restore:${RESTORE}": accepted$`)],
 	"a blueprint build": [new messages.ImportBlueprintRequest({ targetInstanceId: 2, blueprintString: blueprint }),
 		/^User "anna": blueprint build of "Miner" on "server 2" \(2\): accepted$/],
 	"a refused blueprint": [new messages.ImportBlueprintRequest({ targetInstanceId: 2, blueprintString: `{"${SECRET}` }),
-		/^User "anna": blueprint build of a ship without a known name on "server 2" \(2\): did not succeed$/],
+		/^User "anna": blueprint build of a ship without a known name on "server 2" \(2\): did not succeed, "The blueprint string was refused: .*"$/],
 	"a download of a ship": [new messages.ExportPlatformForDownloadRequest({ sourceInstanceId: 1, sourcePlatformIndex: 3 }),
 		/^User "anna": download of "ship 3" \(platform 3\) from "server 1" \(1\), operation "\S+": accepted$/],
 	"a download of a stored export": [new messages.GetStoredExportRequest({ exportId: "1:stored" }),
 		/^User "anna": download of "Keeper" \(platform 5\) from "server 1" \(1\), operation "1:stored": accepted$/],
 	"a download of an unknown export": [new messages.GetStoredExportRequest({ exportId: "1:gone" }),
-		/^User "anna": download of a ship without a known name, operation "1:gone": did not succeed$/],
+		/^User "anna": download of a ship without a known name, operation "1:gone": did not succeed, "Export not found: 1:gone"$/],
 	"a change of links": [new messages.SetGatewayLinkRequest({ link: [], unlink: [[1, 2]] }),
 		/^User "anna": change of the links between servers \(unlink "server 1" \(1\) and "server 2" \(2\)\): accepted$/],
 	"a refused change of links": [new messages.SetGatewayLinkRequest({ link: [[1, 9]], unlink: [] }),
-		/^User "anna": change of the links between servers \(link "server 1" \(1\) and an unknown server \(9\)\): did not succeed$/],
+		/^User "anna": change of the links between servers \(link "server 1" \(1\) and an unknown server \(9\)\): did not succeed, "Unknown instance 9"$/],
 	"a decision about a duplicate": [decide(), /^User "anna": decision "release" about the quarantined ship "Lost" \(platform 7\) on "server 1" \(1\), operation "req-00000001": accepted$/],
-	"a refused decision": [decide({ platformUid: "boot:8" }), /^User "anna": decision "release" about the quarantined ship platform 7 on "server 1" \(1\), operation "req-00000001": did not succeed$/],
+	"a refused decision": [decide({ platformUid: "boot:8" }), /^User "anna": decision "release" about the quarantined ship platform 7 on "server 1" \(1\), operation "req-00000001": did not succeed, "This copy changed or is no longer quarantined; refresh and choose again"$/],
 	"an abandon without its decision": [new messages.AbandonPlatformResolutionRequest({ requestId: "req-00000002" }),
-		/^User "anna": abandon of the decision about a quarantined ship, operation "req-00000002": did not succeed$/],
+		/^User "anna": abandon of the decision about a quarantined ship, operation "req-00000002": did not succeed, "No resolution has this request ID"$/],
 };
 
 for (const [name, [request, expected]] of Object.entries(ACTIONS)) {
@@ -96,10 +96,11 @@ test("closing an upload without its result names the ship and the server", async
 	assert.deepEqual(await close(operationId), { success: true });
 	assert.equal((await close(operationId)).success, false);
 	assert.equal((await close("import_none")).success, false);
+	const closed = "This upload is no longer open. Refresh the page to see its state.";
 	assert.deepEqual(lines().slice(1), [
 		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": accepted`,
-		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": did not succeed`,
-		'User "anna": close of the upload of a ship without a known name without its result, operation "import_none": did not succeed',
+		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": did not succeed, "${closed}"`,
+		`User "anna": close of the upload of a ship without a known name without its result, operation "import_none": did not succeed, "${closed}"`,
 	]);
 });
 
@@ -112,7 +113,7 @@ test("a decision that stopped halfway is not called refused or failed", async t 
 	};
 	const answer = await controller.request(decide());
 	assert.deepEqual([answer.success, answer.status], [false, "in_progress"]);
-	assert.match(lines()[0], /operation "req-00000001": not finished$/);
+	assert.match(lines()[0], /operation "req-00000001": not finished, "The controller could not save surface_export_lineage_registry\.json\./);
 });
 
 test("an abandon says whether the decision was really abandoned", async t => {
@@ -120,7 +121,7 @@ test("an abandon says whether the decision was really abandoned", async t => {
 	const abandon = requestId => controller.request(new messages.AbandonPlatformResolutionRequest({ requestId }));
 	world.special = message => { if (message instanceof messages.ApplyLineageResolutionRequest) throw new Error("no answer"); };
 	assert.equal((await controller.request(decide())).status, "in_progress");
-	assert.match(lines()[0], /: decision .*operation "req-00000001": not finished$/, "server 1 has not carried it out");
+	assert.match(lines()[0], /: decision .*operation "req-00000001": not finished, ".*\(no answer\).*"$/, "server 1 has not carried it out");
 	assert.equal((await abandon("req-00000001")).status, "failed");
 	assert.match(lines()[1], /: abandon .*operation "req-00000001": accepted$/);
 
@@ -159,9 +160,16 @@ test("a name with a line break stays in its line, and a long one is cut", async 
 	await controller.request(new messages.GetStoredExportRequest({ exportId: "x\n".repeat(5000) }));
 	for (const line of lines()) {
 		assert.doesNotMatch(line, /[\p{C}\p{Zl}\p{Zp}]/u);
-		assert.ok(line.length < 500, `the line has ${line.length} characters`);
+		assert.ok(line.length < 800, `the line has ${line.length} characters`);
 	}
 	assert.match(lines()[0], /Ship\\r\\n2026/);
+});
+
+test("a long reason is cut, so a line cannot hold a whole ship", async t => {
+	const { controller, lines } = await cluster(t);
+	controller.plugin.recoveryReservations.has = () => { throw new Error(`${"x".repeat(5000)}\nnext`); };
+	await assert.rejects(controller.request(new messages.ExportPlatformForDownloadRequest({ sourceInstanceId: 1, sourcePlatformIndex: 3 })));
+	assert.match(lines()[0], /did not succeed, "x{300}"$/);
 });
 
 test("a user who leaves during a download is still named, and a request that breaks is logged as failed", async t => {
@@ -171,5 +179,5 @@ test("a user who leaves during a download is still named, and a request that bre
 	assert.match(lines()[0], /^User "anna"/);
 	controller.plugin.recoveryReservations.set(1, {});
 	await assert.rejects(controller.request(new messages.ExportPlatformForDownloadRequest({ sourceInstanceId: 1, sourcePlatformIndex: 3 })), /reconciling/);
-	assert.match(lines()[1], /^An unknown user: download of platform 3 from "server 1" \(1\): did not succeed$/);
+	assert.match(lines()[1], /^An unknown user: download of platform 3 from "server 1" \(1\): did not succeed, "Instance is reconciling its loaded save; retry after recovery completes"$/);
 });

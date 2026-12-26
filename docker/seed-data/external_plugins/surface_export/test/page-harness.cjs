@@ -71,7 +71,7 @@ export const Alert = show, Space = show, Tooltip = ({ children }) => children ??
 export const Typography = { Text: show };
 export const Spin = () => h("div", null, "(spinner)");
 const field = kind => ({ value, onChange, options, ...props }) => h(kind, { onChange, options, "aria-label": props["aria-label"], placeholder: props.placeholder, "data-value": value });
-export const Select = field("select"), Input = field("input"), Switch = field("input"), Upload = ({ children, onChange }) => h("label", { onChange }, children);
+export const InputNumber = field("input"), Select = field("select"), Input = field("input"), Switch = field("input"), Upload = ({ children, onChange }) => h("label", { onChange }, children);
 export const Modal = ({ open, title, children, onOk, onCancel, okText, okButtonProps }) => (open ? h("section", null, title, children,
 	h("button", { onClick: onCancel }, "Cancel"), h("button", { onClick: onOk, disabled: Boolean(okButtonProps?.disabled) }, okText)) : null);
 Modal.useModal = () => [{ confirm: question => questions.push(question) }, null];
@@ -98,8 +98,8 @@ async function standIns() {
 async function startPage({ libraries = false } = {}) {
 	const { createServer } = await import("vite");
 	const cacheDir = await fs.mkdtemp(path.join(os.tmpdir(), "se-page-"));
-	const modules = { "@clusterio/web_ui": `export const account = {}, useAccount = () => account, useDefaultModPack = () => undefined, useModPacks = () => [new Map()],
-		useExportPrototypeMetadata = () => undefined, FactorioIcon = () => null, ControlContext = undefined, PageHeader = () => null, PageLayout = () => null;` };
+	const modules = { "@clusterio/web_ui": `import { createContext } from "react"; export const account = {}, useAccount = () => account, useDefaultModPack = () => undefined, useModPacks = () => [new Map()],
+		useExportPrototypeMetadata = () => undefined, FactorioIcon = () => null, ControlContext = createContext({}), PageHeader = () => null, PageLayout = () => null;` };
 	if (!libraries) { const code = await standIns(); for (const library of LIBRARIES) modules[library] = code; }
 	const vite = await createServer({ root, configFile: false, logLevel: "error", appType: "custom", cacheDir,
 		server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, ssr: { noExternal: Object.keys(modules) },
@@ -136,7 +136,7 @@ async function startPage({ libraries = false } = {}) {
 		},
 		close: async () => { await vite.close(); await fs.rm(cacheDir, { recursive: true, force: true }); },
 		/** Shows one component and lets a test use it as a person does. `may` says which permissions that person has. */
-		async open(t, file, props, { may = () => true } = {}) {
+		async open(t, file, props, { may = () => true, control } = {}) {
 			installBrowser();
 			(await vite.ssrLoadModule("@clusterio/web_ui")).account.hasPermission = may;
 			const { act, createElement } = await import("react");
@@ -144,10 +144,12 @@ async function startPage({ libraries = false } = {}) {
 			const { said, questions, canvas } = await vite.ssrLoadModule("antd");
 			said.length = questions.length = 0;
 			const Component = (await vite.ssrLoadModule(file)).default;
+			const { ControlContext } = await vite.ssrLoadModule("@clusterio/web_ui");
+			const render = values => createElement(ControlContext.Provider, { value: control }, createElement(Component, values));
 			const container = document.createElement("div");
 			const app = createRoot(container);
 			const settle = work => act(async () => { await work?.(); await new Promise(resolve => setImmediate(resolve)); });
-			await settle(() => app.render(createElement(Component, props)));
+			await settle(() => app.render(render(props)));
 			t.after(() => act(async () => app.unmount()));
 			const clean = text => text.replaceAll(/\s+/g, " ").trim();
 			// Compare an element only as present or missing. A failed comparison of the element itself prints the whole tree and takes all memory.
@@ -158,7 +160,7 @@ async function startPage({ libraries = false } = {}) {
 				find: test => container.all().find(node => node.nodeType === 1 && test(node.props, node)),
 				/** The person opens another page. */
 				leave: () => settle(() => app.unmount()),
-				update: next => settle(() => app.render(createElement(Component, { ...props, ...next }))),
+				update: next => settle(() => app.render(render({ ...props, ...next }))),
 				click: async label => {
 					const found = button(label);
 					assert.ok(found, `there is no button "${label}" in: ${clean(container.textContent)}`);

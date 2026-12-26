@@ -1,22 +1,23 @@
 import * as lib from "@clusterio/lib";
 import type * as messages from "../messages.js";
+import { getErrorMessage } from "../helpers.js";
 import type { IControllerPlugin } from "./controller-types.js";
 import type { LineageRegistry } from "./lineage-registry.js";
 
 type Host = Pick<IControllerPlugin, "controller" | "platformTree" | "platformStorage" | "activeTransfers" | "auditIndex">
 	& { logger: Pick<lib.Logger, "audit">; lineageRegistry: LineageRegistry };
-type Answer = { success?: boolean; outcomeUnknown?: boolean; refused?: boolean; status?: string };
+type Answer = { success?: boolean; error?: string | null; outcomeUnknown?: boolean; refused?: boolean; status?: string };
 type Work<Request, Response> = (request: Request) => Promise<Response>;
 
-/** For names and numbers that a request or a ship brings along: one line, whatever is in them, and not longer than a name. */
-function quoted(value: unknown): string {
-	return JSON.stringify(String(value).slice(0, 100)).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, character => `\\u{${character.codePointAt(0)!.toString(16)}}`);
+/** For text that a request or a ship brings along: one line, whatever is in it, and by default not longer than a name. */
+function quoted(value: unknown, length = 100): string {
+	return JSON.stringify(String(value).slice(0, length)).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, character => `\\u{${character.codePointAt(0)!.toString(16)}}`);
 }
 
 /**
  * Wraps the handlers of the requests with which a user moves, copies or decides about a ship. Each request writes one audit
- * line after it was accepted or refused. A line holds only what is named here, never the request, the answer or an error text:
- * those can quote export data or a blueprint. Clusterio itself logs a missing permission.
+ * line after it was accepted or refused, with the reason if it was not accepted. The reason is cut, because it can quote a
+ * whole blueprint. Clusterio itself logs a missing permission.
  */
 export function logUserActions(host: Host) {
 	const server = (id: number) => {
@@ -37,13 +38,14 @@ export function logUserActions(host: Host) {
 			if (source.type !== lib.Address.control) return work(request);
 			// Asked before the work: the user can be gone when a long download ends.
 			const name = host.controller.wsServer.controlConnections.get(source.id)?.user.name;
-			const write = (outcome: string, answer?: Response) =>
-				host.logger.audit(`${name === undefined ? "An unknown user" : `User ${quoted(name)}`}: ${describe(request, answer)}: ${outcome}`);
+			const write = (outcome: string, answer?: Response, reason?: string | null) =>
+				host.logger.audit(`${name === undefined ? "An unknown user" : `User ${quoted(name)}`}: ${describe(request, answer)}: ${outcome}${reason ? `, ${quoted(reason, 300)}` : ""}`);
 			let answer: Response;
 			try { answer = await work(request); }
-			catch (error) { write("did not succeed"); throw error; }
-			write(answer.outcomeUnknown ? "the result is unknown" : answer.status === "in_progress" && !answer.refused ? "not finished"
-				: done(answer) ? "accepted" : "did not succeed", answer);
+			catch (error) { write("did not succeed", undefined, getErrorMessage(error)); throw error; }
+			const outcome = answer.outcomeUnknown ? "the result is unknown" : answer.status === "in_progress" && !answer.refused ? "not finished"
+				: done(answer) ? "accepted" : "did not succeed";
+			write(outcome, answer, outcome === "accepted" ? null : answer.error);
 			return answer;
 		};
 

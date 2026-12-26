@@ -158,8 +158,8 @@ arrival area do not, so run the tool before opening the server.
 
 Update every server that takes part in transfers together. From `0.13.0-beta.4` on, a
 server refuses a transfer to or from an older version, and the original platform stays
-where it is. Older export files can still be imported. `0.13.0-beta.4` and the betas
-before it refuse files exported by `0.13.0-beta.5`. An export stored before the update
+where it is. Older export files can still be imported. `0.13.0-beta.5` and the betas
+before it refuse files exported by `0.13.0-beta.6`. An export stored before the update
 can still be restored as a snapshot, but not transferred. Export the platform again to
 transfer it.
 
@@ -219,8 +219,8 @@ mod pack contents and the desired-state file revision. To roll back:
    Since 0.13.0-beta.4 a protected platform's hub is switched off and its storage is
    closed. Older versions do not know this: they release the platform, but its hub
    keeps requesting and sending nothing.
-   `0.13.0-beta.4` and the betas before it refuse export files and stored snapshots made
-   by `0.13.0-beta.5`, including the snapshot saved when you delete a quarantined copy.
+   `0.13.0-beta.5` and the betas before it refuse export files and stored snapshots made
+   by `0.13.0-beta.6`, including the snapshot saved when you delete a quarantined copy.
    Restore what you still need before you roll back, or download it and keep it until you
    update again.
 2. Stop the affected instances through the normal save-preserving procedure.

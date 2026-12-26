@@ -1,67 +1,83 @@
 .se-settings {
-	--se-settings-panel: #161a1f;
-	--se-settings-line: #303944;
-	--se-settings-text: #e6edf5;
-	--se-settings-muted: #a6b3c2;
-	--se-settings-accent: #4096ff;
-	--se-settings-pending: #d2ac62;
-	max-width: 1240px;
-	padding: 12px 0 32px;
-	color: var(--se-settings-text);
+	--st-line: #303a48;
+	--st-muted: #b0bdce;
+	--st-blue: #8fc2ff;
+	--st-panel: #171d26;
+	color: #edf3fa;
+	max-width: 1320px;
+	padding: 10px 0 36px;
 }
-.se-settings-header { margin-bottom: 16px; }
-.se-settings-header h3.ant-typography { margin: 0; font-size: 24px; font-weight: 600; }
-/* Cluster settings beside instance settings where both fit, one above the other where they do not. */
-.se-settings-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 32px; align-items: start; }
-.se-settings-instances-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 32px; margin-bottom: 12px; }
-.se-settings-instances-header h4.ant-typography { margin: 0; font-size: 18px; font-weight: 600; }
-.se-settings-instance-picker { min-width: 192px; }
-.se-setting-name { font-weight: 500; }
-.se-setting-readonly { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 40px; color: var(--se-settings-muted); overflow-wrap: anywhere; }
-.se-settings-controller { min-width: 0; }
-.se-settings .ant-alert { margin-bottom: 16px; }
-.se-settings-editor { background: var(--se-settings-panel); border: 1px solid var(--se-settings-line); border-radius: 10px; overflow: hidden; }
-.se-settings-group + .se-settings-group { border-top: 1px solid var(--se-settings-line); }
-.se-settings-group-header { display: flex; align-items: flex-start; gap: 12px; padding: 18px 24px 2px; }
-.se-settings-group-header h4.ant-typography { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; }
-.se-settings-group-icon { color: var(--se-settings-accent); font-size: 19px; line-height: 24px; }
-.se-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) 192px; gap: 24px; align-items: start; margin: 0 24px; padding: 10px 0; }
-.se-setting-row + .se-setting-row { border-top: 1px solid var(--se-settings-line); }
-.se-setting-copy label { display: block; width: fit-content; color: var(--se-settings-text); font-size: 14px; line-height: 1.5; font-weight: 600; cursor: pointer; }
-.se-setting-copy p { margin: 8px 0; color: var(--se-settings-muted); font-size: 13px; line-height: 1.65; max-width: 58ch; }
-/* A setting is its name and its value. The name sits level with the value beside it. */
-.se-setting-title { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.se-setting-hint { color: var(--se-settings-muted); font-size: 14px; cursor: help; }
-.se-setting-hint:hover, .se-setting-hint:focus-visible { color: var(--se-settings-accent); }
-.se-setting-row .ant-form-item-control-input { min-height: 40px; }
-.se-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.se-setting-modes summary { display: flex; align-items: center; gap: 8px; width: fit-content; list-style: none; cursor: pointer; color: var(--se-settings-muted); font-size: 13px; }
-.se-setting-modes summary::-webkit-details-marker { display: none; }
-.se-setting-modes summary:hover { color: var(--se-settings-accent); }
-.se-setting-modes summary > .anticon { font-size: 10px; }
-.se-setting-modes[open] summary > .anticon { transform: rotate(90deg); }
-.se-setting-copy p.se-setting-status { margin: 4px 0 0; }
-.se-setting-row .ant-form-item { margin: 0; min-width: 0; }
-.se-setting-row .ant-input-number-group-wrapper { width: 100%; }
-.se-setting-row .ant-input-number { width: 100%; background: #111418; }
-.se-setting-row .ant-input-number-input { font-size: 18px; font-variant-numeric: tabular-nums; }
-.se-setting-row .ant-input-number-group-addon { padding-inline: 10px; color: var(--se-settings-muted); background: transparent; font-size: 12px; }
-.se-setting-row .ant-form-item-explain { padding-top: 6px; font-size: 12px; }
-.se-settings-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--se-settings-line); border-radius: 8px; background: var(--se-settings-panel); }
-.se-settings-actions-dirty { border-color: var(--se-settings-pending); }
-.se-settings-save-status { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 12px; color: var(--se-settings-muted); }
-.se-settings-actions-dirty .se-settings-save-status { color: var(--se-settings-pending); }
-.se-settings-unsaved-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.se-settings-buttons { display: flex; gap: 8px; }
-.se-setting-modes summary:focus-visible, .se-setting-hint:focus-visible, .se-settings a:focus-visible { outline: 2px solid var(--se-settings-accent); outline-offset: 4px; border-radius: 2px; }
-@media (max-width: 680px) {
-	.se-settings { padding-top: 4px; }
-	.se-settings-header { margin-bottom: 12px; }
-	.se-settings-header h3.ant-typography { font-size: 22px; }
-	.se-settings-group-header { padding: 20px 18px 0; }
-	.se-setting-row { grid-template-columns: minmax(0, 1fr); margin-inline: 18px; gap: 6px; padding-block: 10px; }
-	.se-setting-row .ant-form-item { max-width: 260px; width: 100%; }
-	.se-settings-actions { padding: 10px 12px; }
-	.se-settings-buttons { width: 100%; }
-	.se-settings-buttons .ant-btn { flex: 1; }
+.se-settings :is(h2,h3,h4,p) { margin: 0; color: inherit; }
+.se-settings p, .se-settings small { color: var(--st-muted); font-size: 13px; line-height: 1.55; }
+.se-settings-head, .se-settings footer, .se-settings-head > div:last-child {
+	display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+}
+.se-settings-head { justify-content: space-between; margin-bottom: 20px; }
+.se-settings-head h2 { font-size: 24px; font-weight: 600; }
+.se-settings-head p { margin-top: 4px; font-size: 14px; }
+.se-settings-layout { display: grid; grid-template-columns: minmax(204px, 26%) minmax(0,1fr); align-items: start; gap: 20px; }
+.se-settings nav, .se-settings article, .se-settings footer, .se-outcomes {
+	background: var(--st-panel); border: 1px solid var(--st-line); border-radius: 10px;
+}
+.se-settings nav { position: sticky; top: 16px; max-height: 76vh; overflow: auto; padding-bottom: 8px; }
+.se-settings nav h3 { font-size: 14px; font-weight: 600; padding: 16px 18px; border-bottom: 1px solid var(--st-line); margin-bottom: 8px; }
+.se-settings nav button {
+	display: flex; gap: 12px; align-items: flex-start; color: inherit; width: calc(100% - 16px);
+	text-align: left; background: transparent; border: 1px solid transparent; padding: 13px 12px;
+	border-radius: 7px; margin: 2px 8px; cursor: pointer; font: inherit; overflow-wrap: anywhere;
+}
+.se-settings nav button:hover { background: #222f40; }
+.se-settings nav button[aria-current=true] { background: #213653; border-color: #41648f; }
+.se-settings nav button:focus-visible { outline: 2px solid var(--st-blue); }
+.se-settings nav small, .se-settings nav strong { display: block; margin-top: 3px; font-size: 12px; }
+.se-settings nav .anticon { color: var(--st-blue); margin-top: 3px; font-size: 16px; }
+.se-settings article { padding: 22px 26px 10px; min-width: 0; }
+.se-settings article > header { margin-bottom: 18px; overflow-wrap: anywhere; }
+.se-settings article > header small, .se-settings h4 { font-size: 11px; text-transform: uppercase; font-weight: 600; letter-spacing: .09em; color: var(--st-blue); }
+.se-settings article h3 { font-size: 22px; margin: 3px 0; font-weight: 600; }
+.se-settings h4 { border-bottom: 1px solid var(--st-line); padding: 14px 0 10px; }
+.se-option { display: flex; gap: 24px; justify-content: space-between; align-items: center; padding: 17px 0; }
+.se-option + .se-option { border-top: 1px solid var(--st-line); }
+.se-option-body { min-width: 0; overflow-wrap: anywhere; }
+.se-option-body label, .se-settings b { color: #edf3fa; font-weight: 600; }
+.se-option-body p { margin: 4px 0 7px; max-width: 75ch; }
+.se-when { color: #d1dcec; }
+.se-option-control { flex: none; text-align: right; }
+.se-option-control .ant-select { width: 158px; text-align: left; }
+.se-option-control .ant-input-number { width: 112px; text-align: left; }
+.se-option-control small { display: block; font-size: 11px; margin-top: 4px; }
+.se-option-control a { color: var(--st-blue); font-size: 13px; }
+.se-evidence, .se-applied, .se-planets, .se-planets span { display: flex; gap: 6px 16px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--st-muted); }
+.se-evidence b { margin-left: 3px; font-weight: 500; }
+.se-applied { margin-top: 6px; }
+.se-settings strong { font-weight: 500; color: #ffd28a; }
+.se-planets { margin: 10px 0; }
+.se-planets span { gap: 6px; }
+.se-invalid, .se-review p { color: #ffd28a; }
+.se-unavailable { padding: 14px 0; }
+.se-settings footer { margin-top: 14px; padding: 14px 18px; }
+.se-settings footer.has-changes { position: sticky; bottom: 8px; z-index: 4; box-shadow: 0 -6px 18px #0a101c44; }
+.se-settings :is(input,button,a) { scroll-margin-block: 120px; }
+.se-settings footer > span { margin-right: auto; color: var(--st-muted); font-size: 13px; }
+.se-outcomes { margin: 12px 0; padding: 12px 18px; border-left: 3px solid var(--st-blue); }
+.se-settings .ant-alert { margin: 10px 0; }
+.se-review h3 { margin: 18px 0 6px; font-size: 14px; color: #91caff; }
+.se-review section > div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid #364050; }
+.se-review small { display: block; opacity: .8; }
+.se-review p { margin: 10px 0; }
+.se-review > p:last-child { color: inherit; opacity: .8; }
+@media (max-width: 1000px) {
+	.se-settings-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
+	.se-settings nav { display: flex; position: static; flex-wrap: wrap; gap: 4px; padding: 8px; max-height: 220px; }
+	.se-settings nav h3 { width: 100%; padding: 6px; }
+	.se-settings nav button { width: auto; flex: 1 1 132px; margin: 0; padding: 8px; }
+}
+@media (max-width: 610px) {
+	.se-settings nav button:first-of-type { flex-basis: 100%; }
+	.se-settings article { padding: 16px; }
+	.se-option { flex-wrap: wrap; gap: 10px; }
+	.se-option-control { text-align: left; }
+	.se-settings footer, .se-settings footer.has-changes { position: static; padding: 10px; }
+	.se-settings footer .ant-btn { max-width: 100%; overflow: hidden; }
+	.se-settings footer > span { width: 100%; }
 }

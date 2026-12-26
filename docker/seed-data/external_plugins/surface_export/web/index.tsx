@@ -134,6 +134,7 @@ function SurfaceExportPage() {
 	const control = useContext(ControlContext);
 	const plugin = useSurfaceExportPlugin(control);
 	const state = useSurfaceExportState(plugin);
+	const [profiling, openProfiling] = useState(0);
 	const [importModalOpen, setImportModalOpen] = useState(false);
 	const quarantine = useLineageConflicts(plugin, state);
 	const quarantinedKeys = useQuarantineKeys(quarantine.conflicts);
@@ -158,7 +159,7 @@ function SurfaceExportPage() {
 		}, {
 			key: "performance",
 			label: "Performance",
-			children: <PerformanceTab active={activeTab === "performance"} plugin={plugin} state={state} onSettings={() => handleTabChange("settings")} />,
+			children: <PerformanceTab active={activeTab === "performance"} plugin={plugin} state={state} onSettings={() => { openProfiling(n => n + 1); handleTabChange("settings"); }} />,
 		});
 	}
 	tabItems.push({
@@ -175,7 +176,8 @@ function SurfaceExportPage() {
 		</QuarantineContext.Provider>,
 	});
 
-	tabItems.push({ key: "settings", label: "Settings", children: <SettingsTab active={activeTab === "settings"} state={state} /> });
+	tabItems.push({ key: "settings", label: "Settings", children: <SettingsTab active={activeTab === "settings"} state={state} profiling={profiling}
+		onPerformance={state.canViewLogs !== false ? () => handleTabChange("performance") : undefined} /> });
 	const effectiveTab = tabItems.some(t => t.key === activeTab) ? activeTab : "gateways";
 
 	useEffect(() => {

@@ -101,10 +101,11 @@ Clusterio user, from the page or from `clusterioctl`:
 The line names the user, the platform, the servers, the number of the operation, and
 whether the request was accepted, did not succeed, is not finished or has an unknown
 result. Blueprint builds and link changes have no number. Downloads and stored exports
-use the number of the export. The line never holds the contents of a platform or a
-blueprint, nor the reason of a failure. For the reason, search the log or
-**Transaction Logs** for the number. A transfer that waited in the queue gets a new
-number when its export is done. The log then says
+use the number of the export. If the request was not accepted, the line ends with the
+reason, cut at 300 characters. It never holds the contents of a whole platform or
+blueprint. Search the log or **Transaction Logs** for the number to see the rest. A
+transfer that waited in the queue gets a new number when its export is done. The log
+then says
 `Queued transfer <number> continues as transfer <number>`.
 
 Transfers that a player starts in the game have no Clusterio user and no such line.
@@ -114,7 +115,7 @@ Clusterio itself logs a request without permission.
 
 | Permission | Access |
 |---|---|
-| `surface_export.ui.view` | Plugin page, platform tree, gateway links and the list of quarantined copies. |
+| `surface_export.ui.view` | Plugin page, platform tree, gateway links and the list of quarantined copies. Reading live server settings also requires `core.instance.get_config`. Reading applied passenger rules requires `core.controller.get_config` in addition to page access. |
 | `surface_export.exports.list` | List stored exports and download them. |
 | `surface_export.exports.transfer` | Transfer and import actions, including blueprints, snapshot recovery and gateway links. Also export a platform from a running server and download it. |
 | `surface_export.logs.view` | Transaction summaries and details. Live log details need this and `surface_export.ui.view`. |
