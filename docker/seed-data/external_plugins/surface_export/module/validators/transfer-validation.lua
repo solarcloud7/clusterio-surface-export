@@ -43,9 +43,26 @@ local function validate_fluid_counts(expected_fluid_counts, actual_fluid_counts)
 end
 
 local MAX_TILE_MISMATCHES = 10
+local FOUNDATION = "space-platform-foundation"
+
+-- What lies under a floor is not in the count of tiles. The game weighs foundation there too, and the ship's weight is
+-- compared, so only the other floors are read.
+local function compare_hidden(surface, tile, x, y, hidden)
+    local function compare(expected, actual, above)
+        if actual == expected then return end
+        hidden.total = hidden.total + 1
+        hidden.loss[expected] = (hidden.loss[expected] or 0) + 1
+        if #hidden.first < MAX_TILE_MISMATCHES then
+            hidden.first[#hidden.first + 1] = string.format("under %s at %d,%d: expected %s, got %s", above, x, y, expected, actual or "nothing")
+        end
+    end
+    if tile.under and tile.under ~= FOUNDATION then compare(tile.under, surface.get_hidden_tile({x, y}), tile.name) end
+    if tile.below then compare(tile.below, surface.get_double_hidden_tile({x, y}), tostring(tile.under) .. " and " .. tile.name) end
+end
 
 local function count_tiles(surface, expected_tiles)
     local columns, chunks, expected_by_name = {}, {}, {}
+    local hidden = {total = 0, loss = {}, first = {}}
     for _, tile in ipairs(expected_tiles) do
         local position = tile.position
         local x = position and (position.x or position[1])
@@ -67,6 +84,7 @@ local function count_tiles(surface, expected_tiles)
         end
         chunk.expected[tile.name] = (chunk.expected[tile.name] or 0) + 1
         expected_by_name[tile.name] = (expected_by_name[tile.name] or 0) + 1
+        compare_hidden(surface, tile, x, y, hidden)
     end
     for _, chunk in ipairs(chunks) do
         chunk.generated = surface.is_chunk_generated({chunk.cx, chunk.cy})
@@ -75,10 +93,10 @@ local function count_tiles(surface, expected_tiles)
             chunk.actual[name] = surface.count_tiles_filtered({area = area, name = name})
         end
     end
-    return chunks, expected_by_name
+    return chunks, expected_by_name, hidden
 end
 
-local function compare_tiles(chunks)
+local function compare_tiles(chunks, hidden)
     local actual_by_name, loss, gains, mismatches = {}, {}, {}, {}
     local ungenerated, lost_chunks, total = 0, 0, 0
     local function mismatch(text)
@@ -104,9 +122,12 @@ local function compare_tiles(chunks)
         end
         if chunk_lost then lost_chunks = lost_chunks + 1 end
     end
+    for _, text in ipairs(hidden.first) do mismatch(text) end
+    total = total + hidden.total - #hidden.first
     if total > #mismatches then mismatches[#mismatches + 1] = string.format("%d more", total - #mismatches) end
     return {
-        match = ungenerated == 0 and lost_chunks == 0,
+        match = ungenerated == 0 and lost_chunks == 0 and hidden.total == 0,
+        hidden_loss = hidden.loss,
         actual_by_name = actual_by_name,
         loss = loss,
         gains = gains,
@@ -158,10 +179,10 @@ local function validate_import(surface, expected_verification, options)
     Timing.start(options.timing_job_id, "fluid_census", "execution", "exact_verification")
     local actual_fluid_counts = CargoCounter.count_fluids(surface, options.segment_temps)
     Timing.stop(options.timing_job_id, "fluid_census")
-    local tile_chunks, expected_tile_counts
+    local tile_chunks, expected_tile_counts, hidden_tiles
     if expected_verification.tiles then
         Timing.start(options.timing_job_id, "tile_census", "execution", "exact_verification")
-        tile_chunks, expected_tile_counts = count_tiles(surface, expected_verification.tiles)
+        tile_chunks, expected_tile_counts, hidden_tiles = count_tiles(surface, expected_verification.tiles)
         Timing.stop(options.timing_job_id, "tile_census")
     end
     Timing.start(options.timing_job_id, "item_comparison", "execution", "exact_verification")
@@ -209,7 +230,7 @@ local function validate_import(surface, expected_verification, options)
     local tiles = nil
     if tile_chunks then
         Timing.start(options.timing_job_id, "tile_comparison", "execution", "exact_verification")
-        tiles = compare_tiles(tile_chunks)
+        tiles = compare_tiles(tile_chunks, hidden_tiles)
         Timing.stop(options.timing_job_id, "tile_comparison")
         if not tiles.match then Timing.fail(options.timing_job_id, "tile_comparison") end
     end
@@ -276,6 +297,7 @@ local function validate_import(surface, expected_verification, options)
         validation_result.expectedTileCounts = expected_tile_counts
         validation_result.actualTileCounts = tiles.actual_by_name
         validation_result.tileLossByType = next(tiles.loss) and tiles.loss or nil
+        validation_result.hiddenTileLoss = next(tiles.hidden_loss) and tiles.hidden_loss or nil
         validation_result.tileGains = next(tiles.gains) and tiles.gains or nil
         validation_result.ungeneratedTileChunks = tiles.ungenerated
         for name, extra in pairs(tiles.gains) do

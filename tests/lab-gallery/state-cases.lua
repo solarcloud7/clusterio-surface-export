@@ -15,7 +15,10 @@ if create then
     end end
     p.surface.set_tiles(tiles)
     -- The game lays starter floor around every new hub. This ship has a gap in it.
-    p.surface.set_tiles({{name="concrete",position={36,24}},{name="empty-space",position={-5,-5}}})
+    p.surface.set_tiles({{name="concrete",position={36,24}},{name="concrete",position={35,24}},{name="empty-space",position={-5,-5}}})
+    -- An older floor under the foundation of one tile, and concrete under the foundation of another.
+    p.surface.set_double_hidden_tile({35,24},"tutorial-grid")
+    p.surface.set_hidden_tile({34,24},"concrete")
 end
 assert(p and p.valid, "specimen missing")
 local function at(proto,x,y,params)
@@ -435,7 +438,8 @@ return {index=p.index,engine=script.active_mods.base,tick=game.tick,defaults=def
     proxy_target_entity={target==box,target.name,target.position.x,target.position.y,empty.proxy_target_entity==nil},
     temperature=pipe.temperature,craft={machine.crafting_progress,machine.bonus_progress},schedule={flight.current,table.concat(stops,", ")},
     started_pack={started.durability,id(started.quality)},work_orders={orders(burners[2]),orders(doomed),orders(loose),floor.to_be_deconstructed(p.force),orders(lane),orders(splitter)},
-    limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,covered_floor={paved.name,paved.hidden_tile,paved.double_hidden_tile,p.surface.get_tile(-5,-5).name},
+    limits={p.hub.get_inventory(defines.inventory.hub_main).get_bar(),collector.get_inventory(defines.inventory.asteroid_collector_output).get_bar()},damaged_tiles=damaged,covered_floor={paved.name,paved.hidden_tile,paved.double_hidden_tile,p.surface.get_tile(-5,-5).name,
+        p.surface.get_double_hidden_tile({35,24}),p.surface.get_hidden_tile({34,24})},
     proxy_target_inventory={proxy.proxy_target_inventory==defines.inventory.chest,empty.proxy_target_inventory},
     tick_grown=plant.tick_grown-game.tick,character_corpse_tick_of_death=game.tick-corpse.character_corpse_tick_of_death,
     loader_belt_stack_size_override=loaders,mining_drill_filter_mode=drills,

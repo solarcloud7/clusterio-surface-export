@@ -74,8 +74,6 @@ const accepted = {
 	"LuaEntity.energy": row => row.seenBeforeTransfer && row.path.startsWith('entity["accumulator/') && row.after[1] >= row.before?.[1],
 	"LuaEntity.status": row => row.path.startsWith('entity["accumulator/'),
 	"LuaEntity.orientation": row => row.path.startsWith('entity["fish/'),
-	// Only a test ship has this under its foundation.
-	"LuaTile.hidden_tile": row => row.before?.[1] === "tutorial-grid" && row.after[1] === "empty-space",
 	entity: row => row.status === "added" && /^entity\["[^"]*demolisher[^"]*trail[^"]*"\]$/.test(row.path),
 };
 // The game lists a demolisher's segments only where the map is generated, so a slower computer lists fewer.

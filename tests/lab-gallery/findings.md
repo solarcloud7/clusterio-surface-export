@@ -1148,6 +1148,29 @@ In a bag added by a mod, two items of the same name used to share the first one'
 Each now has its own slot. No such mod was tested. Tags of a modded item travel in its export
 string, which the reading after placement compares too.
 
+## Floor under other floor
+
+A tile remembers up to two floors under it. The transfer kept the first one for concrete and
+other floors, but skipped foundation, and never saved the second. The reference ship has
+tutorial-grid under 4,224 of its foundations, and every copy had empty space there. None of
+the three other ships on the development server had such a floor. In normal play foundation
+goes on empty space, so a mod, a script or the map editor has to put floor under it.
+
+The owner decided on 2026-12-26 that it has to arrive. Offline trials on Factorio 2.1.25:
+
+- Foundation that is destroyed by damage uncovers the floor under it. Without one there is a hole.
+- Foundation laid on tutorial-grid keeps it, and concrete on top moves it to the second layer.
+  Concrete and landfill are dropped when foundation is laid on them, and foundation keeps only
+  one of two layers. Writing the hidden floor after laying the tile restores all of these.
+- Writing a hidden floor does not change the ship's weight. Laying foundation adds 200, also when
+  concrete covers it. So the weight, which is compared, tells whether foundation is missing under
+  another floor. Any other hidden floor is read on the copy before the original is deleted.
+- Reading the layer under 40,000 foundations took about 8 ms, once, when the ship is listed.
+
+The scanner and the restorer ran on a ship of 40,109 tiles in that private game, 4,007 of them over
+another floor. Every tile had the same three layers on the copy. A script can also put foundation
+under two other floors. The copy then weighs less, and the transfer is refused.
+
 ## One payload version
 
 The payload had a new version for every kind of reading added since December 8, up to
@@ -1156,5 +1179,6 @@ The payload had a new version for every kind of reading added since December 8, 
 when an export starts, so an export that began before an update keeps its old version. A
 `2.0.0` export can still be imported as a file. It cannot authorize deleting an original.
 `0.13.0-beta.4` writes `3.0.0`. `0.13.0-beta.5` writes `3.1.0`, because it compares wires and
-settings that beta.4 would skip without saying so. The next version writes `3.2.0`: it compares running
-crafts, and an export of beta.5 has no reading of them.
+settings that beta.4 would skip without saying so. `0.13.0-beta.6` writes `3.2.0`: it compares running
+crafts, and an export of beta.5 has no reading of them. The next version writes `3.3.0`: beta.6 would drop
+the floor under foundation without saying so.

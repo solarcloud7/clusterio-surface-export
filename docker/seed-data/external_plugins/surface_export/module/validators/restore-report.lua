@@ -48,6 +48,9 @@ local function compare_cargo(add, cargo, stored)
   for name, lost in pairs(cargo.tileLossByType or {}) do
     add(string.format("Floor: %s tiles of %s are missing", number_text(lost), name))
   end
+  for name, lost in pairs(cargo.hiddenTileLoss or {}) do
+    add(string.format("Floor: %s tiles of %s are missing under other floor", number_text(lost), name))
+  end
 end
 
 -- Returns the belts that are turned. The import kept only its first few, so ask its check again.

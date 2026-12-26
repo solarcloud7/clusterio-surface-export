@@ -509,7 +509,7 @@ do
  local current,measured=compat.PAYLOAD_SCHEMA_VERSION,{construction_requests={}}
  assert(accepts(current,{},measured)=='transfer' and accepts(current,nil,measured)=='file' and accepts(current,{},{})=='file')
  assert(accepts(current,{},measured,true)=='file','a ship without a reading of its settings may be deleted')
- for _,older in ipairs({'2.0.0','3.0.0','3.1.0'}) do
+ for _,older in ipairs({'2.0.0','3.0.0','3.1.0','3.2.0'}) do
   assert(accepts(older,{},measured)=='file','an older export can be imported but cannot authorize source deletion')
  end
  assert(accepts('2.15.0',{},measured)=='neither' and accepts(nil,{},measured)=='neither')

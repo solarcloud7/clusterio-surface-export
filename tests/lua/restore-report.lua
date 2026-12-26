@@ -152,12 +152,13 @@ check("each difference is named once, with its machine and both values", functio
     job.lost_order = "An item on the floor at (3.0, 3.0) lost its removal order"
     job.metrics.belt_anomalies = 1
     add_turned_belts(job, 1)
-    local report = RestoreReport.read(job, cargo{itemCountMatch = false, actualItemCounts = {["iron-plate"] = 95, coal = 2}, fluidCountMatch = false, actualFluidCounts = {}, tileLossByType = {concrete = 3}})
+    local report = RestoreReport.read(job, cargo{itemCountMatch = false, actualItemCounts = {["iron-plate"] = 95, coal = 2}, fluidCountMatch = false, actualFluidCounts = {}, tileLossByType = {concrete = 3}, hiddenTileLoss = {["tutorial-grid"] = 4}})
     has(report, "iron-plate: 100 in the stored copy, 95 on the ship")
     has(report, "iron-plate (rare): 7 in the stored copy, 0 on the ship")
     has(report, "coal: 0 in the stored copy, 2 on the ship")
     has(report, "water: 30.5 in the stored copy, 0 on the ship")
     has(report, "Floor: 3 tiles of concrete are missing")
+    has(report, "Floor: 4 tiles of tutorial-grid are missing under other floor")
     has(report, "wall at (1.5, 0.5) differs in its health: original 40, copy 100")
     has(report, "accumulator at (4.5, 0.5) differs in its stored energy: original 500, copy 499")
     has(report, "accumulator at (8.5, 0.5) differs in its stored energy: original 700, copy 0")
@@ -168,7 +169,7 @@ check("each difference is named once, with its machine and both values", functio
     has(report, "The items on the belts could not be put back in their exact places. The server log gives the reason.")
     has(report, "The hub's automatic requests for building material differ. The server log gives the reason.")
     has(report, "The flight schedule of the copy differs in its current stop: original 1, copy 2")
-    assert(report.differences == #report.lines and report.differences == 15, report.differences .. " of " .. #report.lines)
+    assert(report.differences == #report.lines and report.differences == 16, report.differences .. " of " .. #report.lines)
     assert(not report.notes and logged("Unexpected zero construction request"))
     no_advice_for_a_transfer(report)
 end)
