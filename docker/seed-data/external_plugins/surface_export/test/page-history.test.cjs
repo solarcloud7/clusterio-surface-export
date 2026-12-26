@@ -389,6 +389,26 @@ test("zero tick intervals retain measured work, and missing, ambiguous or unrela
 	assert.doesNotMatch(shown.text(), /Stage performance|Change from baseline/);
 });
 
+test("a comparison chosen while disconnected says it has not loaded, then loads when the connection returns", async t => {
+	const props = pair();
+	const loaded = [];
+	props.plugin.loadTransactionLog = async id => loaded.push(id);
+	const offline = { ...props.state, liveStatus: "reconnecting", logDetails: { selected: props.state.logDetails.selected } };
+	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", { ...props, state: offline });
+	await openReport(shown, "Timing");
+	await compare(shown);
+	assert.deepEqual(loaded, []);
+	assert.match(shown.text(), /has not loaded/);
+	assert.doesNotMatch(shown.text(), /No comparable measurement/);
+	await shown.update({ state: { ...offline, liveStatus: "live" } });
+	assert.deepEqual(loaded.sort(), ["prior", "selected"]);
+	await shown.update({ state: props.state });
+	assert.match(shown.text(), /Change from baseline/);
+	// A report that was already loaded can still be compared while disconnected.
+	await shown.update({ state: { ...props.state, liveStatus: "reconnecting" } });
+	assert.match(shown.text(), /Change from baseline/);
+});
+
 test("cargo, ownership and the ability to restore each need their own evidence", async t => {
 	const row = { transferId: "ship", status: "completed", operationType: "transfer", observedDurationMs: 0 };
 	const summary = { validation: { success: true, itemCountMatch: true, fluidCountMatch: true, entityCount: 10, entityTypeBreakdown: { belt: 10 } },

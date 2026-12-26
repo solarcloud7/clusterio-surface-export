@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Select } from "antd";
 import { elapsed, type TimingRecord } from "../../shared/timing.js";
 import type { SurfaceExportState, TransferSummary } from "../view-models.js";
@@ -31,6 +31,8 @@ export default function StageProfile({ row, state, requests, load }: {
 }) {
 	const [choice, setChoice] = useState<string>();
 	const [baseline, setBaseline] = useState<string>();
+	const live = state.liveStatus === "live";
+	useEffect(() => { if (baseline && live) load(baseline); }, [baseline, live]);
 	const available = phases(state.logDetails[row.transferId]);
 	const current = choice ? available.find(r => key(r) === choice) : available[0];
 	if (choice && !current) return <p role="status">The selected measurement is unavailable. <Button onClick={() => setChoice(undefined)}>Reset stage</Button></p>;
@@ -52,10 +54,7 @@ export default function StageProfile({ row, state, requests, load }: {
 			</label>
 			<label>Compare with
 				<Select allowClear showSearch optionFilterProp="label" aria-label="Compare with" placeholder="Another operation"
-					value={baseline} onChange={(id?: string) => {
-						setBaseline(id);
-						if (id && state.liveStatus === "live") load(id);
-					}} options={options.map(t => ({
+					value={baseline} onChange={(id?: string) => setBaseline(id)} options={options.map(t => ({
 						value: t.transferId, label: [t.platformName, t.startedAt != null && new Date(t.startedAt).toLocaleString(), t.transferId].filter(Boolean).join(" · "),
 					}))} />
 			</label>
@@ -64,9 +63,11 @@ export default function StageProfile({ row, state, requests, load }: {
 			{reference && <Reading title="Baseline" reading={reference} scale={scale} />}
 			<Reading title="Selected operation" reading={current} scale={scale} />
 			{baseline && !reference && <div role="status" className="se-compare-message">
-				{request?.loading ? "Loading baseline…" : request?.error || (matches.length > 1
-					? "Several stages match. No comparison was made."
-					: "No comparable measurement for this stage on the same instance.")}
+				{request?.loading ? "Loading baseline…" : request?.error || (!state.logDetails[baseline]
+					? "The other operation has not loaded. It loads when the connection returns."
+					: matches.length > 1
+						? "Several stages match. No comparison was made."
+						: "No comparable measurement for this stage on the same instance.")}
 				{request?.error && <Button size="small" onClick={() => load(baseline)}>Retry comparison</Button>}
 			</div>}
 			{reference && <div className="se-compare-message" role="status">
