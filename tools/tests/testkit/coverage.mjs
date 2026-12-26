@@ -212,9 +212,9 @@ const refusedLosses = new Map([
 		refusal: "Repairing it on the copy refused the transfer",
 	}],
 	["LuaTile.hidden_tile", {
-		contract: "Keep the foundation that lies under other floor.",
-		arrival: "A concrete tile arrived with its foundation underneath",
-		refusal: "Taking that foundation away on the copy refused the transfer",
+		contract: "Keep every floor that lies under another one.",
+		arrival: "Concrete arrived with the foundation and the older floor under it, and foundation with the concrete under it",
+		refusal: "Taking either away on the copy refused the transfer",
 	}],
 ]);
 // A transfer scenario that reads the property itself before and after.

@@ -44,6 +44,22 @@ local function generate_chunks(surface, chunks, first, last)
     return requested
 end
 
+-- Laying the floors in their order is not enough: the game drops concrete when something is laid on it, and keeps only one
+-- layer under foundation. A floor that cannot be written, such as one of a missing mod, is left to the comparison.
+local function write_hidden(surface, tiles)
+    local failed, first = 0, nil
+    for _, tile in ipairs(tiles) do
+        local ok, err = pcall(function()
+            if tile.under then surface.set_hidden_tile(tile.position, tile.under) end
+            if tile.below then surface.set_double_hidden_tile(tile.position, tile.below) end
+        end)
+        if not ok then failed, first = failed + 1, first or err end
+    end
+    if failed > 0 then
+        log(string.format("[FactorioSurfaceExport] What lies under %d tiles could not be written: %s", failed, tostring(first)))
+    end
+end
+
 function TileRestoration.process(job, budget)
     if job.tiles_placed then
         return true
@@ -78,7 +94,7 @@ function TileRestoration.process(job, budget)
     local tiles = job.tiles_to_place or {}
     local state = job.tile_cursor or {index = 1, foundation = true, placed = 0, failed = 0}
     job.tile_cursor = state
-    local batch = {}
+    local batch, covering = {}, {}
     local last = math.min(#tiles, state.index + budget - 1)
     -- Bound inspection as well as placement. Finish every foundation batch before
     -- starting overlays, including when the payload interleaves both kinds.
@@ -92,12 +108,14 @@ function TileRestoration.process(job, budget)
         if state.foundation and overlay then name = tile.under or assumed end
         if name and (state.foundation or overlay) then
             batch[#batch + 1] = {name = name, position = tile.position}
+            if name == tile.name and (tile.under or tile.below) then covering[#covering + 1] = tile end
         end
     end
     if #batch > 0 then
         local placed, failed = Deserializer.place_tiles(job.target_surface, batch)
         state.placed, state.failed = state.placed + placed, state.failed + failed
         if failed > 0 then error("Tile placement failed; import stopped before entity creation") end
+        write_hidden(job.target_surface, covering)
     end
     state.index = last + 1
     if state.index <= #tiles then return false end

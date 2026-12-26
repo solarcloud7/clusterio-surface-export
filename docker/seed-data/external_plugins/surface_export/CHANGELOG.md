@@ -6,6 +6,12 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Update all servers together. This version and the earlier betas refuse each other's transfers. Export files from
+  earlier betas can still be imported here. Those betas refuse files exported by this one.
+- An older floor under foundation, and one two layers deep, now arrives with the ship. Before, it was lost without a
+  message, and an asteroid that destroyed the foundation left a hole. Only a mod, a script or the map editor puts floor
+  there. A transfer is refused when the copy lacks it.
+
 ## 0.13.0-beta.6
 
 - Update all servers together. This version and the earlier betas refuse each other's transfers. Export files from

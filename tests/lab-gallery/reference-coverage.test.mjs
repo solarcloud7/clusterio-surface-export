@@ -396,8 +396,9 @@ test("every difference on arrival is reported unless a ruling or its own limit e
 	assert.deepEqual(lost([row("LuaEntity.tick_grown", plant, 1000, 1500)]), [], "wrongTimes judges a tick, not the comparison");
 	assert.deepEqual(lost([row("LuaEntity.tick_grown", plant, 1000)]), [plant]);
 	const floor = (before, after) => row("LuaTile.hidden_tile", "tile[1].hidden_tile", before, after);
-	assert.deepEqual(lost([floor("tutorial-grid", "empty-space")]), []);
-	assert.deepEqual(lost([floor("space-platform-foundation", "empty-space")]), ["tile[1].hidden_tile"]);
+	for (const under of ["tutorial-grid", "space-platform-foundation"]) {
+		assert.deepEqual(lost([floor(under, "empty-space")]), ["tile[1].hidden_tile"], under);
+	}
 	for (const member of ["LuaTile.hidden_tile", "LuaSpacePlatform.name", "LuaItemStack.name", "LuaEntity.energy", "LuaBurner.remaining_burning_fuel"]) {
 		assert.deepEqual(lost([row(member, arm, undefined, "new", { seenBeforeTransfer: true })]), [arm], member + " only on arrival");
 	}

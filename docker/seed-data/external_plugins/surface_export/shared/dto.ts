@@ -286,6 +286,7 @@ export interface ValidationResult {
 	expectedTileCounts?: Record<string, number>;
 	actualTileCounts?: Record<string, number>;
 	tileLossByType?: Record<string, number>;
+	hiddenTileLoss?: Record<string, number>;
 	tileGains?: Record<string, number>;
 	ungeneratedTileChunks?: number;
 	entityTypeBreakdown?: Record<string, number>;

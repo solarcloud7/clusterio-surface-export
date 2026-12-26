@@ -202,6 +202,32 @@ gained.set_tiles({{name = FOUNDATION, position = {x = 9, y = 0}}})
 assert(validate(gained) == true, "extra destination tile failed validation")
 print("PASS extra destination tiles do not fail validation")
 
+-- The game weighs foundation, also under another floor. An old floor has no weight, so it is read.
+local buried = {[3] = "old-floor", [4] = "old-floor", [5] = "space-platform-foundation"}
+local deeper, reads = {[5] = "old-floor"}, 0
+local covered = {{name = FOUNDATION, position = {x = 3, y = 0}, under = "old-floor"}, {name = FOUNDATION, position = {x = 4, y = 0}, under = "old-floor"},
+	{name = "concrete", position = {x = 5, y = 0}, under = FOUNDATION, below = "old-floor"}, {name = "concrete", position = {x = 6, y = 0}, under = FOUNDATION},
+	{name = FOUNDATION, position = {x = 7, y = 0}}}
+local layered = fake_surface(hub_chunks)
+layered.set_tiles(covered)
+local function layer(names) return function(at) reads = reads + 1 return names[at.x or at[1]] end end
+layered.get_hidden_tile, layered.get_double_hidden_tile = layer(buried), layer(deeper)
+local function compare() return validation.validate_import(layered, {item_counts = {}, fluid_counts = {}, tiles = covered}) end
+passed, result = compare()
+assert(passed == true and result.hiddenTileLoss == nil and reads == 3, "a ship with its old floor failed validation, or every tile was read: " .. reads)
+buried[4] = "empty-space"
+passed, result = compare()
+assert(passed == false and result.failedStage == "tiles" and result.hiddenTileLoss["old-floor"] == 1, "a lost old floor passed validation")
+assert(result.mismatchDetails == "Tile mismatches: under " .. FOUNDATION .. " at 4,0: expected old-floor, got empty-space", result.mismatchDetails)
+buried[4], deeper[5] = "old-floor", nil
+passed, result = compare()
+assert(passed == false and result.mismatchDetails == "Tile mismatches: under " .. FOUNDATION .. " and concrete at 5,0: expected old-floor, got nothing", result.mismatchDetails)
+for i = 10, 30 do covered[#covered + 1] = {name = FOUNDATION, position = {x = i, y = 0}, under = "old-floor"} end
+layered.set_tiles(covered)
+passed, result = compare()
+assert(passed == false and result.hiddenTileLoss["old-floor"] == 22 and result.mismatchDetails:sub(-7) == "12 more", result.mismatchDetails)
+print("PASS an old floor that is missing under another one fails validation, and only those are read")
+
 passed = validation.validate_import(surface, {item_counts = {}, fluid_counts = {}})
 assert(passed == true, "payload without tiles must skip the tile census")
 print("PASS payload without tile expectations skips the census")

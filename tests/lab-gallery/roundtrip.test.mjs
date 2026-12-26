@@ -170,7 +170,7 @@ function fault(file) {
 	const modulesA = [{ name: "speed-module", quality: "normal", count: 1 },
 		{ name: "efficiency-module", quality: "uncommon", count: 1 }];
 	const modulesB = [{ name: "productivity-module", quality: "rare", count: 2 }];
-	const lost = (transfer, later, before, after, mismatch) => ({ original: { ...sample, tick: sample.tick + later }, stage: "entities",
+	const lost = (transfer, later, before, after, mismatch, stage = "entities") => ({ original: { ...sample, tick: sample.tick + later }, stage,
 		available: true, fault: { count: 1, before, after, left: 0 }, mismatch,
 		ownership: { ...ownership, index: 8, transfer, from: { ...ownership.from, platform: 8 } } });
 	world.recordState({ armed: sample, before: sample, destination: { user: "player", tick: 690000 },
@@ -215,6 +215,8 @@ function fault(file) {
 			"space-platform-hub at (0.0, 0.0) differs in its floor damage: original 34,-9:12.5, copy none"),
 		pavedRefusal: lost("paved", 10, "space-platform-foundation", "empty-space",
 			"space-platform-hub at (0.0, 0.0) differs in its floor weight: original 300000, copy 299800"),
+		buriedRefusal: lost("buried", 10, "concrete", "empty-space",
+			"Tile mismatches: under space-platform-foundation at 34,24: expected concrete, got empty-space", "tiles"),
 		craftRefusal: lost("craft", 10, 1, 0.5, "assembling-machine-3 at (29.5, 17.5) differs in its craft progress: original 1, copy 0.5"),
 		bonusRefusal: lost("bonus", 10, 0.25, 0, "assembling-machine-3 at (29.5, 17.5) differs in its productivity bonus: original 0.25, copy 0"),
 		heatRefusal: lost("heat", 10, 612.34375, 611.34375, "heat-pipe at (15.5, -8.5) differs in its temperature: original 612.34375, copy 611.34375"),

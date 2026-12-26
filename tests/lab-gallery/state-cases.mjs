@@ -375,11 +375,11 @@ function checkResidents({ residents }, arrived) {
 }
 
 function checkLossRefusal(proof, field, pin, used) {
-	const { before, after, refusal } = losses.find(l => l.field === field);
+	const { before, after, refusal, stage } = losses.find(l => l.field === field);
 	const { mismatch, fault } = proof[field] ?? {};
 	assert.deepEqual(fault, { count: 1, before, after, left: 0 }, "The copy was not altered once and discarded");
 	assert.match(mismatch, refusal);
-	checkProtected(proof, proof[field], pin, used);
+	checkProtected(proof, proof[field], pin, used, stage);
 }
 
 // A transfer never unlocks a place on the destination, also when it is refused.
@@ -392,8 +392,8 @@ function checkPlaceRefusal(proof, pin, used) {
 	checkReturned(proof, proof.placeRefusal, pin, used);
 }
 
-function checkProtected(proof, row, pin, used) {
-	assert.equal(row.stage, "entities");
+function checkProtected(proof, row, pin, used, stage = "entities") {
+	assert.equal(row.stage, stage);
 	assert.equal(row.available, true);
 	checkReturned(proof, row, pin, used);
 }
@@ -462,7 +462,7 @@ export const expectedState = {
 	platform_name: "gallery-preservation",
 	temperature: 612.34375, craft: [1, 0.25], schedule: [1, "nauvis 1 1000000, vulcanus 0 0"],
 	started_pack: [0.375, "rare"], work_orders: [["fast-inserter rare", false], ["none", true], ["none", true], true, ["express-transport-belt normal", false], ["none", true]],
-	limits: [40, 12], damaged_tiles: ["34,-9 12.500"], covered_floor: ["concrete", "space-platform-foundation", "empty-space", "empty-space"],
+	limits: [40, 12], damaged_tiles: ["34,-9 12.500"], covered_floor: ["concrete", "space-platform-foundation", "empty-space", "empty-space", "tutorial-grid", "concrete"],
 	combinator_settings: [["virtual signal-A normal", "none", "true false", "<<", "none", -7, "true true", "item iron-plate rare"],
 		["none", 11, "true true", "XOR", "fluid water normal", "none", "false true", "virtual signal-B normal"]],
 	burner_fuel: [["coal normal", 1234567.890625, 640], ["none", 0, 0], ["none", 0, 9000], ["none", 0, 30000]],
@@ -542,6 +542,9 @@ const losses = [
 	{ field: "pavedRefusal", key: "sx_gallery_paved", name: "coveredFoundation", transfer: "lost-covered-foundation",
 		before: "space-platform-foundation", after: "empty-space",
 		refusal: /^space-platform-hub at \(-?\d+\.\d, -?\d+\.\d\) differs in its floor weight: original \d+, copy \d+$/ },
+	{ field: "buriedRefusal", key: "sx_gallery_buried", name: "floorUnderFoundation", transfer: "lost-floor-under-foundation", stage: "tiles",
+		before: "concrete", after: "empty-space",
+		refusal: /^Tile mismatches: under space-platform-foundation at 34,24: expected concrete, got empty-space$/ },
 	{ field: "craftRefusal", key: "sx_gallery_craft", name: "craftProgress", transfer: "lost-craft",
 		before: 1, after: 0.5,
 		refusal: /^assembling-machine-3 at \(29\.5, 17\.5\) differs in its craft progress: original 1, copy 0\.5$/ },
