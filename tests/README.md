@@ -121,6 +121,11 @@ or `npm run --silent doctor -- --json` for structured output. Failures exit 1.
 Stale local output and missing build stamps are warnings because verification
 builds separately. An unstamped server cannot confirm the deployed commit.
 
+Run `npm run notices` before testing a Discord message. It shows each development
+server's channels and where each Chat Relay notice goes, and exits 1 when a notice
+that is switched on has no channel. Chat Relay itself drops such a notice silently.
+Change a setting with `clusterioctl chat-relay set`.
+
 Run `npm run verify` from the root with Node 24. It checks the branch against the
 local `origin/main` (or `main`), including staged, unstaged and untracked files.
 Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compare

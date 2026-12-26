@@ -21,7 +21,8 @@ function run(place, files, cwd = repo) {
 
 function fixture(t, source) {
 	const dir = mkdtempSync(join(tmpdir(), "skipped-tests-"));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	// Windows can keep the folder of a program that has just ended for a moment.
+	t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10 }));
 	writeFileSync(join(dir, "a.test.mjs"), `import test from "node:test";\ntest("runs", () => {});\n${source}\n`);
 	return dir;
 }

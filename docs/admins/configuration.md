@@ -114,8 +114,8 @@ planets. A configuration edit does not change that panel until restart applies i
 
 [Chat Relay](https://github.com/PHIDIAS0303/chat_relay) is a separate Clusterio
 plugin that connects the servers to Discord. From version 2.2.0 it can post
-"Odyssey arrived at Gleba" when a transfer has finished and the ship is live on its
-new server.
+"[Gleba] Odyssey arrived from Nauvis" when a transfer has finished and the ship is
+live on its new server.
 
 1. Install Chat Relay and give it a bot and a channel, as its own guide describes.
 2. Open the **Chat Relay** page and find **Platform Transfer Complete** among its
@@ -123,10 +123,15 @@ new server.
 3. Turn it on and save. This needs `core.controller.update_config`. In 2.2.x the
    notice starts off. Later versions start with it on.
 
-The notice goes to the channel that Chat Relay uses for the destination server. It
-names the ship as it is called there, for example `Odyssey #1` when that server
-already had an Odyssey. A slash in a name is shown as a similar character, because
-Chat Relay refuses text that looks like a path.
+The notice goes to the chat channel that Chat Relay uses for the destination server.
+If that server has only a maintenance channel, nothing is posted and no log says so.
+Choose the maintenance channel for this notice on the **Chat Relay** page instead.
+
+The notice names the ship as it is called there, for example `Odyssey #1` when that
+server already had an Odyssey. A slash in a name is shown as a similar character,
+because Chat Relay refuses text that looks like a path. The new server's name in front
+comes from Chat Relay's own message template. If you removed it there, the notice does
+not say where the ship arrived.
 
 Exports, imports and failed transfers are not announced. The
 [transaction log](../users/transaction-logs.md) shows those. When many ships arrive

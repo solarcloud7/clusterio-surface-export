@@ -4,6 +4,7 @@
     "support": "node tools/tests/testkit/cli.mjs coverage --md ci-artifacts/support.md",
     "handoff": "node tools/tests/handoff.mjs",
     "doctor": "node tools/tests/doctor.mjs",
+    "notices": "node tools/clusterio/discord-notices.mjs",
     "gallery": "node tools/tests/verify.mjs --gallery",
     "verify": "node tools/tests/verify.mjs",
     "test": "node --test \"tests/**/*.test.mjs\""
