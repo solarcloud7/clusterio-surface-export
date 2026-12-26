@@ -81,14 +81,14 @@ test("announce one confirmed arrival to the destination after durable cleanup", 
 	const {plugin, target, event, src, seen, id, notice} = arrival(t);
 	assert.deepEqual(Object.keys(plugin.chatRelay.events), ["platform_transfer_complete"]);
 	assert.equal(notice.defaults.enabled, true);
-	assert.equal(notice.template, "`{ship_name}` arrived at {destination_instance}");
+	assert.equal(notice.template, "`{ship_name}` arrived from {source_instance}");
 	await Promise.all([plugin.receivePlatformExport(event, src), plugin.receivePlatformExport(event, src)]);
 	assert.deepEqual(seen, []);
 	await plugin.removePendingTransfer(id, "Odyssey #1");
 	await plugin.removePendingTransfer(id, "Odyssey #1");
 	assert.deepEqual(JSON.parse(fs.readFileSync(plugin.pendingTransfersPath, "utf8")), []);
 	assert.deepEqual(seen, [[target, {ship_name: "Odyssey #1", destination_instance: "Gleba", source_instance: "Nauvis"}]]);
-	assert.equal(notice.variables.source_instance(seen[0][1]), "Nauvis");
+	assert.equal(notice.variables.destination_instance(seen[0][1]), "Gleba");
 });
 
 // Chat Relay 2.2.1 drops a value for which this is true, without saying so.
@@ -104,7 +104,7 @@ test("the released Chat Relay gets the same arrival in the form that it knows", 
 	const seen = [];
 	const stop = plugin.chatRelayV1.subscribe(async (...args) => {seen.push(args);});
 	await plugin.removePendingTransfer(id, "Odyssey #1");
-	assert.deepEqual(seen, [[target, event.name, {ship_name: "Odyssey #1", destination_instance: "Gleba"}]]);
+	assert.deepEqual(seen, [[target, event.name, {ship_name: "Odyssey #1", source_instance: "Nauvis"}]]);
 	stop();
 	plugin.pendingTransfers.set(id, {transferId: id, sourceInstanceId: 1, targetInstanceId: 2});
 	await plugin.removePendingTransfer(id, "Odyssey #2");
@@ -121,6 +121,20 @@ test("a ship keeps its notice whatever slashes, colours or emoji its name has", 
 		assert.deepEqual(seen, [shown]);
 		assert.equal(refusedByReleased(shown), false, shown);
 		assert.deepEqual(log.warnings, []);
+	}
+});
+
+test("an arrival is announced when its source server is gone or has a name that Chat Relay refuses", async t => {
+	for (const prepare of [
+		({plugin}) => {plugin.controller.instances.delete(1);},
+		({fields}) => {fields["instance.name"] = "www.example.invalid";},
+	]) {
+		const fixture = arrival(t);
+		prepare(fixture);
+		const released = [];
+		fixture.plugin.chatRelayV1.subscribe(async (_instance, _event, data) => {released.push(data);});
+		await fixture.plugin.removePendingTransfer(fixture.id, "Odyssey");
+		assert.deepEqual(released, [{ship_name: "Odyssey", source_instance: "another server"}]);
 	}
 });
 

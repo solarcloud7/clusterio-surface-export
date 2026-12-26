@@ -3,7 +3,7 @@ import type { PendingTransferIntent } from "./controller-types.js";
 
 type Arrival = { ship_name: string; destination_instance: string; source_instance: string };
 type Send = (instance: InstanceRecord, data: Arrival) => void | Promise<void>;
-type ReleasedSend = (instance: InstanceRecord, event: string, data: Pick<Arrival, "ship_name" | "destination_instance">) => Promise<void>;
+type ReleasedSend = (instance: InstanceRecord, event: string, data: Pick<Arrival, "ship_name" | "source_instance">) => Promise<void>;
 
 const LABEL = "Platform Transfer Complete";
 const DESCRIPTION = "Announce the ship’s final name on the destination after a successful transfer.";
@@ -41,10 +41,11 @@ export class PlatformArrivals {
 		platform_transfer_complete: {
 			label: LABEL,
 			description: DESCRIPTION,
-			template: "`{ship_name}` arrived at {destination_instance}",
+			// Chat Relay puts the name of the destination in front of every message.
+			template: "`{ship_name}` arrived from {source_instance}",
 			defaults: { enabled: true },
 			example: { ship_name: "Odyssey", destination_instance: "Gleba", source_instance: "Nauvis" },
-			variables: { source_instance: (data: Arrival) => data.source_instance },
+			variables: { destination_instance: (data: Arrival) => data.destination_instance },
 			subscribe: (send: Send) => {
 				this.emit = send;
 				return () => { if (this.emit === send) this.stop(); };
@@ -56,13 +57,13 @@ export class PlatformArrivals {
 	readonly released = {
 		events: [{
 			name: "platform_transfer_complete", label: LABEL, description: DESCRIPTION,
-			message: "{ship_name} arrived at {destination_instance}",
-			sample: { ship_name: "Odyssey", destination_instance: "Gleba" },
+			message: "{ship_name} arrived from {source_instance}",
+			sample: { ship_name: "Odyssey", source_instance: "Nauvis" },
 		}],
 		subscribe: (send: ReleasedSend) => this.events.platform_transfer_complete.subscribe((instance, data) =>
 			// 2.2.x also refuses the character that joins two emoji into one.
 			send(instance, "platform_transfer_complete", {
-				ship_name: data.ship_name.replaceAll("\u200d", ""), destination_instance: data.destination_instance.replaceAll("\u200d", ""),
+				ship_name: data.ship_name.replaceAll("\u200d", ""), source_instance: data.source_instance.replaceAll("\u200d", ""),
 			})),
 	};
 
@@ -84,7 +85,7 @@ export class PlatformArrivals {
 		const source = controller.instances.get(intent.sourceInstanceId);
 		return send(destination, {
 			ship_name: ship, destination_instance: name,
-			source_instance: displayName(source?.config.get("instance.name")),
+			source_instance: displayName(source?.config.get("instance.name")) || "another server",
 		});
 	}
 }
