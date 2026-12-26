@@ -6,6 +6,7 @@ local SurfaceLock = require("modules/surface_export/utils/surface-lock")
 local Receipts = require("modules/surface_export/utils/transfer-receipts")
 local platform_identity = require("modules/surface_export/utils/platform-identity")
 local PlatformLineage = require("modules/surface_export/utils/platform-lineage")
+local ShipWait = require("modules/surface_export/utils/ship-wait")
 
 local DestinationHold = {}
 
@@ -364,6 +365,11 @@ function DestinationHold.go_live(transfer_id, job_id, passengers)
 				or {"", "holding at the Gateway: edit the schedule and unpause it"})
 		end)
 		if not alerted then log("[Gateway] Route hold alert failed: " .. tostring(alert_error)) end
+	end
+	local waiting, wait_error = pcall(ShipWait.restore, platform, hold.waited)
+	if not waiting then
+		log("[DestinationHold] restoring how long the ship has waited: " .. tostring(wait_error))
+		warn("waited")
 	end
 	Receipts.put("destination_live", transfer_id, {
 		platform_name = platform.name,

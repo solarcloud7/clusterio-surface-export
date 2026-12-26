@@ -918,8 +918,8 @@
 		{
 			"class": "LuaSurface",
 			"attribute": "ignore_surface_conditions",
-			"disposition": "ignore",
-			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. The test ship's generator set it by script. Permission to place new things is a separate rule (owner, 2026-12-21). What is already installed must still arrive"
+			"disposition": "track",
+			"reason": "Owner, 2026-12-26: \"Yes, restore it\", asked whether an arriving ship should get back the setting it had on the source. It is switched on while the ship is built and gets its original value last (owner, 2026-12-25). This replaces the ruling of 2026-12-22 to ignore it"
 		},
 		{
 			"class": "LuaArithmeticCombinatorControlBehavior",
@@ -937,7 +937,7 @@
 			"class": "LuaSchedule",
 			"attribute": "tick_of_last_activity",
 			"disposition": "derived",
-			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Each server has its own clock. A platform waiting on inactivity may restart that wait, which is untested"
+			"reason": "Each server has its own clock, so the tick does not have to match (owner, 2026-12-22). How long the ship has waited does: \"Yes, keep it\" (owner, 2026-12-26), asked whether a ship should keep the waiting time it had already collected. The ship wait tests and the finding on waiting at a stop cover it, because a paused ship does not show it"
 		},
 		{
 			"class": "LuaBurner",

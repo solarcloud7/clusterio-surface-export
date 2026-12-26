@@ -108,6 +108,7 @@ do
         require = function(name)
             if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end} end
             if name:find("platform-schedule", 1, true) then return {capture = function() return {} end} end
+            if name:find("ship-wait", 1, true) then return {read = function() end} end
             if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return pending end} end
             if name:find("platform-identity", 1, true) then return function() return nil end end
             if name:find("passenger-transit", 1, true) then return {transfer_released = function() end} end

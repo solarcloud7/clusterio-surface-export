@@ -5,6 +5,7 @@ local env = setmetatable({storage = {}, game = {tick = 1, forces = {}, print = n
 local modules = {
 	["utils/version-compat"] = {},
 	["utils/util"] = {},
+	["utils/ship-wait"] = {read = noop, restore = noop},
 	["utils/platform-schedule"] = {capture = function() return {} end, apply = function() return true end},
 	["utils/platform-identity"] = function(platform) return "uid:" .. platform.index end,
 	["import_phases/circuit_memory"] = {pending_on_surface = function() return false end},

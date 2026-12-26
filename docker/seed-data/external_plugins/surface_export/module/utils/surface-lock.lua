@@ -1,5 +1,6 @@
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ShipWait = require("modules/surface_export/utils/ship-wait")
 local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 local SourceBeltCargo = require("modules/surface_export/core/source-belt-cargo")
@@ -564,6 +565,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         original_hidden = original_hidden,
         original_platform_hidden = original_platform_hidden,
         original_paused = platform.paused == true,
+        waited = ShipWait.read(platform),
         flying = platform.space_location == nil,
         original_schedule = original_schedule,
         locked_tick = game.tick,
@@ -617,6 +619,7 @@ local function restore_pause(platform, lock, authority)
     local arrived = lock.flying and platform.space_location ~= nil and authority ~= "resolution"
     if not arrived then releasing = platform.index end
     GameUtils.pcall_warn("[SurfaceLock] restoring the pause", function() platform.paused = lock.original_paused end)
+    GameUtils.pcall_warn("[SurfaceLock] restoring how long the ship has waited", function() ShipWait.restore(platform, lock.waited) end)
     releasing = nil
 end
 

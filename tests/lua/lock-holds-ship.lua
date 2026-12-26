@@ -14,7 +14,9 @@ local function world(paused)
 	local force = {valid = true, name = "player", get_surface_hidden = function() return false end, set_surface_hidden = noop, platforms = {}}
 	local env = setmetatable({log = noop, script = {active_mods = {base = "2.1.25"}},
 		storage = {source_recovery_ready = true, async_jobs = {}, async_job_id_counter = 0},
-		game = {tick = 5, forces = {player = force}, planets = {}}, defines = {cargo_destination = {}}}, {__index = _G})
+		game = {tick = 5, forces = {player = force}, planets = {}},
+		defines = {cargo_destination = {}, space_platform_state = {waiting_at_station = 7}}}, {__index = _G})
+	local clock = {tick_of_last_activity = 0}
 	local stub = setmetatable({}, {__index = function() return noop end})
 	modules = {
 		["utils/util"] = {format_timestamp = noop}, ["utils/version-compat"] = {PAYLOAD_SCHEMA_VERSION = 1},
@@ -28,7 +30,7 @@ local function world(paused)
 		["export_scanners/source-cargo-integrity"] = {new = function() return {} end},
 		["export_scanners/tile_scanner"] = {scan_surface = function() return {} end},
 	}
-	local real = {["utils/surface-lock"] = true, ["core/export-pipeline"] = true, ["core/construction-requests"] = true, ["core/transfer-refusal"] = true}
+	local real = {["utils/ship-wait"] = true, ["utils/surface-lock"] = true, ["core/export-pipeline"] = true, ["core/construction-requests"] = true, ["core/transfer-refusal"] = true}
 	env.require = function(path)
 		local name = path:gsub("^modules/surface_export/", "")
 		if real[name] and not modules[name] then modules[name] = assert(loadfile(root .. name .. ".lua", "t", env))() end
@@ -39,15 +41,19 @@ local function world(paused)
 		write_burner_heat = function() return true end, pcall_warn = function(_, fn) return fn() end}
 	local lock = env.require("modules/surface_export/utils/surface-lock")
 	local ship = setmetatable({valid = true, index = 3, name = "Ship", surface = surface, hub = hub, force = force, hidden = false,
-		space_location = {name = "nauvis"}}, {__index = function(_, key) if key == "paused" then return stopped end end,
+		get_schedule = function() return clock end, space_location = {name = "nauvis"}}, {__index = function(ship, key)
+			if key == "paused" then return stopped end
+			if key == "state" then return stopped and 8 or rawget(ship, "space_location") and 7 or 3 end
+		end,
 		__newindex = function(ship, key, value)
 			if key ~= "paused" then rawset(ship, key, value); return end
 			if stopped == value then return end
 			stopped = value
+			if not value then clock.tick_of_last_activity = env.game.tick end -- as the game does
 			events[#events + 1] = {paused = value, locked = lock.is_locked(3), owned = lock.owned_by_transfer(ship), releasing = lock.is_releasing(ship)}
 		end})
 	force.platforms[3] = ship
-	return {ship = ship, force = force, lock = lock, events = events, modules = modules, storage = env.storage,
+	return {ship = ship, force = force, lock = lock, events = events, clock = clock, game = env.game, modules = modules, storage = env.storage,
 		queue = function(...) return env.require("modules/surface_export/core/export-pipeline").queue(3, "player", "test", ...) end}
 end
 
@@ -127,6 +133,31 @@ assert(unread.lock.lock_platform(unread.ship, unread.force, {kind = "startup"}) 
 assert(unread.lock.unlock_platform(3, nil, true) and unread.ship.paused == false)
 print("PASS a ship whose schedule cannot be read is still protected at startup, and never sent")
 
+-- A stop can let a ship go after a time without activity.
+local function waits(w, options)
+	w.game.tick, w.clock.tick_of_last_activity = 90000, 86600
+	assert(w.lock.lock_platform(w.ship, w.force, options))
+	w.game.tick = 90500
+	if options.lands then w.ship.space_location = {name = "nauvis"} end
+	assert(w.lock.unlock_platform(3, nil, options.kind == "startup"))
+	return w.game.tick - w.clock.tick_of_last_activity
+end
+for _, kind in ipairs({"transfer", "export", "startup"}) do
+	assert(waits(world(false), {kind = kind, job_id = "job"}) == 3400, "after a " .. kind .. " lock the ship starts to wait again")
+end
+assert(waits(world(true), {kind = "transfer", job_id = "job"}) == 3900, "the lock changed the wait of a ship that stays paused")
+local lander = world(false)
+lander.ship.space_location = nil
+assert(waits(lander, {kind = "transfer", job_id = "job", lands = true}) == 0, "the time in flight counted as a wait at the stop")
+local clockless = world(false)
+clockless.ship.get_schedule = function() error("injected clock failure") end
+assert(clockless.lock.lock_platform(clockless.ship, clockless.force, {kind = "transfer", job_id = "job"}) and clockless.lock.unlock_platform(3),
+	"a ship whose wait cannot be read cannot be locked or freed")
+local sent_waiting = world(false)
+sent_waiting.game.tick, sent_waiting.clock.tick_of_last_activity = 90000, 86600
+assert(sent_waiting.storage.async_jobs[assert(sent_waiting.queue(2))].export_data.platform.waited_ticks == 3400, "the saved ship forgot how long it has waited")
+print("PASS a ship goes on waiting where it was before the lock, and says how long when it is sent")
+
 for _, paused in ipairs({true, false}) do
 	for name, prepare in pairs({
 		["a transfer from the dashboard"] = function(w) return w.queue(2) end,
@@ -146,3 +177,11 @@ for _, paused in ipairs({true, false}) do
 	end
 end
 print("PASS the saved ship is paused only if it was paused before the lock")
+
+for _, ignored in ipairs({true, false}) do
+	local w = world(false)
+	w.ship.surface.ignore_surface_conditions = ignored
+	assert(w.storage.async_jobs[assert(w.queue(2))].export_data.platform.ignore_surface_conditions == ignored,
+		"the saved ship lost whether surface conditions are ignored")
+end
+print("PASS the saved ship says whether surface conditions are ignored")

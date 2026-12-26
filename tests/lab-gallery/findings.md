@@ -403,6 +403,18 @@ See `reference/surface-{source,destination}.jsonl` and
 `reference/surface-comparison.json`. This measures placing a ghost in
 one special save. Completion of construction and recipe execution are untested.
 
+### The setting itself comes along
+
+On 2026-12-26 the owner decided that an arriving ship gets back the setting it had on the
+source. This replaces the ruling to leave the difference alone. The import switches surface
+conditions off on the new platform, builds the ship and then writes the original value. A
+transfer refuses the copy when the value does not read back. A restored ship reports it.
+
+Two transfers of the reference ship on separate disposable servers, Factorio 2.1.25: in one
+the source ignored surface conditions, in the other they applied. Each arrival read the same
+as its source, so the Gallery no longer lists `LuaSurface.ignore_surface_conditions` as
+different. Placing a new machine on the arrival was not tried again.
+
 ### Starter platforms and already installed hardware
 
 At the commit that banked the fixture, `f9e994e7`, the generator in
@@ -896,6 +908,34 @@ furnaces reached the hold. The largest has 15,250 entities. With one change on t
 of the 23 loss cases of the Gallery were refused with the expected words. The other two need a
 second server: the original's name and its named lists are already taken in the same world. The
 Gallery has not run these cases yet.
+
+## Waiting at a stop
+
+A stop can let a ship go after a time without activity. The owner decided on 2026-12-26 that a
+ship keeps the time it has already waited. Offline trials on Factorio 2.1.25:
+
+- The tick of the last activity decides. With 3,400 of 3,600 ticks waited a ship moved on to its
+  next stop about 200 ticks later. With the count at zero it still waited after 400 ticks.
+- The count goes on while a ship is paused and starts again when the pause ends. So does the
+  time at the stop, which a "time passed" wait uses. A script can write the first, but not the second.
+- A value written while the ship is paused is lost. Written in the same tick after the pause has
+  ended, it stays.
+
+Every lock pauses a ship. The lock therefore notes how long the ship has waited and writes that
+back when it lets the ship go. A transfer carries it to the same stop. At another stop the count
+starts again, as in the game. The time in the lock or on the way between servers does not count.
+
+The same trial ran twice on separate disposable servers. A new ship over Nauvis had waited about
+40,000 of 200,000 ticks. It was locked for a few seconds, unlocked and then sent to another server.
+
+| Ticks waited | Before | Now |
+|---|---:|---:|
+| Before the lock | 40,036 | 40,035 |
+| Shortly after the unlock | 38 | 40,103 |
+| Shortly after the arrival | 114 | 40,271 |
+
+A ship that is paused on the source arrives paused, and its wait starts again when it goes on, as
+it would have on the source.
 
 ## Differences the ledger cannot hold
 

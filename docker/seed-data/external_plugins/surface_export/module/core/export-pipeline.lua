@@ -261,7 +261,8 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 	end
 	Timing.start(job_id, "preparation")
 
-	local paused = (SurfaceLock.get_lock_data(platform_index) or {}).original_paused
+	local lock = SurfaceLock.get_lock_data(platform_index) or {}
+	local paused = lock.original_paused
 	if paused == nil then paused = platform.paused == true end -- a lock of an older version did not pause the ship
 
 	Timing.start(job_id, "schedule_capture", "execution", "preparation")
@@ -304,6 +305,8 @@ function ExportPipeline.queue(platform_index, force_name, requester_name, destin
 			platform = {
 				force = force_name,
 				paused = paused,
+				waited_ticks = lock.waited,
+				ignore_surface_conditions = surface.ignore_surface_conditions,
 				schedule = platform_schedule,
 				construction_requests = construction_requests,
 				gateway_target = gateway_target,

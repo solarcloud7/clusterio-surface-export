@@ -380,6 +380,16 @@ local function restore_burner_heat(records, entity_map, beacons)
 	return stored
 end
 
+-- Whether machines may be placed where their surface conditions forbid it, as on the original. A file of an earlier
+-- version does not say, so its ship gets what every new platform has.
+local function restore_surface_conditions(job)
+	local saved = ((job.platform_data or {}).platform or {}).ignore_surface_conditions
+	if saved == nil then log("[Import] The payload does not say whether surface conditions were ignored. They apply on the copy.") end
+	GameUtils.pcall_warn("[Import] restoring whether surface conditions are ignored", function()
+		job.target_surface.ignore_surface_conditions = saved == true
+	end)
+end
+
 function ImportCompletion.run_phase2(job, batch_size)
 	job.metrics = job.metrics or {}
 	local entity_map = job.entity_map or {}
@@ -423,6 +433,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 	restore_ghost_settings(job, entities_to_create, entity_map)
 	restore_item_orders(job, entities_to_create, entity_map)
 	GameUtils.pcall_warn("[Import] renewing the hub's own requests", function() ConstructionRequests.relist(job) end)
+	restore_surface_conditions(job)
 
 	if job.transfer_id then
 		log("[Import] Deferring active state restoration until after the exact transfer gate")
@@ -507,6 +518,9 @@ function ImportCompletion.run_phase2(job, batch_size)
 			if not detail then detail, unknown = ConstructionRequests.check(job) end
 			detail = detail or job.lost_order
 			if not detail then detail, unknown = PlatformSchedule.check(job.target_platform, job.imported_schedule) end
+			if not detail and job.target_surface.ignore_surface_conditions ~= (job.platform_data.platform.ignore_surface_conditions == true) then
+				detail = "The copy did not get the original's setting for ignoring surface conditions"
+			end
 			if not detail then
 				local read, found, unread = pcall(function()
 					return ShipSettings.differences(job.platform_data.verification.settings,
@@ -637,6 +651,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
 				hold_or_error.stored_energy, hold_or_error.burner_heat, hold_or_error.temperatures = stored_energy, burner_heat, temperatures
+				hold_or_error.waited = job.waited
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end
