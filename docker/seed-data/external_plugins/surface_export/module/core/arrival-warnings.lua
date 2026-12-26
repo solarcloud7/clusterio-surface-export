@@ -9,6 +9,7 @@ local TEXTS = {
 	heat = "The heat of %s could not be put back. Reactors and heat pipes warm up again while there is fuel.",
 	burner_heat = "Some heat of %s could not be put back. A machine warms up again while it burns fuel.",
 	hub_deliveries = "The deliveries of the ship's hub could not be switched on again, so it neither gets nor sends cargo. The server log gives the reason.",
+	waited = "How long the ship had waited for inactivity at its stop could not be put back, so it waits there longer. The server log gives the reason.",
 	circuit_rules = "%s cannot get its settings back, so its circuit stays empty. The ship cannot be sent again until this works. "
 		.. "The server keeps trying. If the circuit stays empty, remove the combinator and build it again.",
 	circuit_memory = "The circuits of the ship could not get back everything they remembered. Check the combinators that count or hold a signal.",

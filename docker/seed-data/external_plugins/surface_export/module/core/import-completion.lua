@@ -651,6 +651,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				local held, hold_or_error = DestinationHold.stage(job.transfer_id, job.target_platform, game.forces[job.force_name or "player"], true, job.preparation_visibility, job.job_id, PlatformLineage.hold_carry(job))
 				assert(held, hold_or_error)
 				hold_or_error.stored_energy, hold_or_error.burner_heat, hold_or_error.temperatures = stored_energy, burner_heat, temperatures
+				hold_or_error.waited = job.waited
 				if job.park_target and job.platform_data._standaloneImport ~= true then
 					if job.resume_route then hold_or_error.resume_route = true end
 					if job.route_hold then hold_or_error.route_hold, hold_or_error.route_hold_planet = true, job.route_hold_planet end

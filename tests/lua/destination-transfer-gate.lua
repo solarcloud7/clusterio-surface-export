@@ -16,7 +16,8 @@ local uid = "destination:3"
 local deleteAccepted = false
 local evacuation = "success"
 local deleteCalls = 0
-local env = setmetatable({storage = {}, game = {tick = 1, forces = {player = force}}, log = noop}, {__index = _G})
+local env = setmetatable({storage = {}, game = {tick = 1, forces = {player = force}}, log = noop,
+    defines = {space_platform_state = {waiting_at_station = 7}}}, {__index = _G})
 local notices = {}
 env.game.print = function(message)
     assert(not env.storage.destination_holds.released, "arrival announced before release")
@@ -45,6 +46,7 @@ env.require = function(name)
     if name:find("platform-lineage", 1, true) then return assert(loadfile(root .. "utils/platform-lineage.lua", "t", env))() end
     if name:find("clusterio/api", 1, true) then return {} end
     if name:find("arrival-warnings", 1, true) then return assert(loadfile(root .. "core/arrival-warnings.lua", "t", env))() end
+    if name:find("ship-wait", 1, true) then return assert(loadfile(root .. "utils/ship-wait.lua", "t", env))() end
     if name:find("machine-text", 1, true) then return assert(loadfile(root .. "utils/machine-text.lua", "t", env))() end
     error(name)
 end
@@ -194,6 +196,33 @@ local arrival = env.storage.surface_export_arrivals.Solar["route-passengers"]
 assert(arrival and arrival.items[1].count == 5, "the passenger still boards and receives their gear afterwards")
 env.storage.surface_export_arrivals = nil
 print("PASS a continuing route resumes only at release, without waiting for passengers, whose arrival is still recorded; other gateway arrivals stay parked")
+
+do
+    -- The game counts a wait for inactivity anew when the pause ends, so only a later write stays.
+    local clock = {current = 2}
+    platform.get_schedule = function() return clock end
+    setmetatable(platform, {__index = function(_, key) if key == "state" then return platform.paused and 8 or 7 end end})
+    local function arrive(id, tick, paused, waited)
+        platform.paused, env.game.tick, clock.tick_of_last_activity = paused, tick, "untouched"
+        local _, hold = holds.stage(id, platform, force, true)
+        hold.waited = waited
+        local _, result = holds.go_live(id)
+        return clock.tick_of_last_activity, result.warnings
+    end
+    assert(arrive("waited", 90000, false, 3400) == 86600, "a ship that had almost waited long enough starts to wait again")
+    assert(arrive("young", 100, false, 3400) == 0, "a wait longer than the age of the server")
+    assert(arrive("new-stop", 90000, false, nil) == "untouched", "a ship at a new stop got the wait of the old one")
+    assert(arrive("stays-paused", 90000, true, 3400) == "untouched")
+    clock = setmetatable({}, {__newindex = function() error("injected clock failure") end})
+    platform.paused = false
+    local _, hold = holds.stage("clock-failure", platform, force, true)
+    hold.waited = 3400
+    local released, result = holds.go_live("clock-failure")
+    assert(released and result.warnings[1].code == "waited" and result.warnings[1].text:find("waits there longer", 1, true), "a lost wait stopped the release, or nobody is told")
+    setmetatable(platform, nil)
+    platform.get_schedule = function() return {current = 2} end
+    print("PASS a ship goes on waiting for inactivity where it was, unless it is at a new stop or stays paused")
+end
 
 assert(holds.stage("print-failure", platform, force, true))
 local print_notice = env.game.print

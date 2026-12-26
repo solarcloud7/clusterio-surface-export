@@ -26,6 +26,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - Running crafts and the flight schedule are now compared too before the original is deleted. The heat of reactors and
   heat pipes and the productivity bonus of furnaces and recyclers arrive exactly. A science pack that a lab has started no
   longer makes a transfer fail.
+- A ship that waits at a stop for a time without activity goes on waiting where it was, after a transfer and after a lock
+  such as the one at each server start. Before, the wait started again. A "time passed" wait still starts again, because
+  the game lets no script set it.
 - A ship on which a mod or script switched surface conditions off keeps that after a transfer, a restore or an import.
   No surface condition applies while the ship is built.
 - A restored ship is compared with its stored copy. It is kept when it differs, and the page lists the differences. A

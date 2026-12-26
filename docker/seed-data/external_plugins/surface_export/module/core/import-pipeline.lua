@@ -3,6 +3,7 @@ local clusterio_api = require("modules/clusterio/api")
 local Deserializer = require("modules/surface_export/core/deserializer")
 local Util = require("modules/surface_export/utils/util")
 local PlatformSchedule = require("modules/surface_export/utils/platform-schedule")
+local ShipWait = require("modules/surface_export/utils/ship-wait")
 local ConstructionRequests = require("modules/surface_export/core/construction-requests")
 local TileRestoration = require("modules/surface_export/import_phases/tile_restoration")
 local PlatformHubMapping = require("modules/surface_export/import_phases/platform_hub_mapping")
@@ -525,6 +526,8 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			lineage_generation = carried_generation,
 
 			target_platform = new_platform,
+			-- At a new stop the wait starts again, as in the game.
+			waited = not route_arrival and ShipWait.carried(platform_meta, imported_schedule) or nil,
 			preparation_visibility = setup_job.preparation_visibility,
 			imported_schedule = imported_schedule,
 			park_target = park_target,

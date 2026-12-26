@@ -937,7 +937,7 @@
 			"class": "LuaSchedule",
 			"attribute": "tick_of_last_activity",
 			"disposition": "derived",
-			"reason": "Owner, 2026-12-22: \"Good recommendations do it\", accepting the proposed ruling. Each server has its own clock. A platform waiting on inactivity may restart that wait, which is untested"
+			"reason": "Each server has its own clock, so the tick does not have to match (owner, 2026-12-22). How long the ship has waited does: \"Yes, keep it\" (owner, 2026-12-26), asked whether a ship should keep the waiting time it had already collected. The ship wait tests and the finding on waiting at a stop cover it, because a paused ship does not show it"
 		},
 		{
 			"class": "LuaBurner",

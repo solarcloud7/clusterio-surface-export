@@ -62,7 +62,7 @@ local function fixture(fault, deletion, real_gateway)
         if fault == "totals" then error("injected totals error") end; return 0
     end, sum_fluids = function() return 0 end}
     local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['core/import-completion']=true,['core/import-reporting']=true,
-        ['utils/transfer-receipts']=true,['core/async-processor']=true,['core/job-results']=true,['core/job-status']=true,['core/gateway']=true}
+        ['utils/transfer-receipts']=true,['utils/ship-wait']=true,['core/async-processor']=true,['core/job-results']=true,['core/job-status']=true,['core/gateway']=true}
     env.require = function(path)
         if path == 'modules/clusterio/api' then return {events={on_server_startup='startup',on_instance_updated='updated'},send_json=noop} end
         local key = path:match('^modules/surface_export/(.*)$')
@@ -157,6 +157,29 @@ assert(#cleared==1 and cleared[1].name=='empty-space' and cleared[1].position.x=
 assert(successful.env.storage.async_jobs[successful_id].target_surface.ignore_surface_conditions==true,
     'surface conditions could hold back a machine while the ship is built')
 print('PASS successful setup clears the starter floor, queues normally and never attempts deletion')
+
+local function waited(saved_stop,arrives_at)
+    local f,p=fixture(nil,'false'),payload('waits')
+    p.platform.schedule={current=2,records={{station='vulcanus'},{station=saved_stop}}}
+    p.platform.waited_ticks=3400
+    f.modules['utils/platform-schedule'].filter_for_import=function(value)
+        if saved_stop=='nauvis' then return value end
+        return {current=1,records={value.records[1]}},{stations={saved_stop}}
+    end
+    if arrives_at then
+        f.unlocked[arrives_at]=true
+        local gateway=f.modules['core/gateway']
+        gateway.arrival_park,gateway.is_gateway=function() return arrives_at end,function() return true end
+        gateway.route_schedule=function(_,schedule) return {current=2,records=schedule.records},true end
+        gateway.can_resume=function() return true end
+    end
+    local id=assert(f.load('core/import-pipeline').queue(p,'fixture','player','RCON'))
+    return f.env.storage.async_jobs[id].waited
+end
+assert(waited('nauvis')==3400,'the ship forgets how long it has waited at its stop')
+assert(waited('gleba')==nil,'the wait at a stop that this server lacks counts at another one')
+assert(waited('nauvis','surfexp_gateway_hub')==nil,'the wait before a route counts at its next stop')
+print('PASS the wait for inactivity is carried only to the same stop')
 
 local ordered,records=fixture(nil,'false'),payload('ordered')
 for i,kind in ipairs({'item-request-proxy','entity-ghost','container','entity-ghost','inserter'}) do records.entities[i]={entity_id=i,type=kind} end

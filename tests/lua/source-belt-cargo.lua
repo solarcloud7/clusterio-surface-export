@@ -420,6 +420,7 @@ do
     lock_env.require = function(name)
         if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, write_burner_heat = function() return true end} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
+        if name:find("ship-wait", 1, true) then return {restore = noop} end
         if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end,
             start = function(restored, items) assert(restored == surface and items == "outputs" and not lock_env.storage.locked_platforms[7]) calls[#calls + 1] = "circuits" end} end
         if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
