@@ -163,15 +163,21 @@ test("the page is told why a transfer cannot leave the queue, and the log has on
 	const controller = await start();
 	const { transferId } = await controller.request(pageRequest(3));
 	// The disk is full for every file.
-	db.onWrite(QUEUE, failing("ENOSPC"), failing("ENOSPC"));
-	let broadcasts = 0;
+	const full = failing("ENOSPC");
+	let broadcasts = 0, tries = 0;
+	db.onWrite(QUEUE, file => { tries++; return full(file); }, full);
 	controller.plugin.subscriptions.queueTreeBroadcast = () => { broadcasts++; };
-	for (let i = 0; i < 40; i++) {
+	const problems = async () => (await controller.request(new messages.GetPlatformTreeRequest({}))).fileProblems;
+	const transfer = controller.plugin.activeTransfers.get(transferId);
+	// Until the queue has failed three times and both files are known, however long a try takes.
+	const repeated = async () => tries >= 3 && transfer.status === "queued" && (await problems()).length === 2;
+	for (const end = Date.now() + 10_000; Date.now() < end && !await repeated();) {
 		await controller.plugin.orchestrator.requestQueue.pump();
 		await new Promise(resolve => setTimeout(resolve, 10));
 	}
-	assert.equal(controller.plugin.activeTransfers.get(transferId).status, "queued");
-	const { fileProblems } = await controller.request(new messages.GetPlatformTreeRequest({}));
+	assert.ok(tries >= 3, `the queue tried ${tries} times`);
+	assert.equal(transfer.status, "queued");
+	const fileProblems = await problems();
 	assert.deepEqual(fileProblems.map(problem => [problem.file, problem.stopsQueue]), [["surface_export_transaction_logs.json", undefined], [QUEUE, true]]);
 	assert.equal(broadcasts, fileProblems.length, "the page is told once for each file, when the state changes");
 	const lines = controller.log.filter(({ level }) => level === "warn" || level === "error").map(({ message }) => message);
