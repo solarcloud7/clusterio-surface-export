@@ -123,10 +123,13 @@ new server.
 3. Turn it on and save. This needs `core.controller.update_config`. In 2.2.x the
    notice starts off. Later versions start with it on.
 
-The notice goes to the channel that Chat Relay uses for the destination server. It
-names the ship as it is called there, for example `Odyssey #1` when that server
-already had an Odyssey. A slash in a name is shown as a similar character, because
-Chat Relay refuses text that looks like a path.
+The notice goes to the chat channel that Chat Relay uses for the destination server.
+If that server has only a maintenance channel, nothing is posted and no log says so.
+Choose the maintenance channel for this notice on the **Chat Relay** page instead.
+
+The notice names the ship as it is called there, for example `Odyssey #1` when that
+server already had an Odyssey. A slash in a name is shown as a similar character,
+because Chat Relay refuses text that looks like a path.
 
 Exports, imports and failed transfers are not announced. The
 [transaction log](../users/transaction-logs.md) shows those. When many ships arrive
