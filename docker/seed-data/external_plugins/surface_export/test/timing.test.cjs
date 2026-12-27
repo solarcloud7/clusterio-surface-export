@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { TimingClock, parseProfiler, parseLuaTiming, timingContext, timed, timedSync } = require("../dist/node/lib/timing");
+const { TimingClock, parseProfiler, parseLuaTiming, timingContext, timed, timedSync } = require("../dist/node/lib/history/timing");
 const { mergeTiming, clockGroups, elapsed } = require("../dist/node/shared/timing");
 
 const meta = { v: 1, id: "entities", jobId: "import_1", operationId: "1:export", owner: "destination-lua",

@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {LuaInterface} = require("../dist/node/lib/lua-interface.js");
+const {LuaInterface} = require("../dist/node/lib/game/lua-interface.js");
 
 function interfaceFor(response) {
 	const commands = [];

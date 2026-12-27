@@ -1,4 +1,4 @@
-const { TimingClock } = require("../dist/node/lib/timing");
+const { TimingClock } = require("../dist/node/lib/history/timing");
 exports.makeTimingHarness = () => {
 	const clocks = new Map();
 	const clock = id => {

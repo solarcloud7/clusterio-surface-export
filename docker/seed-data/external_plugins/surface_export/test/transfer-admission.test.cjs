@@ -4,8 +4,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { messages, pageRequest, sendFromPage, server, transferCluster } = require("./controller-harness.cjs");
 const { InstancePlugin } = require("../dist/node/instance.js");
-const { readImportReport } = require("../dist/node/lib/import-report.js");
-const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
+const { readImportReport } = require("../dist/node/lib/transfers/import-report.js");
+const { LuaInterface } = require("../dist/node/lib/game/lua-interface.js");
 
 const PLACES = [{ name: "nauvis", unlocked: true, planet: true }, { name: "aquilo", unlocked: false, planet: true },
 	{ name: "solar-system-edge", unlocked: false, planet: false }, { name: "shattered-planet", unlocked: true, planet: false },

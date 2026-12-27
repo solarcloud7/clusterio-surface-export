@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const lib = require("@clusterio/lib");
 
-const { isInstanceRouteRejection } = require(path.join(__dirname, "..", "dist", "node", "lib", "request-errors.js"));
+const { isInstanceRouteRejection } = require(path.join(__dirname, "..", "dist", "node", "lib", "common", "request-errors.js"));
 const upstream = (pkg, ...file) => fs.readFileSync(path.join(__dirname, "..", "node_modules", "@clusterio", pkg, "dist", "node", "src", ...file), "utf8");
 
 function methodBody(source, signature) {
@@ -28,7 +28,7 @@ test("the pinned controller's sendRequest throws the instance rejections the cla
 		['throw new lib.ConflictError("Instance is not assigned to a host")', new lib.ConflictError("Instance is not assigned to a host")],
 		['throw new lib.UnavailableError("Host containing instance is not connected")', new lib.UnavailableError("Host containing instance is not connected")],
 	]) {
-		assert.ok(instanceBranch.includes(source), `Controller.sendRequest no longer contains ${source}; re-derive lib/request-errors.ts before bumping the pin`);
+		assert.ok(instanceBranch.includes(source), `Controller.sendRequest no longer contains ${source}; re-derive lib/common/request-errors.ts before bumping the pin`);
 		if (error) assert.equal(isInstanceRouteRejection(error), true, error.message);
 	}
 	const lookup = methodBody(upstream("controller", "InstanceManager.js"), "getForRequest(instanceId) {");

@@ -6,8 +6,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { InstancePlugin } = require("../dist/node/instance.js");
-const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
-const { UploadUncertain } = require("../dist/node/lib/upload-session.js");
+const { LuaInterface } = require("../dist/node/lib/game/lua-interface.js");
+const { UploadUncertain } = require("../dist/node/lib/game/upload-session.js");
 
 const ship = { platform_name: "Hauler", compressed: true, payload: "eJw=" };
 

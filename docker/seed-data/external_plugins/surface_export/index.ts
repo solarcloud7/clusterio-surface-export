@@ -31,7 +31,7 @@ export const plugin = {
 	description: "Export and import Factorio space platforms between Clusterio instances",
 	instanceEntrypoint: "dist/node/instance.js",
 	controllerEntrypoint: "dist/node/controller.js",
-	migrationEntrypoint: "dist/node/lib/migration.js",
+	migrationEntrypoint: "dist/node/lib/common/migration.js",
 	webEntrypoint: "./web",
 	routes: ["/surface-export"],
 	features: ["SavePatching", "ScriptCommands"],

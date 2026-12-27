@@ -2,7 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { RouteAlertRelay } = require("../dist/node/lib/route-alert-relay");
+const { RouteAlertRelay } = require("../dist/node/lib/gateways/route-alert-relay");
 const messages = require("../dist/node/messages");
 
 function fixture(online = [1, 2, 3]) {
@@ -66,7 +66,7 @@ test("alerts that stopped being re-announced are dropped before they can be repl
 		instances: new Map([[1, instance(1, "Forge")], [2, instance(2, "Cinder")], [3, instance(3, "Tide")]]),
 		async sendTo(target, message) { sends.push({ target, message }); return { success: true }; },
 	};
-	const { RouteAlertRelay: Relay, ROUTE_ALERT_STALE_MS } = require("../dist/node/lib/route-alert-relay");
+	const { RouteAlertRelay: Relay, ROUTE_ALERT_STALE_MS } = require("../dist/node/lib/gateways/route-alert-relay");
 	const relay = new Relay(controller, { warn() {} }, () => true, () => now);
 	await relay.accept(1, alert());
 	now += ROUTE_ALERT_STALE_MS - 1;

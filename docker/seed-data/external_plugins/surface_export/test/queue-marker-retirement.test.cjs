@@ -13,11 +13,11 @@ const os = require("node:os");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
-const audit = require(path.join(distNode, "lib", "controller-audit.js"));
-const { buildAuditRow } = require(path.join(distNode, "lib", "audit-ledger.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
+const audit = require(path.join(distNode, "lib", "history", "controller-audit.js"));
+const { buildAuditRow } = require(path.join(distNode, "lib", "history", "audit-ledger.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 

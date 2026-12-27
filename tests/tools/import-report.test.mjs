@@ -27,7 +27,7 @@ test("the report of the game about an import and the code that reads it name the
 	const require = createRequire(import.meta.url);
 	const { InstancePlugin } = require(path.join(DIST, "instance.js"));
 	const { buildImportMetrics } = require(path.join(DIST, "helpers.js"));
-	const { readImportReport } = require(path.join(DIST, "lib", "import-report.js"));
+	const { readImportReport } = require(path.join(DIST, "lib", "transfers", "import-report.js"));
 	const run = spawnSync(binary, ["tests/lua/harness/import-report.lua"], { cwd: ROOT, encoding: "utf8", timeout: 20000 });
 	assert.equal(run.status, 0, run.stderr || run.stdout);
 	const reports = Object.fromEntries(run.stdout.trim().split("\n").map(line => JSON.parse(line)).map(({ name, report }) => [name, report]));

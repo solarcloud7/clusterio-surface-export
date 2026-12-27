@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 
@@ -74,7 +74,7 @@ test("queue handoff preserves measured wait and events under the canonical trans
 	orch.plugin.activeTransfers.set(queuedId, operation);
 	orch.requestQueue.entries.set(queuedId, { id: queuedId, operation, request: { sourceInstanceId: 1315067557, sourcePlatformIndex: 5, targetInstanceId: 382892492 } });
 	orch.txLogger.bindObservation(queuedId, canonical);
-	await require("../dist/node/lib/timing").timingContext.run(orch.txLogger.clock(canonical), () =>
+	await require("../dist/node/lib/history/timing").timingContext.run(orch.txLogger.clock(canonical), () =>
 		orch.transferPlatform(canonical, 382892492, { requestExportAndLockMs: 100 }, T0));
 	const transferred = orch.plugin.activeTransfers.get(canonical);
 	assert.equal(transferred.queuedRequestId, queuedId);

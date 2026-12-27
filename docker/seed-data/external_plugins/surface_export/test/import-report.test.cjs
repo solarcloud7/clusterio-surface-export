@@ -130,7 +130,7 @@ test("a plain upload that finished while the controller was away completes, and 
 test("a transfer report is read the same both ways, and without a verdict it never counts as a success", async t => {
 	const id = "1:job", validation = { ...COUNTS, success: true };
 	const transfer = fields => report({ transfer_id: id, operation_id: id, source_instance_id: 1, success: true, validation, ...fields });
-	const { readImportReport } = require("../dist/node/lib/import-report.js");
+	const { readImportReport } = require("../dist/node/lib/transfers/import-report.js");
 	const { event } = readImportReport(transfer(), 2);
 	assert.equal(event.success, true);
 	for (const [wrong, fields] of Object.entries({

@@ -12,7 +12,7 @@ const LINEAGE = "lineage:source-boot:17";
 
 function loadPlugin() {
 	const require = createRequire(import.meta.url);
-	return { ...require(path.join(DIST, "instance.js")), ...require(path.join(DIST, "lib", "lua-interface.js")) };
+	return { ...require(path.join(DIST, "instance.js")), ...require(path.join(DIST, "lib", "game", "lua-interface.js")) };
 }
 
 async function transportFor(exportData) {

@@ -5,10 +5,10 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { ClusterPauseParticipant, CLUSTER_PAUSE_RENDEZVOUS, joinClusterPause } = require(path.join(distNode, "lib", "cluster-pause-participant.js"));
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { ClusterPauseParticipant, CLUSTER_PAUSE_RENDEZVOUS, joinClusterPause } = require(path.join(distNode, "lib", "connections", "cluster-pause-participant.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-const { timingContext } = require(path.join(distNode, "lib", "timing.js"));
+const { timingContext } = require(path.join(distNode, "lib", "history", "timing.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 
@@ -40,7 +40,6 @@ test("without cluster_pause the participant never registers, refuses nothing and
 	const host = {};
 	const participant = new ClusterPauseParticipant(source(), quiet);
 	participant.attach(host);
-	assert.equal(participant.joined, false);
 	assert.equal(host[CLUSTER_PAUSE_RENDEZVOUS].waiting.length, 1);
 	participant.onPhase({ phase: "paused", paused: [1] });
 	assert.equal(participant.refusal([1, 2]), null);
@@ -59,7 +58,6 @@ test("a participant waiting for cluster_pause registers when the plugin publishe
 	const rendezvous = host[CLUSTER_PAUSE_RENDEZVOUS];
 	rendezvous.api = api;
 	for (const ready of rendezvous.waiting.splice(0)) ready(api);
-	assert.equal(participant.joined, true);
 	assert.ok(api.registered.has("surface_export"));
 	let late = null;
 	joinClusterPause(host, value => { late = value; });

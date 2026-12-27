@@ -9,7 +9,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { enqueueWrite, resetWriteQueuesForTest } = require(path.join(distNode, "lib", "persist-queue.js"));
+const { enqueueWrite, resetWriteQueuesForTest } = require(path.join(distNode, "lib", "storage", "persist-queue.js"));
 
 async function racySafeOutputFile(file, data, openedBarrier) {
 	const { dir, name, ext } = path.parse(file);

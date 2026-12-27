@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { Address, atomicOverwriteFile } = require("@clusterio/lib");
 const { ControllerPlugin } = require("../dist/node/controller.js");
-const { enqueueWrite, setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue.js");
+const { enqueueWrite, setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue.js");
 const messages = require("../dist/node/messages.js");
 
 const server = id => new Address(Address.instance, id);

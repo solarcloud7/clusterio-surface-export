@@ -2,7 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { InstancePlugin } = require("../dist/node/instance.js");
-const { LuaInterface } = require("../dist/node/lib/lua-interface.js");
+const { LuaInterface } = require("../dist/node/lib/game/lua-interface.js");
 const { TransferPlatformRequest } = require("../dist/node/messages.js");
 
 function sourcePlugin(response, routeReply = { success: true, tracked: true }) {

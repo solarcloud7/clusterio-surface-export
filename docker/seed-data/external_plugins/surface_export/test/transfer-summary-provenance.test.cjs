@@ -6,8 +6,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
-const { buildAuditRow, foldAuditRows, countRevisions } = require(path.join(distNode, "lib", "audit-ledger.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
+const { buildAuditRow, foldAuditRows, countRevisions } = require(path.join(distNode, "lib", "history", "audit-ledger.js"));
 
 const ACTIVE_ID = "2:001_alpha";
 const PERSISTED_ID = "2:002_beta";
@@ -61,7 +61,7 @@ function makeLogger({ active = [], persisted = [], extraRows = [], dropLedgerRow
 const byId = (summaries) => new Map(summaries.map(s => [s.transferId, s]));
 
 test("live transfer and log emissions identify active cleanup failures without waiting for a tree refresh", () => {
-	const { SubscriptionManager } = require(path.join(distNode, "lib", "subscription-manager.js"));
+	const { SubscriptionManager } = require(path.join(distNode, "lib", "connections", "subscription-manager.js"));
 	const { shipPhaseFor } = require(path.join(distNode, "shared", "transfer-status.js"));
 	const logger = makeLogger({ active: [{ transferId: ACTIVE_ID, status: "cleanup_failed" }] });
 	const plugin = logger.plugin, emitted = [];

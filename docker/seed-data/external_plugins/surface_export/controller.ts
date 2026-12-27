@@ -1,41 +1,41 @@
 import { randomUUID } from "node:crypto";
-import { unavailableEvidence } from "./lib/entity-evidence.js";
+import { unavailableEvidence } from "./lib/history/entity-evidence.js";
 import { performance } from "node:perf_hooks";
-import { timed, timedSync, timingContext } from "./lib/timing.js";
+import { timed, timedSync, timingContext } from "./lib/history/timing.js";
 import fs from "fs/promises";
 import path from "path";
-import { PlatformArrivals, watchDestination } from "./lib/chat-relay.js";
+import { PlatformArrivals, watchDestination } from "./lib/connections/chat-relay.js";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
-import { GatewayConfig } from "./lib/gateway-config.js";
-import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateway-links.js";
-import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage-registry.js";
-import { LineageResolver } from "./lib/lineage-resolution.js";
-import { ControllerLineage } from "./lib/controller-lineage.js";
-import type { Presence } from "./lib/lineage-classifier.js";
-import { RouteAlertRelay } from "./lib/route-alert-relay.js";
-import { ClusterPauseParticipant } from "./lib/cluster-pause-participant.js";
-import { PlayerTravel } from "./lib/player-travel.js";
+import { GatewayConfig } from "./lib/gateways/gateway-config.js";
+import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateways/gateway-links.js";
+import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage/lineage-registry.js";
+import { LineageResolver } from "./lib/lineage/lineage-resolution.js";
+import { ControllerLineage } from "./lib/lineage/controller-lineage.js";
+import type { Presence } from "./lib/lineage/lineage-classifier.js";
+import { RouteAlertRelay } from "./lib/gateways/route-alert-relay.js";
+import { ClusterPauseParticipant } from "./lib/connections/cluster-pause-participant.js";
+import { PlayerTravel } from "./lib/gateways/player-travel.js";
 
 type InstanceStatusChange = { id: number; status?: string };
-import { PlatformTree, instanceAddress } from "./lib/platform-tree.js";
-import { TransactionLogger } from "./lib/transaction-logger.js";
-import { SubscriptionManager } from "./lib/subscription-manager.js";
-import { enqueueWrite, writeOutputFile } from "./lib/persist-queue.js";
-import { buildAuditRow } from "./lib/audit-ledger.js";
+import { PlatformTree, instanceAddress } from "./lib/gateways/platform-tree.js";
+import { TransactionLogger } from "./lib/history/transaction-logger.js";
+import { SubscriptionManager } from "./lib/connections/subscription-manager.js";
+import { enqueueWrite, writeOutputFile } from "./lib/storage/persist-queue.js";
+import { buildAuditRow } from "./lib/history/audit-ledger.js";
 import {
 	controllerFileName, fileProblemText, reportSave, serverStartRefusal, unreadableFile, type ControllerFile,
-} from "./lib/controller-files.js";
-import { loadStoredExports, persistStoredExports } from "./lib/export-storage.js";
-import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/controller-audit.js";
-import type { AuditRow } from "./lib/audit-ledger.js";
-import { TransferOrchestrator, JobObservationStopped } from "./lib/transfer-orchestrator.js";
-import { FailureLog, stackOf } from "./lib/failure-log.js";
-import { isInstanceRouteRejection } from "./lib/request-errors.js";
-import { logUserActions } from "./lib/user-actions.js";
-import { createOperationRecord as buildOperationRecord } from "./lib/operation-record.js";
+} from "./lib/storage/controller-files.js";
+import { loadStoredExports, persistStoredExports } from "./lib/storage/export-storage.js";
+import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/history/controller-audit.js";
+import type { AuditRow } from "./lib/history/audit-ledger.js";
+import { TransferOrchestrator, JobObservationStopped } from "./lib/transfers/transfer-orchestrator.js";
+import { FailureLog, stackOf } from "./lib/common/failure-log.js";
+import { isInstanceRouteRejection } from "./lib/common/request-errors.js";
+import { logUserActions } from "./lib/history/user-actions.js";
+import { createOperationRecord as buildOperationRecord } from "./lib/transfers/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
-import { hasRecordedOutcome } from "./shared/operation-lifecycle.js";
+import { hasFailed, hasRecordedOutcome } from "./shared/operation-lifecycle.js";
 import { importableSnapshot } from "./shared/snapshot.js";
 import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBlueprint } from "./shared/blueprint-import.js";
 import type {
@@ -47,7 +47,7 @@ import type {
 	SubscriptionState,
 	StoredExport,
 	PersistedTransactionLog,
-} from "./lib/controller-types.js";
+} from "./lib/common/controller-types.js";
 import type { ExportData, TransactionLogEntryModel } from "./messages.js";
 import * as messages from "./messages.js";
 import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId } from "./helpers.js";
@@ -543,7 +543,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (prior.targetInstanceId !== request.targetInstanceId || prior.exportId !== request.restoreExportId) {
 				return { success: false, error: "This restoration request already belongs to another import" };
 			}
-			return { success: !["failed", "error", "cleanup_failed"].includes(String(prior.status)), operationId: id,
+			return { success: !hasFailed(prior.status), operationId: id,
 				platformName: prior.platformName, targetInstanceId: prior.targetInstanceId,
 				error: prior.error || undefined, ...(prior.status === "unknown" && { outcomeUnknown: true }) };
 		}

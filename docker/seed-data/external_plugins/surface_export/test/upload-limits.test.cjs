@@ -1,6 +1,6 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {UploadSessions}=require("../dist/node/lib/upload-session");
+const {UploadSessions}=require("../dist/node/lib/game/upload-session");
 const limits={chunkBytes:7,maxUploadBytes:100,maxBufferedBytes:200,maxSessions:2};
 test("sender uses receiver chunk size and rejects oversized encoded payloads before begin",async()=>{
 	const calls=[];

@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { TransferRequestQueue } = require("../dist/node/lib/transfer-request-queue");
-const { TransferOrchestrator } = require("../dist/node/lib/transfer-orchestrator");
+const { TransferRequestQueue } = require("../dist/node/lib/transfers/transfer-request-queue");
+const { TransferOrchestrator } = require("../dist/node/lib/transfers/transfer-orchestrator");
 const { shipPhaseFor, groupEdgeShips } = require("../dist/node/shared/transfer-status");
 const messages = require("../dist/node/messages");
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -34,7 +34,7 @@ function entry(id, source = 1, target = 2) {
 }
 
 test("a failed admission cannot run or reappear when the scheduler and another write overlap it", async t => {
-	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-admit-"));
 	const file = path.join(dir, "queue.json");
 	const ran = [], restored = [];
@@ -71,7 +71,7 @@ test("a failed admission cannot run or reappear when the scheduler and another w
 
 for (const action of ["claim", "cancel"]) {
 	test(`a failed handoff ${action} cannot leak into an overlapping journal write`, async t => {
-		const { setOutputFileWriterForTest, enqueueWrite } = require("../dist/node/lib/persist-queue");
+		const { setOutputFileWriterForTest, enqueueWrite } = require("../dist/node/lib/storage/persist-queue");
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-handoff-order-"));
 		const file = path.join(dir, "queue.json");
 		const recovered = [];
@@ -109,7 +109,7 @@ for (const action of ["claim", "cancel"]) {
 }
 
 test("shutdown during dispatch preparation leaves the entire unsent batch queued for restart", async t => {
-	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-stopping-"));
 	const file = path.join(dir, "queue.json");
 	const sent = [], recovered = [];
@@ -155,7 +155,7 @@ test("handoff claims survive queue removal, migration, restart and failed persis
 	await assert.rejects(second.claimHandoff("1:captured", 3), /already belongs/);
 	await assert.rejects(second.claimHandoff("1:legacy-snapshot", 2), /already belongs/);
 	assert.equal(second.handoffs.size, 2);
-	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 	t.after(() => setOutputFileWriterForTest(null));
 	setOutputFileWriterForTest(async () => {throw Error("disk refused");});
 	await assert.rejects(second.claimHandoff("1:unsent", 2), /could not be persisted/);

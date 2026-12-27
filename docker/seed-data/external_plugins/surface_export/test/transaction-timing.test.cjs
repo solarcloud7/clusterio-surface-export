@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { TransactionLogger } = require("../dist/node/lib/transaction-logger");
-const { TimingClock } = require("../dist/node/lib/timing");
+const { TransactionLogger } = require("../dist/node/lib/history/transaction-logger");
+const { TimingClock } = require("../dist/node/lib/history/timing");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");

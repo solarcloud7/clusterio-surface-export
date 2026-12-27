@@ -12,8 +12,12 @@ export function isJobObservationPending(status: string): boolean {
 	return isSourceJobPending(status) || isDestinationJobPending(status);
 }
 
+export function hasFailed(status?: string | null): boolean {
+	return ["failed", "error", "cleanup_failed"].includes(status ?? "");
+}
+
 export function hasRecordedOutcome(status?: string | null): boolean {
-	return ["completed", "failed", "error", "cleanup_failed"].includes(status ?? "");
+	return status === "completed" || hasFailed(status);
 }
 
 /** Nothing more will happen by itself. An upload that was closed as unknown is over, but has no outcome, so a late result still counts. */

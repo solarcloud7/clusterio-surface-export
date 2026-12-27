@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 
 function makeInstanceHarness() {
 	const calls = { sent: [], luaAccesses: 0, platformStateChanged: [] };

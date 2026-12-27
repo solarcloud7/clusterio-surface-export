@@ -10,7 +10,7 @@ const {
 	SOURCE_TRANSFER_LOCK_STATES,
 	normalizeSourceTransferLockState,
 	parseSourceTransferLockStateJson,
-} = require(path.join(distNode, "lib", "source-lock-state.js"));
+} = require(path.join(distNode, "lib", "transfers", "source-lock-state.js"));
 
 test("source transfer lock state normalizer preserves every protocol state", () => {
 	const expected = [

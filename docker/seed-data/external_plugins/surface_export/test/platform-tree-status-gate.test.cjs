@@ -5,7 +5,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const { PlatformTree } = require(path.join(__dirname, "..", "dist", "node", "lib", "platform-tree.js"));
+const { PlatformTree } = require(path.join(__dirname, "..", "dist", "node", "lib", "gateways", "platform-tree.js"));
 
 class StubListPlatformsRequest {
 	constructor(json) {

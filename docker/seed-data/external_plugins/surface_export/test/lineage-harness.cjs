@@ -1,7 +1,7 @@
 "use strict";
 
 const path = require("node:path");
-const { LineageRegistry } = require(path.join(__dirname, "..", "dist", "node", "lib", "lineage-registry.js"));
+const { LineageRegistry } = require(path.join(__dirname, "..", "dist", "node", "lib", "lineage", "lineage-registry.js"));
 
 const HARNESS_LINEAGE = "lineage:harness-boot:3";
 

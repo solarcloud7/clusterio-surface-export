@@ -3,7 +3,7 @@ import type { EntityEvidence } from "../../shared/entity-evidence.js";
 import { restoreIssue } from "../../shared/dto.js";
 import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
-import { isOperationOver as terminal } from "../../shared/operation-lifecycle.js";
+import { hasFailed, isOperationOver as terminal } from "../../shared/operation-lifecycle.js";
 export { terminal };
 
 export function record(value: unknown): JsonObject {
@@ -26,7 +26,7 @@ export function completionWarning(row: Outcome) {
 export function matchesOutcome(row: Outcome, filter: string) {
 	if (filter === "all") return true;
 	if (row.status === "completed") return filter === "completed" || (filter === "attention" && !!completionWarning(row));
-	return filter === (["failed", "error", "cleanup_failed", "unknown"].includes(row.status || "") ? "attention" : "active");
+	return filter === (hasFailed(row.status) || row.status === "unknown" ? "attention" : "active");
 }
 export const statusLabel = (row: Outcome) => completionWarning(row) ?? ({
 	queued: "Queued", preparing: "Preparing export",
@@ -115,7 +115,7 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 				: auditFailed && !keptWithDifferences ? "Completed; audit reported a failure"
 					: warning ?? (verified ? checked : "Completed; audit evidence unavailable")
 				: statusLabel(recorded);
-	const tone = ["failed", "error", "cleanup_failed"].includes(status) || (status === "completed" && validation.success === false)
+	const tone = hasFailed(status) || (status === "completed" && validation.success === false)
 		|| (!keptWithDifferences && (items.state === "mismatch" || fluids.state === "mismatch")) ? "error"
 		: warning ? "warning" : status === "completed" && (verified || operation === "export") ? "success" : "info";
 	const reconciliation = record(validation.fluidReconciliation);
