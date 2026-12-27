@@ -114,14 +114,6 @@ export class GatewayLinks {
 		return run;
 	}
 
-	async flush(): Promise<void> {
-		let pending: Promise<void>;
-		do {
-			pending = this.queue;
-			await pending;
-		} while (pending !== this.queue);
-	}
-
 	private async write(next: LinkState): Promise<void> {
 		const file = this.file;
 		if (!file) return;

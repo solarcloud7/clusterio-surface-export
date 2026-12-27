@@ -40,7 +40,6 @@ test("without cluster_pause the participant never registers, refuses nothing and
 	const host = {};
 	const participant = new ClusterPauseParticipant(source(), quiet);
 	participant.attach(host);
-	assert.equal(participant.joined, false);
 	assert.equal(host[CLUSTER_PAUSE_RENDEZVOUS].waiting.length, 1);
 	participant.onPhase({ phase: "paused", paused: [1] });
 	assert.equal(participant.refusal([1, 2]), null);
@@ -59,7 +58,6 @@ test("a participant waiting for cluster_pause registers when the plugin publishe
 	const rendezvous = host[CLUSTER_PAUSE_RENDEZVOUS];
 	rendezvous.api = api;
 	for (const ready of rendezvous.waiting.splice(0)) ready(api);
-	assert.equal(participant.joined, true);
 	assert.ok(api.registered.has("surface_export"));
 	let late = null;
 	joinClusterPause(host, value => { late = value; });

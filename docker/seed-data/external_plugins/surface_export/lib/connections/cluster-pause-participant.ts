@@ -62,10 +62,6 @@ export class ClusterPauseParticipant {
 
 	constructor(private readonly source: ParticipantSource, private readonly logger: { info(message: string): void }) {}
 
-	get joined(): boolean {
-		return this.api !== null;
-	}
-
 	attach(host: object): void {
 		joinClusterPause(host, api => {
 			this.api = api;
