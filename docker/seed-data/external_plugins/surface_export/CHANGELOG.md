@@ -8,6 +8,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 - The Gateway stays unlocked when a command or a mod resets the technology effects or the whole force, and for a new
   force. Since 0.13.0-beta.6 it stayed locked until the next server start.
+- Correction to 0.13.0-beta.6: the progress and productivity bonus of furnaces and recyclers are not compared before the
+  original is deleted, because the game accepts them only when the machine runs again. Transaction Logs shows a warning
+  when they could not be put back.
 
 ## 0.13.0-beta.7
 

@@ -881,8 +881,11 @@ recipes only again after the release. Assembling machines and rocket silos are c
   two writes does not matter, and both read back exactly. So the progress and the bonus return
   together after the release, in the tick in which the copy starts the same recipe.
 - An idle furnace keeps its bonus and adds to it when it starts the same recipe again. Another
-  recipe sets it to zero. So the bonus waits for the same recipe too. If the furnace does not
-  start within 300 ticks, the bonus is lost. The log and a message to the controller name the furnace.
+  recipe sets it to zero. So the bonus waits for the same recipe too, without a time limit. Another
+  recipe ends it, as on the original.
+- A furnace that was in the middle of a craft has 300 ticks to start it again. Ticks in which the ship
+  is locked or held do not count. After that its progress and bonus are lost, and the log and a warning
+  on the transfer name the furnace.
 - Measured on a copy: a furnace went on with progress 0.18333333333334805 and bonus
   0.23666666666665783 as on the original, a recycler with 0.6133 and 0.33, and an idle furnace got
   its 0.4 back when ore arrived 100 ticks after the release. Before, all three started at zero.
