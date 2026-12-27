@@ -1,4 +1,5 @@
 import type { PersistedTransactionLog } from "../common/controller-types.js";
+import { hasFailed } from "../../shared/operation-lifecycle.js";
 
 
 export const RESERVED_SUCCESS_SLOTS = 25;
@@ -9,8 +10,6 @@ export const MAX_DETAIL_ENTRIES = 5000;
 function successFloorFor(budget: number, availableSuccesses: number, reserved: number): number {
 	return Math.max(0, Math.min(reserved, availableSuccesses, Math.floor(budget / 2)));
 }
-
-const FAILURE_STATUSES = new Set(["failed", "cleanup_failed", "error"]);
 
 export type RetentionOptions = {
 	cap: number;
@@ -23,7 +22,7 @@ function savedAtOf(entry: PersistedTransactionLog): number {
 }
 
 function isFailure(entry: PersistedTransactionLog): boolean {
-	return FAILURE_STATUSES.has(String(entry.transferInfo?.status || ""));
+	return hasFailed(entry.transferInfo?.status);
 }
 
 export function selectRetainedDetail(

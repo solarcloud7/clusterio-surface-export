@@ -35,7 +35,7 @@ import { isInstanceRouteRejection } from "./lib/common/request-errors.js";
 import { logUserActions } from "./lib/history/user-actions.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/transfers/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
-import { hasRecordedOutcome } from "./shared/operation-lifecycle.js";
+import { hasFailed, hasRecordedOutcome } from "./shared/operation-lifecycle.js";
 import { importableSnapshot } from "./shared/snapshot.js";
 import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBlueprint } from "./shared/blueprint-import.js";
 import type {
@@ -543,7 +543,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			if (prior.targetInstanceId !== request.targetInstanceId || prior.exportId !== request.restoreExportId) {
 				return { success: false, error: "This restoration request already belongs to another import" };
 			}
-			return { success: !["failed", "error", "cleanup_failed"].includes(String(prior.status)), operationId: id,
+			return { success: !hasFailed(prior.status), operationId: id,
 				platformName: prior.platformName, targetInstanceId: prior.targetInstanceId,
 				error: prior.error || undefined, ...(prior.status === "unknown" && { outcomeUnknown: true }) };
 		}

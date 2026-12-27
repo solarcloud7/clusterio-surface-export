@@ -12,7 +12,8 @@ import { restoreIssue, type ArrivalWarning } from "../../shared/dto.js";
 import { mergeTiming, type TimingRecord, type OperationTiming } from "../../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../../shared/recovery.js";
-import { hasRecordedOutcome } from "../../shared/operation-lifecycle.js";
+import { hasFailed, hasRecordedOutcome } from "../../shared/operation-lifecycle.js";
+import { formatMs } from "../../shared/utils.js";
 
 export class TransactionLogger {
 	private recoveryHydrated = new WeakSet<object>();
@@ -356,21 +357,11 @@ export class TransactionLogger {
 		};
 	}
 
-	formatDuration(durationMs: number | null) {
-		if (typeof durationMs !== "number" || Number.isNaN(durationMs)) {
-			return null;
-		}
-		if (durationMs >= 1000) {
-			return `${(durationMs / 1000).toFixed(1)}s`;
-		}
-		return `${Math.round(durationMs)}ms`;
-	}
-
 	resolveTransferResult(status: string) {
 		if (status === "completed") {
 			return "SUCCESS";
 		}
-		if (["failed", "error", "cleanup_failed"].includes(status)) {
+		if (hasFailed(status)) {
 			return "FAILED";
 		}
 		if (status === "unknown") return "UNKNOWN";
@@ -409,7 +400,7 @@ export class TransactionLogger {
 			result: this.resolveTransferResult(info.status),
 			status: info.status,
 			totalDurationMs: durationMs,
-			totalDurationStr: this.formatDuration(durationMs),
+			totalDurationStr: formatMs(durationMs) || null,
 			phases: this.buildPhaseSummary(transfer),
 			platform: {
 				name: info.platformName,

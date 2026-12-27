@@ -515,6 +515,14 @@ test("missing expected counts stay absent instead of reading as empty cargo", ()
 	assert.equal(JSON.stringify([summary.sourceVerification, { itemCounts, fluidCounts }]), "[{},{}]");
 });
 
+test("a summary gives the duration as text, and none while it is unknown", () => {
+	const { operation } = makeControllerHarness();
+	operation.timing = { v: 1, records: [] };
+	const text = observedDurationMs => makeSummaryHarness().buildDetailedTransferSummary(operation.transferId,
+		{ ...operation, observedDurationMs }).totalDurationStr;
+	assert.deepEqual([0, 400, 1500, undefined].map(text), ["0ms", "400ms", "1.5s", null]);
+});
+
 test("auto-pause admission requires a confirmed false value and a successful status request", async () => {
 	const { plugin } = makeControllerHarness();
 	for (const [reply, expected] of [
