@@ -1,4 +1,6 @@
-// Runs one of the Gallery checks on the plugin that CI just built. CI gives each its own machine.
+// requires: a GitHub-hosted runner with Docker and the plugin already built; the name of one Gallery check
+// produces: the result and evidence of that check in a new ci-artifacts/verify-* directory
+// does not: build the plugin, or run the other checks, which CI gives their own machines
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
