@@ -1180,5 +1180,5 @@ when an export starts, so an export that began before an update keeps its old ve
 `2.0.0` export can still be imported as a file. It cannot authorize deleting an original.
 `0.13.0-beta.4` writes `3.0.0`. `0.13.0-beta.5` writes `3.1.0`, because it compares wires and
 settings that beta.4 would skip without saying so. `0.13.0-beta.6` writes `3.2.0`: it compares running
-crafts, and an export of beta.5 has no reading of them. The next version writes `3.3.0`: beta.6 would drop
+crafts, and an export of beta.5 has no reading of them. `0.13.0-beta.7` writes `3.3.0`: beta.6 would drop
 the floor under foundation without saying so.

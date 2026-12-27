@@ -4,7 +4,7 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.7
 
 - Update all servers together. This version and the earlier betas refuse each other's transfers. Export files from
   earlier betas can still be imported here. Those betas refuse files exported by this one.
