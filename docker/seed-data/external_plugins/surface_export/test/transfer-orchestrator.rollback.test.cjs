@@ -1565,6 +1565,42 @@ test("an unexpected error while jobs are checked or a queued transfer runs is lo
 	assert.match(errors[1], /^Transfer request:\S+ stopped: TypeError: the start is broken\n\s+at /);
 });
 
+const mistake = async () => { throw new TypeError("a mistake"); };
+for (const [what, line, run] of [
+	["a transfer is sent", /^Error transferring platform: /, h => {
+		const send = h.plugin.controller.sendTo;
+		h.plugin.controller.sendTo = (to, message) => message instanceof messages.ImportPlatformRequest ? mistake() : send(to, message);
+		return h.orch.transferPlatform("1:stack", 2);
+	}],
+	["a stored export is transferred", /^Error transferring export 1:stack: /, h => {
+		h.plugin.platformTree.resolveTargetInstance = id => ({ id });
+		h.orch.transferPlatform = mistake;
+		return h.orch.handleTransferPlatformRequest({ exportId: "1:stack", targetInstanceId: 2 });
+	}],
+	["the answer of the destination is handled", /^Error handling validation: /, async h => {
+		const { transferId } = await h.orch.transferPlatform("1:stack", 2);
+		h.orch.handleValidationSuccess = mistake;
+		await h.orch.handleTransferValidation({ transferId, success: true });
+	}],
+	["a transfer is started", /^Error starting transfer \(source instance 1, platform #3\): /, h => {
+		h.orch.waitForStoredExport = mistake;
+		return queueFromDashboard(h);
+	}],
+	["a transfer is queued", /^Transfer request:\S+ was not queued: /, async h => {
+		h.orch.requestQueue.add = mistake;
+		await assert.rejects(queueFromDashboard(h), /a mistake/);
+	}],
+]) test(`an unexpected error while ${what} is logged with its stack`, async t => {
+	const h = makeHarness(() => ({ success: true }), () => ({ success: true, exportId: "job_1" }));
+	t.after(() => { h.orch.stop(); for (const { validationTimeout } of h.activeTransfers.values()) clearTimeout(validationTimeout); });
+	const errors = [];
+	h.plugin.logger.error = message => errors.push(message);
+	await run(h);
+	assert.equal(errors.length, 1, errors.join("\n"));
+	assert.match(errors[0], line);
+	assert.match(errors[0], /: TypeError: a mistake\n\s+at /);
+});
+
 test("a registry write that fails after deletion keeps the hold and the intent, and recovery finishes the commit", async () => {
 	const h = lineageHarness();
 	let failCommit = true;

@@ -515,7 +515,7 @@ export class TransferOrchestrator {
 
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
-			this.logger.error(`Error transferring platform: ${errMsg}`);
+			this.logger.error(`Error transferring platform: ${stackOf(err)}`);
 			if (importAccepted) {
 				return { success: false, safeToUnlockSource: false, error: errMsg };
 			}
@@ -908,7 +908,7 @@ export class TransferOrchestrator {
 			this.pruneOldTransfers();
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
-			this.logger.error(`Error handling validation: ${errMsg}`);
+			this.logger.error(`Error handling validation: ${stackOf(err)}`);
 			transfer.status = "error";
 			transfer.error = errMsg;
 			this.updateTransfer(transfer);
@@ -1302,7 +1302,7 @@ export class TransferOrchestrator {
 			return { ...result, exportId: canonicalExportId, sourceExportId: exportResponse.exportId };
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
-			this.logger.error(`Error starting transfer (source instance ${sourceInstanceId}, platform #${sourcePlatformIndex}): ${errMsg}`);
+			this.logger.error(`Error starting transfer (source instance ${sourceInstanceId}, platform #${sourcePlatformIndex}): ${stackOf(err)}`);
 			if (sourceJobId || err instanceof JobObservationStopped || isSessionLostError(err) || (!exportReplyReceived && !isInstanceRouteRejection(err))) {
 				const operation = this.plugin.activeTransfers.get(observationId)
 					|| (sourceJobId ? this.plugin.activeTransfers.get(makeCanonicalTransferId(sourceInstanceId, sourceJobId)) : undefined);
@@ -1353,8 +1353,7 @@ export class TransferOrchestrator {
 					: request.exportId);
 			return await this.transferPlatform(exportId, resolved.id);
 		} catch (err: unknown) {
-			const errMsg = getErrorMessage(err);
-			this.logger.error(`Error transferring export ${request.exportId}: ${errMsg}`);
+			this.logger.error(`Error transferring export ${request.exportId}: ${stackOf(err)}`);
 			const fallbackExportId = request.sourceInstanceId && request.sourceExportId
 				? makeCanonicalTransferId(Number(request.sourceInstanceId), request.sourceExportId)
 				: request.exportId;
