@@ -4,10 +4,13 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
-## Unreleased
+## 0.13.0-beta.8
 
 - The Gateway stays unlocked when a command or a mod resets the technology effects or the whole force, and for a new
   force. Since 0.13.0-beta.6 it stayed locked until the next server start.
+- Update all servers together, as always. The export format is the same as in 0.13.0-beta.7, so the two versions accept
+  each other's transfers and export files.
+- An unexpected error during a transfer is now logged with the place in the code where it happened.
 - Correction to 0.13.0-beta.6: the progress and productivity bonus of furnaces and recyclers are not compared before the
   original is deleted, because the game accepts them only when the machine runs again. Transaction Logs shows a warning
   when they could not be put back.

@@ -157,12 +157,13 @@ arrival area do not, so run the tool before opening the server.
 4. Restart the affected processes and instances while retaining saves, configuration,
    history and recovery journals. Verify loaded versions and a supervised transfer.
 
-Update every server that takes part in transfers together. From `0.13.0-beta.4` on, a
-server refuses a transfer to or from an older version, and the original platform stays
-where it is. Older export files can still be imported. Each of these versions writes
-files that the betas before it refuse. An export stored before the update
-can still be restored as a snapshot, but not transferred. Export the platform again to
-transfer it.
+Update every server that takes part in transfers together. A server refuses a transfer
+in another export format than its own, and the original platform stays where it is. Each
+version from `0.13.0-beta.4` to `0.13.0-beta.7` changed that format. `0.13.0-beta.8` did
+not, so it also works with `0.13.0-beta.7`. Files in an older format can still be imported,
+and files in a newer one are refused. An export in an older format that was stored before
+the update can still be restored as a snapshot, but not transferred. Export the platform
+again to transfer it.
 
 Do not create fresh worlds, delete volumes or rerun a development seed/reset script
 to update the plugin. The release tests do not cover every historical save or a code

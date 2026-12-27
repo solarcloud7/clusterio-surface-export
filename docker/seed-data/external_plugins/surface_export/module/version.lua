@@ -1,1 +1,1 @@
-return "0.13.0-beta.7"
+return "0.13.0-beta.8"
