@@ -1,13 +1,13 @@
-import { enqueueWrite, writeOutputFile } from "../storage/persist-queue.js";
 import {
 	appendAuditRow, buildAuditRow, foldAuditRows, countRevisions, isQueueRetirement, loadAuditLedger, retiredQueueMarkers,
 } from "./audit-ledger.js";
 import type { AuditRow } from "./audit-ledger.js";
 import { reportSave, type ControllerFileState } from "../storage/controller-files.js";
 import { getErrorMessage } from "../../helpers.js";
+import { migrateControllerAudit } from "../common/history-migration.js";
 import type { IControllerPlugin } from "../common/controller-types.js";
 
-type ControllerAuditState = Pick<IControllerPlugin,
+export type ControllerAuditState = Pick<IControllerPlugin,
 	"logger" | "auditLedgerPath" | "auditIndex" | "auditRevisions" | "persistedTransactionLogs"> & ControllerFileState & { auditLoadError: string | null };
 
 async function append(state: ControllerAuditState, row: AuditRow) {
@@ -96,34 +96,6 @@ export async function retireQueueAuditRow(state: ControllerAuditState, queueId: 
 			+ `${state.auditLedgerPath} while the detail record of ${canonicalId} is still retained.`,
 		);
 	}
-}
-
-async function migrateControllerAudit(state: ControllerAuditState): Promise<AuditRow[]> {
-	const rows = [...state.persistedTransactionLogs]
-		.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0))
-		.map(entry => {
-			const events = Array.isArray(entry.events) ? entry.events : [];
-			const lastEvent = events.length ? events[events.length - 1] : null;
-			return buildAuditRow({
-				transferId: entry.transferId,
-				rowKind: "terminal",
-				savedAt: entry.savedAt || 0,
-				eventCount: events.length,
-				lastEventAt: lastEvent?.timestampMs ?? null,
-				info: entry.transferInfo || {},
-			});
-		});
-	const payload = rows.map(row => `${JSON.stringify(row)}
-`).join("");
-	await reportSave(state, "transferHistory", () => enqueueWrite(state.auditLedgerPath, () => writeOutputFile(state.auditLedgerPath, payload)));
-	state.logger.info(
-		`Audit ledger: migrated ${rows.length} transfer(s) from the detail store into `
-		+ `${state.auditLedgerPath}. The detail store was not modified. NOTE: that store is a BOUNDED `
-		+ "window (transaction_log_detail_entries), so this migration recovers only the transfers "
-		+ "still inside it. Any older than the window are not represented — this is the full set the "
-		+ "controller still holds, not necessarily the full set that ever ran.",
-	);
-	return rows;
 }
 
 export async function recordControllerAuditRow(state: ControllerAuditState, row: AuditRow) {
