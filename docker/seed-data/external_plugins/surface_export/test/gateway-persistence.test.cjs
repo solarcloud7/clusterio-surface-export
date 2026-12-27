@@ -5,9 +5,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { GatewayConfig } = require("../dist/node/lib/gateway-config");
-const { GatewayLinks, GATEWAY_LINKS_FILENAME } = require("../dist/node/lib/gateway-links");
-const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+const { GatewayConfig } = require("../dist/node/lib/gateways/gateway-config");
+const { GatewayLinks, GATEWAY_LINKS_FILENAME } = require("../dist/node/lib/gateways/gateway-links");
+const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 const { mayReach } = require("../dist/node/shared/gateway-links");
 const { ONE_GATE_NAME } = require("../dist/node/messages");
 

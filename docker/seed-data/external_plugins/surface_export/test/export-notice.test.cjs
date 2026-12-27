@@ -218,7 +218,7 @@ test("failed or refused storage, eviction, stale assignments and inactive source
 });
 
 test("cache recovery after retention evicts a pending export does not announce it twice", async t => {
-	const {TransferOrchestrator} = require("../dist/node/lib/transfer-orchestrator.js");
+	const {TransferOrchestrator} = require("../dist/node/lib/transfers/transfer-orchestrator.js");
 	const messages = require("../dist/node/messages.js");
 	const {plugin, event, src} = setup(t);
 	plugin.controller.config.get = () => 1;

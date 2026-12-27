@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const lib = require("@clusterio/lib");
 
-const { isInstanceRouteRejection } = require(path.join(__dirname, "..", "dist", "node", "lib", "request-errors.js"));
+const { isInstanceRouteRejection } = require(path.join(__dirname, "..", "dist", "node", "lib", "common", "request-errors.js"));
 
 const REJECTIONS = [
 	[lib.UnavailableError, "Host containing instance is not connected"],

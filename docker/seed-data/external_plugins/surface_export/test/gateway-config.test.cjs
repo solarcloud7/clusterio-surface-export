@@ -3,8 +3,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const { GatewayConfig } = require("../dist/node/lib/gateway-config");
-const { GatewayLinks } = require("../dist/node/lib/gateway-links");
+const { GatewayConfig } = require("../dist/node/lib/gateways/gateway-config");
+const { GatewayLinks } = require("../dist/node/lib/gateways/gateway-links");
 const { ONE_GATE_NAME } = require("../dist/node/messages");
 
 async function everyPairLinked(logger, ids) {

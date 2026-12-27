@@ -8,7 +8,7 @@ const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 const messages = require(path.join(distNode, "messages.js"));
 
 test("save restoration requires available recovery authority and reserves startup admission", async () => {

@@ -8,7 +8,7 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const { atomicOverwriteFile } = require("@clusterio/lib");
 const { database, messages, pageRequest, server, startController, transferCluster } = require("./controller-harness.cjs");
-const { TransferRequestQueue } = require("../dist/node/lib/transfer-request-queue.js");
+const { TransferRequestQueue } = require("../dist/node/lib/transfers/transfer-request-queue.js");
 const { startPage } = require("./page-harness.cjs");
 
 const QUEUE = "surface_export_transfer_queue.json", EXPORTS = "surface_export_storage.json";

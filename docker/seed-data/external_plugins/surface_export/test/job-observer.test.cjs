@@ -1,6 +1,6 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {JobObserver}=require("../dist/node/lib/job-observer.js");
+const {JobObserver}=require("../dist/node/lib/transfers/job-observer.js");
 
 test("unavailable reads do not reset the last confirmed progress baseline",()=>{
  let now=0;

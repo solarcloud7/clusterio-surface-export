@@ -5,10 +5,10 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { ClusterPauseParticipant, CLUSTER_PAUSE_RENDEZVOUS, joinClusterPause } = require(path.join(distNode, "lib", "cluster-pause-participant.js"));
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+const { ClusterPauseParticipant, CLUSTER_PAUSE_RENDEZVOUS, joinClusterPause } = require(path.join(distNode, "lib", "connections", "cluster-pause-participant.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-const { timingContext } = require(path.join(distNode, "lib", "timing.js"));
+const { timingContext } = require(path.join(distNode, "lib", "history", "timing.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
 

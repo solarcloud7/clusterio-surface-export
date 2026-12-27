@@ -5,10 +5,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { loadStoredExports, persistStoredExports } = require("../dist/node/lib/export-storage");
-const { loadControllerAudit, recordControllerAuditRow } = require("../dist/node/lib/controller-audit");
-const { buildAuditRow } = require("../dist/node/lib/audit-ledger");
-const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+const { loadStoredExports, persistStoredExports } = require("../dist/node/lib/storage/export-storage");
+const { loadControllerAudit, recordControllerAuditRow } = require("../dist/node/lib/history/controller-audit");
+const { buildAuditRow } = require("../dist/node/lib/history/audit-ledger");
+const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 
 async function fixture(t) {
 	const directory = await fs.mkdtemp(path.join(os.tmpdir(), "controller-persistence-"));

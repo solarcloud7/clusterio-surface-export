@@ -14,7 +14,7 @@ const {
 	appendAuditRow,
 	loadAuditLedger,
 	AUDIT_ERROR_MAX_CHARS,
-} = require(path.join(distNode, "lib", "audit-ledger.js"));
+} = require(path.join(distNode, "lib", "history", "audit-ledger.js"));
 
 function ledgerPath(t, label) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), `surface-export-${label}-`));
@@ -79,7 +79,7 @@ for (const [what, cut] of Object.entries({ "a cut-off line": '{"transferId":"1:c
 
 const {
 	generationPath,
-} = require(path.join(distNode, "lib", "audit-ledger.js"));
+} = require(path.join(distNode, "lib", "history", "audit-ledger.js"));
 
 test("ROTATED ROWS ARE STILL LOADED — the property rotation must never break", async t => {
 	const file = ledgerPath(t, "rotate-load");

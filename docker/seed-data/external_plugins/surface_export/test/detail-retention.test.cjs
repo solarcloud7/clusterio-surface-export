@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { selectRetainedDetail, RESERVED_SUCCESS_SLOTS } = require(path.join(distNode, "lib", "detail-retention.js"));
+const { selectRetainedDetail, RESERVED_SUCCESS_SLOTS } = require(path.join(distNode, "lib", "history", "detail-retention.js"));
 
 const neverPinned = () => false;
 

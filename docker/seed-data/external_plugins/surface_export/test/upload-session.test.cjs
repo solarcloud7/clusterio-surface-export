@@ -1,9 +1,9 @@
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const {UploadSessions,UploadUncertain}=require("../dist/node/lib/upload-session.js");
+const {UploadSessions,UploadUncertain}=require("../dist/node/lib/game/upload-session.js");
 
 test("chunk transport preserves raw bytes without JSON-escaping the payload twice",async()=>{
- const {LuaInterface}=require("../dist/node/lib/lua-interface.js");
+ const {LuaInterface}=require("../dist/node/lib/game/lua-interface.js");
  let command;
  const lua=new LuaInterface({sendRcon:async value=>{command=value;return '{"version":1,"success":true}';}}, {info(){},verbose(){}});
  const data=JSON.stringify({text:']]=] ]==] \\"'.repeat(2000)});
@@ -13,7 +13,7 @@ test("chunk transport preserves raw bytes without JSON-escaping the payload twic
 });
 
 test("job protocol rejection retains the Lua error message",async()=>{
- const {LuaInterface}=require("../dist/node/lib/lua-interface.js");
+ const {LuaInterface}=require("../dist/node/lib/game/lua-interface.js");
  const lua=new LuaInterface({sendRcon:async()=>'{"version":1,"success":false,"error":"Unsupported job status request"}'},{info(){},verbose(){}});
  await assert.rejects(lua.jobStatus([{jobId:"job"}]),/Unsupported job status request/);
 });

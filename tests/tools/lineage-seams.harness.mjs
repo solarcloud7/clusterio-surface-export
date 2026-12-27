@@ -14,9 +14,9 @@ function loadPlugin() {
 	const require = createRequire(import.meta.url);
 	return {
 		...require(path.join(DIST, "instance.js")), ...require(path.join(DIST, "controller.js")),
-		...require(path.join(DIST, "lib", "lua-interface.js")), ...require(path.join(DIST, "lib", "source-retirement-journal.js")),
-		...require(path.join(DIST, "lib", "lineage-registry.js")), ...require(path.join(DIST, "lib", "transfer-orchestrator.js")),
-		...require(path.join(DIST, "lib", "gateway-config.js")), ...require(path.join(DIST, "lib", "gateway-links.js")),
+		...require(path.join(DIST, "lib", "game", "lua-interface.js")), ...require(path.join(DIST, "lib", "transfers", "source-retirement-journal.js")),
+		...require(path.join(DIST, "lib", "lineage", "lineage-registry.js")), ...require(path.join(DIST, "lib", "transfers", "transfer-orchestrator.js")),
+		...require(path.join(DIST, "lib", "gateways", "gateway-config.js")), ...require(path.join(DIST, "lib", "gateways", "gateway-links.js")),
 		messages: require(path.join(DIST, "messages.js")), timing: require(path.join(PLUGIN, "test", "timing-harness.cjs")),
 	};
 }

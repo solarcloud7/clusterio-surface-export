@@ -6,7 +6,7 @@ const lib = require("@clusterio/lib");
 const { User } = require("@clusterio/controller");
 const { plugin } = require("../dist/node/index.js");
 const messages = require("../dist/node/messages.js");
-const { SubscriptionManager } = require("../dist/node/lib/subscription-manager.js");
+const { SubscriptionManager } = require("../dist/node/lib/connections/subscription-manager.js");
 
 lib.registerPluginPermissions([plugin]);
 

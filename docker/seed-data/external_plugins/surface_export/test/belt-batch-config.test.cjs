@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { LuaInterface } = require("../dist/node/lib/lua-interface");
+const { LuaInterface } = require("../dist/node/lib/game/lua-interface");
 const { INSTANCE_SETTINGS, instanceSettingProblem } = require("../dist/node/shared/instance-settings");
 const base = { batchSize: 50, showProgress: false, debugMode: true };
 

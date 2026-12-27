@@ -8,9 +8,9 @@ const distNode = path.join(__dirname, "..", "dist", "node");
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
 const { buildPayloadMetrics } = require(path.join(distNode, "helpers.js"));
-const { createOperationRecord } = require(path.join(distNode, "lib", "operation-record.js"));
-const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
-const { recordOperationOutcome } = require(path.join(distNode, "lib", "metrics.js"));
+const { createOperationRecord } = require(path.join(distNode, "lib", "transfers", "operation-record.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
+const { recordOperationOutcome } = require(path.join(distNode, "lib", "history", "metrics.js"));
 const messages = require(path.join(distNode, "messages.js"));
 
 test("an instance with script commands turned off is refused; the removed export cache limit is not read", () => {
@@ -383,7 +383,7 @@ test("a failed discard promotes the row past plain failed, so retries and metric
 	}));
 
 	assert.equal(operation.status, "cleanup_failed",
-		"lib/metrics.ts maps cleanup_failed to its own result label, and the retry guards read the status");
+		"lib/history/metrics.ts maps cleanup_failed to its own result label, and the retry guards read the status");
 	assert.equal(operation.failedStage, "items");
 });
 

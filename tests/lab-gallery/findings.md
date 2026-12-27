@@ -110,9 +110,9 @@ decider settings above. The arrival and resident reproduced the same outcomes.
   skipped this untagged speaker. Its verification entry was absent. The
   [aggregate comparison](../../docker/seed-data/external_plugins/surface_export/module/validators/transfer-validation.lua) (`validate_import`)
   matched items, fluids and tiles. The [additional checks](../../docker/seed-data/external_plugins/surface_export/module/core/import-completion.lua) (`run_phase2`)
-  also passed. The [controller](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts) (`handleTransferValidationMeasured`)
+  also passed. The [controller](../../docker/seed-data/external_plugins/surface_export/lib/transfers/transfer-orchestrator.ts) (`handleTransferValidationMeasured`)
   took the success branch, verified the [hold](../../docker/seed-data/external_plugins/surface_export/module/core/destination-hold.lua) (`DestinationHold.verify`)
-  and [requested deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts) (`handleValidationSuccess`)
+  and [requested deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfers/transfer-orchestrator.ts) (`handleValidationSuccess`)
   after checking lineage. These checks did not compare speaker settings.
   `import.json` records success and `ownership.json` confirms deletion and release.
   Gallery failed afterward with `arrival volume_signal_id cleared`.
@@ -387,7 +387,7 @@ new entity is a separate game rule. Preserve what was already installed,
 including by a mod, and leave the resident intact. Record the placement
 difference without requiring an exemption. The transfer itself uses only
 read probes, including the first destination hold verification before
-[source deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfer-orchestrator.ts) (`handleValidationSuccess`).
+[source deletion](../../docker/seed-data/external_plugins/surface_export/lib/transfers/transfer-orchestrator.ts) (`handleValidationSuccess`).
 
 On Factorio 2.1.25 the burner inserter requires pressure of at least 10.
 Both original platforms read 0 and ignored surface conditions. Both

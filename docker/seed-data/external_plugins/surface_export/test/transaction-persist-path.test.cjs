@@ -8,8 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { setOutputFileWriterForTest } = require(path.join(distNode, "lib", "persist-queue.js"));
-const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+const { setOutputFileWriterForTest } = require(path.join(distNode, "lib", "storage", "persist-queue.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
 // Stays until the process ends: the usual writer would create the folder of a finished test again.
 setOutputFileWriterForTest(async (file, data) => { fs.writeFileSync(file, data); });
 
@@ -94,7 +94,7 @@ test("rollback evidence is hydrated once, updated by events, and survives detail
 
 for (const success of [true, false]) {
 	test(`late ${success ? "success" : "discard failure"} keeps cleanup visible after history reload`, async t => {
-		const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
+		const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
 		const { shipPhaseFor } = require(path.join(distNode, "shared", "transfer-status.js"));
 		const { txLogger, plugin, transferId, file } = makeHarness(t);
 		plugin.txLogger = txLogger;

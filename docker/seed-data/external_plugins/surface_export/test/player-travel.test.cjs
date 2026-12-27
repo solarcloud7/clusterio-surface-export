@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {setImmediate: settle} = require("node:timers/promises");
-const { PlayerTravel } = require("../dist/node/lib/player-travel.js");
+const { PlayerTravel } = require("../dist/node/lib/gateways/player-travel.js");
 
 function setup() {
 	const instances = new Map([1, 2, 3].map(id => [id, { id, config: { get: key => key === "instance.name" ? `fact${id}` : true } }]));

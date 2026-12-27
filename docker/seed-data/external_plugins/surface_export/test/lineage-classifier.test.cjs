@@ -2,8 +2,8 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyPlatform, mintedLineage, needsVerdict } = require("../dist/node/lib/lineage-classifier");
-const { LineageRegistry } = require("../dist/node/lib/lineage-registry");
+const { classifyPlatform, mintedLineage, needsVerdict } = require("../dist/node/lib/lineage/lineage-classifier");
+const { LineageRegistry } = require("../dist/node/lib/lineage/lineage-registry");
 const { ControllerPlugin } = require("../dist/node/controller");
 const messages = require("../dist/node/messages");
 
@@ -270,7 +270,7 @@ test("a malformed or partial presence reply is uncertainty", async () => {
 test("a superseded boot cannot claim a platform while another registry write is in flight", async t => {
 	const fs = require("node:fs/promises");
 	const path = require("node:path");
-	const { enqueueWrite } = require("../dist/node/lib/persist-queue");
+	const { enqueueWrite } = require("../dist/node/lib/storage/persist-queue");
 	const dir = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "se-claims-"));
 	t.after(() => fs.rm(dir, { recursive: true, force: true }));
 	const file = path.join(dir, "registry.json");
@@ -447,7 +447,7 @@ test("the conflict list links a quarantined platform to its latest completed del
 	assert.deepEqual(result.conflicts.map(c => [c.platformIndex, c.lastTransferId]), [[3, "2:newer"], [4, null]]);
 
 	// The compact audit record must still identify the delivery after detail retention expires.
-	const { buildAuditRow } = require("../dist/node/lib/audit-ledger");
+	const { buildAuditRow } = require("../dist/node/lib/history/audit-ledger");
 	const info = plugin.persistedTransactionLogs[0].transferInfo;
 	const row = buildAuditRow({ transferId: info.transferId, info, rowKind: "terminal", savedAt: 21 });
 	plugin.auditIndex.set(row.transferId, row);

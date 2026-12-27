@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { deflateSync, inflateSync } = require('node:zlib');
-const { normalizeSectionExport } = require('../dist/node/lib/section-codec');
+const { normalizeSectionExport } = require('../dist/node/lib/game/section-codec');
 const zip = value => deflateSync(JSON.stringify(value)).toString('base64');
 const unzip = value => JSON.parse(inflateSync(Buffer.from(value, 'base64')));
 

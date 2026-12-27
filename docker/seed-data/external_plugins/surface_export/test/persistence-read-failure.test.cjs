@@ -8,7 +8,7 @@ const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
 const { ControllerPlugin } = require(path.join(distNode, "controller.js"));
-const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
 
 function loggerSpy() {
 	const errors = [];

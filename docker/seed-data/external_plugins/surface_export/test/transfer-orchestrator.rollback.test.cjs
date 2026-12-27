@@ -5,11 +5,11 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 const distNode = path.join(__dirname, "..", "dist", "node");
-const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfer-orchestrator.js"));
-const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+const { TransferOrchestrator } = require(path.join(distNode, "lib", "transfers", "transfer-orchestrator.js"));
+const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
 const messages = require(path.join(distNode, "messages.js"));
 const { LineageRegistry, withLineage, mirrorHold, presenceOf, lockedForStart } = require("./lineage-harness.cjs");
-const { normalizeSectionExport } = require(path.join(distNode, "lib", "section-codec.js"));
+const { normalizeSectionExport } = require(path.join(distNode, "lib", "game", "section-codec.js"));
 const { deflateSync } = require("node:zlib");
 
 function sessionLost(message = "Session Closed") {
@@ -157,7 +157,7 @@ test("destination-only startup recovery rejects an untouched export with source 
 });
 
 test("import and validation failures expose the actual source rollback acknowledgement", async t => {
-	const { TransactionLogger } = require(path.join(distNode, "lib", "transaction-logger.js"));
+	const { TransactionLogger } = require(path.join(distNode, "lib", "history", "transaction-logger.js"));
 	const { shipPhaseFor } = require(path.join(distNode, "shared", "transfer-status.js"));
 	for (const handler of ["import", "validation"]) {
 		for (const error of [null, "source offline"]) {
@@ -268,7 +268,7 @@ test("lost export reply is found after two restarts and source cleanup retries w
 });
 
 async function journalWithWriter(t, queue, write) {
-	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 	const file = path.join(require("node:os").tmpdir(), `se-${require("node:crypto").randomUUID()}.json`);
 	t.after(() => setOutputFileWriterForTest(null));
 	setOutputFileWriterForTest(async () => {});
@@ -764,7 +764,7 @@ test("unknown import dispatch error retains source ownership", async t => {
 });
 
 test("failed queue promotion still checks and unlocks the known source job without importing", async t => {
-	const { setOutputFileWriterForTest } = require("../dist/node/lib/persist-queue");
+	const { setOutputFileWriterForTest } = require("../dist/node/lib/storage/persist-queue");
 	const { performance } = require("node:perf_hooks");
 	let now = 0;
 	t.mock.method(performance, "now", () => now);
@@ -803,7 +803,7 @@ test("failed queue promotion still checks and unlocks the known source job witho
 
 test("definite import rejection retries only source cleanup after restart", { timeout: 5000 }, async t => {
 	const fs = require("node:fs/promises"), os = require("node:os");
-	const { enqueueWrite } = require("../dist/node/lib/persist-queue");
+	const { enqueueWrite } = require("../dist/node/lib/storage/persist-queue");
 	let now = 0;
 	t.mock.method(require("node:perf_hooks").performance, "now", () => now);
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "se-rejected-cleanup-"));
@@ -1276,7 +1276,7 @@ test("compressed source identity and force survive canonical promotion", async t
         const operation=onlyTransfer(h.activeTransfers);
         assert.equal(operation.platformUid,"selected-copy");
         assert.equal(operation.forceName,"engineers");
-        const {PlatformTree}=require(path.join(distNode,"lib","platform-tree.js"));
+        const {PlatformTree}=require(path.join(distNode,"lib","gateways", "platform-tree.js"));
         const tree=new PlatformTree(h.plugin,messages);
         const [row]=tree.applyActiveTransferState([{platformIndex:3,platformUid:"selected-copy",forceName:"engineers"}],1);
         assert.equal(row.transferId,"1:force-export");
