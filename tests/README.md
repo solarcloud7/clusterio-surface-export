@@ -133,6 +133,10 @@ Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compa
 with another branch, or `--all` for every group. Refresh the base before review.
 The repository tests always run, also for a documentation-only change.
 
+Add `--quick` to leave out the three Gallery groups, which start game servers. That takes about two
+minutes, and CI runs the three groups on every pull request. Use it for a change that cannot affect a
+transfer. A quick run never counts as a full one.
+
 The plan compares decisions with the Git merge base. Each run saves
 `scope.json` with old and new values, history, API files and behavioral checks
 to inspect. A missing comparison needs investigation. Review the diff for
@@ -146,8 +150,8 @@ compared with their first committed version on the branch.
 
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
-The command stops at the first failing group, except that the same-save comparison
-and the other Gallery checks run side by side and both finish.
+The command stops at the first failing group, except that the Lua group and the three
+Gallery groups run side by side and all finish.
 
 Some repository tests start Lua or a POSIX shell and skip themselves without it, as
 on Windows. The Lua group runs these in a Linux container.
@@ -204,14 +208,15 @@ setting exactly as loaded. If a starting condition is missing, the batch stops
 before transferring. Each scenario starts a new pair. The source board runs
 between two readings of the same fixture and must leave it unchanged.
 
-When `npm run verify` selects Gallery, it runs the same two scenarios as CI.
-Use `npm run gallery -- --negative` to run just that pair of scenarios.
-After a passing control, a second private pair
+When `npm run verify` selects Gallery, it runs the same scenarios as CI. CI gives each
+of the three groups its own machine and keeps its files as `gallery-evidence-<group>`.
+Use `npm run gallery -- --negative` to run just the control and the broken case.
+Beside the control, a second private pair
 uses the same build with a fault in its temporary Lua copy. It must enable
 the disabled setting exactly once on the destination and zero times on the
 source, reject that mismatch, preserve the original
 and discard the copy. Its readings and log live under `negative/` in the run
-directory. They can only prove refusal.
+directory. They can only prove refusal, and a failed control fails the whole run.
 
 The physical chest check reads both worlds through Factorio. Two rare magazines
 have identical counts and different rounds remaining. The suite compares the

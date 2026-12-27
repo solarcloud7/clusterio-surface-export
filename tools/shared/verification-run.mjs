@@ -77,9 +77,6 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 		const folder = check.name === "negative" ? join(dir, "negative") : dir;
 		try {
 			if (check.name === "reference" && existsSync(join(dir, "reference"))) throw new Error("Reference needs a fresh directory");
-			if (check.name === "negative" && !run.checks.some(c => c.name === "gallery" && c.status === "passed")) {
-				throw new Error("The negative case needs a passing control");
-			}
 			if (check.required && existsSync(join(folder, "properties.json"))) throw new Error("Gallery needs a fresh directory");
 			try {
 				await tasks[check.name]();

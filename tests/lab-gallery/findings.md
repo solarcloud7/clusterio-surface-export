@@ -2,7 +2,7 @@
 
 These findings describe specific Factorio 2.1.25 experiments. Use the matching
 run in `ci-artifacts/handoff.md` for current evidence. On a fresh checkout,
-the CI artifact `gallery-evidence` contains the observations when available.
+the CI artifact `gallery-evidence-reference` contains the observations when available.
 
 ## What the same-save reader missed
 
