@@ -4,7 +4,7 @@ import { createBatchLifecycle } from "./batch-lifecycle.mjs";
 import { checkRestore, exerciseRestore, expectedShip, oldContents, RestoreMismatch, shipLua, shipName } from "./restore.mjs";
 
 const pin = "2.1.25";
-const missing = "Not in the file, so not compared: the state of each machine, the settings and wires of the machines, the hub's automatic requests.";
+const missing = "Not in the file, so not compared: the state of each machine, the settings and wires of the machines, the hub's automatic requests, whether surface conditions are ignored.";
 
 // What the offline game answered for a good run and for a machine that was not placed.
 function proof() {
