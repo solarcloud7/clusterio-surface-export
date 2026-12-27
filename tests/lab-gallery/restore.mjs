@@ -89,7 +89,7 @@ export function checkRestore({ original, kept, restored, old, broken }, pin) {
 	checkList(restored);
 	checkRestored(old, pin);
 	checkList(old, ["Not in the file, so not compared: the state of each machine, the settings and wires of the machines, "
-		+ "the hub's automatic requests."]);
+		+ "the hub's automatic requests, whether surface conditions are ignored."]);
 	assert.throws(() => checkRestored(broken, pin), error => error instanceof RestoreMismatch && error.field === "machine",
 		"The comparison missed a machine that was not restored");
 	assert.ok(broken.report?.lines?.includes("biochamber at (6.5, -3.5) is missing")
