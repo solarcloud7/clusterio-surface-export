@@ -1106,6 +1106,16 @@ The readings are only in the compressed payload. A transfer of the same ship sto
 because it keeps them beside the payload as well. The settings are read in the tick that also
 reads the ship a last time, so that they belong to the same moment.
 
+## What the final check does not see
+
+Measured offline on 2.1.25 on 2026-12-27. Two test ships were restored, then one property at a time was
+changed on the copy and the check asked again. It noticed changed settings, damage, heat, fuel and
+charge. The changelog after 0.13.0-beta.7 lists what it does not notice. What the two ships do not carry,
+such as finished rocket parts and train routes, was read from the code.
+
+Damage, rounds, freshness and labels of items were not noticed either, because the change came after
+the item was put in place. That is where they are checked, see the next section.
+
 ## Items with their own contents
 
 Every item is now read back after it is placed, wherever it lies: a chest, a machine, the
