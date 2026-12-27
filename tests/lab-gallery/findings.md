@@ -881,8 +881,11 @@ recipes only again after the release. Assembling machines and rocket silos are c
   two writes does not matter, and both read back exactly. So the progress and the bonus return
   together after the release, in the tick in which the copy starts the same recipe.
 - An idle furnace keeps its bonus and adds to it when it starts the same recipe again. Another
-  recipe sets it to zero. So the bonus waits for the same recipe too. If the furnace does not
-  start within 300 ticks, the bonus is lost. The log and a message to the controller name the furnace.
+  recipe sets it to zero. So the bonus waits for the same recipe too, without a time limit. Another
+  recipe ends it, as on the original.
+- A furnace that was in the middle of a craft has 300 ticks to start it again. Ticks in which the ship
+  is locked or held do not count. After that its progress and bonus are lost, and the log and a warning
+  on the transfer name the furnace.
 - Measured on a copy: a furnace went on with progress 0.18333333333334805 and bonus
   0.23666666666665783 as on the original, a recycler with 0.6133 and 0.33, and an idle furnace got
   its 0.4 back when ore arrived 100 ticks after the release. Before, all three started at zero.
@@ -1073,9 +1076,12 @@ Measured offline in Factorio 2.1.25:
   there. A ship can also be created at a locked planet. At the locked edge of the solar
   system the game refuses that: "Given space location is not a planet." The import creates
   the ship elsewhere and moves it, so the refusal follows the decision, not a limit of the game.
-- **The Gateway can be locked again.** `reset_technology_effects` locks every place that
-  only a script had unlocked, and a new force starts with nothing unlocked. Before, the
-  next arrival unlocked the Gateway again. So an arrival there is not refused for this.
+- **The Gateway can be locked again.** `reset_technology_effects` and `LuaForce.reset` lock
+  every place that only a script had unlocked, and a new force starts with nothing unlocked.
+  `reset_technologies` changes nothing. Before, the next arrival unlocked the Gateway again.
+  Since 2026-12-27 the plugin unlocks it in the event of each of the three. The game has
+  already locked it when it calls the event, and it stayed unlocked afterwards. An arrival at
+  the Gateway is still not refused for this.
 
 ## Restored ships
 
@@ -1099,6 +1105,16 @@ exports with and three without the extra readings, in turn, in one game:
 The readings are only in the compressed payload. A transfer of the same ship stores 1.77 MB,
 because it keeps them beside the payload as well. The settings are read in the tick that also
 reads the ship a last time, so that they belong to the same moment.
+
+## What the final check does not see
+
+Measured offline on 2.1.25 on 2026-12-27. Two test ships were restored, then one property at a time was
+changed on the copy and the check asked again. It noticed changed settings, damage, heat, fuel and
+charge. The changelog after 0.13.0-beta.7 lists what it does not notice. What the two ships do not carry,
+such as finished rocket parts and train routes, was read from the code.
+
+Damage, rounds, freshness and labels of items were not noticed either, because the change came after
+the item was put in place. That is where they are checked, see the next section.
 
 ## Items with their own contents
 

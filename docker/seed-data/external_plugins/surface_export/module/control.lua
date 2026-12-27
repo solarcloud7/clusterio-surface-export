@@ -75,6 +75,11 @@ function SurfaceExportModule.add_commands()
 	Commands.register()
 end
 
+-- When the game resets a force, it locks every place that only a script had unlocked. A new force starts with none.
+local function unlock_places(event)
+	Gateway.discover_and_unlock()
+	PlanetPolicy.enforce(event.force)
+end
 
 local e = defines.events
 
@@ -134,9 +139,10 @@ SurfaceExportModule.events = {
 		PlanetPolicy.enforce(event.research.force)
 		GameUtils.pcall_warn("[Gateway] planet route recheck", PlanetRoute.recheck)
 	end,
-	[e.on_technology_effects_reset] = function(event) PlanetPolicy.enforce(event.force) end,
+	[e.on_technology_effects_reset] = unlock_places,
+	[e.on_force_reset] = unlock_places,
 	[e.on_force_created] = function(event)
-		PlanetPolicy.enforce(event.force)
+		unlock_places(event)
 		PassengerTransit.hide_hold(event.force)
 	end,
 	[e.on_forces_merged] = function(event) PlanetPolicy.enforce(event.destination) end,

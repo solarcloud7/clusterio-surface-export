@@ -4,6 +4,24 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- The Gateway stays unlocked when a command or a mod resets the technology effects or the whole force, and for a new
+  force. Since 0.13.0-beta.6 it stayed locked until the next server start.
+- Correction to 0.13.0-beta.6: the progress and productivity bonus of furnaces and recyclers are not compared before the
+  original is deleted, because the game accepts them only when the machine runs again. Transaction Logs shows a warning
+  when they could not be put back.
+- The list in 0.13.0-beta.5 of what is not compared was incomplete. Items and fluids are counted for the whole ship, so
+  the comparison does not see which tank holds a fluid or how warm it is. Each item is checked when it is put in place.
+  These are copied without a comparison, so a transfer would not stop if one was lost:
+  - Machines: energy other than in accumulators, turrets, roboports and lightning attractors, the direction a turret
+    faces, mining progress, the quality of a finished product that waits for room, and who built it.
+  - Circuits: values that a circuit is changing at that moment, whether a circuit sets a recipe, and circuit memory.
+  - The hub's switch to take from buffer chests, the growth of plants, and the time since a body was left.
+  - What only mods add: status texts, protection and bonuses of a machine, whether a script had switched it off, vehicles
+    with their equipment and autopilot, train routes, and finished parts in a rocket silo.
+- Counters of finished products, and of the kills and damage of a turret, are not copied.
+
 ## 0.13.0-beta.7
 
 - Update all servers together. This version and the earlier betas refuse each other's transfers. Export files from

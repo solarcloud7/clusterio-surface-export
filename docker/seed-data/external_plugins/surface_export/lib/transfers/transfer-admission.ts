@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { coercePlatformIndex, getErrorMessage } from "../../helpers.js";
 import { reportSave, unreadableFile, type ControllerFileState } from "../storage/controller-files.js";
+import { stackOf } from "../common/failure-log.js";
 import type { ActiveTransfer, IControllerPlugin } from "../common/controller-types.js";
 import { hasRecordedOutcome, isAdmissionSettled } from "../../shared/operation-lifecycle.js";
 import type { TimingRecord } from "../../shared/timing.js";
@@ -187,7 +188,7 @@ export class TransferAdmission {
 			const span = this.queueWaits.get(observationId);
 			if (span) this.plugin.txLogger.clock(observationId).stop(span, "failed");
 			this.queueWaits.delete(observationId);
-			this.plugin.logger.error(`Transfer ${observationId} was not queued: ${getErrorMessage(error)}`);
+			this.plugin.logger.error(`Transfer ${observationId} was not queued: ${stackOf(error)}`);
 			operation.status = "failed"; operation.error = shownError(error); operation.failedAt = Date.now();
 			this.updateTransfer(operation);
 			await this.plugin.txLogger.persistTransactionLog(observationId);
