@@ -652,10 +652,10 @@ export class ControllerPlugin implements IControllerPlugin {
 		const resolvedForceName = forceName || importData?.platform?.force || "player";
 		const operation = await this.createOperationRecord("import", {
 			operationId: restoreExportId ? `restore:${request.restoreRequestId}` : undefined,
-			platformName: importData.platform_name || "Uploaded platform",
+			platformName: importData.platform_name || "Imported platform",
 			forceName: resolvedForceName,
 			sourceInstanceId: -1,
-			sourceInstanceName: snapshot ? "Restored snapshot" : "Uploaded JSON",
+			sourceInstanceName: snapshot ? "Restored snapshot" : "Imported JSON",
 			exportId: restoreExportId || undefined,
 			targetInstanceId: resolved.id,
 		});
@@ -671,7 +671,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			const payloadSizeBytes = timedSync("Payload serialization", () => Buffer.byteLength(JSON.stringify(importData), "utf8"));
 			operation.artifactSizeBytes = payloadSizeBytes;
 			this.txLogger.logTransactionEvent(operation.transferId, "import_requested",
-				`Upload import requested for ${operation.platformName}`, {targetInstanceId: resolved.id,
+				`Import requested for ${operation.platformName}`, {targetInstanceId: resolved.id,
 					payloadSizeBytes, restoredFromExportId: restoreExportId || null});
 			this.subscriptions.emitTransferUpdate(operation);
 			if (!this.isInstanceOnline(resolved.id)) {
@@ -866,7 +866,7 @@ export class ControllerPlugin implements IControllerPlugin {
 				operationId,
 				platformName: event.platformName || "Imported platform",
 				sourceInstanceId: -1,
-				sourceInstanceName: "Uploaded JSON",
+				sourceInstanceName: "Imported JSON",
 				targetInstanceId: Number.isInteger(Number(event.instanceId)) ? Number(event.instanceId) : -1,
 				startedAt: retained?.transferInfo.startedAt,
 			});

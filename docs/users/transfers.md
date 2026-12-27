@@ -144,7 +144,7 @@ returned to the configured default planet.
 ## Export or import a copy
 
 **Export JSON** in an instance's platform list downloads a snapshot and retains
-the source platform. **Import** uploads a supported snapshot to a destination and
+the source platform. **Import** sends a supported snapshot to a destination and
 creates a new platform. It also accepts a file with the blueprint of a platform, which the
 game builds new, without cargo, fuel or fluids. These are copying operations, unlike a
 transfer.

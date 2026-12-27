@@ -241,7 +241,7 @@ says which server owns their platforms. If the controller cannot read it at star
   from the game is released again on its server, and the reason is printed there.
 - Unfinished transfers wait. Neither copy is deleted or released.
 - Quarantined copies cannot be resolved, and a server that starts stays blocked.
-- Downloads, uploads and snapshot restores still work.
+- Downloads, imports and snapshot restores still work.
 
 Stop the controller, repair the file or restore it from a backup, then start the
 controller. The unfinished transfers continue. Restart any server whose startup was
@@ -290,26 +290,26 @@ uncertain submission; do not invent another ID merely because the reply was lost
 Restore requires transfer permission. The surrounding web history and snapshot
 listing require their respective read permissions.
 
-## Close an upload without a result
+## Close an import without a result
 
-An uploaded or restored ship can stay on "Finishing" although its server no longer has
-the result, for example because the upload never reached it, or because many later jobs
+An imported or restored ship can stay on "Finishing" although its server no longer has
+the result, for example because the file never reached it, or because many later jobs
 pushed the result out. Until then the server counts as busy: its waiting transfers do not
 start, and the cluster pause waits for it.
 
-Look on the destination server first whether the ship arrived. Then close the upload on
+Look on the destination server first whether the ship arrived. Then close the import on
 its operation page, or with the operation ID that `list-transfers` shows:
 
 ```text
-clusterioctl surface-export close-upload <operationId>
+clusterioctl surface-export close-import <operationId>
 ```
 
 This needs the `surface_export.recovery.resolve` permission. The controller asks the
-server once more. It closes the upload only when the server answers that it neither works
-on the upload nor has a result, or when the server was deleted. If the server cannot
+server once more. It closes the import only when the server answers that it neither works
+on the import nor has a result, or when the server was deleted. If the server cannot
 answer, start it and try again. A result that is still there is recorded instead.
 
-The history then shows the upload as unknown, not as completed or failed. Nothing on the
+The history then shows the import as unknown, not as completed or failed. Nothing on the
 server is changed. If the result arrives later after all, it is recorded. A transfer
 cannot be closed this way, because its ships stay protected until the result is known.
 

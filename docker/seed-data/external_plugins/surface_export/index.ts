@@ -54,7 +54,7 @@ export const plugin = {
 		{
 			name: PERMISSIONS.RECOVERY_RESOLVE,
 			title: "Resolve Surface Export platform conflicts",
-			description: "Allows keeping, adopting, releasing or deleting copies of a platform that startup recovery quarantined, and closing an upload whose result no longer exists.",
+			description: "Allows keeping, adopting, releasing or deleting copies of a platform that startup recovery quarantined, and closing an import whose result no longer exists.",
 		},
 		{
 			name: PERMISSIONS.VIEW_LOGS,

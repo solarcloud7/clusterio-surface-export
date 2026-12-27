@@ -16,20 +16,20 @@ export default function CloseUpload({ row, plugin }: { row: TransferSummary; plu
 		setClosing(true);
 		try {
 			const result = await plugin.closeUnknownUpload(row.transferId);
-			if (result.success) message.success("The upload was closed without a result", 6);
-			else message.error(`The upload was not closed. ${result.error}`, 10);
+			if (result.success) message.success("The import was closed without a result", 6);
+			else message.error(`The import was not closed. ${result.error}`, 10);
 		} catch (error) {
-			console.warn("The closing of an upload has no result", error);
-			sayWhyThereIsNoAnswer("Close the upload", error, "Look at the upload on this page. If it is still open, close it again.");
+			console.warn("The closing of an import has no result", error);
+			sayWhyThereIsNoAnswer("Close the import", error, "Look at the import on this page. If it is still open, close it again.");
 		} finally {
 			setClosing(false);
 		}
 	};
 	const confirm = () => modal.confirm({
-		title: "Close this upload without a result?", okText: "Close without a result", okButtonProps: { danger: true },
+		title: "Close this import without a result?", okText: "Close without a result", okButtonProps: { danger: true },
 		content: <>
 			<p>Look at the platforms of <b>{row.targetInstanceName || "the destination server"}</b> first: did <b>{row.platformName || "the platform"}</b> arrive there?</p>
-			<p>Closing changes nothing on that server. The history then says that the result is unknown, and transfers that wait for this upload can start.</p>
+			<p>Closing changes nothing on that server. The history then says that the result is unknown, and transfers that wait for this import can start.</p>
 		</>,
 		onOk: close,
 	});

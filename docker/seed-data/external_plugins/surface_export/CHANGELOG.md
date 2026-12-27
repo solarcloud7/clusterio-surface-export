@@ -8,6 +8,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 - A very full machine no longer stops a transfer. This was a furnace whose input was full while it crafted, or a
   recycler that held more than one stack of a product. Both now arrive with everything.
+- The page, the messages and the guides now say "import" where they said "upload". The commands are called
+  `close-import` and `import`. The old names `close-upload` and `upload-import` still work.
 
 ## 0.13.0-beta.8
 

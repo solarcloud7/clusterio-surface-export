@@ -241,10 +241,10 @@ test("an upload is not closed while its result can still come", async t => {
 		assert.match(reply.error, reason);
 		assert.equal(activeTransfers.get(target)?.status, before);
 	};
-	for (const state of ["queued", "running", "waiting", "interrupted", "cleanup-pending"]) { job = { state }; await refused(/still working on this upload/); }
-	for (const phase of ["upload receiving", "upload admitting"]) { job = { state: "unavailable", phase }; await refused(/still working on this upload/); }
+	for (const state of ["queued", "running", "waiting", "interrupted", "cleanup-pending"]) { job = { state }; await refused(/still working on this import/); }
+	for (const phase of ["upload receiving", "upload admitting"]) { job = { state: "unavailable", phase }; await refused(/still working on this import/); }
 	job = { state: "something new" };
-	await refused(/still working on this upload/);
+	await refused(/still working on this import/);
 	for (const answer of [() => { throw new Error("Session Lost"); }, () => ({ version: 1, epoch: "boot", observedTick: 1, jobs: [] }),
 		() => ({ version: 1, observedTick: 1, jobs: [{ operationId: id, state: "unavailable" }] })]) {
 		world.jobs = answer;
@@ -256,7 +256,7 @@ test("an upload is not closed while its result can still come", async t => {
 	controller.plugin.controller.instances.get(2).status = "running";
 
 	await sendFromGame(controller);
-	await refused(/Only an upload/, "1:job");
+	await refused(/Only an import/, "1:job");
 	await refused(/no longer open/, "import:none");
 });
 

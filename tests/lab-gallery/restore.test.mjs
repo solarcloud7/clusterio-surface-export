@@ -159,7 +159,7 @@ test("the step uses the requests of an administrator and records every reading",
 	const restores = calls.filter(c => c[0] === "restore-snapshot");
 	assert.deepEqual(restores.map(c => [c[1], c[2], c[4]]), [["9:1", "42", "restored-ship"], ["9:1", "42", "restored-broken"]]);
 	assert.notEqual(restores[0][3], restores[1][3], "Each restore is a request of its own");
-	const upload = calls.find(c => c[0] === "upload-import");
+	const upload = calls.find(c => c[0] === "import");
 	assert.deepEqual(upload.slice(2, 5), ["42", "player", "restored-old-file"]);
 	assert.ok(calls.some(c => c[0] === "cp" && c[2].endsWith(":" + upload[1])), "The file has to reach the controller");
 });

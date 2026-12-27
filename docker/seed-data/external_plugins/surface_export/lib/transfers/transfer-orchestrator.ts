@@ -727,11 +727,11 @@ export class TransferOrchestrator {
 	 */
 	async closeUnknownUpload(operationId: string): Promise<SimpleResponse> {
 		const refuse = (error: string) => ({ success: false, error });
-		const arrived = "The result of this upload arrived in the meantime. Refresh the page to see it.";
+		const arrived = "The result of this import arrived in the meantime. Refresh the page to see it.";
 		const upload = this.plugin.activeTransfers.get(operationId);
 		const open = () => this.plugin.activeTransfers.get(operationId) === upload && upload?.status === "awaiting_completion";
-		if (upload && upload.operationType !== "import") return refuse("Only an upload can be closed without its result. A transfer keeps its ships protected until the result is known.");
-		if (!upload || !open()) return refuse("This upload is no longer open. Refresh the page to see its state.");
+		if (upload && upload.operationType !== "import") return refuse("Only an import can be closed without its result. A transfer keeps its ships protected until the result is known.");
+		if (!upload || !open()) return refuse("This import is no longer open. Refresh the page to see its state.");
 
 		const server = this.plugin.controller.instances.get(upload.targetInstanceId);
 		if (server && !server.isDeleted) {
@@ -741,24 +741,24 @@ export class TransferOrchestrator {
 				const batch: JobStatusBatch = await this.plugin.controller.sendTo({ instanceId: upload.targetInstanceId },
 					new this.messages.JobsStatusRequest([{ operationId, jobId: upload.destinationJobId }]));
 				job = batch.version === 1 && batch.epoch ? batch.jobs.find(entry => entry.operationId === operationId) : undefined;
-				if (!job) throw new Error("the answer does not name this upload");
+				if (!job) throw new Error("the answer does not name this import");
 			} catch (error) {
-				this.logger.warn(`Upload ${operationId} was not closed: ${getErrorMessage(error)}`);
-				return refuse("The server of this upload could not be asked for the result. Start the server, then try again.");
+				this.logger.warn(`Import ${operationId} was not closed: ${getErrorMessage(error)}`);
+				return refuse("The server of this import could not be asked for the result. Start the server, then try again.");
 			}
 			if (!open()) return refuse(arrived);
 			const report = job.completion ? readImportReport(job.completion, upload.targetInstanceId) : null;
 			if (report?.kind === "upload" && report.event.operationId === operationId) {
 				await this.plugin.handleImportOperationCompleteEvent(new this.messages.ImportOperationCompleteEvent(report.event));
-				return refuse("The server still had the result of this upload. Refresh the page to see it.");
+				return refuse("The server still had the result of this import. Refresh the page to see it.");
 			}
 			if (!["unavailable", "completed", "failed"].includes(job.state) || ["upload receiving", "upload admitting"].includes(job.phase ?? "")) {
-				return refuse("The server is still working on this upload. Wait for its result.");
+				return refuse("The server is still working on this import. Wait for its result.");
 			}
 		}
 
 		upload.status = "unknown";
-		upload.error = "An administrator closed this upload. Its server no longer has the result, so it is unknown whether the ship arrived.";
+		upload.error = "An administrator closed this import. Its server no longer has the result, so it is unknown whether the ship arrived.";
 		delete upload.jobObservation;
 		this.txLogger.logTransactionEvent(operationId, "import_closed_unknown", upload.error, {});
 		await this.txLogger.persistTransactionLog(operationId);

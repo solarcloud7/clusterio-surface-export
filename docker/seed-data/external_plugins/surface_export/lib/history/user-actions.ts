@@ -89,7 +89,7 @@ export function logUserActions(host: Host) {
 		}, work, answer => answer.status === "failed"),
 		closeUpload: <Response extends Answer>(work: Work<messages.CloseUnknownUploadRequest, Response>) => logged(request => {
 			const known = host.activeTransfers.get(request.operationId) ?? host.auditIndex.get(request.operationId);
-			return `close of the upload of ${ship(known?.platformName)}${known ? ` to ${server(known.targetInstanceId)}` : ""} without its result${operation(request.operationId)}`;
+			return `close of the import of ${ship(known?.platformName)}${known ? ` to ${server(known.targetInstanceId)}` : ""} without its result${operation(request.operationId)}`;
 		}, work),
 	};
 }

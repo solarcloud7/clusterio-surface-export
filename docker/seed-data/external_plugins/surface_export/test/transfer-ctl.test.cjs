@@ -25,7 +25,7 @@ const CASES = [
 		request: { targetInstanceId: 2, exportData: {}, restoreExportId: "1:job", restoreRequestId: "4f1c", forceName: "player",
 			platformName: "Raven copy", targetPlanet: null },
 	},
-	{ name: "close-upload", args: { operationId: "import_1" }, Request: messages.CloseUnknownUploadRequest, request: { operationId: "import_1" } },
+	{ name: "close-import", args: { operationId: "import_1" }, Request: messages.CloseUnknownUploadRequest, request: { operationId: "import_1" } },
 ];
 
 async function run(t, { name, args }, answer) {
@@ -39,6 +39,12 @@ async function run(t, { name, args }, answer) {
 	printed.mock.restore();
 	return { sent, error, lines };
 }
+
+test("the names from before still reach the renamed commands", () => {
+	for (const [name, old] of [["close-import", "close-upload"], ["import", "upload-import"]]) {
+		assert.deepEqual(registered.find(command => command.name === name).alias, [old]);
+	}
+});
 
 for (const command of CASES) {
 	test(`${command.name} asks the controller once for exactly what was typed`, async t => {
