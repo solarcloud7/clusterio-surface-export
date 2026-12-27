@@ -59,6 +59,7 @@ function prepareState(cluster, pin, record) {
 // The reactor without fuel is hot and its pipes are cold when a transfer starts. The heat flows from machine to
 // machine while the ship is read one entity per tick, and none may be gained or lost. The furnace is in the middle
 // of a craft and has collected a quarter of a free item. Its input has room for the plates that the craft has taken.
+// The second furnace is full, so they have no room there. The recycler is blocked with more than a stack of each product.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
@@ -82,6 +83,16 @@ const beaconProbe = `
 	local reactor=at("nuclear-reactor",35.5,0.5) local degrees=10*reactor.temperature
 	for x=38.5,57.5 do degrees=degrees+at("heat-pipe",x,0.5).temperature end
 	local furnace=at("stone-furnace",41,-2) if create then furnace.insert{name="coal",count=50} furnace.insert{name="iron-plate",count=60} end
+	local full=at("stone-furnace",44,-2)
+	local recycler=create and s.create_entity{name="recycler",position={48,-2},direction=defines.direction.east,force="player"} or at("recycler",48,-2)
+	if create then full.insert{name="coal",count=50} full.insert{name="iron-plate",count=60} recycler.insert{name="nuclear-reactor",count=3}
+		script.on_nth_tick(1,function() recycler.energy=1000000
+			if recycler.is_crafting() and recycler.crafting_progress<0.98 then recycler.crafting_progress=0.99 end
+			if recycler.products_finished>0 and recycler.crafting_progress==1 then script.on_nth_tick(1,nil) end end) end
+	local function holds(e,what,item) return e.get_inventory(defines.inventory[what]).get_item_count(item) end
+	local plates=holds(full,"crafter_input","iron-plate")+5*holds(full,"crafter_output","steel-plate")+(full.is_crafting() and 5 or 0)
+	local recycled={"nuclear-reactor "..holds(recycler,"crafter_input","nuclear-reactor")+(recycler.is_crafting() and 1 or 0)}
+	for _,name in ipairs{"concrete","steel-plate","advanced-circuit","copper-plate"} do recycled[#recycled+1]=name.." "..holds(recycler,"crafter_output",name) end
 	if create then
 		s.create_entity{name="entity-ghost",inner_name="stone-wall",position={11.5,-4.5},force="player"} switch.power_switch_state=false
 		swapped.disabled_by_script=true
@@ -136,7 +147,8 @@ const beaconProbe = `
 	held[7]="belt "..memory[4].get_signal({type="item",name="iron-plate"},defines.wire_connector_id.combinator_input_red).." health "..belt.health
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
 		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
-	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature,bonus=furnace.bonus_progress}`.replace(/\s+/g, " ");
+	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature,bonus=furnace.bonus_progress,
+		plates=plates,recycled=recycled,blocked=recycler.crafting_progress==1}`.replace(/\s+/g, " ");
 
 // A reactor holds ten times the heat of a pipe for each degree.
 const reactorHeat = 10 * 900 + 20 * 15;
@@ -144,7 +156,9 @@ const heatUp = `for _,p in pairs(game.forces.player.platforms) do if p.name=="${
 	for _,e in pairs(p.surface.find_entities_filtered{name={"nuclear-reactor","heat-pipe"}}) do e.temperature=e.name=="nuclear-reactor" and 900 or 15 end
 	local f=p.surface.find_entity("stone-furnace",{41,-2}) f.insert{name="iron-plate",count=100}
 	f.get_inventory(defines.inventory.crafter_input)[1].count=60 f.bonus_progress=0.25
-	return {ok=f.is_crafting() and f.bonus_progress==0.25} end end`.replace(/\s+/g, " ");
+	local g=p.surface.find_entity("stone-furnace",{44,-2}) local input=g.get_inventory(defines.inventory.crafter_input)
+	g.get_inventory(defines.inventory.crafter_output).clear() repeat until input.insert{name="iron-plate",count=1000}==0 g.crafting_progress=0.3
+	return {ok=f.is_crafting() and f.bonus_progress==0.25 and g.is_crafting(),plates=input[1].count+5} end end`.replace(/\s+/g, " ");
 
 const busyHub = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then p=x end end
@@ -183,12 +197,13 @@ async function exerciseBeacons(cluster, destinationId, save) {
 		assert(p.surface.find_entity("assembling-machine-1",{8.5,-4.5}).get_inventory(defines.inventory.crafter_input).insert{name="iron-plate",count=1}==1)
 		local c=p.surface.find_entities_filtered{name="constant-combinator"} return {ok=#c==1 and c[1].destroy()}`.replace(/\s+/g, " "));
 	assert.equal(started.ok, true, started.error);
-	proof.before = read(1);
+	for (let tries = 0; !(proof.before = read(1)).blocked && tries < 50; tries++) await cluster.sleep(100);
 	const { index } = proof.before;
 	const transfer = async (name, rollback) => {
-		assert.equal(cluster.lua(1, heatUp).ok, true);
+		const ready = cluster.lua(1, heatUp);
+		assert.equal(ready.ok, true, ready.error);
 		const result = await cluster.transfer(1, index, destinationId, name);
-		const row = { mismatch: result.validation_result?.mismatchDetails };
+		const row = { plates: ready.plates, mismatch: result.validation_result?.mismatchDetails };
 		proof[rollback ? "refused" : "moved"] = row;
 		save(proof);
 		row.ownership = await waitForOwnership(cluster, { source: 1, destination: 2, index, name: generatorShip, result, rollback });
@@ -586,7 +601,8 @@ export const openWork = ["assembling-machine-1 1", "returned 0", "modules 0", "u
 export const finishedWork = ["assembling-machine-2 1", "returned 1", "modules 1", "unused 0", "tungsten 100", "placed 1", "planned 1"];
 
 // Heat and ingredients that only fit beside running beacons survive a refused transfer and a completed one. So does
-// the heat of a reactor and its pipes, which only spreads, and the bonus of a furnace.
+// the heat of a reactor and its pipes, which only spreads, the bonus of a furnace, and everything in machines that hold
+// more than a script can put into a new one.
 function checkBeacons(beacons) {
 	assert.ok(beacons, "Missing beacon cases");
 	const { armed, before, refused, moved } = beacons;
@@ -597,6 +613,8 @@ function checkBeacons(beacons) {
 	assert.deepEqual(before.memory.slice(0, 2), ["signal-S normal 1", "signal-S normal 1"]);
 	assert.deepEqual(before.memory.slice(3), ["", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"], "The original's belt circuits already changed");
 	for (const row of [armed, before]) assert.deepEqual([row.heat, row.sulfur, row.work], [46000, 169, openWork], "original beacon cargo");
+	assert.ok(before.blocked === true && before.recycled?.length === 5 && before.recycled.filter(row => row.split(" ")[1] > 100).length === 4,
+		"The original's recycler holds no more than a stack");
 	assert.match(refused?.mismatch, /^TEST: forced validation failure/);
 	assert.equal(moved?.mismatch, undefined);
 	for (const [row, rollback] of [[refused, true], [moved, false]]) {
@@ -610,6 +628,9 @@ function checkBeacons(beacons) {
 		// It only grows, by the research of the world the furnace is in.
 		assert.ok(Number.isFinite(after.bonus), "Missing furnace bonus");
 		if (after.bonus < 0.25) throw new StateMismatch("bonus_progress", 0.25, after.bonus, where);
+		assert.ok(row.plates > 150 && Number.isSafeInteger(after.plates) && after.recycled?.length === 5, "Missing full machines");
+		if (after.plates !== row.plates) throw new StateMismatch("full_furnace", row.plates, after.plates, where);
+		if (!isDeepStrictEqual(after.recycled, before.recycled)) throw new StateMismatch("recycler_output", before.recycled, after.recycled, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
 		assert.equal(after.memory?.length, 9, "Missing circuit memory");
 		if (!isDeepStrictEqual(after.memory, before.memory)) throw new StateMismatch("circuit_memory", before.memory, after.memory, where);

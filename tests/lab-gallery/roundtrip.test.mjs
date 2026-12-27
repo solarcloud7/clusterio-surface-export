@@ -89,12 +89,13 @@ function stateSample(engine) {
 
 function beaconSample(gone, live) {
 	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
-	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work, degrees: 9300.0000000001, reactor: 640, bonus: 0.251 });
+	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work, degrees: 9300.0000000001, reactor: 640, bonus: 0.251,
+		plates: 169, recycled: ["nuclear-reactor 2", "concrete 124", "steel-plate 125", "advanced-circuit 125", "copper-plate 125"], blocked: true });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
-		refused: { mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
+		refused: { plates: 169, mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
 			ownership: { ...proof, transfer: "beacons-refused", from: { success: true, platform: 9, original: true, locked: false }, to: gone } },
-		moved: { hub: { late: 0, during: "stone-wall", locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
+		moved: { plates: 169, hub: { late: 0, during: "stone-wall", locked: 900, planet: 0, gone: true }, after: row(live.platform, 9000, 4, finishedWork), ownership: { ...proof, transfer: "beacons-moved", from: gone, to: live } } };
 }
 
 function scenarioSamples(gone, live) {
@@ -291,6 +292,11 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.state.beacons.moved.after.bonus = 0.004; }, /bonus_progress changed from 0.25 to 0.004 on arrival/, "failed");
 	await run(d => { delete d.state.beacons.moved.after.bonus; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.moved.after.reactor = 900; }, /state cases/, "unknown");
+	// The plates of the craft had no room in the full input. A new recycler took one stack of each product.
+	await run(d => { d.state.beacons.moved.after.plates = 164; }, /full_furnace changed from 169 to 164 on arrival/, "failed");
+	await run(d => { d.state.beacons.moved.after.recycled[1] = "concrete 100"; }, /recycler_output changed from .* on arrival/, "failed");
+	await run(d => { delete d.state.beacons.moved.after.plates; }, /state cases/, "unknown");
+	await run(d => { d.state.beacons.before.recycled[1] = "concrete 100"; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.memory[2] = ""; }, /circuit_memory changed from .* on arrival/, "failed");
 	await run(d => { d.state.beacons.refused.after.memory[3] = "signal-S normal 1"; }, /circuit_memory changed from .* on the original after a refusal/, "failed");

@@ -893,10 +893,19 @@ recipes only again after the release. Assembling machines and rocket silos are c
   progress 1 with bonus 0.4 on the original, and did the same from the first tick after the release.
   So did a recycler. Only furnaces without ingredients had to wait for their bonus.
 - The ten furnaces on the reference ships had no bonus.
-- **Not solved.** A recycler that holds more than one stack of a product is refused. With 125
-  concrete, 125 steel plates and 125 copper plates in its output, the copy took 101, 100 and 100. An
-  idle recycler has no recipe and takes one stack. The original stays. The same goes for a furnace
-  whose input is full while it crafts. The plates that the craft has taken have no room on the copy.
+- **Full machines** (2.1.25, 688 pairs of machine and recipe, each run offline until it was full, and
+  the same contents written to a new machine). Only furnaces and recyclers can hold more than a script
+  can write. An insert fills their input to the same amount as on the original, so only two things
+  were refused. Every other machine takes the whole amount once it has its recipe.
+- A blocked recycler can hold more than one stack of a product, such as 249 steel plates. A new one
+  has no recipe and takes one stack in each slot. It has 12 slots and no recipe fills them all, so the
+  rest goes into the free ones. The original's slots hold more, the copy uses more of them, and both
+  stay blocked.
+- A furnace whose input is full while it crafts has no room for the items that the craft has taken.
+  The copy starts the craft from its full input, which makes the room, and gets those items one tick
+  later. Until then `storage.owed_furnace_inputs` keeps them, also on a furnace without power or one
+  that is switched off. An export takes them along. If the furnace is removed before it ever ran
+  again, the items of that one craft are lost.
 
 **The schedule** reads back as it was written, also with stops that an interrupt added, and a
 paused ship does not move on. The game reads the current stop of an empty schedule as 1, so

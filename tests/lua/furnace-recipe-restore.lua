@@ -175,6 +175,34 @@ test("a furnace input larger than one item stack reaches the cargo check intact"
   assert(slot.count == 164 and slot.quality == "rare" and lost.total == 0)
 end)
 
+-- Measured in Factorio 2.1.25: a script write gives an output slot at most one stack. A blocked recycler can hold 250.
+test("a recycler gets products above one stack back in its free slots", function()
+  local function restore(kind, size)
+    local output = { clear = function() end }
+    for i = 1, size do
+      local slot = { valid_for_read = false }
+      function slot.set_stack(stack)
+        slot.valid_for_read, slot.name, slot.quality, slot.count = true, stack.name, stack.quality or "normal", math.min(stack.count, 100)
+      end
+      output[i] = slot
+    end
+    local f, lost, held = machine(kind), losses(), {}
+    f.get_inventory = function() return output end
+    Deserializer.restore_inventories(f, { specific_data = { inventories = { { type = "crafter_output", items = {
+      { slot = 1, name = "steel-plate", count = 249, quality = "rare" }, { slot = 2, name = "concrete", count = 124, quality = "normal" },
+      { slot = 4, name = "pipe", count = 25, quality = "normal" } } } } } }, lost)
+    for i, slot in ipairs(output) do held[i] = slot.valid_for_read and slot.name .. "/" .. slot.quality .. "=" .. slot.count or "-" end
+    return table.concat(held, " "), lost
+  end
+  local held, lost = restore("furnace", 8)
+  assert(held == "steel-plate/rare=100 concrete/normal=100 steel-plate/rare=100 pipe/normal=25 steel-plate/rare=49 concrete/normal=24 - -", held)
+  assert(lost.total == 0)
+  held, lost = restore("furnace", 5)
+  assert(lost.total == 24 and lost.items["concrete@normal"] == 24, "what no slot took was not reported: " .. held)
+  held, lost = restore("assembling-machine", 8)
+  assert(lost.total == 173, "slots of other machines belong to one product: " .. held)
+end)
+
 test("a circuit-controlled machine without a recipe gets one that holds its dump leftovers", function()
   local e, lost = crusher(nil), losses()
   Deserializer.restore_inventories(e, dump_record({ { name = "ice", count = 28, quality = "normal", slot = 1 },
@@ -351,13 +379,78 @@ test("a different recipe or quality cannot inherit progress, even on a later cra
   end
 end)
 
-test("full inputs and mixed recipes abort preparation without a partial refund", function()
+test("mixed recipes abort preparation without a partial refund", function()
   local f = furnace()
-  f.capacity = 7
-  assert(not pcall(f.restore, true) and f.count == 5)
-  f.capacity = 100
   prototypes.recipe.steel.ingredients[2] = { type = "fluid", name = "water", amount = 10 }
   assert(not pcall(f.restore, true) and f.count == 5)
+end)
+
+-- A furnace whose input has no room for the ingredients of its craft, as on the original while it crafted.
+local function full_furnace()
+  local f = furnace("rare")
+  f.capacity, f.quality = 7, "rare"
+  f.restore(true)
+  assert(f.count == 5, "the input holds " .. f.count)
+  return f
+end
+local function start(f)
+  f.started, f.started_quality, f.crafting_progress, f.count = "steel", "rare", 0.01, f.count - 5
+end
+
+test("a furnace with a full input gets the ingredients of its craft when it starts again", function()
+  local f = full_furnace()
+  storage.destination_holds = { transfer = {} }
+  run(100)
+  storage.destination_holds.transfer = nil
+  run(1)
+  assert(f.count == 5 and f.crafting_progress == 0)
+  start(f)
+  run(1)
+  assert(f.count == 5 and f.quality == "rare" and f.crafting_progress == 0.75, "it holds " .. f.count .. " at " .. f.crafting_progress)
+  f.count = 0
+  run(120)
+  assert(f.count == 0 and not storage.owed_furnace_inputs, "the ingredients came twice")
+end)
+
+test("a full furnace that cannot start keeps its claim until its input has room", function()
+  local f = full_furnace()
+  run(5000)
+  assert(f.count == 5 and not storage.pending_furnace_progress)
+  f.count = 0
+  storage.locked_platforms = { [7] = { kind = "export" } }
+  run(60)
+  assert(f.count == 0, "a locked ship was changed")
+  storage.locked_platforms[7] = nil
+  run(60)
+  assert(f.count == 5 and not storage.owed_furnace_inputs, "it holds " .. f.count)
+  f = full_furnace()
+  f.valid = false
+  run(60)
+  assert(not storage.owed_furnace_inputs, "a removed furnace is still looked at")
+end)
+
+test("a second transfer takes along the ingredients that a full furnace still waits for", function()
+  for _, wait in ipairs({ 1, 400 }) do
+    local f = full_furnace()
+    run(wait)
+    storage.locked_platforms = { [7] = { kind = "transfer" } }
+    f.get_recipe = function() end
+    local saved = handlers.handle_entity(f, "furnace")
+    local second = furnace("rare")
+    for key in pairs(second.saved) do second.saved[key] = nil end
+    for key, value in pairs(saved) do second.saved[key] = value end
+    second.capacity, second.quality = 7, "rare"
+    second.restore(true)
+    start(second)
+    run(1)
+    assert(second.count == 5 and second.crafting_progress == 0.75, "it holds " .. second.count .. " at " .. second.crafting_progress)
+  end
+  -- Locked in the tick in which the craft started, so the ingredients are neither in the input nor in the record.
+  local f = full_furnace()
+  start(f)
+  f.get_recipe = function() return { name = "steel", ingredients = prototypes.recipe.steel.ingredients }, { name = "rare" } end
+  local ok, reason = pcall(handlers.handle_entity, f, "furnace")
+  assert(not ok and reason:find("electric-furnace at (3.0, 7.0)", 1, true), tostring(reason))
 end)
 
 test("inactive and timed-out furnaces keep the items, and a faster craft never loses progress", function()

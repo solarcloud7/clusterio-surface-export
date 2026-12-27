@@ -23,6 +23,7 @@ local function same_inputs(saved, current)
 end
 
 -- A furnace consumes its inputs when it starts. They are absent from the cargo census.
+-- Returns false when the input is too full for all of them. Then it holds exactly what the original's input held.
 local function return_inputs(entity, data)
     local recipe = prototypes.recipe[data.recipe]
     local input = entity.get_inventory(defines.inventory.crafter_input)
@@ -45,9 +46,11 @@ local function return_inputs(entity, data)
         end
         if not ok or count ~= ingredient.amount then
             for _, added in ipairs(inserted) do input.remove(added) end
-            refuse(ok and ("no room for " .. ingredient.name) or tostring(count))
+            if not ok then refuse(tostring(count)) end
+            return false
         end
     end
+    return true
 end
 
 -- Factorio picks the recipe from the input and ignores writes of the progress and the bonus before the craft starts.
@@ -59,7 +62,13 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
             log("[Import] Legacy furnace craft has no ingredient record. Skipping its progress and input refund.")
             return
         end
-        return_inputs(entity, data)
+        if not return_inputs(entity, data) then
+            -- The craft can start from the full input. That makes room, and then the furnace gets them.
+            storage.owed_furnace_inputs = storage.owed_furnace_inputs or {}
+            storage.owed_furnace_inputs[entity.unit_number] = { entity = entity, transfer_id = transfer_id,
+                recipe = data.recipe, recipe_quality = data.recipe_quality, crafting_progress = progress,
+                furnace_ingredients = data.furnace_ingredients }
+        end
     end
     local record = {
         entity = entity, unit_number = entity.unit_number, recipe = data.recipe or last.name,
@@ -148,6 +157,21 @@ local function waiting(record, losses)
     return record.progress == 0 and rest > 0
 end
 
+-- Without power, or switched off, a furnace can stay full for as long as it likes. Nothing else keeps these items.
+local function pay_owed_inputs()
+    for unit_number, owed in pairs(storage.owed_furnace_inputs) do
+        local entity = owed.entity
+        if not (entity and entity.valid) then
+            storage.owed_furnace_inputs[unit_number] = nil
+        elseif (entity.is_crafting() or game.tick % LOOK_TICKS == 0) and not cannot_run_yet(owed) then
+            local ok, paid = pcall(return_inputs, entity, owed)
+            if not ok then log("[Import] " .. tostring(paid)) end
+            if paid or not ok then storage.owed_furnace_inputs[unit_number] = nil end
+        end
+    end
+    if not next(storage.owed_furnace_inputs) then storage.owed_furnace_inputs = nil end
+end
+
 function FurnaceProgress.process_tick()
     local pending, idle, losses = storage.pending_furnace_progress, storage.waiting_furnace_bonus, {}
     if pending then
@@ -168,11 +192,19 @@ function FurnaceProgress.process_tick()
         end
         if not next(idle) then storage.waiting_furnace_bonus = nil end
     end
+    if storage.owed_furnace_inputs then pay_owed_inputs() end
     for transfer_id, furnaces in pairs(losses) do ArrivalWarnings.send(transfer_id, "furnace_progress", furnaces) end
 end
 
 -- For an export of a ship that arrived shortly before. The furnace itself does not show yet what it still gets back.
 function FurnaceProgress.add_waiting(entity, data)
+    local owed = (storage.owed_furnace_inputs or {})[entity.unit_number]
+    if owed then
+        -- Its next craft has just begun and the input is not full any more. One tick later it has everything.
+        if entity.is_crafting() then error(MachineText.name(entity) .. " is still getting its ingredients back. Send the ship again", 0) end
+        -- It holds exactly what the original held in the middle of its craft, so it travels like that.
+        data.recipe, data.recipe_quality, data.crafting_progress = owed.recipe, owed.recipe_quality, owed.crafting_progress
+    end
     local record = (storage.waiting_furnace_bonus or {})[entity.unit_number]
     for _, pending in ipairs(storage.pending_furnace_progress or {}) do
         if pending.unit_number == entity.unit_number then record = pending end

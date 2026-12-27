@@ -151,10 +151,10 @@ end
 EntityHandlers["furnace"] = function(entity)
   local data, recipe = capture_craft(entity)
   local waiting = FurnaceProgress.add_waiting(entity, data)
-  if recipe and (data.crafting_progress or 0) > 0 then
+  if data.recipe and (data.crafting_progress or 0) > 0 then
     -- The items already consumed by the running craft are absent from the inventory.
     data.furnace_ingredients = {}
-    for _, ingredient in pairs(recipe.ingredients) do
+    for _, ingredient in pairs((recipe or prototypes.recipe[data.recipe]).ingredients) do
       table.insert(data.furnace_ingredients, {
         type = ingredient.type, name = ingredient.name, amount = ingredient.amount,
       })

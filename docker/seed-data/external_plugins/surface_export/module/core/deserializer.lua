@@ -820,6 +820,24 @@ local function restore_dump_items(entity, entity_data, inv_data, overflow_losses
   end
 end
 
+-- A recycler can hold more of a product than one slot takes from a script. The rest goes into its free slots.
+local function place_rest(inventory, item, placed, item_state)
+  for i = 1, #inventory do
+    if placed >= item.count then break end
+    local slot = inventory[i]
+    if not slot.valid_for_read then
+      local part = {}
+      for key, value in pairs(item) do part[key] = value end
+      part.count = item.count - placed
+      if place_plain_stack(slot, part) and slot.valid_for_read then
+        restore_placed_stack(slot, part, item_state)
+        placed = placed + slot.count
+      end
+    end
+  end
+  return placed
+end
+
 function Deserializer.restore_inventories(entity, entity_data, overflow_losses, item_state)
   if not entity.valid or not entity_data.specific_data or entity_data.specific_data.inventories == nil then
     return
@@ -849,6 +867,13 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
 
     if inventory then
       inventory.clear()
+      local recycled = entity.type == "furnace" and inv_index == defines.inventory.crafter_output
+      local function partial(item, count)
+        log(string.format("[FactorioSurfaceExport] Warning: set_stack partial for slot %d: %d/%d of %s into %s",
+          item.slot, count, item.count, item.name, entity.name))
+        if overflow_losses then record_overflow(overflow_losses, entity, item, count) end
+      end
+      local rests = {}
 
       for _, item in ipairs(inv_data.items) do
         if item.export_string then
@@ -903,13 +928,9 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
             if slot.valid_for_read then
               restore_placed_stack(slot, item, item_state)
             end
-            if not slot.valid_for_read or slot.count < item.count then
-              local actual_count = slot.valid_for_read and slot.count or 0
-              log(string.format("[FactorioSurfaceExport] Warning: set_stack partial for slot %d: %d/%d of %s into %s",
-                item.slot, actual_count, item.count, item.name, entity.name))
-              if overflow_losses and actual_count < item.count then
-                record_overflow(overflow_losses, entity, item, actual_count)
-              end
+            local count = slot.valid_for_read and slot.count or 0
+            if count < item.count then
+              if recycled then rests[#rests + 1] = { item = item, placed = count } else partial(item, count) end
             end
           else
             local inserted = err
@@ -924,6 +945,11 @@ function Deserializer.restore_inventories(entity, entity_data, overflow_losses, 
             end
           end
         end
+      end
+      -- Only now is it known which slots stay free.
+      for _, rest in ipairs(rests) do
+        local count = place_rest(inventory, rest.item, rest.placed, item_state)
+        if count < rest.item.count then partial(rest.item, count) end
       end
       -- Slots behind the limit may be filled, so it comes last.
       if inv_data.bar then
