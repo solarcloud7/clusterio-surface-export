@@ -9,6 +9,7 @@ or review the evidence for a change.
 |---|---|---|
 | What changed on the incoming and existing platforms? | `npm run gallery -- --reference` | Start with `reference/review.md` in the printed run directory. |
 | Do the named cases survive the trip and return? | `npm run gallery` | `properties.json` and `gallery.log` for the control. |
+| Does a stored copy bring back a complete ship? | `npm run gallery` | The `restore` line in `gallery.log`, and both ships in `restore.json`. |
 | Does a specific loss prevent source deletion? | `npm run gallery -- --negative` | Both the control and `negative/gallery.log`, including each ghost refusal. |
 
 These commands answer common questions from existing evidence or a disposable game.
@@ -224,6 +225,13 @@ local verification check the recorded observations, chest and ownership in
 `properties.json`. Missing readings block verification even when the process
 exits successfully. Unimplemented wanted properties stay visible as unknown.
 Machine activity can change the other ships' totals between runs.
+
+The control ends with stored copies. It builds a [small ship](lab-gallery/restore-ship.lua),
+exports it, restores it on the other server as an administrator would, and compares
+both ships in the game. It does the same with an export file of format 2.0.0. The third
+copy loses a machine on purpose, and the restore must name it. Set
+`SX_GALLERY_BREAK_RESTORE=1` to take items from the first restored ship: the `restore`
+line must then fail. The results are in `restore.json`.
 
 ## Reading the existing dashboard and targeted checks
 

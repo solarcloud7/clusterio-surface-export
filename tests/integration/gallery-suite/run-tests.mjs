@@ -5,7 +5,9 @@ import { assertRejection } from "../../lab-gallery/verdict.mjs";
 import { observeRoundTrip } from "../../lab-gallery/roundtrip.mjs";
 import { assertScenario, exerciseItemLoss, exerciseScenario, observeScenario, refuseNext, ScenarioMismatch, transferScenarios } from "../../lab-gallery/item-loss.mjs";
 import { exerciseStateRefusals, exerciseState } from "../../lab-gallery/state-cases.mjs";
-import { dirname } from "node:path";
+import { exerciseRestore, RestoreMismatch } from "../../lab-gallery/restore.mjs";
+import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { verifyStartingWorlds } from "../../lab-gallery/roster.mjs";
 import { fileURLToPath } from "node:url";
 import { createBatchLifecycle, inspectInitialPair } from "../../lab-gallery/batch-lifecycle.mjs";
@@ -264,6 +266,21 @@ async function exerciseTransfers(manifest, platformName, ships, ids, initial) {
 	}
 }
 
+// A stored copy can be the last one of a ship.
+async function exerciseStoredCopies(destinationId, engine) {
+	const evidence = join(dirname(process.env.SX_GALLERY_EVIDENCE), "restore.json");
+	const started = Date.now();
+	try {
+		await exerciseRestore(L, destinationId, engine, proof => writeFileSync(evidence, JSON.stringify(proof, null, 2) + "\n"));
+		step("restore", true, "A stored copy and an export file of format 2.0.0 came back complete, and a machine that was left out "
+			+ `is named, ${Math.round((Date.now() - started) / 1000)} s`);
+	} catch (error) {
+		// A changed reading explains itself. Anything else needs its stack.
+		if (!(error instanceof RestoreMismatch)) console.error(error.stack);
+		step("restore", false, error.message);
+	}
+}
+
 async function main() {
 	const manifest = loadGalleryManifest(repoRootUrl);
 	validateGalleryManifest(manifest);
@@ -292,6 +309,8 @@ async function main() {
 	}
 
 	await exerciseTransfers(manifest, platformName, ships, ids, initial);
+	// Last, because it adds four ships that no board knows. Its faults exist only on the normal pair.
+	if (process.env.SX_GALLERY_SCENARIO === "control") await exerciseStoredCopies(ids[2], initial[0].engine);
 
 	console.log(`\n=== gallery-suite: ${failed === 0 ? "ALL PASS" : failed + " FAILED"} (${steps} steps) ===`);
 	return failed === 0;
