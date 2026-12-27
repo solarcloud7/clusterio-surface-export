@@ -54,9 +54,10 @@ export function selectChecks(files, all = false) {
 	];
 }
 
-// The reference pair has its own servers, so it can run beside the other two.
-const galleryLanes = [["gallery", "negative"], ["reference"]];
-export const galleryChecks = galleryLanes.flat();
+// Each of these has its own servers, so they run side by side. A failed control fails the whole run, so a refusal
+// in the negative case never counts without it.
+export const galleryChecks = ["gallery", "negative", "reference"];
+const lanes = [["lua"], ...galleryChecks.map(name => [name])];
 
 export async function referencePair(dir, dist = join(dir, "surface_export/dist")) {
 	const fixture = JSON.parse(readFileSync(join(REPO_ROOT, "tests/lab-gallery/reference-save.json")));
@@ -65,8 +66,12 @@ export async function referencePair(dir, dist = join(dir, "surface_export/dist")
 	const collision = join(root, "collision");
 	mkdirSync(collision);
 	const { gallery } = await import("./disposable-gallery.mjs");
-	await gallery(collision, false, dist, fixture);
-	await gallery(root, false, dist, { ...fixture, distinctResidentTags: true });
+	// Both remove their own servers before a failure ends the run.
+	const runs = await Promise.allSettled([gallery(collision, false, dist, fixture),
+		gallery(root, false, dist, { ...fixture, distinctResidentTags: true })]);
+	const failures = runs.filter(r => r.status === "rejected").map(r => r.reason);
+	for (const error of failures.slice(1)) console.error("Also failed:", error.message);
+	if (failures.length) throw failures[0];
 }
 
 function checks(dir) {
@@ -141,18 +146,21 @@ async function main() {
 	const { values } = parseArgs({ options: {
 		reference: { type: "boolean" },
 		negative: { type: "boolean" }, gallery: { type: "boolean" }, all: { type: "boolean" }, plan: { type: "boolean" }, base: { type: "string" },
+		quick: { type: "boolean" },
 	} });
 	if (values.reference && (!values.gallery || values.negative)) throw new Error("Use npm run gallery -- --reference");
 	if (values.negative && !values.gallery) throw new Error("Use npm run gallery -- --negative");
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
-	if (values.gallery && (values.base || values.all)) throw new Error("Use --gallery alone");
+	if (values.gallery && (values.base || values.all || values.quick)) throw new Error("Use --gallery alone");
 	const source = values.plan ? null : sourceIdentity(REPO_ROOT);
 	const review = scopeReview(REPO_ROOT, values.base);
 	if (values.base && review.unavailable) throw new Error(review.unavailable + " Check --base or use --all.");
 	const full = values.all || !!review.unavailable;
 	const files = full || values.gallery ? [] : changes(REPO_ROOT, values.base);
-	const plan = values.gallery ? ["plugin", "web", values.reference ? "reference" : "gallery"] : selectChecks(files, full);
-	if (values.negative) plan.push("negative");
+	const needed = values.gallery ? ["plugin", "web", values.reference ? "reference" : "gallery"] : selectChecks(files, full);
+	if (values.negative) needed.push("negative");
+	const later = values.quick ? needed.filter(name => galleryChecks.includes(name)) : [];
+	const plan = needed.filter(name => !later.includes(name));
 	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
 	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
@@ -160,8 +168,9 @@ async function main() {
 	if (review.unavailable || review.owner) console.warn(review.unavailable || "Owner review required. See scope.json");
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
+	if (later.length) console.log("Left to CI:", later.join(", "));
 	console.log("Verification evidence:", dir);
-	await withHandoff(() => executePlan(dir, source, plan, tasks, galleryLanes), () => writeHandoff({ offline: true, review, dir }));
+	await withHandoff(() => executePlan(dir, source, plan, tasks, lanes), () => writeHandoff({ offline: true, review, dir }));
 	console.log("Completed:", plan.join(", "));
 }
 

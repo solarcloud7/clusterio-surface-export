@@ -17,10 +17,38 @@ env:
 
 jobs:
   # ===========================================================================
-  # Fast checks — lint + both unit-test packages, parallel to the Gallery job.
+  # A release tag names a commit that main's own run has usually tested already. Then the tag publishes without
+  # testing it again. Without such a run, or if this lookup fails, every test below runs.
+  # ===========================================================================
+  already-tested:
+    name: Look for main's passing run
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - name: Look for a run of main that passed on this commit
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success" \
+            --jq '.workflow_runs[0].html_url // ""')
+          if [ -z "$run" ]; then echo "No passing run of main on $GITHUB_SHA. Testing it now." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          echo "$GITHUB_SHA passed on main: $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+
+  # ===========================================================================
+  # Fast checks — lint + both unit-test packages, parallel to the Gallery jobs.
   # ===========================================================================
   fast-checks:
     name: Fast checks (lint + unit)
+    needs: already-tested
+    # Pull requests and main skip the lookup, so its output is empty and the tests run.
+    if: ${{ !cancelled() && needs.already-tested.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -83,12 +111,18 @@ jobs:
         run: npm test
 
   # ===========================================================================
-  # Gallery — the same disposable servers and checks as npm run verify
+  # Gallery — the same disposable servers and checks as npm run verify, each on a machine of its own.
   # ===========================================================================
   integration-tests:
-    name: Gallery save tests
+    name: Gallery save tests (${{ matrix.check }})
+    needs: already-tested
+    if: ${{ !cancelled() && needs.already-tested.outputs.passed != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [gallery, negative, reference]
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -113,17 +147,18 @@ jobs:
           npm run build
 
       - name: Restore the last main branch observations for comparison only
+        if: matrix.check == 'reference'
         uses: actions/cache/restore@v6
         with:
           path: ci-artifacts/gallery-history.json
           key: gallery-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: gallery-history-v1-
 
-      - name: Run Gallery control, rejection and same-save comparisons
-        run: node tools/tests/ci-gallery.mjs
+      - name: Run the Gallery check
+        run: node tools/tests/ci-gallery.mjs ${{ matrix.check }}
 
       - name: Retain the completed observations for future comparisons
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.check == 'reference' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
           path: ci-artifacts/gallery-history.json
@@ -133,7 +168,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: gallery-evidence
+          name: gallery-evidence-${{ matrix.check }}
           path: ci-artifacts/verify-*
 
   # ===========================================================================
@@ -184,8 +219,12 @@ jobs:
 
   publish:
     name: Publish to npm
-    needs: [integration-tests, fast-checks, package-acceptance]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [already-tested, integration-tests, fast-checks, package-acceptance]
+    # Tests that main has already passed are skipped, and a skipped job would skip this one without !cancelled().
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package-acceptance.result == 'success' &&
+      (needs.already-tested.outputs.passed == 'true' ||
+      (needs.fast-checks.result == 'success' && needs.integration-tests.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -228,7 +267,9 @@ jobs:
   github-release:
     name: Create GitHub Release
     needs: [package-acceptance, publish]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package-acceptance.result == 'success' &&
+      needs.publish.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

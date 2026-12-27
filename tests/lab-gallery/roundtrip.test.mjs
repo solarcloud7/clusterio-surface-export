@@ -466,6 +466,25 @@ test("the handoff rechecks both controls and never inherits an older fault pass 
 	assert.equal(check().verification, "unknown");
 });
 
+test("a refusal beside a failing control proves nothing", async t => {
+	const root = mkdtempSync(join(tmpdir(), "fault-alone-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const dir = mkdtempSync(join(root, "verify-"));
+	const source = { head: "revision", sourceSha256: "checkout" };
+	const refused = Promise.withResolvers();
+	await assert.rejects(recordChecks(dir, ["gallery", "negative"], {
+		async gallery() { await refused.promise; throw new Error("lost cargo"); },
+		negative() {
+			mkdirSync(join(dir, "negative"));
+			fault(join(dir, "negative", "properties.json"));
+			refused.resolve();
+		},
+	}, source, () => source, false, [["gallery"], ["negative"]]), /lost cargo/);
+	const run = JSON.parse(readFileSync(join(dir, "verification.json")));
+	assert.deepEqual([run.status, ...run.checks.map(c => c.status)], ["failed", "failed", "passed"]);
+	assert.equal(faultEvidence(root, source, loadIndex().application_version).verification, "unknown");
+});
+
 test("the dashboard distinguishes measured ownership and refusal from edits to copies of the readings", async t => {
 	const artifacts = mkdtempSync(join(tmpdir(), "transfer-dashboard-"));
 	t.after(() => rmSync(artifacts, { recursive: true, force: true }));

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { changes, selectChecks } from "../../tools/tests/verify.mjs";
+import { REPO_ROOT } from "../../tools/shared/seeded-instances.mjs";
 import { sourceFiles, sourceIdentity } from "../../tools/shared/verification-evidence.mjs";
 import { readRun, recordChecks } from "../../tools/shared/verification-run.mjs";
 
@@ -157,6 +158,15 @@ test("a tool change runs its contracts without requiring a game, while full chec
 	assert.deepEqual(selectChecks(["docs/README.md"]), ["repository"]);
 	const full = selectChecks([], true);
 	for (const name of ["repository", "plugin", "web", "pause", "lua"]) assert.ok(full.includes(name));
+});
+
+test("a quick check leaves only the game servers to CI, and never replaces a Gallery run", () => {
+	const verify = (...args) => execFileSync(process.execPath, ["tools/tests/verify.mjs", ...args],
+		{ cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	const { plan } = JSON.parse(verify("--plan", "--all", "--quick"));
+	assert.deepEqual(plan, selectChecks([], true).filter(name => !["gallery", "negative", "reference"].includes(name)));
+	assert.ok(plan.includes("lua"));
+	assert.throws(() => verify("--plan", "--gallery", "--quick"), /Use --gallery alone/);
 });
 
 test("the restoration gate and its observer require the real control before the broken case", () => {
