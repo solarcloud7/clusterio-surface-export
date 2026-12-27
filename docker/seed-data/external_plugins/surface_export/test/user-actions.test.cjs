@@ -96,11 +96,11 @@ test("closing an upload without its result names the ship and the server", async
 	assert.deepEqual(await close(operationId), { success: true });
 	assert.equal((await close(operationId)).success, false);
 	assert.equal((await close("import_none")).success, false);
-	const closed = "This upload is no longer open. Refresh the page to see its state.";
+	const closed = "This import is no longer open. Refresh the page to see its state.";
 	assert.deepEqual(lines().slice(1), [
-		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": accepted`,
-		`User "anna": close of the upload of "Hauler" to "server 2" (2) without its result, operation "${operationId}": did not succeed, "${closed}"`,
-		`User "anna": close of the upload of a ship without a known name without its result, operation "import_none": did not succeed, "${closed}"`,
+		`User "anna": close of the import of "Hauler" to "server 2" (2) without its result, operation "${operationId}": accepted`,
+		`User "anna": close of the import of "Hauler" to "server 2" (2) without its result, operation "${operationId}": did not succeed, "${closed}"`,
+		`User "anna": close of the import of a ship without a known name without its result, operation "import_none": did not succeed, "${closed}"`,
 	]);
 });
 

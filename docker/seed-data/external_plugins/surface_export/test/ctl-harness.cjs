@@ -14,6 +14,7 @@ function registeredCommands() {
 	control.addCommands(root);
 	return commandsOf(root).map(command => ({
 		name: command.name,
+		alias: command.alias,
 		definition: command._definition,
 		handler: (args, ctl) => command.run(args, ctl),
 	}));

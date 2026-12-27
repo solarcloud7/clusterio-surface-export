@@ -4,6 +4,13 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- A very full machine no longer stops a transfer. This was a furnace whose input was full while it crafted, or a
+  recycler that held more than one stack of a product. Both now arrive with everything.
+- The page, the messages and the guides now say "import" where they said "upload". The commands are called
+  `close-import` and `import`. The old names `close-upload` and `upload-import` still work.
+
 ## 0.13.0-beta.8
 
 - The Gateway stays unlocked when a command or a mod resets the technology effects or the whole force, and for a new

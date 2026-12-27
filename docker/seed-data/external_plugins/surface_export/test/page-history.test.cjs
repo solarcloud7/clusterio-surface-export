@@ -171,7 +171,7 @@ const open = { transferId: "import_1", platformName: "Hauler", operationType: "i
 	jobObservation: { state: "unavailable", message: "Status unavailable" } };
 
 test("a lost answer to the closing of an upload says that the result is unknown and where to look", async t => {
-	for (const [error, level, text] of [[new SessionLost("Session Lost"), "warning", /no reply.*Look at the upload/], [new InternalServerError("Cannot read"), "warning", /controller had a problem.*Look at the upload/],
+	for (const [error, level, text] of [[new SessionLost("Session Lost"), "warning", /no reply.*Look at the import/], [new InternalServerError("Cannot read"), "warning", /controller had a problem.*Look at the import/],
 		[new PermissionError("Permission denied"), "error", /refused.*Permission denied/]]) {
 		const props = tab(open);
 		props.plugin.closeUnknownUpload = async () => { throw error; };

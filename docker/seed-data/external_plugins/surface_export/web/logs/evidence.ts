@@ -37,7 +37,7 @@ export const statusLabel = (row: Outcome) => completionWarning(row) ?? ({
 
 export function route(row: TransferSummary): string {
 	const instance = (name?: string | null, id?: number) => name || (id != null && id >= 0 ? `Instance ${id}` : "Unknown instance");
-	if (row.operationType === "import") return `${row.transferId.startsWith("restore:") ? "Stored snapshot" : "Uploaded file"} → ${instance(row.targetInstanceName, row.targetInstanceId)}`;
+	if (row.operationType === "import") return `${row.transferId.startsWith("restore:") ? "Stored snapshot" : "Imported file"} → ${instance(row.targetInstanceName, row.targetInstanceId)}`;
 	if (row.operationType === "export") return `${instance(row.sourceInstanceName, row.sourceInstanceId)} → Stored export`;
 	return `${instance(row.sourceInstanceName, row.sourceInstanceId)} → ${instance(row.targetInstanceName, row.targetInstanceId)}`;
 }

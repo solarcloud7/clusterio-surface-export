@@ -43,7 +43,8 @@ clusterioctl surface-export restore-snapshot <exportId> <targetInstanceId> <requ
 clusterioctl surface-export conflicts [instanceId]
 clusterioctl surface-export resolve-platform <instanceId> <platformIndex> <platformUid> <action> <requestId>
 clusterioctl surface-export abandon-resolution <requestId>
-clusterioctl surface-export close-upload <operationId>
+clusterioctl surface-export close-import <operationId>
+clusterioctl surface-export import <file> <targetInstanceId> [forceName] [platformName]
 clusterioctl surface-export gateways
 clusterioctl surface-export set-gateway-links link|unlink <instanceA> <instanceB>
 ```
@@ -74,9 +75,9 @@ and offered actions. `resolve-platform` applies one offered action; retry a lost
 with the same request ID. `abandon-resolution` ends a resolution that has not deleted
 a copy or changed the registry. All three are described in [recovery](recovery.md#resolve-a-quarantined-copy).
 
-`close-upload` closes an upload that stays on "Finishing" because its result no longer
-exists. See [recovery](recovery.md#close-an-upload-without-a-result). `list-transfers` shows
-its operation ID.
+`close-import` closes an import that stays on "Finishing" because its result no longer
+exists. See [recovery](recovery.md#close-an-import-without-a-result). `list-transfers` shows
+its operation ID. The old names `close-upload` and `upload-import` still work.
 
 The plugin resolves live identity when starting a transfer; copying an index from
 another instance or an old save is not sufficient. Stored export transfer and
@@ -84,7 +85,7 @@ snapshot restore are distinct operations. A previously used canonical export ID
 cannot authorize another transfer after completion.
 
 [Control commands](../../docker/seed-data/external_plugins/surface_export/control.ts)
-define optional file, upload and output arguments. Read their `--help` before
+define optional file and output arguments. Read their `--help` before
 using a file path; an in-game command cannot read arbitrary files on your computer.
 
 ## Who did what
@@ -96,7 +97,7 @@ Clusterio user, from the page or from `clusterioctl`:
 - a download of a platform or of a stored export
 - a change of the links between servers
 - a decision about a quarantined copy, or abandoning one
-- closing an upload without its result
+- closing an import without its result
 
 The line names the user, the platform, the servers, the number of the operation, and
 whether the request was accepted, did not succeed, is not finished or has an unknown
@@ -119,7 +120,7 @@ Clusterio itself logs a request without permission.
 | `surface_export.exports.list` | List stored exports and download them. |
 | `surface_export.exports.transfer` | Transfer and import actions, including blueprints, snapshot recovery and gateway links. Also export a platform from a running server and download it. |
 | `surface_export.logs.view` | Transaction summaries and details. Live log details need this and `surface_export.ui.view`. |
-| `surface_export.recovery.resolve` | Resolve quarantined platform copies (keep, adopt, release or delete a copy). Close an upload without its result. |
+| `surface_export.recovery.resolve` | Resolve quarantined platform copies (keep, adopt, release or delete a copy). Close an import without its result. |
 | `core.controller.get_config` | Read controller settings. |
 | `core.controller.update_config` | Change controller settings. |
 

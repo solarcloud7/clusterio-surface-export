@@ -39,12 +39,12 @@ The transfer starts by itself after an administrator has solved the problem.
 not establish that the work stopped or that resubmission is safe. Unresolved
 cleanup may continue to reserve the participating instances.
 
-An upload can stay on **Status unavailable** because its server no longer has the result.
+An import can stay on **Status unavailable** because its server no longer has the result.
 An administrator can then press **Close without a result**. Look on the destination first
-whether the platform arrived. The upload then shows **Result unknown**, which is neither
+whether the platform arrived. The import then shows **Result unknown**, which is neither
 completed nor failed, and waiting transfers of that server can start. If the result
 arrives after all, the history shows it. See
-[close an upload without a result](../admins/recovery.md#close-an-upload-without-a-result).
+[close an import without a result](../admins/recovery.md#close-an-import-without-a-result).
 
 ## Timing
 

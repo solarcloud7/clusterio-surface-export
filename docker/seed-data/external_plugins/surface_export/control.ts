@@ -82,15 +82,16 @@ surfaceExportCommands.add(new Command({
 	},
 }));
 
+// A second name is the one from before 0.13.0-beta.9. Scripts may still use it.
 surfaceExportCommands.add(new Command({
-	definition: ["close-upload <operationId>",
-		"Close an upload that waits for a result nobody has any more; look on its server first whether the ship arrived",
+	definition: [["close-import <operationId>", "close-upload"],
+		"Close an import that waits for a result nobody has any more; look on its server first whether the ship arrived",
 		(yargs: YargsLike) => {
-			yargs.positional("operationId", { type: "string", describe: "Operation ID of the upload, shown by list-transfers" });
+			yargs.positional("operationId", { type: "string", describe: "Operation ID of the import, shown by list-transfers" });
 		}],
 	handler: async (args: { operationId: string }, control: ControlLike) => {
 		const response = await control.sendTo("controller", new messages.CloseUnknownUploadRequest({ operationId: args.operationId })) as messages.SimpleResponse;
-		if (!response.success) throw new Error(response.error || "The upload was not closed, and the controller gave no reason");
+		if (!response.success) throw new Error(response.error || "The import was not closed, and the controller gave no reason");
 		control.output.result(response, () => console.log(JSON.stringify(response)));
 	},
 }));
@@ -160,8 +161,8 @@ surfaceExportCommands.add(new Command({
 
 surfaceExportCommands.add(new Command({
 	definition: [
-		"upload-import <file> <targetInstanceId> [forceName] [platformName]",
-		"Upload a JSON export file and import it onto a target instance",
+		["import <file> <targetInstanceId> [forceName] [platformName]", "upload-import"],
+		"Import a JSON export file onto a target instance",
 		(yargs: YargsLike) => {
 			yargs.positional("file", { describe: "Path to JSON export file", type: "string" });
 			yargs.positional("targetInstanceId", { describe: "Target instance ID", type: "number" });
@@ -184,7 +185,7 @@ surfaceExportCommands.add(new Command({
 		if (!exportData || typeof exportData !== "object" || Array.isArray(exportData)) {
 			throw new Error("Export file must contain a JSON object");
 		}
-		if (control.output.human) console.log(`Uploading ${(raw.length / 1024).toFixed(1)} KB to instance ${targetInstanceId}...`);
+		if (control.output.human) console.log(`Sending ${(raw.length / 1024).toFixed(1)} KB to instance ${targetInstanceId}...`);
 		const response = await control.sendTo("controller", new messages.ImportUploadedExportRequest({
 			targetInstanceId,
 			exportData,

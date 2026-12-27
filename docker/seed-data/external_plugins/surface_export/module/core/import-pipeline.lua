@@ -259,7 +259,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			return refuse("Transfer payload missing required verification counts: a payload carrying "
 				.. "_transferId is gated at the destination by an exact item and fluid verdict, and this "
 				.. "one carries no verification.item_counts/fluid_counts to gate against. Re-export it "
-				.. "from the source instance, or upload it without _transferId to import it as an export.")
+				.. "from the source instance, or import it without _transferId, as an export.")
 		end
 	end
 

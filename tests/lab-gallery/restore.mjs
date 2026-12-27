@@ -148,7 +148,7 @@ export async function exerciseRestore(cluster, destinationId, pin, record,
 
 	const path = "/tmp/restore-2.0.0.json";
 	cluster.docker(["cp", oldFile, CONTROLLER + ":" + path]);
-	const upload = json(ctl, "upload-import", path, String(destinationId), "player", "restored-old-file");
+	const upload = json(ctl, "import", path, String(destinationId), "player", "restored-old-file");
 	const report = await finished(cluster, upload.operationId);
 	save("old", { fresh: oldContents().fresh, report, ship: read(2, "restored-old-file") });
 
