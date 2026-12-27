@@ -60,6 +60,8 @@ function prepareState(cluster, pin, record) {
 // machine while the ship is read one entity per tick, and none may be gained or lost. The furnace is in the middle
 // of a craft and has collected a quarter of a free item. Its input has room for the plates that the craft has taken.
 // The second furnace is full, so they have no room there. The recycler is blocked with more than a stack of each product.
+// The research of this world gives one free steel plate for each full bar of bonus. The second furnace starts with an
+// empty bar, because a free one during the trip would count as five more iron plates.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
@@ -157,7 +159,7 @@ const heatUp = `for _,p in pairs(game.forces.player.platforms) do if p.name=="${
 	local f=p.surface.find_entity("stone-furnace",{41,-2}) f.insert{name="iron-plate",count=100}
 	f.get_inventory(defines.inventory.crafter_input)[1].count=60 f.bonus_progress=0.25
 	local g=p.surface.find_entity("stone-furnace",{44,-2}) local input=g.get_inventory(defines.inventory.crafter_input)
-	g.get_inventory(defines.inventory.crafter_output).clear() repeat until input.insert{name="iron-plate",count=1000}==0 g.crafting_progress=0.3
+	g.get_inventory(defines.inventory.crafter_output).clear() repeat until input.insert{name="iron-plate",count=1000}==0 g.crafting_progress=0.05 g.bonus_progress=0
 	return {ok=f.is_crafting() and f.bonus_progress==0.25 and g.is_crafting(),plates=input[1].count+5} end end`.replace(/\s+/g, " ");
 
 const busyHub = `
