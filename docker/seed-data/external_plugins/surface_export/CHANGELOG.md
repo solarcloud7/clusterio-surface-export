@@ -4,6 +4,11 @@ Versions follow the npm package. Each entry lists what an administrator or playe
 sees; internal refactors are omitted. Pull request numbers refer to
 [clusterio-surface-export](https://github.com/solarcloud7/clusterio-surface-export).
 
+## Unreleased
+
+- The Gateway stays unlocked when a command or a mod resets the technology effects or the whole force, and for a new
+  force. Since 0.13.0-beta.6 it stayed locked until the next server start.
+
 ## 0.13.0-beta.7
 
 - Update all servers together. This version and the earlier betas refuse each other's transfers. Export files from

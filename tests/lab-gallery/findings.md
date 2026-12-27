@@ -1073,9 +1073,12 @@ Measured offline in Factorio 2.1.25:
   there. A ship can also be created at a locked planet. At the locked edge of the solar
   system the game refuses that: "Given space location is not a planet." The import creates
   the ship elsewhere and moves it, so the refusal follows the decision, not a limit of the game.
-- **The Gateway can be locked again.** `reset_technology_effects` locks every place that
-  only a script had unlocked, and a new force starts with nothing unlocked. Before, the
-  next arrival unlocked the Gateway again. So an arrival there is not refused for this.
+- **The Gateway can be locked again.** `reset_technology_effects` and `LuaForce.reset` lock
+  every place that only a script had unlocked, and a new force starts with nothing unlocked.
+  `reset_technologies` changes nothing. Before, the next arrival unlocked the Gateway again.
+  Since 2026-12-27 the plugin unlocks it in the event of each of the three. The game has
+  already locked it when it calls the event, and it stayed unlocked afterwards. An arrival at
+  the Gateway is still not refused for this.
 
 ## Restored ships
 
