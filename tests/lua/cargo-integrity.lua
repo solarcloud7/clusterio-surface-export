@@ -19,7 +19,7 @@ env.require=function(path)
 end
 cache['utils/version-compat']={}
 local gu=loadmod('utils/game-utils')
-local util={round_position=gu.round_position,QUALITY_NORMAL='normal',HIGH_TEMP_THRESHOLD=10000,make_quality_key=gu.make_quality_key,make_fluid_temp_key=gu.make_fluid_temp_key,parse_fluid_temp_key=gu.parse_fluid_temp_key,sum_items=sum,sum_fluids=sum}
+local util={QUALITY_NORMAL='normal',HIGH_TEMP_THRESHOLD=10000,make_quality_key=gu.make_quality_key,make_fluid_temp_key=gu.make_fluid_temp_key,parse_fluid_temp_key=gu.parse_fluid_temp_key,sum_items=sum,sum_fluids=sum}
 cache['utils/util']=util
 cache['export_scanners/fluid-registry']={}
 cache['utils/operation-timing']={start=noop,stop=noop,fail=noop,finish=noop}

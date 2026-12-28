@@ -1,5 +1,4 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
-local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
@@ -267,8 +266,8 @@ EntityHandlers["inserter"] = function(entity)
 
   data.held_item = InventoryScanner.extract_inserter_held_item(entity)
 
-  data.pickup_position = Util.round_position(entity.pickup_position, 2)
-  data.drop_position = Util.round_position(entity.drop_position, 2)
+  data.pickup_position = entity.pickup_position
+  data.drop_position = entity.drop_position
 
   if entity.inserter_filter_mode then
     data.filter_mode = entity.inserter_filter_mode
@@ -661,7 +660,7 @@ EntityHandlers["item-request-proxy"] = function(entity)
   if #entity.removal_plan > 0 then data.removal_plan = entity.removal_plan end
   
   if entity.proxy_target and entity.proxy_target.valid then
-    data.target_position = Util.round_position(entity.proxy_target.position, 2)
+    data.target_position = entity.proxy_target.position
     data.target_name = entity.proxy_target.name
   end
   

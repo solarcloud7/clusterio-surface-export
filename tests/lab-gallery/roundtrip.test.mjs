@@ -90,7 +90,7 @@ function stateSample(engine) {
 function beaconSample(gone, live) {
 	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
 	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work, degrees: 9300.0000000001, reactor: 640, bonus: 0.251,
-		plates: 169, recycled: ["nuclear-reactor 2", "concrete 124", "steel-plate 125", "advanced-circuit 125", "copper-plate 125"], blocked: true });
+		plates: 169, loose: ["concrete 50.35156250 -2.50000000", "wood 29.65234375 9.69531250"], recycled: ["nuclear-reactor 2", "concrete 124", "steel-plate 125", "advanced-circuit 125", "copper-plate 125"], blocked: true });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { plates: 169, mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
@@ -296,6 +296,9 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.state.beacons.moved.after.plates = 164; }, /full_furnace changed from 169 to 164 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.recycled[1] = "concrete 100"; }, /recycler_output changed from .* on arrival/, "failed");
 	await run(d => { delete d.state.beacons.moved.after.plates; }, /state cases/, "unknown");
+	// Two decimals moved an item on the floor by 1/256 of a tile.
+	await run(d => { d.state.beacons.moved.after.loose = ["concrete 50.35156250 -2.50000000", "wood 29.64843750 9.69531250"]; }, /ground_items changed from .* on arrival/, "failed");
+	await run(d => { delete d.state.beacons.moved.after.loose; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.before.recycled[1] = "concrete 100"; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.memory[2] = ""; }, /circuit_memory changed from .* on arrival/, "failed");

@@ -975,6 +975,12 @@ the demolisher's parts and a pentapod's legs included, and nothing else was miss
   member is `LuaEntity.orientation`, which also covers turrets and vehicles. The ledger
   keeps it, and the comparison excuses only fish.
 
+## Positions
+
+The game keeps positions in steps of 1/256 of a tile (2.1.25). Saved with two decimals, 156 of the 256 steps came back one
+or two steps off. With all decimals none did. Most machines stand on halves of a tile, so this was
+only seen on an item on the floor. Vehicles, robots and the pickup and drop positions of inserters were rounded too.
+
 ## Turret orientation and numbers
 
 The [removed](#removed-trials) engine probe at `804c8793` accepted an orientation

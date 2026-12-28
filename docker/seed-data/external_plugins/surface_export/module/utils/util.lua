@@ -13,7 +13,6 @@ Util.sum_items = TableUtils.sum_items
 Util.sum_fluids = TableUtils.sum_fluids
 Util.is_array = TableUtils.is_array
 
-Util.round_position = GameUtils.round_position
 Util.get_entity_category = GameUtils.get_entity_category
 Util.make_quality_key = GameUtils.make_quality_key
 Util.make_fluid_temp_key = GameUtils.make_fluid_temp_key

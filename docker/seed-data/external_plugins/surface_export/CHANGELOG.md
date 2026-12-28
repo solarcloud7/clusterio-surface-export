@@ -12,6 +12,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   `close-import` and `import`. The old names `close-upload` and `upload-import` still work.
 - Creatures no longer travel with a ship: biters, spawners, worms, pentapods and demolishers. They are deleted with the
   original after a successful transfer. The server log says how many there were. Fish and combat robots still travel.
+- Items on the floor, vehicles, robots and the arms of inserters arrive exactly where they were. They could be off by
+  1/256 or 2/256 of a tile, because positions were saved with two decimals.
 
 ## 0.13.0-beta.8
 

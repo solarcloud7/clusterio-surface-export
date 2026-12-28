@@ -85,7 +85,7 @@ function EntityScanner.serialize_entity(entity)
     entity_id = entity.unit_number or EntityScanner.make_stable_id(entity),
     name = entity.name,
     type = entity.type,
-    position = Util.round_position(entity.position, 2),
+    position = entity.position,
     direction = entity.direction or 0,
     force = entity.force.name
   }
@@ -200,7 +200,7 @@ function EntityScanner.scan_items_on_ground(surface)
       local record = InventoryScanner.extract_item_properties(item_entity.stack)
       record.type = "item-on-ground"
       record.removal = item_entity.to_be_deconstructed() or nil
-      record.position = Util.round_position(item_entity.position, 2)
+      record.position = item_entity.position
       table.insert(item_list, record)
     end
   end

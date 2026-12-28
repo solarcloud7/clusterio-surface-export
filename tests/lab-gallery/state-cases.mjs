@@ -62,6 +62,7 @@ function prepareState(cluster, pin, record) {
 // The second furnace is full, so they have no room there. The recycler is blocked with more than a stack of each product.
 // The research of this world gives one free steel plate for each full bar of bonus. The second furnace starts with an
 // empty bar, because a free one during the trip would count as five more iron plates.
+// A piece of wood lies where two decimals cannot say it, and the recycler has dropped one concrete.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
 	local p for _,x in pairs(game.forces.player.platforms) do if x.name=="${generatorShip}" then assert(not p) p=x end end
@@ -104,7 +105,10 @@ const beaconProbe = `
 		old.get_inventory(defines.inventory.crafter_input).insert{name="iron-plate",count=1}
 		assert(old.order_upgrade{target="assembling-machine-2",force="player"})
 		assert(p.hub.insert{name="tungsten-plate",count=100}==100)
+		assert(s.create_entity{name="item-on-ground",position={29.65234375,9.6953125},stack={name="wood",count=1}})
 	end
+	local loose={} for _,e in pairs(s.find_entities_filtered{type="item-entity"}) do
+		loose[#loose+1]=string.format("%s %.8f %.8f",e.stack.name,e.position.x,e.position.y) end table.sort(loose)
 	local built=s.find_entities_filtered{type="assembling-machine",position={5.5,-0.5},radius=0.5}[1]
 	local hub=p.hub.get_inventory(defines.inventory.hub_main)
 	local work={built and built.name.." "..built.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate") or "no machine",
@@ -150,7 +154,7 @@ const beaconProbe = `
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
 		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
 	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature,bonus=furnace.bonus_progress,
-		plates=plates,recycled=recycled,blocked=recycler.crafting_progress==1}`.replace(/\s+/g, " ");
+		plates=plates,loose=loose,recycled=recycled,blocked=recycler.crafting_progress==1}`.replace(/\s+/g, " ");
 
 // A reactor holds ten times the heat of a pipe for each degree.
 const reactorHeat = 10 * 900 + 20 * 15;
@@ -617,6 +621,7 @@ function checkBeacons(beacons) {
 	for (const row of [armed, before]) assert.deepEqual([row.heat, row.sulfur, row.work], [46000, 169, openWork], "original beacon cargo");
 	assert.ok(before.blocked === true && before.recycled?.length === 5 && before.recycled.filter(row => row.split(" ")[1] > 100).length === 4,
 		"The original's recycler holds no more than a stack");
+	assert.ok(before.loose?.includes("wood 29.65234375 9.69531250"), "The original's floor lacks its items");
 	assert.match(refused?.mismatch, /^TEST: forced validation failure/);
 	assert.equal(moved?.mismatch, undefined);
 	for (const [row, rollback] of [[refused, true], [moved, false]]) {
@@ -633,6 +638,8 @@ function checkBeacons(beacons) {
 		assert.ok(row.plates > 150 && Number.isSafeInteger(after.plates) && after.recycled?.length === 5, "Missing full machines");
 		if (after.plates !== row.plates) throw new StateMismatch("full_furnace", row.plates, after.plates, where);
 		if (!isDeepStrictEqual(after.recycled, before.recycled)) throw new StateMismatch("recycler_output", before.recycled, after.recycled, where);
+		assert.ok(Array.isArray(after.loose), "Missing items on the floor");
+		if (!isDeepStrictEqual(after.loose, before.loose)) throw new StateMismatch("ground_items", before.loose, after.loose, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);
 		assert.equal(after.memory?.length, 9, "Missing circuit memory");
 		if (!isDeepStrictEqual(after.memory, before.memory)) throw new StateMismatch("circuit_memory", before.memory, after.memory, where);
