@@ -83,3 +83,20 @@ assert(table.concat(logs, "\n"):find("wood", 1, true), "nothing in the log says 
 fine, result = import({wood(3.125, 4.5), wood(3.125, 4.5)}, floor(false))
 assert(not fine and result.mismatchDetails:find("wood at", 1, true) and result.mismatchDetails:find("stands at 3.375, 4.5 on the copy instead of 3.125, 4.5", 1, true), tostring(result.mismatchDetails))
 print("PASS an item without room goes to its exact place, or the transfer stops")
+
+-- Files of 0.13.0-beta.8 and older can hold creatures. They stay out, whatever the file says about them.
+local built = {items_to_place_this = {{name = "mod-item", count = 1}}}
+prototypes = {entity = {["small-worm-turret"] = {}, ["small-demolisher"] = {}, ["unit-spawner"] = {}, ["spider-unit"] = {}, ["unit"] = {}, ["mod-turret"] = built, ["mod-unit"] = built}}
+local function record(id, kind, name) return {entity_id = id, name = name or kind, type = kind, position = {x = id, y = 0.5}, specific_data = {}} end
+local stored = {record(1, "entity-ghost"), record(2, "segmented-unit", "small-demolisher"), record(3, "car"), record(4, "turret", "small-worm-turret"),
+	record(5, "turret", "mod-turret"), record(6, "unit-spawner"), record(7, "spider-unit"), record(8, "unit"), record(9, "turret", "turret-of-a-removed-mod"),
+	record(10, "unit", "mod-unit"), record(11, "unit", "unit-of-a-removed-mod")}
+logs = {}
+local placed = {}
+for _, found in ipairs(EntityCreation.placement_order(stored)) do placed[#placed + 1] = found.entity_id end
+assert(table.concat(placed, " ") == "3 5 9 10 11 1", "placed: " .. table.concat(placed, " "))
+assert(table.concat(logs, "\n"):find("5 creatures", 1, true) and logs[1]:find("small-demolisher", 1, true), "the log does not say what stayed out")
+local job = {metrics = {}, target_platform = {}, entity_map = {}, entities_to_create = {}, platform_data = {platform = {}, entities = {stored[2]},
+	verification = {entity_flags = {entity_2 = {damage = {health = "5"}}}}}}
+assert(RestoreReport.read(job).differences == 0, "an import reports a creature as missing")
+print("PASS creatures in an old file are not placed and not reported as lost")

@@ -49,6 +49,7 @@ local function scenario(side, fault)
             runtime_bucket = function() return "2.1" end, migrate = function(value) return value end,
             check_payload_schema = function() return true end},
         ["core/import-target"] = {resolve = function() return "nauvis" end},
+        ["import_phases/entity_creation"] = {placement_order = function(records) return records end},
     }
     local stub = setmetatable({}, {__index = function() return noop end})
     local env = setmetatable({storage = {source_recovery_ready = true, async_job_id_counter = 0, async_jobs = {}}, log = noop,

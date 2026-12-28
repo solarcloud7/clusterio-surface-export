@@ -8,8 +8,11 @@ local EntityScanner = {}
 local CREATURES = { ["unit"] = true, ["unit-spawner"] = true, ["spider-unit"] = true, ["segmented-unit"] = true, ["turret"] = true }
 
 -- Creatures do not travel. Worms are turrets. What a mod lets players build is not a creature, whatever its type.
-function EntityScanner.is_creature(entity)
-  return CREATURES[entity.type] ~= nil and not entity.prototype.items_to_place_this
+-- machine: an entity, or its record in an export file.
+function EntityScanner.is_creature(machine)
+  if not CREATURES[machine.type] then return false end
+  local prototype = machine.prototype or prototypes.entity[machine.name]
+  return prototype ~= nil and not prototype.items_to_place_this -- without the mod nobody can tell
 end
 
 function EntityScanner.is_exportable_entity(entity)

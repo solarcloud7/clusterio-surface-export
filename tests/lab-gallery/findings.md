@@ -985,6 +985,8 @@ wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests 
 and enemies from being supported". The last test ship with creatures left all 51 behind,
 the demolisher's parts and a pentapod's legs included, and nothing else was missing
 (`verify-tmApOf`). The ship was then saved again without them. Remains still travel.
+Files of 0.13.0-beta.8 and older can hold creatures. An import leaves them out and does not report them as lost.
+
 - **Three demolisher effects**, until creatures stopped travelling. The arrival had a `big-demolisher-trail-lower`,
   `big-demolisher-trail-upper` and `big-demolisher-ash-cloud-trail` that the original
   lacked. In an offline trial, placing a demolisher created exactly these three. Extra

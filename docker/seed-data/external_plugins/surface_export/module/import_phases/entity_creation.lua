@@ -1,11 +1,26 @@
 local Deserializer = require("modules/surface_export/core/deserializer")
 local Verification = require("modules/surface_export/validators/verification")
 local MachineText = require("modules/surface_export/utils/machine-text")
+local EntityScanner = require("modules/surface_export/export_scanners/entity-scanner")
 local EntityCreation = {}
 
 local ORIENTED_BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true }
 local MAX_ORIENTATION_SAMPLES = 5
 local ROLLING_STOCK = { ["locomotive"] = true, ["cargo-wagon"] = true, ["fluid-wagon"] = true, ["infinity-cargo-wagon"] = true, ["artillery-wagon"] = true }
+
+-- Creatures do not travel, but files of 0.13.0-beta.8 and older can hold some, and readings of them.
+function EntityCreation.placement_order(records, readings)
+  -- A machine placed on a ghost deletes the ghost.
+  local ordered, ghosts, creatures = {}, {}, {}
+  for _, record in ipairs(records or {}) do
+    local list = EntityScanner.is_creature(record) and creatures or record.type == "entity-ghost" and ghosts or ordered
+    list[#list + 1] = record
+    if list == creatures and type(readings) == "table" then readings["entity_" .. tostring(record.entity_id)] = nil end
+  end
+  for _, record in ipairs(ghosts) do ordered[#ordered + 1] = record end
+  if #creatures > 0 then log(string.format("[Import] %d creatures in the file are left out, such as %s", #creatures, MachineText.name(creatures[1]))) end
+  return ordered
+end
 
 function EntityCreation.check_belt_orientation(job, entity, entity_data)
   if not ORIENTED_BELT_TYPES[entity.type] then return end
