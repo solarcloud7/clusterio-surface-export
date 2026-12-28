@@ -666,6 +666,10 @@ function Deserializer.restore_entity_state(entity, entity_data)
     end
   end
 
+  for field, value in pairs(data.power or {}) do
+    safe_call(field .. " of " .. MachineText.name(entity), function() entity[field] = tonumber(value) end)
+  end
+
   if data.energy ~= nil then
     safe_call("stored energy of " .. MachineText.name(entity),
       function() entity.energy = data.energy end)

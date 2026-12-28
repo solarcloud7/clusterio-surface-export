@@ -864,6 +864,10 @@ smaller trial, would refuse a healthy ship with a hot reactor.
 machine starts at 15. So a ghost counts as a machine without heat. None of the 111 types of
 machine that a script could place raised an error when its temperature was read.
 
+**An electric energy interface keeps its output, use and storage exactly** (2,000 random writes
+offline). A blueprint lists them, so a ship was refused until the copy got them. Two real transfers with all three
+changed were accepted, and the copy gave the same three values.
+
 **A craft keeps its progress and its bonus while a script stops the machine**, also when modules,
 beacons and ingredients are added. Only a change of recipe resets both. A circuit may choose
 recipes only again after the release. Assembling machines and rocket silos are compared exactly:

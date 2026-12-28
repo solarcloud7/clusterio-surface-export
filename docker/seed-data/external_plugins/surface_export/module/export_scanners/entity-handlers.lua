@@ -74,6 +74,11 @@ function EntityHandlers.extract_common_state(entity, data)
 
   data.temperature = GameUtils.read_temperature(entity)
 
+  if entity.type == "electric-energy-interface" then
+    data.power = {}
+    for _, field in ipairs({"electric_buffer_size", "power_production", "power_usage"}) do data.power[field] = string.format("%a", entity[field]) end
+  end
+
   if GameUtils.CRAFT_TYPES[entity.type] then
     for field, value in pairs(GameUtils.read_craft(entity)) do data[field] = value end
   else

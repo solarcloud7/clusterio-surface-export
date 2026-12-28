@@ -21,6 +21,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
 - A transfer stops when a machine or an item is not put exactly where the original stood. Before, an item on the floor
   could land up to 8 tiles away without a message when its place was taken. It now goes to its exact place. The game
   sets a train on its rail, so a wagon may be up to a quarter of a tile off.
+- A ship with an electric energy interface whose output, use or storage was changed is no longer refused. The copy gets
+  the same values.
 - An export file from an older version that holds creatures can still be imported. They are left out, and the server log
   says how many there were.
 

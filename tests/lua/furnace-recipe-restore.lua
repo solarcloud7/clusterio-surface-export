@@ -813,4 +813,19 @@ test("a machine that ran on the original and stays switched off stops the transf
   end
 end)
 
+test("a power source keeps its output, use and storage to the last digit", function()
+  local at = {x = 0.5, y = 0.5}
+  local function source(made, used, holds, energy)
+    return {valid = true, name = "electric-energy-interface", type = "electric-energy-interface", position = at, energy = energy,
+      power_production = made, power_usage = used, electric_buffer_size = holds, get_max_inventory_index = function() return 0 end}
+  end
+  local original = source(2500000000 / 3, 0.1, 1e10 / 3, 12)
+  local copy = source(1, 0, 10, 0)
+  local data = through_json(handlers.handle_entity(original, "electric-energy-interface"))
+  Deserializer.restore_entity_state(copy, {name = copy.name, type = copy.type, position = at, specific_data = data})
+  for _, field in ipairs({"power_production", "power_usage", "electric_buffer_size", "energy"}) do
+    assert(copy[field] == original[field], string.format("%s: %.17g instead of %.17g", field, copy[field], original[field]))
+  end
+end)
+
 print(string.format("%d recipe, dump slot and furnace progress restore tests passed", passed))
