@@ -16,6 +16,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   1/256 or 2/256 of a tile, because positions were saved with two decimals.
 - A furnace or recycler that was in the middle of a craft keeps the quality it had already rolled for its products. Before,
   the copy rolled again.
+- The progress and the productivity bonus of a furnace or recycler arrive to the last digit. About one in six fractions
+  was changed there.
 
 ## 0.13.0-beta.8
 

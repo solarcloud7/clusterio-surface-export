@@ -872,6 +872,16 @@ recipes only again after the release. Assembling machines and rocket silos are c
   8,748 of 59,520 trials. `%a` text was right in all 59,520, so both values travel as `%a` text.
   What a lab has left of a science pack still travelled as `%.17g` text, and the check refused 2 of
   1,000 healthy labs. As `%a` text it refused none.
+- The first write of a random fraction can change its last bit, on some furnaces: 3,000 and 3,070 of 20,000 for the
+  progress and the bonus of one, none of 20,000 on another. Writing what the game returned never did. Neither
+  did 11,992 readings of four running machines, written to a second machine with other modules, so
+  values from a ship arrive exactly.
+- Until 2026-12-27 furnaces and recyclers still sent both values as JSON numbers, so 59/60 arrived as
+  0.98333333333333295. In 3,940 of 12,000 readings of running machines JSON changed the progress or the bonus.
+  The numbers are still sent, for servers that do not know the text.
+- With the text, two real transfers of 90 machines each kept 163 of 164 running crafts to the last bit, with 83
+  different values of progress per ship. The other one had done less than one tick of work: a recycler with 0.005 went
+  on with 0.022, its first tick. A copy gets its progress back only while it runs, and takes the larger of the two values.
 - 7 to 11 of the 485 machines on the reference ships had a bonus just below zero, such as
   -2.5e-13. The game refuses to write a negative one. It counts as zero, or a healthy ship would
   be refused.
@@ -905,7 +915,8 @@ recipes only again after the release. Assembling machines and rocket silos are c
 - **Nothing is counted while a machine runs** (2026-12-27, two real transfers of 90 machines each, read on
   both servers in every tick). All machines of a ship stopped in one tick, and none changed after that.
   On the copy none ran before the release. The 134 furnaces and recyclers in the middle of a craft went on with exactly the
-  progress they had when they were stopped, and 30 assembling machines had it while they still stood. One
+  progress they had when they were stopped, and 30 assembling machines had it while they still stood. They ran in
+  step, so these were only about 20 different values, and JSON happens to change none of them. One
   tick too early or too late would have shown there. All 180 held the same items. Other slots appeared on
   16 recyclers, all blocked with more than a stack.
 - **The limit of a slot comes from the recipe** (2.1.25, 14 recyclers offline, one thing changed at a time). Without a
@@ -974,7 +985,6 @@ wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests 
 and enemies from being supported". The last test ship with creatures left all 51 behind,
 the demolisher's parts and a pentapod's legs included, and nothing else was missing
 (`verify-tmApOf`). The ship was then saved again without them. Remains still travel.
-
 - **Three demolisher effects**, until creatures stopped travelling. The arrival had a `big-demolisher-trail-lower`,
   `big-demolisher-trail-upper` and `big-demolisher-ash-cloud-trail` that the original
   lacked. In an offline trial, placing a demolisher created exactly these three. Extra
@@ -989,6 +999,7 @@ the demolisher's parts and a pentapod's legs included, and nothing else was miss
 The game keeps positions in steps of 1/256 of a tile (2.1.25). Saved with two decimals, 156 of the 256 steps came back one
 or two steps off. With all decimals none did. Most machines stand on halves of a tile, so this was
 only seen on an item on the floor. Vehicles, robots and the pickup and drop positions of inserters were rounded too.
+
 
 ## Turret orientation and numbers
 

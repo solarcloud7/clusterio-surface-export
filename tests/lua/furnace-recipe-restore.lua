@@ -536,6 +536,51 @@ test("a furnace keeps the quality that its craft had already rolled", function()
   end
 end)
 
+-- The game's JSON changes the last digit of about one fraction in six.
+local function through_json(value)
+  if type(value) == "number" then return tonumber(string.format("%.15g", value)) end
+  if type(value) ~= "table" then return value end
+  local copy = {}
+  for key, field in pairs(value) do copy[key] = through_json(field) end
+  return copy
+end
+
+test("the progress and the bonus of a furnace arrive to the last digit", function()
+  assert(through_json(59 / 60) ~= 59 / 60 and through_json(0.1 + 0.2) ~= 0.1 + 0.2, "the test loses nothing on the way")
+  local source = { type = "furnace", name = "recycler", crafting_progress = 59 / 60, bonus_progress = 0.1 + 0.2, position = { x = 1, y = 2 },
+    get_recipe = function() return { name = "steel", ingredients = prototypes.recipe.steel.ingredients }, { name = "normal" } end }
+  local function send(from, change)
+    local sent = through_json(handlers.handle_entity(from, "furnace"))
+    local f = furnace()
+    for key in pairs(f.saved) do f.saved[key] = nil end
+    for key, value in pairs(sent) do f.saved[key] = value end
+    if change then change(f.saved) end
+    f.restore(true)
+    return f
+  end
+  local function run_on(f)
+    f.started, f.crafting_progress, f.bonus_progress = "steel", 0.01, 0
+    run(60) -- an idle furnace is looked at once a second
+    return f
+  end
+  local f = run_on(send(source))
+  assert(f.crafting_progress == 59 / 60, string.format("the progress is %.17g", f.crafting_progress))
+  assert(f.bonus_progress == 0.1 + 0.2, string.format("the bonus is %.17g", f.bonus_progress))
+  -- A server with 0.13.0-beta.8 compares these two with numbers. It ignores a field it does not know.
+  local saved = handlers.handle_entity(source, "furnace")
+  assert(type(saved.crafting_progress) == "number" and type(saved.bonus_progress) == "number", "an older server cannot read the craft")
+  -- A file of that version has only the numbers.
+  f = run_on(send(source, function(old) old.exact_craft = nil end))
+  assert(math.abs(f.crafting_progress - 59 / 60) < 1e-12 and math.abs(f.bonus_progress - 0.3) < 1e-12)
+  -- An idle furnace has only the bonus. A copy that waits for its craft may travel again.
+  local idle = { type = "furnace", name = "recycler", crafting_progress = 0, bonus_progress = 0.1 + 0.2, position = { x = 1, y = 2 }, get_recipe = function() end,
+    previous_recipe = { name = { name = "steel" }, quality = { name = "normal" } } }
+  f = send(idle)
+  f.get_recipe, f.bonus_progress = function() end, 0
+  f = run_on(send(f))
+  assert(f.bonus_progress == 0.1 + 0.2, string.format("the bonus on the third server is %.17g", f.bonus_progress))
+end)
+
 test("an idle furnace gets its collected bonus back when it starts the same recipe again", function()
   local function idle(recipe)
     local f = furnace()

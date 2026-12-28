@@ -82,6 +82,13 @@ function EntityHandlers.extract_common_state(entity, data)
     if bp_ok and bonus_progress and bonus_progress > (data.bonus_progress or 0) then
       data.bonus_progress = bonus_progress
     end
+    -- The game's JSON can change the last digit of a fraction. The numbers stay for servers that do not know the texts.
+    if (data.crafting_progress or 0) > 0 or (data.bonus_progress or 0) > 0 then
+      data.exact_craft = {
+        crafting_progress = string.format("%a", data.crafting_progress or 0),
+        bonus_progress = string.format("%a", data.bonus_progress or 0),
+      }
+    end
   end
 
   if entity.type == "character-corpse" then

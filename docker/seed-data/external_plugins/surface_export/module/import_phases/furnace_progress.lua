@@ -56,7 +56,9 @@ end
 -- Factorio picks the recipe from the input and ignores writes of the progress and the bonus before the craft starts.
 -- Restore one craft after validation, while destination preparation can still abort the transfer.
 function FurnaceProgress.restore(entity, data, was_active, transfer_id)
-    local progress, last = data.recipe and data.crafting_progress or 0, data.bonus_recipe or {}
+    -- Files of 0.13.0-beta.8 and older have only the numbers, which JSON may have changed in the last digit.
+    local exact, last = data.exact_craft or {}, data.bonus_recipe or {}
+    local progress = data.recipe and (tonumber(exact.crafting_progress) or data.crafting_progress) or 0
     if progress > 0 then
         if not transfer_id and data.furnace_ingredients == nil then
             log("[Import] Legacy furnace craft has no ingredient record. Skipping its progress and input refund.")
@@ -73,7 +75,7 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
     local record = {
         entity = entity, unit_number = entity.unit_number, recipe = data.recipe or last.name,
         quality = data.recipe_quality or last.quality or "normal",
-        progress = progress, bonus = data.bonus_progress, result_quality = data.result_quality, stopped = not was_active, transfer_id = transfer_id,
+        progress = progress, bonus = tonumber(exact.bonus_progress) or data.bonus_progress, result_quality = data.result_quality, stopped = not was_active, transfer_id = transfer_id,
     }
     if progress > 0 then
         storage.pending_furnace_progress = storage.pending_furnace_progress or {}
