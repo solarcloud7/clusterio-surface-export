@@ -107,6 +107,12 @@ local function valid_request(item)
     and type(item.count) == "number" and item.count > 0 and item.count % 1 == 0
 end
 
+-- Two decimals name a machine well enough. Older files hold no more.
+local function place_text(name, position)
+  local at = GameUtils.round_position(position, 2)
+  return string.format("%s %.2f %.2f", name, at.x, at.y)
+end
+
 local function read_ghost(entity)
   local items = {}
   for _, item in pairs(entity.item_requests) do
@@ -121,7 +127,7 @@ local function read_ghost(entity)
     if a.quality ~= b.quality then return a.quality < b.quality end
     return a.count < b.count
   end)
-  -- Match the position precision used when placing an exported entity.
+  -- Files of 0.13.0-beta.8 and older hold two decimals.
   local pos = GameUtils.round_position(entity.position, 2)
   return { name = entity.ghost_name, x = pos.x, y = pos.y, plan = #entity.insert_plan, requests = items, size = #items }
 end
@@ -298,8 +304,7 @@ local required = {
     read = function(entity)
       local function place(target)
         if not target or target.surface ~= entity.surface then return false end
-        local at = GameUtils.round_position(target.position, 2)
-        return string.format("%s %.2f %.2f", target.name, at.x, at.y)
+        return place_text(target.name, target.position)
       end
       if entity.type == "linked-belt" then
         return {linked_belt_neighbour = place(entity.linked_belt_neighbour), proxy_target_entity = false, proxy_target_inventory = false}
@@ -322,14 +327,12 @@ local required = {
     applies = function(owner) return owner.type == "item-request-proxy" end,
     read = function(entity)
       local target = entity.proxy_target
-      local at = target and GameUtils.round_position(target.position, 2)
-      return {proxy_target = target and string.format("%s %.2f %.2f", target.name, at.x, at.y) or false,
+      return {proxy_target = target and place_text(target.name, target.position) or false,
         insert_plan = plan_text(entity.insert_plan), removal_plan = plan_text(entity.removal_plan)}
     end,
     saved = function(record)
       local data = record.specific_data
-      local at = data.target_position
-      return {proxy_target = data.target_name and string.format("%s %.2f %.2f", data.target_name, at.x, at.y) or false,
+      return {proxy_target = data.target_name and place_text(data.target_name, data.target_position) or false,
         insert_plan = plan_text(data.insert_plan), removal_plan = plan_text(data.removal_plan)}
     end,
   },

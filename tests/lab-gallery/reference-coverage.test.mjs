@@ -402,10 +402,6 @@ test("every difference on arrival is reported unless a ruling or its own limit e
 	for (const member of ["LuaTile.hidden_tile", "LuaSpacePlatform.name", "LuaItemStack.name", "LuaEntity.energy", "LuaBurner.remaining_burning_fuel"]) {
 		assert.deepEqual(lost([row(member, arm, undefined, "new", { seenBeforeTransfer: true })]), [arm], member + " only on arrival");
 	}
-	const part = (path, before, after) => row("LuaSegmentedUnit.health", path, before, after);
-	const tail = 'entity["segment/big-demolisher-tail@1,9"]', unit = 'entity["segment/big-demolisher-tail@1,8"].segmented_unit.health';
-	assert.deepEqual(lost([part(tail, 1), part(unit, undefined, 5)]), [], "A part outside the generated map counted as lost");
-	assert.deepEqual(lost([part(unit, 6, 5), part('entity["lamp/a"]', 1)]), [unit, 'entity["lamp/a"]']);
 
 	const hidden = row("LuaSpacePlatform.hidden", "platform.hidden", "false", "true"), wind = row("LuaSurface.wind_orientation", "platform.surface.wind", 1, 2);
 	const rulings = new Map([["LuaSpacePlatform.hidden", { disposition: "derived" }], ["LuaSurface.wind_orientation", { disposition: "derived", residentDrift: true }]]);

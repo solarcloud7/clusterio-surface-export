@@ -56,7 +56,9 @@ end
 -- Factorio picks the recipe from the input and ignores writes of the progress and the bonus before the craft starts.
 -- Restore one craft after validation, while destination preparation can still abort the transfer.
 function FurnaceProgress.restore(entity, data, was_active, transfer_id)
-    local progress, last = data.recipe and data.crafting_progress or 0, data.bonus_recipe or {}
+    -- Files of 0.13.0-beta.8 and older have only the numbers, which JSON may have changed in the last digit.
+    local exact, last = data.exact_craft or {}, data.bonus_recipe or {}
+    local progress = data.recipe and (tonumber(exact.crafting_progress) or data.crafting_progress) or 0
     if progress > 0 then
         if not transfer_id and data.furnace_ingredients == nil then
             log("[Import] Legacy furnace craft has no ingredient record. Skipping its progress and input refund.")
@@ -67,13 +69,13 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
             storage.owed_furnace_inputs = storage.owed_furnace_inputs or {}
             storage.owed_furnace_inputs[entity.unit_number] = { entity = entity, transfer_id = transfer_id,
                 recipe = data.recipe, recipe_quality = data.recipe_quality, crafting_progress = progress,
-                furnace_ingredients = data.furnace_ingredients }
+                result_quality = data.result_quality, furnace_ingredients = data.furnace_ingredients }
         end
     end
     local record = {
         entity = entity, unit_number = entity.unit_number, recipe = data.recipe or last.name,
         quality = data.recipe_quality or last.quality or "normal",
-        progress = progress, bonus = data.bonus_progress, stopped = not was_active, transfer_id = transfer_id,
+        progress = progress, bonus = tonumber(exact.bonus_progress) or data.bonus_progress, result_quality = data.result_quality, stopped = not was_active, transfer_id = transfer_id,
     }
     if progress > 0 then
         storage.pending_furnace_progress = storage.pending_furnace_progress or {}
@@ -85,7 +87,7 @@ function FurnaceProgress.restore(entity, data, was_active, transfer_id)
 end
 
 local function lose(record, losses, reason)
-    log(string.format("[Import] The progress or productivity bonus of %s was lost: %s", MachineText.name(record.entity), reason))
+    log(string.format("[Import] The progress, productivity bonus or rolled quality of %s was lost: %s", MachineText.name(record.entity), reason))
     if not record.transfer_id then return end
     losses[record.transfer_id] = losses[record.transfer_id] or {}
     table.insert(losses[record.transfer_id], record.entity)
@@ -110,6 +112,11 @@ local function put_back(record)
     -- The game pays a full bonus out when the machine runs on.
     assert(entity.crafting_progress >= record.progress - 1e-9 and (wanted == 1 or math.abs((entity.bonus_progress or 0) - wanted) < 1e-9),
         "the game kept other values")
+    -- The copy's craft has rolled its own. The game ignores a quality written before the craft starts.
+    if record.progress > 0 and record.result_quality then
+        entity.result_quality = record.result_quality
+        assert(entity.result_quality.name == record.result_quality, "the game kept another quality for its products")
+    end
     return bonus - wanted
 end
 
@@ -204,6 +211,7 @@ function FurnaceProgress.add_waiting(entity, data)
         if entity.is_crafting() then error(MachineText.name(entity) .. " is still getting its ingredients back. Send the ship again", 0) end
         -- It holds exactly what the original held in the middle of its craft, so it travels like that.
         data.recipe, data.recipe_quality, data.crafting_progress = owed.recipe, owed.recipe_quality, owed.crafting_progress
+        data.result_quality = owed.result_quality
     end
     local record = (storage.waiting_furnace_bonus or {})[entity.unit_number]
     for _, pending in ipairs(storage.pending_furnace_progress or {}) do
@@ -213,7 +221,10 @@ function FurnaceProgress.add_waiting(entity, data)
     local progress, bonus = with_saved_work(record)
     data.bonus_progress = math.min(1, bonus)
     -- Without a craft, its ingredients are back in the input and travel as items.
-    if entity.is_crafting() then data.crafting_progress = progress end
+    if entity.is_crafting() then
+        data.crafting_progress = progress
+        if record.progress > 0 then data.result_quality = record.result_quality or data.result_quality end
+    end
     return record
 end
 

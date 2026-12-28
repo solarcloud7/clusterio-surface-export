@@ -7,6 +7,7 @@ package.preload["modules/surface_export/core/deserializer"] = function()
   }
 end
 package.preload["modules/surface_export/utils/machine-text"] = function() return dofile(root .. "utils/machine-text.lua") end
+package.preload["modules/surface_export/export_scanners/entity-scanner"] = function() return {} end
 package.preload["modules/surface_export/utils/util"] = function()
   return { QUALITY_NORMAL = "normal", make_quality_key = function(name) return name end }
 end

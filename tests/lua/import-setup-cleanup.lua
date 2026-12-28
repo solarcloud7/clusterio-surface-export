@@ -61,7 +61,7 @@ local function fixture(fault, deletion, real_gateway)
     modules['utils/util'] = {sum_items = function()
         if fault == "totals" then error("injected totals error") end; return 0
     end, sum_fluids = function() return 0 end}
-    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['core/import-completion']=true,['core/import-reporting']=true,
+    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['import_phases/entity_creation']=true,['core/import-completion']=true,['core/import-reporting']=true,
         ['utils/transfer-receipts']=true,['utils/ship-wait']=true,['core/async-processor']=true,['core/job-results']=true,['core/job-status']=true,['core/gateway']=true}
     env.require = function(path)
         if path == 'modules/clusterio/api' then return {events={on_server_startup='startup',on_instance_updated='updated'},send_json=noop} end
@@ -188,6 +188,18 @@ local ids={}
 for i,record in ipairs(ordered.env.storage.async_jobs[ordered_id].entities_to_create) do ids[i]=record.entity_id end
 assert(table.concat(ids,' ')=='1 3 5 2 4','a machine placed after a ghost deletes the ghost: '..table.concat(ids,' '))
 print('PASS ghosts are created after machines')
+
+-- 0.13.0-beta.8 also measured the health of creatures. A reading without its record stops the transfer.
+local old,sent=fixture(nil,'false'),payload('old')
+old.modules['export_scanners/entity-scanner']={is_creature=function(record) return record.type=='unit' end}
+old.modules['utils/machine-text']={name=function(record) return record.name end}
+sent.entities={{entity_id=1,name='car',type='car'},{entity_id=2,name='small-biter',type='unit'}}
+sent.verification.entity_flags={entity_1={damage={health='9'}},entity_2={damage={health='7'}},entity_3={damage={health='5'}}}
+local old_job=old.env.storage.async_jobs[assert(old.load('core/import-pipeline').queue(sent,'fixture','player','RCON'))]
+local readings=old_job.platform_data.verification.entity_flags
+assert(#old_job.entities_to_create==1 and readings.entity_2==nil,'the health of a creature that stays out is still expected')
+assert(readings.entity_1 and readings.entity_3,'a machine lost its reading')
+print('PASS nothing is expected of the creatures that stay out')
 
 local unbuilt=fixture('before_surface','success')
 unbuilt.load('core/import-pipeline').queue(payload('unbuilt'),'fixture','player','RCON')

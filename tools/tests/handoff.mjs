@@ -99,6 +99,10 @@ export function readings(root, query, limit = 12) {
 	const samples = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 	for (const [title, first, second] of [["Original → arrival", "original", "arrival"], ["Resident before → after", "twin", "reference"]]) {
 		if (!samples[first] || !samples[second]) continue;
+		if (![first, second].every(key => existsSync(join(root, "reference", key + ".jsonl")))) {
+			lines.push(title + " — unknown. The raw readings of this run were removed, only its reports are left. Run it again to look something up.", "");
+			continue;
+		}
 		const [a, b] = [first, second].map(key => readSample(join(root, "reference"), key, samples[key]));
 		const wanted = path => member ? path.includes("." + member) && apiMember(path, a, b) === query : path.includes(query);
 		const rows = [];

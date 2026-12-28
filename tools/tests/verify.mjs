@@ -12,6 +12,7 @@ import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { recordChecks, runLogged } from "../shared/verification-run.mjs";
 import { writeHandoff } from "./handoff.mjs";
+import { removeOldReadings } from "./old-readings.mjs";
 import { comparisonBase, scopeReview } from "./scope-review.mjs";
 import { linuxTests, noUnlistedSkips } from "./skipped-tests.mjs";
 
@@ -128,6 +129,14 @@ export async function executePlan(dir, source, plan, tasks, lanes) {
 	}
 }
 
+// Old readings that stay cost only space, so a problem here never changes the result of the checks.
+export function tidy(artifacts, remove = removeOldReadings) {
+	try {
+		const { runs, bytes } = remove(artifacts);
+		if (runs.length) console.log("Removed the raw readings of " + runs.length + " older runs, " + (bytes / 1e9).toFixed(1) + " GB. Their reports and logs stay.");
+	} catch (error) { console.error("Could not remove old readings:", error.message); }
+}
+
 export async function withHandoff(verify, refresh) {
 	let verified = false;
 	try {
@@ -170,7 +179,8 @@ async function main() {
 	console.log("Selected checks:", plan.join(", "));
 	if (later.length) console.log("Left to CI:", later.join(", "));
 	console.log("Verification evidence:", dir);
-	await withHandoff(() => executePlan(dir, source, plan, tasks, lanes), () => writeHandoff({ offline: true, review, dir }));
+	try { await withHandoff(() => executePlan(dir, source, plan, tasks, lanes), () => writeHandoff({ offline: true, review, dir })); }
+	finally { if (plan.includes("reference")) tidy(join(REPO_ROOT, "ci-artifacts")); }
 	console.log("Completed:", plan.join(", "));
 }
 

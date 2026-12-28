@@ -10,6 +10,21 @@ sees; internal refactors are omitted. Pull request numbers refer to
   recycler that held more than one stack of a product. Both now arrive with everything.
 - The page, the messages and the guides now say "import" where they said "upload". The commands are called
   `close-import` and `import`. The old names `close-upload` and `upload-import` still work.
+- Creatures no longer travel with a ship: biters, spawners, worms, pentapods and demolishers. They are deleted with the
+  original after a successful transfer. The server log says how many there were. Fish and combat robots still travel.
+- Items on the floor, vehicles, robots and the arms of inserters arrive exactly where they were. They could be off by
+  1/256 or 2/256 of a tile, because positions were saved with two decimals.
+- A furnace or recycler that was in the middle of a craft keeps the quality it had already rolled for its products. Before,
+  the copy rolled again.
+- The progress and the productivity bonus of a furnace or recycler arrive to the last digit. About one in six fractions
+  was changed there.
+- A transfer stops when a machine or an item is not put exactly where the original stood. Before, an item on the floor
+  could land up to 8 tiles away without a message when its place was taken. It now goes to its exact place. The game
+  sets a train on its rail, so a wagon may be up to a quarter of a tile off.
+- A ship with an electric energy interface whose output, use or storage was changed is no longer refused. The copy gets
+  the same values.
+- An export file from an older version that holds creatures can still be imported. They are left out, and the server log
+  says how many there were.
 
 ## 0.13.0-beta.8
 

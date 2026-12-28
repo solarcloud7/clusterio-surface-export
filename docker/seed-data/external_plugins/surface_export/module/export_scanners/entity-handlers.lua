@@ -1,5 +1,4 @@
 local InventoryScanner = require("modules/surface_export/export_scanners/inventory-scanner")
-local Util = require("modules/surface_export/utils/util")
 local GameUtils = require("modules/surface_export/utils/game-utils")
 local GhostSettings = require("modules/surface_export/utils/ghost-settings")
 local EntityFlags = require("modules/surface_export/core/entity-flags")
@@ -75,6 +74,11 @@ function EntityHandlers.extract_common_state(entity, data)
 
   data.temperature = GameUtils.read_temperature(entity)
 
+  if entity.type == "electric-energy-interface" then
+    data.power = {}
+    for _, field in ipairs({"electric_buffer_size", "power_production", "power_usage"}) do data.power[field] = string.format("%a", entity[field]) end
+  end
+
   if GameUtils.CRAFT_TYPES[entity.type] then
     for field, value in pairs(GameUtils.read_craft(entity)) do data[field] = value end
   else
@@ -82,6 +86,13 @@ function EntityHandlers.extract_common_state(entity, data)
     local bp_ok, bonus_progress = pcall(function() return entity.bonus_progress end)
     if bp_ok and bonus_progress and bonus_progress > (data.bonus_progress or 0) then
       data.bonus_progress = bonus_progress
+    end
+    -- The game's JSON can change the last digit of a fraction. The numbers stay for servers that do not know the texts.
+    if (data.crafting_progress or 0) > 0 or (data.bonus_progress or 0) > 0 then
+      data.exact_craft = {
+        crafting_progress = string.format("%a", data.crafting_progress or 0),
+        bonus_progress = string.format("%a", data.bonus_progress or 0),
+      }
     end
   end
 
@@ -135,17 +146,17 @@ local function capture_craft(entity)
     data.crafting_progress = entity.crafting_progress
   end
 
-  return data, recipe
-end
-
-EntityHandlers["assembling-machine"] = function(entity)
-  local data = capture_craft(entity)
+  -- Rolled when the craft starts.
   local result_quality = GameUtils.safe_get(entity, "result_quality")
   if result_quality ~= nil then
     data.result_quality = type(result_quality) == "string" and result_quality or result_quality.name
   end
 
-  return data
+  return data, recipe
+end
+
+EntityHandlers["assembling-machine"] = function(entity)
+  return (capture_craft(entity))
 end
 
 EntityHandlers["furnace"] = function(entity)
@@ -267,8 +278,8 @@ EntityHandlers["inserter"] = function(entity)
 
   data.held_item = InventoryScanner.extract_inserter_held_item(entity)
 
-  data.pickup_position = Util.round_position(entity.pickup_position, 2)
-  data.drop_position = Util.round_position(entity.drop_position, 2)
+  data.pickup_position = entity.pickup_position
+  data.drop_position = entity.drop_position
 
   if entity.inserter_filter_mode then
     data.filter_mode = entity.inserter_filter_mode
@@ -581,22 +592,6 @@ EntityHandlers["gate"] = function(entity)
   return nil
 end
 
-EntityHandlers["segmented-unit"] = function(entity)
-  local data = {}
-
-  data.fluidboxes = InventoryScanner.extract_fluidboxes(entity)
-
-  local unit = entity.segmented_unit
-  if unit and unit.valid then
-    data.segmented_unit = {
-      activity_mode = unit.activity_mode,
-      minimum_activity_mode = unit.minimum_activity_mode,
-    }
-  end
-
-  return next(data) and data or nil
-end
-
 EntityHandlers["power-switch"] = function(entity)
   local data = {}
   
@@ -677,7 +672,7 @@ EntityHandlers["item-request-proxy"] = function(entity)
   if #entity.removal_plan > 0 then data.removal_plan = entity.removal_plan end
   
   if entity.proxy_target and entity.proxy_target.valid then
-    data.target_position = Util.round_position(entity.proxy_target.position, 2)
+    data.target_position = entity.proxy_target.position
     data.target_name = entity.proxy_target.name
   end
   

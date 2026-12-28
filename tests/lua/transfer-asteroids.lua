@@ -33,12 +33,17 @@ env.require = function() error("Require cannot be used outside control.lua parsi
 for type, exported in pairs({
 	["asteroid"] = false, ["explosion"] = false, ["item-entity"] = false, ["character"] = false,
 	["spider-leg"] = false, ["segment"] = false,
-	["asteroid-collector"] = true,
+	["unit"] = false, ["unit-spawner"] = false, ["spider-unit"] = false, ["segmented-unit"] = false, ["turret"] = false,
+	["asteroid-collector"] = true, ["ammo-turret"] = true, ["spider-vehicle"] = true, ["combat-robot"] = true, ["fish"] = true,
 }) do
-	assert(EntityScanner.is_exportable_entity({valid = true, type = type}) == exported,
+	assert(EntityScanner.is_exportable_entity({valid = true, type = type, prototype = {}}) == exported,
 		string.format("type %s must %sbe exported", type, exported and "" or "not "))
 end
-print("PASS export rule: asteroids and explosion effects are left out; collectors are exported")
+for _, type in ipairs({"turret", "unit", "unit-spawner", "spider-unit", "segmented-unit"}) do
+	assert(EntityScanner.is_exportable_entity({valid = true, type = type, prototype = {items_to_place_this = {{name = "mod-item", count = 1}}}}),
+		"a " .. type .. " that players build must be exported")
+end
+print("PASS export rule: asteroids, explosion effects and creatures are left out; collectors and robots are exported")
 
 local function world(destroys)
 	local specs = {

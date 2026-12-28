@@ -167,6 +167,8 @@ Each run records its scope, source fingerprint and outcomes in
 `ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
 the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
 Each group's output is kept beside it, and a failed run's cause leads the handoff.
+A reference comparison also writes about 300 MB of raw readings. After each one, only the two newest runs,
+the last one in which everything passed and the runs that a tracked file names keep theirs.
 Local verification refreshes this offline after success or failure. Use
 `npm run handoff -- --offline` to refresh it manually without a cluster probe.
 Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.

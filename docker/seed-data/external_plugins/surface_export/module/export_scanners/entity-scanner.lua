@@ -5,12 +5,22 @@ local EntityHandlers = require("modules/surface_export/export_scanners/entity-ha
 local ConnectionScanner = require("modules/surface_export/export_scanners/connection-scanner")
 
 local EntityScanner = {}
+local CREATURES = { ["unit"] = true, ["unit-spawner"] = true, ["spider-unit"] = true, ["segmented-unit"] = true, ["turret"] = true }
+
+-- Creatures do not travel. Worms are turrets. What a mod lets players build is not a creature, whatever its type.
+-- machine: an entity, or its record in an export file.
+function EntityScanner.is_creature(machine)
+  if not CREATURES[machine.type] then return false end
+  local prototype = machine.prototype or prototypes.entity[machine.name]
+  return prototype ~= nil and not prototype.items_to_place_this -- without the mod nobody can tell
+end
 
 function EntityScanner.is_exportable_entity(entity)
   return entity ~= nil and entity.valid and entity.type ~= "item-entity" and entity.type ~= "character"
     and entity.type ~= "cargo-pod" -- the ones left are on their way to someone else
     and entity.type ~= "spider-leg" and entity.type ~= "segment"
     and entity.type ~= "asteroid" and entity.type ~= "explosion"
+    and not EntityScanner.is_creature(entity)
 end
 
 function EntityScanner.scan_surface(surface)
@@ -78,7 +88,7 @@ function EntityScanner.serialize_entity(entity)
     entity_id = entity.unit_number or EntityScanner.make_stable_id(entity),
     name = entity.name,
     type = entity.type,
-    position = Util.round_position(entity.position, 2),
+    position = entity.position,
     direction = entity.direction or 0,
     force = entity.force.name
   }
@@ -193,7 +203,7 @@ function EntityScanner.scan_items_on_ground(surface)
       local record = InventoryScanner.extract_item_properties(item_entity.stack)
       record.type = "item-on-ground"
       record.removal = item_entity.to_be_deconstructed() or nil
-      record.position = Util.round_position(item_entity.position, 2)
+      record.position = item_entity.position
       table.insert(item_list, record)
     end
   end

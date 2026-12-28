@@ -1,10 +1,26 @@
 local Deserializer = require("modules/surface_export/core/deserializer")
 local Verification = require("modules/surface_export/validators/verification")
 local MachineText = require("modules/surface_export/utils/machine-text")
+local EntityScanner = require("modules/surface_export/export_scanners/entity-scanner")
 local EntityCreation = {}
 
 local ORIENTED_BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true, ["lane-splitter"] = true }
 local MAX_ORIENTATION_SAMPLES = 5
+local ROLLING_STOCK = { ["locomotive"] = true, ["cargo-wagon"] = true, ["fluid-wagon"] = true, ["infinity-cargo-wagon"] = true, ["artillery-wagon"] = true }
+
+-- Creatures do not travel, but files of 0.13.0-beta.8 and older can hold some, and readings of them.
+function EntityCreation.placement_order(records, readings)
+  -- A machine placed on a ghost deletes the ghost.
+  local ordered, ghosts, creatures = {}, {}, {}
+  for _, record in ipairs(records or {}) do
+    local list = EntityScanner.is_creature(record) and creatures or record.type == "entity-ghost" and ghosts or ordered
+    list[#list + 1] = record
+    if list == creatures and type(readings) == "table" then readings["entity_" .. tostring(record.entity_id)] = nil end
+  end
+  for _, record in ipairs(ghosts) do ordered[#ordered + 1] = record end
+  if #creatures > 0 then log(string.format("[Import] %d creatures in the file are left out, such as %s", #creatures, MachineText.name(creatures[1]))) end
+  return ordered
+end
 
 function EntityCreation.check_belt_orientation(job, entity, entity_data)
   if not ORIENTED_BELT_TYPES[entity.type] then return end
@@ -33,6 +49,32 @@ function EntityCreation.check_belt_orientation(job, entity, entity_data)
   log(string.format("[Entity Creation] BELT ORIENTATION: %s at (%.1f,%.1f) recorded direction %s %s, arrived direction %s %s",
     entity.name, entity.position.x, entity.position.y, tostring(recorded_direction), tostring(recorded_type or ""),
     tostring(entity.direction), tostring(arrived_type or "")))
+end
+
+-- Asked when it has just been placed, because robots and vehicles move on. In 41,184 trials with 858 kinds the game
+-- never put a machine or an item anywhere else than where the original stood. Only a train is set on the nearest place
+-- the rail offers, up to 14/256 of a tile off in 600 trials. The game's own clone moves one as well.
+function EntityCreation.check_place(job, entity, record)
+  local at, wanted = entity.position, record.position
+  local function off(axis)
+    -- Files of 0.13.0-beta.8 and older hold two decimals. Exact places are steps of 1/256.
+    local allowed = ROLLING_STOCK[entity.type] and 0.25 or wanted[axis] * 256 % 1 == 0 and 0 or 0.01
+    return math.abs(at[axis] - wanted[axis]) > allowed
+  end
+  if not (off("x") or off("y")) then return end
+  job.misplaced = job.misplaced or {}
+  table.insert(job.misplaced, string.format("%s stands at %.8g, %.8g on the copy instead of %.8g, %.8g", MachineText.name(record), at.x, at.y, wanted.x, wanted.y))
+  log("[Entity Creation] " .. job.misplaced[#job.misplaced])
+end
+
+function EntityCreation.apply_place_verdict(job, success, result)
+  local misplaced = job.misplaced
+  if not misplaced then return success end
+  result.success = false
+  result.failedStage = result.failedStage or "entities"
+  result.mismatchDetails = (result.mismatchDetails and (result.mismatchDetails .. "; ") or "") .. misplaced[1]
+    .. (#misplaced > 1 and string.format(", and %d more", #misplaced - 1) or "")
+  return false
 end
 
 function EntityCreation.apply_belt_orientation_verdict(job, success, result)
@@ -110,6 +152,7 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
           local created = Deserializer.create_ground_item(job.target_surface, entity_data)
           if created and created.valid then
             batch_created = batch_created + 1
+            EntityCreation.check_place(job, created, entity_data)
             if entity_data.removal then
               job.marked_items = job.marked_items or {}
               table.insert(job.marked_items, created)
@@ -125,6 +168,7 @@ function EntityCreation.process_batch(job, get_batch_size, should_show_progress)
           if entity and entity.valid then
             batch_created = batch_created + 1
             EntityCreation.check_belt_orientation(job, entity, entity_data)
+            EntityCreation.check_place(job, entity, entity_data)
             if entity_data.entity_id then
               job.entity_map[entity_data.entity_id] = entity
             end

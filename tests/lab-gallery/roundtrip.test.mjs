@@ -90,7 +90,7 @@ function stateSample(engine) {
 function beaconSample(gone, live) {
 	const memory = ["signal-S normal 1", "signal-S normal 1", "signal-S normal 37, wood rare 296", "", "", "", "belt 8 health 75", "iron-gear-wheel 1 true", "switch true"];
 	const row = (index, tick, working = 4, work = openWork) => ({ index, tick, working, heat: 46000, sulfur: 169, memory: [...memory], work, degrees: 9300.0000000001, reactor: 640, bonus: 0.251,
-		plates: 169, recycled: ["nuclear-reactor 2", "concrete 124", "steel-plate 125", "advanced-circuit 125", "copper-plate 125"], blocked: true });
+		plates: 169, loose: ["concrete 50.35156250 -2.50000000", "wood 29.65234375 9.69531250"], recycled: ["nuclear-reactor 2", "concrete 124", "steel-plate 125", "advanced-circuit 125", "copper-plate 125"], blocked: true, rolled: "rare", fraction: "0xf.bbbbbbbbbbbb8p-4" });
 	const proof = { source: 1, destination: 2, index: 9 };
 	return { armed: row(9, 800000, 0), before: row(9, 800040),
 		refused: { plates: 169, mismatch: "TEST: forced validation failure (rollback safety test)", after: row(9, 800500),
@@ -216,6 +216,7 @@ function fault(file) {
 			"space-platform-hub at (0.0, 0.0) differs in its floor damage: original 34,-9:12.5, copy none"),
 		pavedRefusal: lost("paved", 10, "space-platform-foundation", "empty-space",
 			"space-platform-hub at (0.0, 0.0) differs in its floor weight: original 300000, copy 299800"),
+		movedRefusal: lost("moved", 10, 28.5, 28.50390625, "iron-plate at (28.5, -8.5) stands at 28.503906, -8.5 on the copy instead of 28.5, -8.5"),
 		buriedRefusal: lost("buried", 10, "concrete", "empty-space",
 			"Tile mismatches: under space-platform-foundation at 34,24: expected concrete, got empty-space", "tiles"),
 		craftRefusal: lost("craft", 10, 1, 0.5, "assembling-machine-3 at (29.5, 17.5) differs in its craft progress: original 1, copy 0.5"),
@@ -296,6 +297,15 @@ test("Gallery requires the complete physical round trip even when the runner ret
 	await run(d => { d.state.beacons.moved.after.plates = 164; }, /full_furnace changed from 169 to 164 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.recycled[1] = "concrete 100"; }, /recycler_output changed from .* on arrival/, "failed");
 	await run(d => { delete d.state.beacons.moved.after.plates; }, /state cases/, "unknown");
+	// The copy's recycler rolled again.
+	await run(d => { d.state.beacons.moved.after.rolled = "normal"; }, /result_quality changed from "rare" to "normal" on arrival/, "failed");
+	await run(d => { delete d.state.beacons.moved.after.rolled; }, /state cases/, "unknown");
+	// The game's JSON changed the last digit.
+	await run(d => { d.state.beacons.moved.after.fraction = "0xf.bbbbbbbbbbba8p-4"; }, /bonus_progress changed from .* on arrival/, "failed");
+	await run(d => { delete d.state.beacons.moved.after.fraction; }, /state cases/, "unknown");
+	// Two decimals moved an item on the floor by 1/256 of a tile.
+	await run(d => { d.state.beacons.moved.after.loose = ["concrete 50.35156250 -2.50000000", "wood 29.64843750 9.69531250"]; }, /ground_items changed from .* on arrival/, "failed");
+	await run(d => { delete d.state.beacons.moved.after.loose; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.before.recycled[1] = "concrete 100"; }, /state cases/, "unknown");
 	await run(d => { d.state.beacons.moved.after.sulfur = 114; }, /beacon_ingredients changed from 169 to 114 on arrival/, "failed");
 	await run(d => { d.state.beacons.moved.after.memory[2] = ""; }, /circuit_memory changed from .* on arrival/, "failed");

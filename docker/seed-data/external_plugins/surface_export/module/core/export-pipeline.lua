@@ -131,6 +131,11 @@ local function list_ship(job, platform)
 	local tiles = TileScanner.scan_surface(job.surface)
 	Timing.stop(job.job_id, "tile_scan")
 	log(string.format("[Export] Scanned %d tiles and %d entities from platform %s (sorted for placement, locked)", #tiles, #entities, platform.name))
+	local creatures, first = 0, nil
+	for _, entity in ipairs(entities) do
+		if EntityScanner.is_creature(entity) then creatures, first = creatures + 1, first or entity.name end
+	end
+	if creatures > 0 then log(string.format("[Export] %d creatures on '%s' do not travel, such as %s", creatures, platform.name, first)) end
 
 	job.entities, job.total_entities, job.current_index = entities, #entities, 0
 	job.entities_complete, job.belt_entities, job.circuit_entities, job.heat_entities = nil, {}, nil, nil

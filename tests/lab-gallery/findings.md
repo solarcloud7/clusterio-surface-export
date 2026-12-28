@@ -864,6 +864,10 @@ smaller trial, would refuse a healthy ship with a hot reactor.
 machine starts at 15. So a ghost counts as a machine without heat. None of the 111 types of
 machine that a script could place raised an error when its temperature was read.
 
+**An electric energy interface keeps its output, use and storage exactly** (2,000 random writes
+offline). A blueprint lists them, so a ship was refused until the copy got them. Two real transfers with all three
+changed were accepted, and the copy gave the same three values.
+
 **A craft keeps its progress and its bonus while a script stops the machine**, also when modules,
 beacons and ingredients are added. Only a change of recipe resets both. A circuit may choose
 recipes only again after the release. Assembling machines and rocket silos are compared exactly:
@@ -872,6 +876,16 @@ recipes only again after the release. Assembling machines and rocket silos are c
   8,748 of 59,520 trials. `%a` text was right in all 59,520, so both values travel as `%a` text.
   What a lab has left of a science pack still travelled as `%.17g` text, and the check refused 2 of
   1,000 healthy labs. As `%a` text it refused none.
+- The first write of a random fraction can change its last bit, on some furnaces: 3,000 and 3,070 of 20,000 for the
+  progress and the bonus of one, none of 20,000 on another. Writing what the game returned never did. Neither
+  did 11,992 readings of four running machines, written to a second machine with other modules, so
+  values from a ship arrive exactly.
+- Until 2026-12-27 furnaces and recyclers still sent both values as JSON numbers, so 59/60 arrived as
+  0.98333333333333295. In 3,940 of 12,000 readings of running machines JSON changed the progress or the bonus.
+  The numbers are still sent, for servers that do not know the text.
+- With the text, two real transfers of 90 machines each kept 163 of 164 running crafts to the last bit, with 83
+  different values of progress per ship. The other one had done less than one tick of work: a recycler with 0.005 went
+  on with 0.022, its first tick. A copy gets its progress back only while it runs, and takes the larger of the two values.
 - 7 to 11 of the 485 machines on the reference ships had a bonus just below zero, such as
   -2.5e-13. The game refuses to write a negative one. It counts as zero, or a healthy ship would
   be refused.
@@ -900,7 +914,24 @@ recipes only again after the release. Assembling machines and rocket silos are c
 - A blocked recycler can hold more than one stack of a product, such as 249 steel plates. A new one
   has no recipe and takes one stack in each slot. It has 12 slots and no recipe fills them all, so the
   rest goes into the free ones. The original's slots hold more, the copy uses more of them, and both
-  stay blocked.
+  stay blocked. Once the new one had started its craft, one insert put 125 into a slot, so the original's
+  slots could be had again. Owner decision, 2026-12-27: "the recycler slots do not matter". The items must match.
+- **Nothing is counted while a machine runs** (2026-12-27, two real transfers of 90 machines each, read on
+  both servers in every tick). All machines of a ship stopped in one tick, and none changed after that.
+  On the copy none ran before the release. The 134 furnaces and recyclers in the middle of a craft went on with exactly the
+  progress they had when they were stopped, and 30 assembling machines had it while they still stood. They ran in
+  step, so these were only about 20 different values, and JSON happens to change none of them. One
+  tick too early or too late would have shown there. All 180 held the same items. Other slots appeared on
+  16 recyclers, all blocked with more than a stack.
+- **The limit of a slot comes from the recipe** (2.1.25, 14 recyclers offline, one thing changed at a time). Without a
+  recipe every slot takes one stack of anything. With one, each slot belongs to one product and takes a
+  whole craft of it if that is more than a stack: 125 steel plates of a nuclear reactor, 250 of a rocket silo.
+  Beacons, speed and quality modules, the recycler's quality, no or all research, higher inserter bonuses and
+  a recipe's productivity bonus changed nothing. Both servers of the test had the same 277 technologies.
+  A new recycler gets its recipe only by starting a craft. `create_entity`, `set_recipe` and `copy_settings`
+  cannot give it one, so nothing can fill it that far before it runs. A clone has it at once.
+- **The quality of a craft is rolled when it starts.** A `result_quality` written before that is ignored
+  without an error. Written while the craft ran, all products came out rare. So it goes back together with the progress.
 - A furnace whose input is full while it crafts has no room for the items that the craft has taken.
   The copy starts the craft from its full input, which makes the room, and gets those items one tick
   later. Until then `storage.owed_furnace_inputs` keeps them, also on a furnace without power or one
@@ -953,16 +984,37 @@ it would have on the source.
 
 Owner decision, 2026-12-22, on two differences between the original and the arrival of
 the same-save pair. Neither has to match. The owner then set creatures aside: "I honestly
-wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests it".
+wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests it". On
+2026-12-27 the owner decided that creatures do not travel at all: "remove the demolisher
+and enemies from being supported". The last test ship with creatures left all 51 behind,
+the demolisher's parts and a pentapod's legs included, and nothing else was missing
+(`verify-tmApOf`). The ship was then saved again without them. Remains still travel.
+Files of 0.13.0-beta.8 and older can hold creatures. An import leaves them out and does not report them as lost.
 
-- **Three demolisher effects.** The arrival has a `big-demolisher-trail-lower`,
+- **Three demolisher effects**, until creatures stopped travelling. The arrival had a `big-demolisher-trail-lower`,
   `big-demolisher-trail-upper` and `big-demolisher-ash-cloud-trail` that the original
-  lacks. In an offline trial, placing a demolisher created exactly these three. Extra
+  lacked. In an offline trial, placing a demolisher created exactly these three. Extra
   entities have no API member to rule on. The trails are scorch marks. The 2.1.25 game
   data gives the ash cloud two minutes, slows its enemies inside it and damages robots.
 - **The direction a fish faces.** In the same trial each new fish faced a random way. The
   member is `LuaEntity.orientation`, which also covers turrets and vehicles. The ledger
   keeps it, and the comparison excuses only fish.
+
+## Positions
+
+The game keeps positions in steps of 1/256 of a tile (2.1.25). Saved with two decimals, 156 of the 256 steps came back one
+or two steps off. With all decimals none did. Most machines stand on halves of a tile, so this was
+only seen on an item on the floor. Vehicles, robots and the pickup and drop positions of inserters were rounded too.
+
+- **A new machine stands exactly where the original stood** (2.1.25, offline). 858 kinds of machines and items, placed
+  41,184 times at odd positions, and 140 kinds of planned machines, placed 1,120 times, all did. So a transfer
+  is refused when one does not.
+- **Trains are the exception.** The game sets each wagon on the nearest place of the rail: of 600 only 115 were exact, 197
+  were one step of 1/256 off and the others up to 14. The game's own clone moved a locomotive by one step as well.
+  Neither a move afterwards nor other start positions helped. The check allows them a quarter of a tile. Rails only fit on
+  a ship that ignores surface conditions. In 4 of the 600, all just left of straight north, the wagon faced the other way.
+- **No new item can be placed exactly where another one lies**, but it can be moved there. An item cannot be
+  placed on a belt either. It would be put on the belt, so nothing lies there on an original.
 
 ## Turret orientation and numbers
 

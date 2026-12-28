@@ -35,6 +35,8 @@ if create then
     inserter.pickup_from_left_lane, inserter.pickup_from_right_lane = false, true
     loader.loader_filter_mode = "blacklist"
     wall.name_tag, loader.name_tag = "reference-wall", "reference-loader"
+    -- Creatures do not travel, so the ship has none. The remains of one do, as the only simple-entity here.
+    for _,e in pairs(surface.find_entities_filtered{type={"unit","unit-spawner","spider-unit","segmented-unit","turret"}}) do e.destroy() end
 end
 local magazines = at("steel-chest", 4.5, -11.5, create).get_inventory(defines.inventory.chest)
 local a = at("entity-ghost", 9.5, -11.5, create)

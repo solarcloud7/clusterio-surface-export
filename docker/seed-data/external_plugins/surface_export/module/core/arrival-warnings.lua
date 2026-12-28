@@ -13,7 +13,7 @@ local TEXTS = {
 	circuit_rules = "%s cannot get its settings back, so its circuit stays empty. The ship cannot be sent again until this works. "
 		.. "The server keeps trying. If the circuit stays empty, remove the combinator and build it again.",
 	circuit_memory = "The circuits of the ship could not get back everything they remembered. Check the combinators that count or hold a signal.",
-	furnace_progress = "The progress of the craft or the productivity bonus of %s could not be put back. No items are missing.",
+	furnace_progress = "The progress, the productivity bonus or the quality of the craft in %s could not be put back. No items are missing.",
 }
 
 function ArrivalWarnings.new(code, machines)

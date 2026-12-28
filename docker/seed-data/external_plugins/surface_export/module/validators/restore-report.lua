@@ -210,11 +210,12 @@ function RestoreReport.read(job, cargo)
     end
   end
   list_incomplete_items(add, job)
+  for _, line in ipairs(job.misplaced or {}) do add(line) end
   local turned = compare_belts(add, job, records)
   -- Its last message can be about an order that is already in the list.
   if job.lost_order and not order_missing then add(job.lost_order) end
   if type(readings.entity_flags) == "table" then
-    list_unsaved_machines(add, all_records, readings.entity_flags)
+    list_unsaved_machines(add, data.entities or all_records, readings.entity_flags)
     local unknown = compare_machines(add, job, records, readings.entity_flags)
     if unknown > 0 then
       local machines = unknown == 1 and "1 machine" or unknown .. " machines"

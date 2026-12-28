@@ -393,27 +393,6 @@ function Deserializer.create_entity(surface, entity_data)
   return entity
 end
 
-function Deserializer.restore_segmented_unit_state(entity, wanted)
-  local unit = entity.segmented_unit
-  if not (unit and unit.valid) then
-    log(string.format("[Deserializer] segmented_unit activity state DROPPED for %s: no unit on the entity",
-      entity.name))
-    return false
-  end
-
-  if wanted.minimum_activity_mode ~= nil then
-    safe_call(string.format("minimum_activity_mode for %s", entity.name),
-      function() unit.minimum_activity_mode = wanted.minimum_activity_mode end)
-  end
-
-  if wanted.activity_mode ~= nil then
-    safe_call(string.format("activity_mode for %s", entity.name),
-      function() unit.activity_mode = wanted.activity_mode end)
-  end
-
-  return true
-end
-
 function Deserializer.restore_entity_state(entity, entity_data)
   if not entity.valid then
     return
@@ -687,6 +666,10 @@ function Deserializer.restore_entity_state(entity, entity_data)
     end
   end
 
+  for field, value in pairs(data.power or {}) do
+    safe_call(field .. " of " .. MachineText.name(entity), function() entity[field] = tonumber(value) end)
+  end
+
   if data.energy ~= nil then
     safe_call("stored energy of " .. MachineText.name(entity),
       function() entity.energy = data.energy end)
@@ -695,10 +678,6 @@ function Deserializer.restore_entity_state(entity, entity_data)
   if data.temperature ~= nil then
     safe_call("temperature of " .. MachineText.name(entity),
       function() entity.temperature = tonumber(data.temperature) end)
-  end
-
-  if data.segmented_unit then
-    Deserializer.restore_segmented_unit_state(entity, data.segmented_unit)
   end
 end
 
@@ -1066,10 +1045,15 @@ function Deserializer.create_ground_item(surface, item_data)
   end
   local entity = create(item_data.position, "first attempt")
   if not entity then
+    -- The game puts no new item exactly where another one lies, but it can be moved there.
     local pos = surface.find_non_colliding_position("item-on-ground", item_data.position, 8, 0.25)
     entity = pos and create(pos, "retry")
+    if entity then
+      log(string.format("[Deserializer] No room for %s. Placed next to it and moved there", MachineText.name(item_data)))
+      entity.teleport(item_data.position)
+    end
   end
-  if not entity then return nil end
+  if not (entity and entity.valid) then return nil end
 
   local complete, err = restore_placed_stack(entity.stack, item_data)
   if complete then return entity end

@@ -484,6 +484,7 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 		Timing.stop(job_id, "queue_setup")
 		Timing.start(job_id, "scheduler_wait", "wait")
 
+		local entities_to_create = EntityCreation.placement_order(platform_data.entities, (platform_data.verification or {}).entity_flags)
 		storage.async_jobs[job_id] = {
 			type = "import",
 			job_id = job_id,
@@ -500,17 +501,8 @@ function ImportPipeline.queue(json_data, new_platform_name, force_name, requeste
 			target_surface = new_platform.surface,
 			tiles_to_place = platform_data.tiles or {},
 			tiles_placed = false,
-			entities_to_create = (function()
-				-- A machine placed on a ghost deletes the ghost.
-				local ordered, ghosts = {}, {}
-				for _, record in ipairs(platform_data.entities or {}) do
-					local list = record.type == "entity-ghost" and ghosts or ordered
-					list[#list + 1] = record
-				end
-				for _, record in ipairs(ghosts) do ordered[#ordered + 1] = record end
-				return ordered
-			end)(),
-			total_entities = #(platform_data.entities or {}),
+			entities_to_create = entities_to_create,
+			total_entities = #entities_to_create,
 			total_items = total_items,
 			total_fluids = math.floor(total_fluids),
 			current_index = 0,
@@ -640,6 +632,7 @@ function ImportPipeline.process_batch(job, get_batch_size, should_show_progress)
 					if entity and entity.valid then
 						-- With the generators stopped it would run out of power before the machines are filled.
 						entity.disabled_by_script = true
+						EntityCreation.check_place(job, entity, entity_data)
 						if entity_data.entity_id then
 							job.entity_map[entity_data.entity_id] = entity
 						end
