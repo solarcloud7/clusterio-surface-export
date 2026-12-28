@@ -117,6 +117,9 @@ planet, and your carried gear waits for you on the destination. If the transfer
 fails, you are put back aboard. See [passenger transfer](../admins/passenger-transfer.md)
 for every outcome and the gear settings.
 
+Creatures do not travel: biters, spawners, worms, pentapods and demolishers. They stay on the
+original and are deleted with it after a successful transfer.
+
 Abandoned character bodies left aboard are evacuated to the instance's configured
 default planet (Nauvis by default) before the source is deleted. Failed evacuation
 prevents deletion and requires recovery. Switching servers alone, without a

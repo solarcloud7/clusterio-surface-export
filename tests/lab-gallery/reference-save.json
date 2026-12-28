@@ -1,9 +1,9 @@
 {
 	"artifact": "docker/seed-data/lab-saves/lab-gallery-reference.zip",
-	"sha256": "FB88D27EE385998D3C55E241685E2F22088013C040BFCA33BAAA18E29E6F7F48",
+	"sha256": "7B338974C3EA91906EAB558747D8B8C196B6F2F6A0FFACA4D416DCA7DAF9D1CD",
 	"source": {
-		"artifact": "docker/seed-data/lab-saves/lab-gallery-source-2026-12-19-ready.zip",
-		"sha256": "B578732B7F34B143C70446A0A6B4713C3B7D55EA646C430F7949A915DCB7CB32"
+		"artifact": "docker/seed-data/lab-saves/lab-gallery-source-2026-12-21-ready.zip",
+		"sha256": "01644DDEF29F019CEFADB554FBE250F62AC6B0B3DA147CCC920817FE99492E75"
 	},
 	"engineVersion": "2.1.25",
 	"mods": {
@@ -22,9 +22,9 @@
 		"test-v3": 164
 	},
 	"ticks": {
-		"prepared": 63288989,
-		"reloaded": 63289031,
-		"later": 63289185
+		"prepared": 63288982,
+		"reloaded": 63289020,
+		"later": 63289174
 	},
 	"readings": {
 		"ghosts": [
@@ -421,7 +421,7 @@
 	"entities": {
 		"scope": "All live entities on this platform, including engine-created segments and legs. Absence means unrepresented.",
 		"total": 1029,
-		"count": 137,
+		"count": 86,
 		"present": {
 			"1x2-remnants": 1,
 			"accumulator": 1,
@@ -429,36 +429,10 @@
 			"artillery-turret": 1,
 			"ashland-lichen-tree": 1,
 			"asteroid-collector": 1,
-			"behemoth-biter": 1,
-			"behemoth-worm-turret": 1,
-			"big-demolisher": 1,
 			"big-demolisher-corpse": 1,
-			"big-demolisher-segment-x0_65": 1,
-			"big-demolisher-segment-x0_77": 2,
-			"big-demolisher-segment-x0_87": 7,
-			"big-demolisher-segment-x0_97": 2,
-			"big-demolisher-segment-x0_99": 4,
-			"big-demolisher-segment-x1_08": 2,
-			"big-demolisher-segment-x1_09": 2,
-			"big-demolisher-segment-x1_1": 3,
-			"big-demolisher-segment-x1_17": 1,
-			"big-demolisher-segment-x1_2": 2,
-			"big-demolisher-segment-x1_27": 1,
-			"big-demolisher-segment-x1_28": 2,
-			"big-demolisher-segment-x1_3": 1,
-			"big-demolisher-segment-x1_33": 1,
-			"big-demolisher-segment-x1_36": 4,
-			"big-demolisher-segment-x1_37": 1,
-			"big-demolisher-segment-x1_4": 1,
-			"big-demolisher-segment-x1_41": 1,
-			"big-demolisher-segment-x1_52": 2,
-			"big-demolisher-tail-x0_64": 1,
 			"big-electric-pole": 1,
 			"big-mining-drill": 1,
-			"big-stomper-pentapod": 1,
-			"big-stomper-pentapod-leg": 5,
 			"biolab": 1,
-			"biter-spawner": 1,
 			"boiler": 1,
 			"burner-generator": 1,
 			"burner-inserter": 1,
@@ -580,26 +554,19 @@
 				"rail-remnants",
 				"reactor",
 				"resource",
-				"segment",
-				"segmented-unit",
 				"selector-combinator",
 				"simple-entity",
 				"simple-entity-with-force",
 				"simple-entity-with-owner",
 				"solar-panel",
 				"space-platform-hub",
-				"spider-leg",
-				"spider-unit",
 				"splitter",
 				"straight-rail",
 				"thruster",
 				"tile-ghost",
 				"transport-belt",
 				"tree",
-				"turret",
 				"underground-belt",
-				"unit",
-				"unit-spawner",
 				"valve",
 				"wall"
 			]

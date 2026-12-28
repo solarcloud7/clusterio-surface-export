@@ -10,6 +10,8 @@ sees; internal refactors are omitted. Pull request numbers refer to
   recycler that held more than one stack of a product. Both now arrive with everything.
 - The page, the messages and the guides now say "import" where they said "upload". The commands are called
   `close-import` and `import`. The old names `close-upload` and `upload-import` still work.
+- Creatures no longer travel with a ship: biters, spawners, worms, pentapods and demolishers. They are deleted with the
+  original after a successful transfer. The server log says how many there were. Fish and combat robots still travel.
 
 ## 0.13.0-beta.8
 

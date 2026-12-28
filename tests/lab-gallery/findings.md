@@ -900,7 +900,14 @@ recipes only again after the release. Assembling machines and rocket silos are c
 - A blocked recycler can hold more than one stack of a product, such as 249 steel plates. A new one
   has no recipe and takes one stack in each slot. It has 12 slots and no recipe fills them all, so the
   rest goes into the free ones. The original's slots hold more, the copy uses more of them, and both
-  stay blocked.
+  stay blocked. Once the new one had started its craft, one insert put 125 into a slot, so the original's
+  slots could be had again. Owner decision, 2026-12-27: "the recycler slots do not matter". The items must match.
+- **Nothing is counted while a machine runs** (2026-12-27, two real transfers of 90 machines each, read on
+  both servers in every tick). All machines of a ship stopped in one tick, and none changed after that.
+  On the copy none ran before the release. The 134 furnaces and recyclers in the middle of a craft went on with exactly the
+  progress they had when they were stopped, and 30 assembling machines had it while they still stood. One
+  tick too early or too late would have shown there. All 180 held the same items. Other slots appeared on
+  16 recyclers, all blocked with more than a stack.
 - A furnace whose input is full while it crafts has no room for the items that the craft has taken.
   The copy starts the craft from its full input, which makes the room, and gets those items one tick
   later. Until then `storage.owed_furnace_inputs` keeps them, also on a furnace without power or one
@@ -953,11 +960,15 @@ it would have on the source.
 
 Owner decision, 2026-12-22, on two differences between the original and the arrival of
 the same-save pair. Neither has to match. The owner then set creatures aside: "I honestly
-wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests it".
+wouldn't focus on any creature. Let's have that be a phase 2 if anyone requests it". On
+2026-12-27 the owner decided that creatures do not travel at all: "remove the demolisher
+and enemies from being supported". The last test ship with creatures left all 51 behind,
+the demolisher's parts and a pentapod's legs included, and nothing else was missing
+(`verify-tmApOf`). The ship was then saved again without them. Remains still travel.
 
-- **Three demolisher effects.** The arrival has a `big-demolisher-trail-lower`,
+- **Three demolisher effects**, until creatures stopped travelling. The arrival had a `big-demolisher-trail-lower`,
   `big-demolisher-trail-upper` and `big-demolisher-ash-cloud-trail` that the original
-  lacks. In an offline trial, placing a demolisher created exactly these three. Extra
+  lacked. In an offline trial, placing a demolisher created exactly these three. Extra
   entities have no API member to rule on. The trails are scorch marks. The 2.1.25 game
   data gives the ash cloud two minutes, slows its enemies inside it and damages robots.
 - **The direction a fish faces.** In the same trial each new fish faced a random way. The

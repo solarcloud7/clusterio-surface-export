@@ -30,7 +30,7 @@ local modules = {
 	["core/source-belt-cargo"] = {},
 	["core/route-alerts"] = {raise = noop},
 	["core/gateway"] = {},
-	["core/deserializer"] = {restore_segmented_unit_state = function() return false end},
+	["core/deserializer"] = {},
 }
 env.require = function(name)
 	if name == "modules/clusterio/api" then return {} end

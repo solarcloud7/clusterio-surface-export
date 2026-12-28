@@ -5,12 +5,19 @@ local EntityHandlers = require("modules/surface_export/export_scanners/entity-ha
 local ConnectionScanner = require("modules/surface_export/export_scanners/connection-scanner")
 
 local EntityScanner = {}
+local CREATURES = { ["unit"] = true, ["unit-spawner"] = true, ["spider-unit"] = true, ["segmented-unit"] = true, ["turret"] = true }
+
+-- Creatures do not travel. Worms are turrets. What a mod lets players build is not a creature, whatever its type.
+function EntityScanner.is_creature(entity)
+  return CREATURES[entity.type] ~= nil and not entity.prototype.items_to_place_this
+end
 
 function EntityScanner.is_exportable_entity(entity)
   return entity ~= nil and entity.valid and entity.type ~= "item-entity" and entity.type ~= "character"
     and entity.type ~= "cargo-pod" -- the ones left are on their way to someone else
     and entity.type ~= "spider-leg" and entity.type ~= "segment"
     and entity.type ~= "asteroid" and entity.type ~= "explosion"
+    and not EntityScanner.is_creature(entity)
 end
 
 function EntityScanner.scan_surface(surface)
