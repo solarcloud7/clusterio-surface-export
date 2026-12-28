@@ -216,6 +216,7 @@ function fault(file) {
 			"space-platform-hub at (0.0, 0.0) differs in its floor damage: original 34,-9:12.5, copy none"),
 		pavedRefusal: lost("paved", 10, "space-platform-foundation", "empty-space",
 			"space-platform-hub at (0.0, 0.0) differs in its floor weight: original 300000, copy 299800"),
+		movedRefusal: lost("moved", 10, 28.5, 28.50390625, "iron-plate at (28.5, -8.5) stands at 28.503906, -8.5 on the copy instead of 28.5, -8.5"),
 		buriedRefusal: lost("buried", 10, "concrete", "empty-space",
 			"Tile mismatches: under space-platform-foundation at 34,24: expected concrete, got empty-space", "tiles"),
 		craftRefusal: lost("craft", 10, 1, 0.5, "assembling-machine-3 at (29.5, 17.5) differs in its craft progress: original 1, copy 0.5"),

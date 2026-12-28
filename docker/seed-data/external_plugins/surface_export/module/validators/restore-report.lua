@@ -210,6 +210,7 @@ function RestoreReport.read(job, cargo)
     end
   end
   list_incomplete_items(add, job)
+  for _, line in ipairs(job.misplaced or {}) do add(line) end
   local turned = compare_belts(add, job, records)
   -- Its last message can be about an order that is already in the list.
   if job.lost_order and not order_missing then add(job.lost_order) end

@@ -1000,6 +1000,15 @@ The game keeps positions in steps of 1/256 of a tile (2.1.25). Saved with two de
 or two steps off. With all decimals none did. Most machines stand on halves of a tile, so this was
 only seen on an item on the floor. Vehicles, robots and the pickup and drop positions of inserters were rounded too.
 
+- **A new machine stands exactly where the original stood** (2.1.25, offline). 858 kinds of machines and items, placed
+  41,184 times at odd positions, and 140 kinds of planned machines, placed 1,120 times, all did. So a transfer
+  is refused when one does not.
+- **Trains are the exception.** The game sets each wagon on the nearest place of the rail: of 600 only 115 were exact, 197
+  were one step of 1/256 off and the others up to 14. The game's own clone moved a locomotive by one step as well.
+  Neither a move afterwards nor other start positions helped. The check allows them a quarter of a tile. Rails only fit on
+  a ship that ignores surface conditions. In 4 of the 600, all just left of straight north, the wagon faced the other way.
+- **No new item can be placed exactly where another one lies**, but it can be moved there. An item cannot be
+  placed on a belt either. It would be put on the belt, so nothing lies there on an original.
 
 ## Turret orientation and numbers
 

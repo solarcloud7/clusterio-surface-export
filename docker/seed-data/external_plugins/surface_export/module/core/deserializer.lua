@@ -1041,10 +1041,15 @@ function Deserializer.create_ground_item(surface, item_data)
   end
   local entity = create(item_data.position, "first attempt")
   if not entity then
+    -- The game puts no new item exactly where another one lies, but it can be moved there.
     local pos = surface.find_non_colliding_position("item-on-ground", item_data.position, 8, 0.25)
     entity = pos and create(pos, "retry")
+    if entity then
+      log(string.format("[Deserializer] No room for %s. Placed next to it and moved there", MachineText.name(item_data)))
+      entity.teleport(item_data.position)
+    end
   end
-  if not entity then return nil end
+  if not (entity and entity.valid) then return nil end
 
   local complete, err = restore_placed_stack(entity.stack, item_data)
   if complete then return entity end

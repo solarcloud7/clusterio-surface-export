@@ -502,6 +502,7 @@ function ImportCompletion.run_phase2(job, batch_size)
 				.. (job.failed_entity_losses.entity_count > 1
 					and string.format(", and %d more", job.failed_entity_losses.entity_count - 1) or "")
 		end
+		success = EntityCreation.apply_place_verdict(job, success, result)
 		success = EntityCreation.apply_belt_orientation_verdict(job, success, result)
 		if job.platform_data._standaloneImport ~= true and job.metrics then
 			local writes = { failed = job.metrics.inventory_state_failed, declined = job.metrics.inventory_state_declined }

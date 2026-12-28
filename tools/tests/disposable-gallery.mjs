@@ -299,6 +299,18 @@ export async function gallery(buildDir, negative = false, dist = join(buildDir, 
 			buried.after = surface.get_hidden_tile({34,24})
 		end
 		` + cargo));
+			// Each place is compared as soon as something stands there, so this item has to be moved before that.
+			const creation = join(moduleDir, "import_phases/entity_creation.lua");
+			const places = readFileSync(creation, "utf8");
+			const place = "EntityCreation.check_place(job, created, entity_data)";
+			assert.equal(places.split(place).length, 2, "Expected one check of an item's place");
+			writeFileSync(creation, places.replace(place, () => `local moved = storage.sx_gallery_moved
+            if moved and entity_data.position.x == 28.5 and entity_data.position.y == -8.5 then
+              moved.count, moved.before = moved.count + 1, created.position.x
+              created.teleport({28.5 + 1 / 256, -8.5})
+              moved.after = created.position.x
+            end
+            ` + place));
 			cpSync(join(REPO_ROOT, "tests/lab-gallery/recovery.lua"), join(moduleDir, "gallery-recovery.lua"));
 			const remote = join(moduleDir, "interfaces/remote-interface.lua");
 			writeFileSync(remote, 'local gallery_recovery = require("modules/surface_export/gallery-recovery")\n'

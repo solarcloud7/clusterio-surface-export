@@ -104,7 +104,7 @@ local function scenario(options)
     cache["import_phases/entity_creation"] = {CREATED_LAST = {["item-request-proxy"] = true, ["deconstructible-tile-proxy"] = true}, process_batch = function(job)
         mark("entity_batch"); job.current_index = job.current_index + 1
         return job.current_index == 2
-    end, apply_belt_orientation_verdict = function(_, success, result)
+    end, check_place = function() end, apply_place_verdict = function(_, success) return success end, apply_belt_orientation_verdict = function(_, success, result)
         if not options.orientationFailure then return success end
         result.success = false; result.failedStage = result.failedStage or "belts"
         return false

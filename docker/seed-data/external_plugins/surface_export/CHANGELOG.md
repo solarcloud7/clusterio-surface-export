@@ -18,6 +18,9 @@ sees; internal refactors are omitted. Pull request numbers refer to
   the copy rolled again.
 - The progress and the productivity bonus of a furnace or recycler arrive to the last digit. About one in six fractions
   was changed there.
+- A transfer stops when a machine or an item is not put exactly where the original stood. Before, an item on the floor
+  could land up to 8 tiles away without a message when its place was taken. It now goes to its exact place. The game
+  sets a train on its rail, so a wagon may be up to a quarter of a tile off.
 
 ## 0.13.0-beta.8
 
