@@ -62,6 +62,7 @@ function prepareState(cluster, pin, record) {
 // The second furnace is full, so they have no room there. The recycler is blocked with more than a stack of each product.
 // The research of this world gives one free steel plate for each full bar of bonus. The second furnace starts with an
 // empty bar, because a free one during the trip would count as five more iron plates.
+// The recycler's craft has rolled rare, which a new one would do only by chance.
 // A piece of wood lies where two decimals cannot say it, and the recycler has dropped one concrete.
 const generatorShip = "gallery-beacons";
 const beaconProbe = `
@@ -91,7 +92,7 @@ const beaconProbe = `
 	if create then full.insert{name="coal",count=50} full.insert{name="iron-plate",count=60} recycler.insert{name="nuclear-reactor",count=3}
 		script.on_nth_tick(1,function() recycler.energy=1000000
 			if recycler.is_crafting() and recycler.crafting_progress<0.98 then recycler.crafting_progress=0.99 end
-			if recycler.products_finished>0 and recycler.crafting_progress==1 then script.on_nth_tick(1,nil) end end) end
+			if recycler.products_finished>0 and recycler.crafting_progress==1 then recycler.result_quality="rare" script.on_nth_tick(1,nil) end end) end
 	local function holds(e,what,item) return e.get_inventory(defines.inventory[what]).get_item_count(item) end
 	local plates=holds(full,"crafter_input","iron-plate")+5*holds(full,"crafter_output","steel-plate")+(full.is_crafting() and 5 or 0)
 	local recycled={"nuclear-reactor "..holds(recycler,"crafter_input","nuclear-reactor")+(recycler.is_crafting() and 1 or 0)}
@@ -154,7 +155,7 @@ const beaconProbe = `
 	local recipe=maker.get_recipe() held[8]=(recipe and recipe.name or "no recipe").." "..maker.get_inventory(defines.inventory.crafter_input).get_item_count("iron-plate")
 		.." "..tostring(maker.get_control_behavior().circuit_set_recipe) held[9]="switch "..tostring(switch.power_switch_state)
 	return {index=p.index,tick=game.tick,working=working,heat=chamber.burner.heat,sulfur=input.get_item_count("sulfur"),memory=held,work=work,degrees=degrees,reactor=reactor.temperature,bonus=furnace.bonus_progress,
-		plates=plates,loose=loose,recycled=recycled,blocked=recycler.crafting_progress==1}`.replace(/\s+/g, " ");
+		plates=plates,loose=loose,recycled=recycled,blocked=recycler.crafting_progress==1,rolled=recycler.result_quality and recycler.result_quality.name}`.replace(/\s+/g, " ");
 
 // A reactor holds ten times the heat of a pipe for each degree.
 const reactorHeat = 10 * 900 + 20 * 15;
@@ -621,6 +622,7 @@ function checkBeacons(beacons) {
 	for (const row of [armed, before]) assert.deepEqual([row.heat, row.sulfur, row.work], [46000, 169, openWork], "original beacon cargo");
 	assert.ok(before.blocked === true && before.recycled?.length === 5 && before.recycled.filter(row => row.split(" ")[1] > 100).length === 4,
 		"The original's recycler holds no more than a stack");
+	assert.equal(before.rolled, "rare", "The original's recycler rolled something else");
 	assert.ok(before.loose?.includes("wood 29.65234375 9.69531250"), "The original's floor lacks its items");
 	assert.match(refused?.mismatch, /^TEST: forced validation failure/);
 	assert.equal(moved?.mismatch, undefined);
@@ -638,6 +640,8 @@ function checkBeacons(beacons) {
 		assert.ok(row.plates > 150 && Number.isSafeInteger(after.plates) && after.recycled?.length === 5, "Missing full machines");
 		if (after.plates !== row.plates) throw new StateMismatch("full_furnace", row.plates, after.plates, where);
 		if (!isDeepStrictEqual(after.recycled, before.recycled)) throw new StateMismatch("recycler_output", before.recycled, after.recycled, where);
+		assert.ok(typeof after.rolled === "string", "Missing quality of the recycler's craft");
+		if (after.rolled !== "rare") throw new StateMismatch("result_quality", "rare", after.rolled, where);
 		assert.ok(Array.isArray(after.loose), "Missing items on the floor");
 		if (!isDeepStrictEqual(after.loose, before.loose)) throw new StateMismatch("ground_items", before.loose, after.loose, where);
 		if (after.sulfur !== 169) throw new StateMismatch("beacon_ingredients", 169, after.sulfur, where);

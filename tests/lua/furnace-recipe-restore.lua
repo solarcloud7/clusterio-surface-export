@@ -493,6 +493,49 @@ test("a furnace gets its collected bonus back together with its progress", funct
   assert(f.crafting_progress == 0.01 and f.bonus_progress == 0.005, "another recipe got the bonus")
 end)
 
+test("a furnace keeps the quality that its craft had already rolled", function()
+  local source = { type = "furnace", name = "recycler", crafting_progress = 0.5, bonus_progress = 0, result_quality = { name = "rare" }, position = { x = 1, y = 2 },
+    get_recipe = function() return { name = "steel", ingredients = prototypes.recipe.steel.ingredients }, { name = "normal" } end }
+  local function craft(change)
+    local f = furnace()
+    for key in pairs(f.saved) do f.saved[key] = nil end
+    for key, value in pairs(handlers.handle_entity(source, "furnace")) do f.saved[key] = value end
+    if change then change(f) end
+    f.restore(true)
+    assert(f.result_quality == nil, "the game ignores a quality before the craft starts")
+    -- The new craft rolls again. The game reads a name back as a quality.
+    local rolled = "normal"
+    setmetatable(f, { __index = function(_, key) if key == "result_quality" then return { name = rolled } end end,
+      __newindex = function(t, key, value)
+        if key ~= "result_quality" then rawset(t, key, value) return end
+        if value == "unknown" then error("Unknown quality: unknown") end
+        rolled = value
+      end })
+    f.started, f.crafting_progress, f.bonus_progress = "steel", 0.01, 0
+    run(1)
+    return f, rolled
+  end
+  local f, rolled = craft()
+  assert(rolled == "rare" and f.crafting_progress == 0.5, "the craft makes " .. rolled .. " at " .. f.crafting_progress)
+  -- A file of an older version does not say. Then the new roll stays.
+  f, rolled = craft(function(old) old.saved.result_quality = nil end)
+  assert(rolled == "normal" and f.crafting_progress == 0.5 and not table.concat(logs, "\n"):find("was lost", 1, true), table.concat(logs, "\n"))
+  -- The destination may not know the quality. The progress still comes back, and the player is told.
+  f, rolled = craft(function(modded) modded.saved.result_quality = "unknown" end)
+  assert(rolled == "normal" and f.crafting_progress == 0.5 and table.concat(logs, "\n"):find("Unknown quality", 1, true), table.concat(logs, "\n"))
+  -- Sent on before the craft started again, or in the very tick in which it did.
+  for _, started in ipairs({ false, true }) do
+    f = furnace()
+    f.saved.result_quality, f.saved.crafting_progress = "rare", 0.5
+    f.restore(true)
+    f.result_quality = started and { name = "normal" } or nil
+    f.started, f.crafting_progress = started and "steel" or nil, started and 0.01 or 0
+    f.get_recipe = function() if started then return { name = "steel", ingredients = prototypes.recipe.steel.ingredients }, { name = "normal" } end end
+    local again = handlers.handle_entity(f, "furnace")
+    assert(again.result_quality == (started and "rare" or nil), tostring(started) .. " sends " .. tostring(again.result_quality))
+  end
+end)
+
 test("an idle furnace gets its collected bonus back when it starts the same recipe again", function()
   local function idle(recipe)
     local f = furnace()
@@ -655,7 +698,7 @@ test("a furnace whose progress or bonus is lost is named in the log with its pos
     assert(#sent == 1 and sent[1].channel == "surface_export_arrival_warnings" and sent[1].message.transfer_id == "transfer", what .. ": " .. #sent .. " messages")
     local list = sent[1].message.warnings
     assert(#list == 1 and list[1].code == "furnace_progress" and list[1].count == 1, "an upload has no original, so only the transfer's furnace counts")
-    assert(list[1].text == "The progress of the craft or the productivity bonus of electric-furnace at (3.0, 7.0) could not be put back. No items are missing.", list[1].text)
+    assert(list[1].text == "The progress, the productivity bonus or the quality of the craft in electric-furnace at (3.0, 7.0) could not be put back. No items are missing.", list[1].text)
   end
   lost("it never started", function() run(300) end)
   lost("it started something else", function(f) f.started = "copper-plate" end)

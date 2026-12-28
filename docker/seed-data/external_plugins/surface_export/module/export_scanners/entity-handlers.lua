@@ -134,17 +134,17 @@ local function capture_craft(entity)
     data.crafting_progress = entity.crafting_progress
   end
 
-  return data, recipe
-end
-
-EntityHandlers["assembling-machine"] = function(entity)
-  local data = capture_craft(entity)
+  -- Rolled when the craft starts.
   local result_quality = GameUtils.safe_get(entity, "result_quality")
   if result_quality ~= nil then
     data.result_quality = type(result_quality) == "string" and result_quality or result_quality.name
   end
 
-  return data
+  return data, recipe
+end
+
+EntityHandlers["assembling-machine"] = function(entity)
+  return (capture_craft(entity))
 end
 
 EntityHandlers["furnace"] = function(entity)

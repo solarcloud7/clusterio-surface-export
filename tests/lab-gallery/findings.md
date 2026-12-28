@@ -908,6 +908,15 @@ recipes only again after the release. Assembling machines and rocket silos are c
   progress they had when they were stopped, and 30 assembling machines had it while they still stood. One
   tick too early or too late would have shown there. All 180 held the same items. Other slots appeared on
   16 recyclers, all blocked with more than a stack.
+- **The limit of a slot comes from the recipe** (2.1.25, 14 recyclers offline, one thing changed at a time). Without a
+  recipe every slot takes one stack of anything. With one, each slot belongs to one product and takes a
+  whole craft of it if that is more than a stack: 125 steel plates of a nuclear reactor, 250 of a rocket silo.
+  Beacons, speed and quality modules, the recycler's quality, no or all research, higher inserter bonuses and
+  a recipe's productivity bonus changed nothing. Both servers of the test had the same 277 technologies.
+  A new recycler gets its recipe only by starting a craft. `create_entity`, `set_recipe` and `copy_settings`
+  cannot give it one, so nothing can fill it that far before it runs. A clone has it at once.
+- **The quality of a craft is rolled when it starts.** A `result_quality` written before that is ignored
+  without an error. Written while the craft ran, all products came out rare. So it goes back together with the progress.
 - A furnace whose input is full while it crafts has no room for the items that the craft has taken.
   The copy starts the craft from its full input, which makes the room, and gets those items one tick
   later. Until then `storage.owed_furnace_inputs` keeps them, also on a furnace without power or one
