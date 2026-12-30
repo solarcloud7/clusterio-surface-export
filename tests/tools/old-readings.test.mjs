@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { citedRuns, removeOldReadings } from "../../tools/tests/old-readings.mjs";
-import { readings } from "../../tools/tests/handoff.mjs";
 import { tidy } from "../../tools/tests/verify.mjs";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
@@ -62,12 +61,4 @@ test("unknown citations or a broken record remove nothing, and the checks keep t
 	tidy(artifacts, () => { throw new Error("no access"); });
 	assert.deepEqual(said, ["Could not remove old readings: no access"]);
 	assert.ok(citedRuns().has("verify-tmApOf"), "the findings cite runs");
-});
-
-test("looking up a value in a run without its readings says unknown", t => {
-	const { artifacts, run } = folder(t);
-	run("verify-old001", 20);
-	const root = join(artifacts, "verify-old001");
-	writeFileSync(join(root, "reference/samples.json"), JSON.stringify({ original: {}, arrival: {} }));
-	assert.match(readings(root, "LuaEntity.energy").join("\n"), /Original → arrival — unknown\. The raw readings of this run were removed/);
 });

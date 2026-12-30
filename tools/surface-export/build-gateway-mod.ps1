@@ -120,4 +120,4 @@ docker restart surface-export-host-1 surface-export-host-2 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Host restart failed (exit $LASTEXITCODE); ${modName}:${version} is in mod pack '$ModPack' but the hosts have not reloaded it." }
 
 Write-Host "Done. Verify with:" -ForegroundColor Green
-Write-Host "  ./tools/clusterio/rcon.ps1 11 `"/sc rcon.print(script.active_mods['$modName'])`"" -ForegroundColor Gray
+Write-Host "  node tools/clusterio/ctl.mjs --write instance send-rcon <instance> `"/sc rcon.print(script.active_mods['$modName'])`"" -ForegroundColor Gray

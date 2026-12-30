@@ -384,7 +384,7 @@ Write-Host "Plugin changes from docker/seed-data/external_plugins/surface_export
 Write-Host "Instances have been reset to seed save state with fresh Lua code." -ForegroundColor White
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Yellow
-Write-Host "  1. Check logs: .\tools\clusterio\check-cluster-logs.ps1" -ForegroundColor White
+Write-Host "  1. Check logs: node tools/clusterio/read-cluster-logs.mjs" -ForegroundColor White
 Write-Host "  2. Probe one transfer: node tools/surface-export/probe-transfer.mjs --fixture 21" -ForegroundColor White
 
 exit 0

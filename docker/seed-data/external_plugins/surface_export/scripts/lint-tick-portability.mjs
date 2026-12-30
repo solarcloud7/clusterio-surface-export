@@ -73,8 +73,7 @@ function main() {
 		console.error(`lint:tick-portability: ${violations.length} raw absolute-tick access(es). `
 			+ "An absolute engine tick is another instance's clock: written raw it instant-spoils items "
 			+ "and mis-grows plants. Store a duration (attr - game.tick), restore as game.tick + duration, "
-			+ "keep the arithmetic on the same line — or annotate `-- tick:allow` (enumerated in the "
-			+ "allow manifest).");
+			+ "keep the arithmetic on the same line — or annotate `-- tick:allow`.");
 		for (const v of violations) console.error(`  ${v.file}:${v.line}  ${v.name}  ${v.text}`);
 		process.exit(1);
 	}

@@ -1,6 +1,6 @@
 # requires: Docker; each -Test path a file directly in tests/lua or tests/mods (by default all of them; -List prints them)
 # produces: an image built from tools/clusterio/lua-tests.Dockerfile alone, each test run in a network-less read-only
-#           container with only its files mounted, logs and result.json in ci-artifacts/lua-tests-<id>, and exit 1 on a
+#           container with only its files mounted, temp logs/result.json kept on failure and deleted on pass, and exit 1 on a
 #           failed test
 # does not: run tests/lua/harness files alone (Node tests start them), start the Node/Lua contracts of -PluginDist after
 #           a failed test, or check Factorio sandbox or API compatibility (that needs the pinned engine)
@@ -31,7 +31,7 @@ $image = "surface-export-lua-tests:$($recipeHash.Substring(0, 12))"
 Get-Content -Raw -LiteralPath $dockerfile | docker build --tag $image -
 if ($LASTEXITCODE -ne 0) { throw 'Lua test image build failed.' }
 
-$runDirectory = Join-Path $repoRoot "ci-artifacts/lua-tests-$([guid]::NewGuid().ToString('N'))"
+$runDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "surface-export-lua-tests-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $runDirectory | Out-Null
 $results = @()
 foreach ($testPath in $Test) {
@@ -61,8 +61,11 @@ foreach ($testPath in $Test) {
 }
 [ordered]@{ image = $image; recipeSha256 = $recipeHash; requested = $Test; results = $results } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $runDirectory 'result.json')
-Write-Host "Lua test evidence: $runDirectory"
-if (@($results | Where-Object { $_.exitCode -ne 0 }).Count -gt 0) { exit 1 }
+if (@($results | Where-Object { $_.exitCode -ne 0 }).Count -gt 0) {
+    Write-Host "Lua test failure logs kept at: $runDirectory"
+    exit 1
+}
+Remove-Item -Recurse -Force -LiteralPath $runDirectory -ErrorAction SilentlyContinue
 if ($PluginDist) {
     . "$PSScriptRoot/../shared/cluster-utils.ps1"
     $deps = Get-BuildDependencyVolume -Root $repoRoot

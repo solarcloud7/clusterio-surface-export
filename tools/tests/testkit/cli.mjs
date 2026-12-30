@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// requires: a subcommand and its arguments. Probe needs Docker, the Gallery engine cache and the host image. Client needs Docker and the testkit client image's requirements.
+// requires: a subcommand and its arguments. Probe needs Docker, the Gallery engine cache and the host image.
 // produces: the subcommand's report on stdout; probe answers Lua questions from a disposable copy of a save; coverage status counts what is left on the ledger; coverage mark and unmark write coverage-triage.json; exit 0 on a pass, 1 on a failed question, 2 on a usage error or an unknown API name
 // does not: contact a running cluster or prove that a transfer keeps a property
 import { existsSync, readFileSync } from "node:fs";
@@ -8,7 +8,6 @@ import { lookup, formatLookup } from "./api-oracle.mjs";
 
 const [, , command, ...rest] = process.argv;
 const flag = name => rest.includes(name);
-const valueOf = name => { const i = rest.indexOf(name); return i === -1 ? null : rest[i + 1]; };
 
 function fail(message, code = 2) { console.error(message); process.exit(code); }
 
@@ -43,12 +42,6 @@ async function cmdApi() {
 }
 
 async function cmdCoverage() {
-	if (rest[0] === "ui") {
-		const { startTriageUi } = await import("./coverage-ui.mjs");
-		const classes = valueOf("--class")?.split(",").map(s => s.trim());
-		await startTriageUi({ classes, offline: flag("--offline"), port: Number(valueOf("--port") ?? 3199) });
-		return new Promise(() => {});
-	}
 	if (rest[0] === "mark" || rest[0] === "unmark") {
 		const verb = rest[0];
 		const target = /^(\w+)\.(\w+)$/.exec(rest[1] || "");
@@ -119,12 +112,7 @@ async function cmdCoverage() {
 	console.log(`checklist: ${mdPath}${values.json ? `\njson: ${values.json}` : ""}`);
 }
 
-async function cmdClient() {
-	const { clientCommand } = await import("./client.mjs");
-	return clientCommand(rest);
-}
-
-const COMMANDS = { probe: cmdProbe, api: cmdApi, coverage: cmdCoverage, client: cmdClient };
+const COMMANDS = { probe: cmdProbe, api: cmdApi, coverage: cmdCoverage };
 if (!COMMANDS[command]) {
 	fail(`usage: node tools/tests/testkit/cli.mjs <${Object.keys(COMMANDS).join("|")}> [...]`);
 }

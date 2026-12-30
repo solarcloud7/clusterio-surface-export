@@ -210,8 +210,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       `\n${violations.length} problem(s). Fix each by one of:\n` +
         "  - Util.pcall_warn(\"[file] what\", function() ... end)   (logs what failed and why)\n" +
         "  - keep `local ok, err = pcall(...)` and log, return or store `err` where `ok` is false\n" +
-        "  - put `-- intentional probe; <why it may fail>.` right above it if a failure is an expected answer,\n" +
-        "    and count it in scripts/lint-allow-manifest.json"
+        "  - put `-- intentional probe; <why it may fail>.` right above it if a failure is an expected answer"
     );
     process.exit(1);
   }
