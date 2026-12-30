@@ -47,3 +47,14 @@ test("repackPluginTarball updates only package.json version and preserves built 
 		await rm(work, {recursive: true, force: true});
 	}
 });
+
+test("ci.yml enforces two-button promotion with no direct tag-push publish bypass", async () => {
+	const ci = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+	assert.doesNotMatch(ci, /^\s+tags:/m);
+	assert.doesNotMatch(ci, /^\s+publish:/m);
+	assert.doesNotMatch(ci, /refs\/tags\/v/);
+	assert.match(ci, /environment:\s+approve-beta/);
+	assert.match(ci, /environment:\s+approve-production/);
+	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[[^\]]*approve-beta[^\]]*\][\s\S]*environment:\s+npm-publish/);
+	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[[^\]]*approve-production[^\]]*\][\s\S]*environment:\s+npm-publish/);
+});
