@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {test} from "node:test";
+import {nextBetaVersion, packageName, parseStableVersion, repackPluginTarball} from "../tools/release/promote.mjs";
+
+test("parseStableVersion accepts X.Y.Z and rejects prereleases or garbage", () => {
+	assert.equal(parseStableVersion("0.13.0"), "0.13.0");
+	assert.equal(parseStableVersion("v0.13.0"), "0.13.0");
+	for (const bad of ["0.13.0-beta.1", "latest", "0.13", ""]) {
+		assert.throws(() => parseStableVersion(bad));
+	}
+});
+
+test("nextBetaVersion increments above both npm versions and git tags", () => {
+	assert.equal(nextBetaVersion("0.13.0", [], []), "0.13.0-beta.1");
+	assert.equal(nextBetaVersion("0.13.0", ["0.13.0-beta.8"], ["v0.13.0-beta.9"]), "0.13.0-beta.10");
+});
+
+test("repackPluginTarball updates only package.json version and preserves built files verbatim", async () => {
+	const work = await mkdtemp(join(tmpdir(), "surface-export-promote-test-"));
+	try {
+		const pkgDir = join(work, "src", "package");
+		await mkdir(join(pkgDir, "dist"), {recursive: true});
+		await writeFile(join(pkgDir, "package.json"), JSON.stringify({name: packageName, version: "0.13.0-beta.8"}, null, 2));
+		await writeFile(join(pkgDir, "dist", "index.js"), "export const ok = true;\n");
+		const srcTgz = join(work, "source.tgz");
+		execFileSync("tar", ["-czf", srcTgz, "-C", join(work, "src"), "package"]);
+
+		const betaTgz = join(work, "out", "beta.tgz");
+		const res = await repackPluginTarball(srcTgz, "0.13.0-beta.9", betaTgz);
+		assert.deepEqual(res, {name: packageName, version: "0.13.0-beta.9", tag: "v0.13.0-beta.9"});
+
+		const prodTgz = join(work, "out", "prod.tgz");
+		const prod = await repackPluginTarball(betaTgz, "0.13.0", prodTgz);
+		assert.deepEqual(prod, {name: packageName, version: "0.13.0", tag: "v0.13.0"});
+
+		const extracted = join(work, "check");
+		await mkdir(extracted, {recursive: true});
+		execFileSync("tar", ["-xzf", prodTgz, "-C", extracted]);
+		const pkg = JSON.parse(await readFile(join(extracted, "package", "package.json"), "utf8"));
+		assert.equal(pkg.version, "0.13.0");
+		assert.equal(await readFile(join(extracted, "package", "dist", "index.js"), "utf8"), "export const ok = true;\n");
+	} finally {
+		await rm(work, {recursive: true, force: true});
+	}
+});

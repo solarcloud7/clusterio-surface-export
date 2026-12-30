@@ -7,6 +7,12 @@ on:
   # No branch filter, deliberately: a stacked PR (base = another feature branch) must still run CI.
   pull_request:
   workflow_dispatch:
+    inputs:
+      promote_version:
+        description: "Optional target stable version (e.g. 0.13.0) to run two-button beta -> production promotion on main (leave blank to rehearse CI + pack only)"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
@@ -298,3 +304,209 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" release-package/package.tgz --verify-tag \
             --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}"
+
+  # ===========================================================================
+  # Two-button promotion path (approve-beta -> soak -> approve-production)
+  # Lives inside ci.yml so npmjs.com OIDC Trusted Publishing works with zero
+  # reconfiguration, and re-stamps the exact same verified package.tgz.
+  # ===========================================================================
+  plan-promotion:
+    name: Plan beta & production promotion
+    needs: [already-tested, integration-tests, fast-checks, package-acceptance]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && inputs.promote_version != '' &&
+      needs.package-acceptance.result == 'success' &&
+      (needs.already-tested.outputs.passed == 'true' ||
+      (needs.fast-checks.result == 'success' && needs.integration-tests.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      base_version: ${{ steps.resolve.outputs.base_version }}
+      beta_version: ${{ steps.resolve.outputs.beta_version }}
+      beta_tag: ${{ steps.resolve.outputs.beta_tag }}
+      prod_tag: ${{ steps.resolve.outputs.prod_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Resolve next beta and production versions
+        id: resolve
+        env:
+          TARGET_VERSION: ${{ inputs.promote_version }}
+        run: node tools/release/promote.mjs resolve "$TARGET_VERSION"
+
+  approve-beta:
+    name: Approve beta publish
+    needs: plan-promotion
+    runs-on: ubuntu-latest
+    environment: approve-beta
+    steps:
+      - name: Beta approval recorded
+        run: echo "Approved beta publish of ${{ needs.plan-promotion.outputs.beta_tag }}."
+
+  publish-beta:
+    name: Publish beta to npm (@beta)
+    needs: [package-acceptance, plan-promotion, approve-beta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    environment: npm-publish
+    outputs:
+      artifact-id: ${{ steps.upload-beta.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Download accepted package from this run
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
+          path: source-package
+      - name: Re-stamp verified tarball for beta and publish
+        env:
+          BETA_VERSION: ${{ needs.plan-promotion.outputs.beta_version }}
+        run: |
+          node tools/release/promote.mjs repack "$BETA_VERSION" source-package/package.tgz beta-package/package.tgz
+          npm publish ./beta-package/package.tgz --ignore-scripts --provenance --access public --tag beta
+      - name: Retain beta tarball for GitHub Pre-release
+        id: upload-beta
+        uses: actions/upload-artifact@v7
+        with:
+          name: beta-package-${{ needs.plan-promotion.outputs.beta_tag }}-${{ github.run_attempt }}
+          path: beta-package/package.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  release-beta:
+    name: Create beta GitHub Pre-release
+    needs: [plan-promotion, publish-beta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Download beta tarball
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.publish-beta.outputs.artifact-id }}
+          path: beta-package
+      - name: Tag commit and publish GitHub Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BETA_TAG: ${{ needs.plan-promotion.outputs.beta_tag }}
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/$BETA_TAG" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$BETA_TAG" "$GITHUB_SHA" -m "Pre-release $BETA_TAG"
+            git push origin "refs/tags/$BETA_TAG"
+          fi
+          node tools/release/release-notes.mjs --tag "$BETA_TAG" --package beta-package/package.tgz --out release-notes.md
+          gh release create "$BETA_TAG" beta-package/package.tgz --verify-tag --prerelease \
+            --title "$BETA_TAG" --notes-file release-notes.md
+
+  approve-production:
+    name: Approve production promotion
+    needs: [plan-promotion, release-beta]
+    runs-on: ubuntu-latest
+    environment: approve-production
+    steps:
+      - name: Production approval recorded
+        run: echo "Approved production promotion of ${{ needs.plan-promotion.outputs.prod_tag }}."
+
+  publish-production:
+    name: Publish production to npm (@latest)
+    needs: [package-acceptance, plan-promotion, approve-production]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    environment: npm-publish
+    outputs:
+      artifact-id: ${{ steps.upload-prod.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Download accepted package from this run
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
+          path: source-package
+      - name: Re-stamp exact same verified tarball for production and publish
+        env:
+          BASE_VERSION: ${{ needs.plan-promotion.outputs.base_version }}
+        run: |
+          node tools/release/promote.mjs repack "$BASE_VERSION" source-package/package.tgz prod-package/package.tgz
+          npm publish ./prod-package/package.tgz --ignore-scripts --provenance --access public --tag latest
+      - name: Retain production tarball for GitHub Release
+        id: upload-prod
+        uses: actions/upload-artifact@v7
+        with:
+          name: prod-package-${{ needs.plan-promotion.outputs.prod_tag }}-${{ github.run_attempt }}
+          path: prod-package/package.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  release-production:
+    name: Create final GitHub Release
+    needs: [plan-promotion, publish-production]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Download production tarball
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.publish-production.outputs.artifact-id }}
+          path: prod-package
+      - name: Tag commit and publish final GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROD_TAG: ${{ needs.plan-promotion.outputs.prod_tag }}
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/$PROD_TAG" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$PROD_TAG" "$GITHUB_SHA" -m "Release $PROD_TAG"
+            git push origin "refs/tags/$PROD_TAG"
+          fi
+          node tools/release/release-notes.mjs --tag "$PROD_TAG" --package prod-package/package.tgz --out release-notes.md
+          gh release create "$PROD_TAG" prod-package/package.tgz --verify-tag --latest \
+            --title "$PROD_TAG" --notes-file release-notes.md
