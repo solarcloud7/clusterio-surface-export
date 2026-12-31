@@ -15,6 +15,7 @@ import type { JobObservation } from "../../shared/job-status.js";
 import type { LineageEntry, TransferCommit } from "../../shared/lineage.js";
 import type { PlatformSourceOfTruth, SourceRollback } from "../../shared/recovery.js";
 import type { OperationTiming, TimingClockContract } from "../../shared/timing.js";
+import type { PendingTransferStore } from "../storage/pending-transfer-store.js";
 
 export type OperationType = "transfer" | "export" | "import";
 
@@ -149,6 +150,7 @@ export interface IControllerPlugin {
 		precheckTransfer(commit: TransferCommit): string | null;
 		commitTransfer(commit: TransferCommit): Promise<"write" | "noop">;
 	};
+	pendingStore?: PendingTransferStore;
 	pendingTransfers?: Map<string, PendingTransferIntent>;
 	persistPendingTransfer(intent: PendingTransferIntent, deferWrite?: boolean): void;
 	persistPendingTransfers(requiredTransferId?: string): Promise<boolean>;

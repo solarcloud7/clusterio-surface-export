@@ -90,20 +90,20 @@ local function resolve_hold(transfer_id, job_id)
 	local holds = ensure_storage()
 	local hold = holds[transfer_id]
 	if not hold then
-		return nil, nil, nil, "No destination hold for transfer_id " .. tostring(transfer_id)
+		return nil, nil, nil, "No destination hold for transfer_id " .. tostring(transfer_id), "no_hold"
 	end
 	if not has_location(hold) then
-		return hold, nil, nil, "Held platform location is unavailable"
+		return hold, nil, nil, "Held platform location is unavailable", "hold_invalid"
 	end
 	local force = game.forces[hold.force_name]
 	local platform = find_platform(force, hold.platform_index)
 	if not (platform and platform.valid) then
-		return hold, force, nil, "Held platform is missing"
+		return hold, force, nil, "Held platform is missing", "hold_invalid"
 	end
 	if not matches(hold, platform, job_id) then
-		return hold, force, platform, "Held platform or job identity changed or is unavailable"
+		return hold, force, platform, "Held platform or job identity changed or is unavailable", "hold_invalid"
 	end
-	return hold, force, platform, nil
+	return hold, force, platform, nil, nil
 end
 
 function DestinationHold.reconcile_legacy()
@@ -266,17 +266,17 @@ function DestinationHold.verify(transfer_id, job_id)
 	local holds = ensure_storage()
 	local receipt = Receipts.get("destination_live", transfer_id)
 	if receipt then
-		if holds[transfer_id] then return false, "Released transfer also has a hold" end
+		if holds[transfer_id] then return false, "Released transfer also has a hold", "released_invalid" end
 		local released = has_location(receipt) and find_platform(game.forces[receipt.force_name], receipt.platform_index)
 		if not matches(receipt, released, job_id) then
-			return false, "Released destination is missing or has changed identity"
+			return false, "Released destination is missing or has changed identity", "released_invalid"
 		end
 		return true, receipt
 	end
-	local hold, _, platform, err = resolve_hold(transfer_id, job_id)
-	if err then return false, err end
-	if hold.preparation_failed then return false, "Destination preparation did not finish" end
-	if not platform.hidden then return false, "Destination hold visibility changed" end
+	local hold, _, platform, err, code = resolve_hold(transfer_id, job_id)
+	if err then return false, err, code end
+	if hold.preparation_failed then return false, "Destination preparation did not finish", "hold_invalid" end
+	if not platform.hidden then return false, "Destination hold visibility changed", "hold_invalid" end
 	return true, hold
 end
 

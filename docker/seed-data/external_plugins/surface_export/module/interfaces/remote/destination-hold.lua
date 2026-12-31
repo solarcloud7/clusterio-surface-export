@@ -34,8 +34,8 @@ local function destination_hold(action, transfer_id, platform_index, force_name)
 		if not ok then return { success = false, error = result } end
 		return { success = true, hold = result }
 	elseif action == "verify" then
-		local ok, result = DestinationHold.verify(transfer_id)
-		if not ok then return {success = false, error = result} end
+		local ok, result, code = DestinationHold.verify(transfer_id)
+		if not ok then return {success = false, error = result, code = code} end
 		return {success = true, lineage = result.lineage, generation = result.generation,
 			localCopy = result.lineage and PlatformLineage.local_copy(result.lineage, result.platform_index, transfer_id) or nil}
 	elseif action == "go_live" then
