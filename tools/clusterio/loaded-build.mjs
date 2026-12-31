@@ -15,7 +15,7 @@ export const PROBE = "/sc local i=remote.interfaces['surface_export']; "
 	+ "buildId=i and i.get_module_build_id and remote.call('surface_export','get_module_build_id')}))";
 export const PLUGIN_DIR = "docker/seed-data/external_plugins/surface_export";
 export const REMOTE_PLUGINS_TIMEOUT_MS = 10_000;
-const STAMP_HINT = `node tools/shared/module-build.mjs --stamp ${PLUGIN_DIR}/module`;
+const stampHint = (moduleDir = path.join(PLUGIN_DIR, "module")) => `node tools/shared/module-build.mjs --stamp ${JSON.stringify(moduleDir)}`;
 const VERSION = /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/;
 const WORKING_DIR = "{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}";
 
@@ -59,7 +59,10 @@ export function parseProbeReply(text) {
 export function verdictFor(observed, expected) {
 	if (observed.error) return { verdict: "UNREADABLE", detail: observed.error };
 	if (expected.error) return { verdict: "UNREADABLE", detail: `expected build unknown: ${expected.error}` };
-	if (expected.sourceChanged) return { verdict: "MISMATCH", detail: `module files no longer match the local deployment stamp (re-stamp with: ${STAMP_HINT})` };
+	if (expected.sourceChanged) {
+		const moduleDir = expected.checkout ? path.join(expected.checkout, PLUGIN_DIR, "module") : undefined;
+		return { verdict: "MISMATCH", detail: `module files no longer match the local deployment stamp (re-stamp with: ${stampHint(moduleDir)}, then restart the instances)` };
+	}
 	const compared = [];
 	const differences = [];
 	if (expected.version) {
@@ -87,7 +90,8 @@ export function developmentExpectation(transport) {
 		if (typeof version !== "string" || !VERSION.test(version)) return { checkout, error: `${packageFile} has no plugin version` };
 		return { checkout, version, ...expectedModuleBuild(moduleDir), source: `${packageFile}, ${moduleDir}` };
 	} catch (error) {
-		const hint = error?.code === "ENOENT" ? ` (create it with: ${STAMP_HINT})` : "";
+		const missingStamp = error?.code === "ENOENT" && typeof error?.path === "string" && path.basename(error.path) === "local-build.lua";
+		const hint = missingStamp ? ` (create it with: ${stampHint(moduleDir)})` : "";
 		return { checkout, error: `cannot read the expected build in ${checkout}: ${error.message}${hint}` };
 	}
 }

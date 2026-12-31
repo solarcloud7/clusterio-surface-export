@@ -142,7 +142,7 @@ the reason, or Chat Relay logs that it cannot use the notifications.
 
 ## Optional Asset Library icons
 
-If `@solarcloud7/clusterio-asset-library` and an Asset Library provider plugin are installed
+If `@solarcloud7/clusterio-asset-library` (`^0.10.1`) and an Asset Library provider plugin are installed
 on the controller, Surface Export automatically serves pack-scoped `space-location` PNG icons
 to the Gateways map, instance settings and Transfer dialog. Only the selected PNG bytes and
 dimensions cross the wire (`GetLocationIconRequest`); catalog paths, ZIPs and full sheets stay
