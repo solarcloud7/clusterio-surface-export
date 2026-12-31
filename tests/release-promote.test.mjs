@@ -41,15 +41,22 @@ test("nextStableVersion and resolveTargetVersion compute patch/minor/major from 
 	assert.throws(() => nextStableVersion("none", ["0.12.4"], []));
 });
 
-test("repackPluginTarball updates only package.json version and preserves built files verbatim", async () => {
+test("repackPluginTarball re-stamps package and module version files while preserving built files verbatim", async () => {
 	const work = await mkdtemp(join(tmpdir(), "surface-export-promote-test-"));
 	try {
 		const pkgDir = join(work, "src", "package");
 		await mkdir(join(pkgDir, "dist"), {recursive: true});
+		await mkdir(join(pkgDir, "module"), {recursive: true});
 		await writeFile(join(pkgDir, "package.json"), JSON.stringify({name: packageName, version: "0.13.0-beta.8"}, null, 2));
+		await writeFile(join(pkgDir, "module", "module.json"), JSON.stringify({name: "surface_export", version: "0.13.0-beta.8", load: ["control.lua"]}, null, 2));
+		await writeFile(join(pkgDir, "module", "version.lua"), 'return "0.13.0-beta.8"\n');
 		await writeFile(join(pkgDir, "dist", "index.js"), "export const ok = true;\n");
 		const srcTgz = join(work, "source.tgz");
 		execFileSync("tar", ["-czf", srcTgz, "-C", join(work, "src"), "package"]);
+
+		const canaryTgz = join(work, "out", "canary.tgz");
+		const canary = await repackPluginTarball(srcTgz, "0.0.1-canary.42", canaryTgz);
+		assert.deepEqual(canary, {name: packageName, version: "0.0.1-canary.42", tag: "v0.0.1-canary.42"});
 
 		const betaTgz = join(work, "out", "beta.tgz");
 		const res = await repackPluginTarball(srcTgz, "0.13.0-beta.9", betaTgz);
@@ -59,12 +66,18 @@ test("repackPluginTarball updates only package.json version and preserves built 
 		const prod = await repackPluginTarball(betaTgz, "0.13.0", prodTgz);
 		assert.deepEqual(prod, {name: packageName, version: "0.13.0", tag: "v0.13.0"});
 
-		const extracted = join(work, "check");
-		await mkdir(extracted, {recursive: true});
-		execFileSync("tar", ["-xzf", prodTgz, "-C", extracted]);
-		const pkg = JSON.parse(await readFile(join(extracted, "package", "package.json"), "utf8"));
-		assert.equal(pkg.version, "0.13.0");
-		assert.equal(await readFile(join(extracted, "package", "dist", "index.js"), "utf8"), "export const ok = true;\n");
+		for (const [label, tgz, expected] of [["canary", canaryTgz, "0.0.1-canary.42"], ["prod", prodTgz, "0.13.0"]]) {
+			const extracted = join(work, `check-${label}`);
+			await mkdir(extracted, {recursive: true});
+			execFileSync("tar", ["-xzf", tgz, "-C", extracted]);
+			const pkg = JSON.parse(await readFile(join(extracted, "package", "package.json"), "utf8"));
+			const mod = JSON.parse(await readFile(join(extracted, "package", "module", "module.json"), "utf8"));
+			const lua = await readFile(join(extracted, "package", "module", "version.lua"), "utf8");
+			assert.equal(pkg.version, expected);
+			assert.equal(mod.version, expected);
+			assert.equal(lua, `return "${expected}"\n`);
+			assert.equal(await readFile(join(extracted, "package", "dist", "index.js"), "utf8"), "export const ok = true;\n");
+		}
 	} finally {
 		await rm(work, {recursive: true, force: true});
 	}

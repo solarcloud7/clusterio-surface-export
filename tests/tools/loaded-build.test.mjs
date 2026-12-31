@@ -14,6 +14,7 @@ const reply = (version, buildId) => `[info] noise\n${JSON.stringify({ version, b
 
 test("a reply yields a version record only from a JSON line with a release version", () => {
 	assert.deepEqual(parseProbeReply(reply("0.13.0-beta.2", BUILD)), { version: "0.13.0-beta.2", buildId: BUILD });
+	assert.deepEqual(parseProbeReply(reply("0.0.1-canary.1917", BUILD)), { version: "0.0.1-canary.1917", buildId: BUILD });
 	assert.deepEqual(parseProbeReply('{"version":"1.0.0"}'), { version: "1.0.0", buildId: null });
 	for (const text of ["", "plugin-missing", '{"buildId":"x"}', '{"version":"1.0"}', "{broken", "[]"]) assert.equal(parseProbeReply(text), null, text);
 });
@@ -57,6 +58,7 @@ test("the loaded ID only verifies the deployed checkout while its Lua and module
 	assert.equal(stale.verdict, "MISMATCH");
 	assert.match(stale.detail, /module-build\.mjs --stamp/);
 	assert.match(stale.detail, /restart the instances/);
+	assert.ok(stale.detail.includes(JSON.stringify(moduleDir)), stale.detail);
 	writeFileSync(source, "return 1");
 	assert.equal(check(), "MATCH");
 	const moved = path.join(moduleDir, "restore.lua");
@@ -91,6 +93,9 @@ test("a remote expectation is the controller's plugin version, or only a note wh
 	const found = await remoteExpectation("vm", { read, fetchJson: async target => { asked.push(target); return [{ name: "surface_export", version: "1.2.3" }]; } });
 	assert.deepEqual(found, { version: "1.2.3", source: "https://vm.example/api/plugins" });
 	assert.deepEqual(asked, ["https://vm.example/api/plugins"]);
+	const canary = await remoteExpectation("vm", { read, fetchJson: async () => [{ name: "surface_export", version: "0.0.1-canary.1917" }] });
+	assert.deepEqual(canary, { version: "0.0.1-canary.1917", source: "https://vm.example/api/plugins" });
+	assert.equal(verdictFor({ version: "0.0.1-canary.1917", buildId: null }, { version: "0.0.1-canary.1917" }).verdict, "MATCH");
 	const down = await remoteExpectation("vm", { read, fetchJson: async () => { throw new Error("timeout"); } });
 	assert.match(down.note, /unavailable \(https:\/\/vm\.example\/api\/plugins: timeout\)/);
 	assert.ok(!JSON.stringify(down).includes("secret"));

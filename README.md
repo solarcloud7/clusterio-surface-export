@@ -49,8 +49,8 @@ to review the intended behavior and the evidence for individual properties.
 Each page on the [releases list](https://github.com/solarcloud7/clusterio-surface-export/releases), newest first,
 names the versions that release was built and tested with. Green pushes to `main`
 automatically publish an isolated `@canary` build (`0.0.1-canary.<run>`). Releases use
-two-button manual promotion from the same verified archive (`@beta` pre-release, then
-`@latest` production). The current seed runtime and dependency pins are in their
+two-button manual promotion from the same built source tarball (`@beta` pre-release, then
+`@latest` production, re-stamping `package.json`, `module/module.json`, and `module/version.lua`). The current seed runtime and dependency pins are in their
 configuration; the Docker image revision is in [.env.example](.env.example).
 
 | Root command | Purpose |
