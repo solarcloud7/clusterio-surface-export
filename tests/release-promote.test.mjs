@@ -4,7 +4,15 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
-import {nextBetaVersion, packageName, parseStableVersion, repackPluginTarball} from "../tools/release/promote.mjs";
+import {
+	latestStableVersion,
+	nextBetaVersion,
+	nextStableVersion,
+	packageName,
+	parseStableVersion,
+	repackPluginTarball,
+	resolveTargetVersion,
+} from "../tools/release/promote.mjs";
 
 test("parseStableVersion accepts X.Y.Z and rejects prereleases or garbage", () => {
 	assert.equal(parseStableVersion("0.13.0"), "0.13.0");
@@ -17,6 +25,16 @@ test("parseStableVersion accepts X.Y.Z and rejects prereleases or garbage", () =
 test("nextBetaVersion increments above both npm versions and git tags", () => {
 	assert.equal(nextBetaVersion("0.13.0", [], []), "0.13.0-beta.1");
 	assert.equal(nextBetaVersion("0.13.0", ["0.13.0-beta.8"], ["v0.13.0-beta.9"]), "0.13.0-beta.10");
+});
+
+test("nextStableVersion and resolveTargetVersion compute patch/minor/major from latest stable", () => {
+	assert.equal(latestStableVersion(["0.12.4", "0.13.0-beta.1"], ["v0.12.3", "v0.13.0-beta.2"]), "0.12.4");
+	assert.equal(nextStableVersion("patch", ["0.12.4", "0.13.0-beta.1"], []), "0.12.5");
+	assert.equal(nextStableVersion("minor", ["0.12.4", "0.13.0-beta.1"], []), "0.13.0");
+	assert.equal(nextStableVersion("major", ["0.12.4"], ["v0.12.5"]), "1.0.0");
+	assert.equal(resolveTargetVersion({bump: "minor", version: ""}, ["0.12.4"], []), "0.13.0");
+	assert.equal(resolveTargetVersion({bump: "patch", version: "0.14.0"}, ["0.12.4"], []), "0.14.0");
+	assert.throws(() => nextStableVersion("none", ["0.12.4"], []));
 });
 
 test("repackPluginTarball updates only package.json version and preserves built files verbatim", async () => {
@@ -53,6 +71,7 @@ test("ci.yml enforces two-button promotion with no direct tag-push publish bypas
 	assert.doesNotMatch(ci, /^\s+tags:/m);
 	assert.doesNotMatch(ci, /^\s+publish:/m);
 	assert.doesNotMatch(ci, /refs\/tags\/v/);
+	assert.match(ci, /promote_bump:[\s\S]*type:\s+choice[\s\S]*-\s+none[\s\S]*-\s+patch[\s\S]*-\s+minor[\s\S]*-\s+major/);
 	assert.match(ci, /environment:\s+approve-beta/);
 	assert.match(ci, /environment:\s+approve-production/);
 	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[[^\]]*approve-beta[^\]]*\][\s\S]*environment:\s+npm-publish/);

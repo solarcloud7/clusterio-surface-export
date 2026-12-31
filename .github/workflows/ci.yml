@@ -7,8 +7,18 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      promote_bump:
+        description: "Semver increment for two-button beta -> production promotion on main (choose 'none' to rehearse CI + pack only)"
+        required: true
+        default: "none"
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
       promote_version:
-        description: "Optional target stable version (e.g. 0.13.0) to run two-button beta -> production promotion on main (leave blank to rehearse CI + pack only)"
+        description: "Optional explicit stable version override (e.g. 0.13.0; overrides promote_bump when set)"
         required: false
         default: ""
         type: string
@@ -232,7 +242,8 @@ jobs:
     needs: [already-tested, integration-tests, fast-checks, package-acceptance]
     if: >-
       !cancelled() && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main' && inputs.promote_version != '' &&
+      github.ref == 'refs/heads/main' &&
+      (inputs.promote_bump != 'none' || inputs.promote_version != '') &&
       needs.package-acceptance.result == 'success' &&
       (needs.already-tested.outputs.passed == 'true' ||
       (needs.fast-checks.result == 'success' && needs.integration-tests.result == 'success'))
@@ -257,8 +268,9 @@ jobs:
       - name: Resolve next beta and production versions
         id: resolve
         env:
+          TARGET_BUMP: ${{ inputs.promote_bump == 'none' && 'patch' || inputs.promote_bump }}
           TARGET_VERSION: ${{ inputs.promote_version }}
-        run: node tools/release/promote.mjs resolve "$TARGET_VERSION"
+        run: node tools/release/promote.mjs resolve "$TARGET_BUMP" "$TARGET_VERSION"
 
   approve-beta:
     name: Approve beta publish
