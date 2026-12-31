@@ -26,6 +26,8 @@ local function load(short)
 	return modules[short]
 end
 load("utils/game-utils")
+load("utils/surface-lock-freeze")
+load("utils/surface-lock-quarantine")
 local SurfaceLock = load("utils/surface-lock")
 local EntityScanner = load("export_scanners/entity-scanner")
 env.require = function() error("Require cannot be used outside control.lua parsing") end

@@ -13,7 +13,13 @@ local env = setmetatable({storage = {source_recovery_ready = true}, settings = {
 env.require = function(name)
 	if name:find("platform-identity", 1, true) then return function(p) return p.uid end end
 	assert(name:find("surface-lock", 1, true))
-	local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
+	local lock_env
+	lock_env = setmetatable({require = function(sub)
+		if sub:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", lock_env))() end
+		if sub:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", lock_env))() end
+		return {}
+	end}, {__index = env})
+	local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", lock_env))()
 	lock.is_locked = function(index) return force.platforms[index].locked end
 	lock.destination_hold_owns_surface = function(_, p) return p.held end
 	return lock

@@ -44,6 +44,8 @@ end
 load("utils/game-utils")
 load("utils/machine-text")
 load("core/arrival-warnings")
+load("utils/surface-lock-freeze")
+load("utils/surface-lock-quarantine")
 local SurfaceLock = load("utils/surface-lock")
 load("utils/transfer-receipts")
 load("utils/platform-lineage")

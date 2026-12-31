@@ -73,7 +73,13 @@ env.require = function(name)
 	if name:find("route-alerts", 1, true) then return {raise = function() end, clear = function() end, held_icon = function() end} end
 	if name:find("platform-schedule", 1, true) then return assert(loadfile(root .. "utils/platform-schedule.lua", "t", env))() end
 	if name:find("surface-lock", 1, true) then
-		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
+		local lock_env
+		lock_env = setmetatable({require = function(sub)
+			if sub:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", lock_env))() end
+			if sub:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", lock_env))() end
+			return {}
+		end}, {__index = env})
+		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", lock_env))()
 		lock.is_locked = function(index) return index == locked_index end
 		lock.destination_hold_owns_surface = function(_, platform) return platform == held_platform end
 		return lock

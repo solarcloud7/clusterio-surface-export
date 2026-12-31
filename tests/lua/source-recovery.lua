@@ -104,7 +104,8 @@ do
     local s = {valid = true, index = 8, find_entities_filtered = function() return {pod} end}
     local f = {name = "player", get_surface_hidden = function() return false end, set_surface_hidden = function() end}
     local p = {valid = true, name = "untouched", index = 3, surface = s, force = f, hidden = false}
-    local e = setmetatable({storage = {}, game = {tick = 1, print = function() end}, log = function() end,
+    local e
+    e = setmetatable({storage = {}, game = {tick = 1, print = function() end}, log = function() end,
         require = function(name)
             if name:find("game-utils", 1, true) then return {ACTIVATABLE_ENTITY_TYPES = {}, run_beacons = function() end, write_burner_heat = function() return true end} end
             if name:find("platform-schedule", 1, true) then return {capture = function() return {} end} end
@@ -113,6 +114,8 @@ do
             if name:find("platform-identity", 1, true) then return function() return nil end end
             if name:find("passenger-transit", 1, true) then return {transfer_released = function() end} end
             if name:find("source-belt-cargo", 1, true) then return {restore = function() return true end} end
+            if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", e))() end
+            if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", e))() end
             error(name)
         end}, {__index = _G})
     local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", e))()
@@ -227,6 +230,8 @@ local e = setmetatable({storage = {source_recovery_ready = true, locked_platform
     game = {forces = {player = unlock_force}, print = function() end}, log = function() end}, {__index = _G})
 local real_recovery
 e.require = function(name)
+    if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", e))() end
+    if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", e))() end
     if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", e))() end
     return {ACTIVATABLE_ENTITY_TYPES = {}}
 end
@@ -295,8 +300,11 @@ do
         platform_index = 3, surface_index = 8, original_schedule = {}, frozen_states = {}}
     local state = {source_recovery_ready = false, source_recovery_mode = "save_game", source_recovery_allow_adoption = true,
         locked_platforms = {[3] = record}}
-    local context = setmetatable({storage = state, game = {forces = {player = f}},
+    local context
+    context = setmetatable({storage = state, game = {forces = {player = f}},
         require = function(name)
+            if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", context))() end
+            if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", context))() end
             if name:find("platform-schedule",1,true) then return {apply = function() return false,"injected schedule rejection" end} end
             return {ACTIVATABLE_ENTITY_TYPES = {}}
         end}, {__index = _G})
@@ -450,10 +458,13 @@ print("PASS in-game gateway confirmation binds the displayed copy instead of a r
 do
     local retention
     local plat = {valid = true, index = 4, name = "ship", surface = {valid = true, index = 12}}
-    local ctx = setmetatable({storage = {locked_platforms = {[4] = {kind = "transfer", phase = "pre_commit", transfer_job_id = "job-r",
+    local ctx
+    ctx = setmetatable({storage = {locked_platforms = {[4] = {kind = "transfer", phase = "pre_commit", transfer_job_id = "job-r",
         platform_index = 4, platform_name = "ship", force_name = "player", surface_index = 12, platform_uid = "uid:4"}}},
         game = {tick = 100, forces = {player = {platforms = {[4] = plat}}}}, log = function() end,
         require = function(name)
+            if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", ctx))() end
+            if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", ctx))() end
             if name:find("passenger-transit", 1, true) then return {transfer_released = function() end} end
             if name:find("platform-identity", 1, true) then return function() return "uid:4" end end
             return {ACTIVATABLE_ENTITY_TYPES = {}}

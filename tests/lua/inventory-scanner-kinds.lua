@@ -26,9 +26,13 @@ local function same(a, b)
     return true
 end
 
-local writer = assert(loadfile(root .. "core/deserializer.lua", "t", setmetatable({require = function(name)
+local deserializer_env
+deserializer_env = setmetatable({require = function(name)
+    if name:find("deserializer-items", 1, true) then return assert(loadfile(root .. "core/deserializer-items.lua", "t", deserializer_env))() end
+    if name:find("deserializer-behaviors", 1, true) then return assert(loadfile(root .. "core/deserializer-behaviors.lua", "t", deserializer_env))() end
     return name:find("inventory-scanner", 1, true) and scanner or env.require(name)
-end}, {__index = env})))()
+end}, {__index = env})
+local writer = assert(loadfile(root .. "core/deserializer.lua", "t", deserializer_env))()
 
 do
     local restore_env = setmetatable({require = function(name)

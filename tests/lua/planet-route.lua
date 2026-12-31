@@ -38,7 +38,13 @@ env.require = function(name)
 	end
 	if name:find("platform-schedule", 1, true) then return assert(loadfile(root .. "utils/platform-schedule.lua", "t", env))() end
 	if name:find("surface-lock", 1, true) then
-		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", setmetatable({require = function() return {} end}, {__index = env})))()
+		local lock_env
+		lock_env = setmetatable({require = function(sub)
+			if sub:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", lock_env))() end
+			if sub:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", lock_env))() end
+			return {}
+		end}, {__index = env})
+		local lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", lock_env))()
 		lock.destination_hold_owns_surface = function(_, p) return p.held == true end
 		lock.is_locked = function(index) return index == 99 or env.locked_now[index] == true end
 		return lock

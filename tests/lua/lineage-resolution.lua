@@ -23,7 +23,8 @@ local function world()
         local short = name:match("^modules/surface_export/(.*)$") or name
         if modules[short] then return modules[short] end
         local loaded
-        if short == "utils/platform-identity" or short == "utils/surface-lock" or short == "utils/platform-lineage"
+        if short == "utils/platform-identity" or short == "utils/surface-lock" or short == "utils/surface-lock-freeze"
+            or short == "utils/surface-lock-quarantine" or short == "utils/platform-lineage"
             or short == "utils/transfer-receipts" then
             loaded = assert(loadfile(root .. short .. ".lua", "t", env))()
         elseif short == "core/source-recovery" then
@@ -286,7 +287,9 @@ do
         }
         env.require = function(path)
             local name = path:match("^modules/surface_export/(.*)$")
-            if name == "utils/platform-lineage" and not modules[name] then modules[name] = assert(loadfile(root .. name .. ".lua", "t", env))() end
+            if (name == "utils/platform-lineage" or name == "core/export-completion") and not modules[name] then
+                modules[name] = assert(loadfile(root .. name .. ".lua", "t", env))()
+            end
             return name and modules[name] or stub
         end
         local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()

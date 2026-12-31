@@ -433,6 +433,8 @@ do
                 return false, "3 item(s) unplaced"
             end, capture_active = function() return active end, describe = function() return "described" end}
         end
+        if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", lock_env))() end
+        if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", lock_env))() end
         error(name)
     end
     local surface_lock = assert(loadfile(root .. "utils/surface-lock.lua", "t", lock_env))()
