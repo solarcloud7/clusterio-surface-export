@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { unavailableEvidence } from "./lib/history/entity-evidence.js";
 import { performance } from "node:perf_hooks";
 import { timed, timedSync, timingContext } from "./lib/history/timing.js";
-import fs from "fs/promises";
 import path from "path";
 import { PlatformArrivals, watchDestination } from "./lib/connections/chat-relay.js";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
@@ -21,14 +20,13 @@ type InstanceStatusChange = { id: number; status?: string };
 import { PlatformTree, instanceAddress } from "./lib/gateways/platform-tree.js";
 import { TransactionLogger } from "./lib/history/transaction-logger.js";
 import { SubscriptionManager } from "./lib/connections/subscription-manager.js";
-import { enqueueWrite, writeOutputFile } from "./lib/storage/persist-queue.js";
-import { buildAuditRow } from "./lib/history/audit-ledger.js";
 import {
-	controllerFileName, fileProblemText, reportSave, serverStartRefusal, unreadableFile, type ControllerFile,
+	controllerFileName, reportSave, serverStartRefusal, unreadableFile, type ControllerFile,
 } from "./lib/storage/controller-files.js";
 import { loadStoredExports, persistStoredExports } from "./lib/storage/export-storage.js";
+import { PendingTransferStore } from "./lib/storage/pending-transfer-store.js";
 import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/history/controller-audit.js";
-import type { AuditRow } from "./lib/history/audit-ledger.js";
+import { buildAuditRow, type AuditRow } from "./lib/history/audit-ledger.js";
 import { TransferOrchestrator, JobObservationStopped } from "./lib/transfers/transfer-orchestrator.js";
 import { FailureLog, stackOf } from "./lib/common/failure-log.js";
 import { isInstanceRouteRejection } from "./lib/common/request-errors.js";
@@ -111,11 +109,42 @@ export class ControllerPlugin implements IControllerPlugin {
 	txLogger!: TransactionLogger;
 	subscriptions!: SubscriptionManager;
 	orchestrator!: TransferOrchestrator;
-	pendingTransfers!: Map<string, PendingTransferIntent>;
+	private _pendingStore?: PendingTransferStore;
 	pendingTransfersPath!: string;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
-	pendingTransfersLoadError: string | null = null;
 	auditLoadError: string | null = null;
+
+	private createPendingStore(): PendingTransferStore {
+		const self = this;
+		return new PendingTransferStore({
+			get logger() { return self.logger; },
+			get unsavedFiles() { return self.unsavedFiles; },
+			set unsavedFiles(next) { self.unsavedFiles = next; },
+			get subscriptions() { return self.subscriptions; },
+			get lastTreeForceName() { return self.lastTreeForceName; },
+			onPendingChanged: () => self.clusterPauseHoldsChanged(),
+		});
+	}
+
+	get pendingStore(): PendingTransferStore {
+		return this._pendingStore ??= this.createPendingStore();
+	}
+
+	get pendingTransfers(): Map<string, PendingTransferIntent> {
+		return this.pendingStore.map;
+	}
+
+	set pendingTransfers(next: Map<string, PendingTransferIntent>) {
+		this.pendingStore.map = next;
+	}
+
+	get pendingTransfersLoadError(): string | null {
+		return this.pendingStore.loadError;
+	}
+
+	set pendingTransfersLoadError(next: string | null) {
+		this.pendingStore.loadError = next;
+	}
 	startingInstances = new Set<number>();
 	private planetReportWarned?: Set<number>;
 	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
@@ -148,7 +177,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.auditIndex = new Map();
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
-		this.pendingTransfers = new Map();
 		this.pendingTransfersPath = file(controllerFileName("openTransfers"));
 		this.playerTravel = new PlayerTravel(this.c, this.logger);
 		this.playerTravel.save = write => reportSave(this, "playerLocations", write);
@@ -157,6 +185,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.platformTree = new PlatformTree(this, messages);
 		this.txLogger = new TransactionLogger(this);
 		this.subscriptions = new SubscriptionManager(this, lib, messages);
+		this._pendingStore = this.createPendingStore();
 		this.orchestrator = new TransferOrchestrator(this, messages);
 
 		await this.loadStorage();
@@ -1080,62 +1109,26 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	async loadPendingTransfers() {
-		try {
-			const content = await fs.readFile(this.pendingTransfersPath, "utf8");
-			const entries = JSON.parse(content);
-			if (!Array.isArray(entries) || entries.some(e => !e || typeof e.transferId !== "string"
-				|| !Number.isInteger(e.sourceInstanceId) || !Number.isInteger(e.targetInstanceId))) throw new Error("Invalid pending transfer records");
-			for (const entry of entries as PendingTransferIntent[]) this.pendingTransfers.set(entry.transferId, entry);
-			if (this.pendingTransfers.size > 0) {
-				this.logger.info(`Loaded ${this.pendingTransfers.size} pending transfer intent(s) from disk`);
-			}
-		} catch (err: unknown) {
-			const code = (err as { code?: string }).code;
-			if (code === "ENOENT") {
-				return;
-			}
-			this.logger.error(`Failed to load pending transfers from ${this.pendingTransfersPath}: ${getErrorMessage(err)}. `
-				+ "The file is kept as it is and never written; new transfers are refused until it is repaired and the controller restarted.");
-			this.pendingTransfersLoadError = getErrorMessage(err);
-		}
+		return this.pendingStore.load(this.pendingTransfersPath);
 	}
 
 	async persistPendingTransfers(requiredTransferId?: string) {
-		try {
-			if (this.pendingTransfersLoadError) throw new Error(fileProblemText("openTransfers", "unreadable"));
-			if (requiredTransferId && !this.pendingTransfers.has(requiredTransferId)) {
-				throw new Error(`Recovery intent unavailable for ${requiredTransferId}`);
-			}
-			const payload = JSON.stringify(Array.from(this.pendingTransfers.values()), null, 2);
-			await reportSave(this, "openTransfers", () => enqueueWrite(this.pendingTransfersPath, () => writeOutputFile(this.pendingTransfersPath, payload)));
-			this.failures?.worked("openTransfers");
-			return true;
-		} catch (err: unknown) {
-			if ((this.failures ??= new FailureLog()).isNew("openTransfers", err)) this.logger.error(`Failed to persist pending transfers: ${stackOf(err)}`);
-			if (requiredTransferId) throw this.unsavedFiles?.has("openTransfers") ? new Error(fileProblemText("openTransfers", "unsaved")) : err;
-			return false;
-		}
+		return this.pendingStore.persist(requiredTransferId);
 	}
 
 	persistPendingTransfer(intent: PendingTransferIntent, deferWrite = false): void {
-		// Unresolved recovery authority is not log retention. Only explicit resolution removes it.
-		this.pendingTransfers.set(intent.transferId, intent);
-		this.clusterPauseHoldsChanged();
-		if (!deferWrite) void this.persistPendingTransfers();
+		this.pendingStore.set(intent, deferWrite);
 	}
 
 	async removePendingTransfer(transferId: string, arrivalName?: string, current?: () => boolean): Promise<void> {
-		const intent = this.pendingTransfers.get(transferId);
-		if (!intent) return;
-		this.pendingTransfers.delete(transferId);
-		this.clusterPauseHoldsChanged();
+		const retired = this.pendingStore.retire(transferId);
+		if (!retired) return;
 		// Only the caller that retires a durable recovery intent can announce its arrival.
-		const retired = this.persistPendingTransfers();
 		if (arrivalName) {
-			void this.chatRelay.announce(this.c, intent, arrivalName, retired, current ?? watchDestination(this.c, intent.targetInstanceId))
+			void this.chatRelay.announce(this.c, retired.intent, arrivalName, retired.persisted, current ?? watchDestination(this.c, retired.intent.targetInstanceId))
 				.catch(error => this.logger.warn(`Chat Relay did not get the arrival of ${JSON.stringify(arrivalName)} (transfer ${transferId}): ${getErrorMessage(error)}`));
 		}
-		await retired;
+		await retired.persisted;
 	}
 
 	async autoPauseRefusal(instanceId: number, role: "source" | "destination"): Promise<string | null> {

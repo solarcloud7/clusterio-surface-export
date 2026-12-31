@@ -1,4 +1,6 @@
 import type { ArrivalWarning, PassengerManifestEntry, ValidationResult } from "../dto.js";
+import { DESTINATION_GATE_FAILURE_CODES, type DestinationGateFailureCode } from "../destination-gate.js";
+export { DESTINATION_GATE_FAILURE_CODES, type DestinationGateFailureCode } from "../destination-gate.js";
 import { LINEAGE_SCHEMA, PASSENGER_MANIFEST_SCHEMA, PERMISSIONS, PLUGIN_NAME, SIMPLE_RESPONSE, SOURCE_TRANSFER_LOCK_STATES, type JsonSchema, type SimpleResponse, type SourceTransferLockStateResponse } from "./common.js";
 
 export class JobsStatusRequest {
@@ -235,8 +237,9 @@ export class DestinationTransferGateRequest {
 	static fromJSON(json: { transferId: string; action: "verify" | "go_live" | "discard"; passengers?: PassengerManifestEntry[] }) { return new DestinationTransferGateRequest(json); }
 	static Response = {
 		jsonSchema: { type: "object", properties: { success: { type: "boolean" }, error: { type: "string" },
+			code: { enum: [...DESTINATION_GATE_FAILURE_CODES] },
 			lineage: LINEAGE_SCHEMA, generation: { type: "integer", minimum: 1 }, localCopy: { type: "boolean" }, arrivalName: { type: "string" }, warnings: ARRIVAL_WARNINGS_SCHEMA }, required: ["success"] } as JsonSchema,
-		fromJSON(json: unknown) { return json as SimpleResponse & { lineage?: string; generation?: number; localCopy?: boolean; arrivalName?: string; warnings?: ArrivalWarning[] }; },
+		fromJSON(json: unknown) { return json as SimpleResponse & { code?: DestinationGateFailureCode; lineage?: string; generation?: number; localCopy?: boolean; arrivalName?: string; warnings?: ArrivalWarning[] }; },
 	};
 }
 

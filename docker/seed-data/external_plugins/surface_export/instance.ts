@@ -21,6 +21,7 @@ import { isGeneration, isLineage } from "./lib/lineage/lineage-registry.js";
 import { recoveryMode, type InstanceRecoveryStatus, type RecoveryNotice } from "./shared/recovery.js";
 import { configuredPlanets } from "./shared/planets.js";
 import { importBlueprint } from "./shared/blueprint-import.js";
+import { isDestinationGateFailureCode } from "./shared/destination-gate.js";
 
 export const PLANET_REPORT_RETRY_MS = 10_000;
 export const PLANET_REPORT_MAX_RETRY_MS = 300_000;
@@ -1106,7 +1107,13 @@ export class InstancePlugin {
 		return this.withTiming(request.transferId, undefined, "Destination transfer gate", async () => {
 			try {
 				const response = JSON.parse(await this.lua.destinationTransferGate(request.transferId, request.action, request.passengers));
-				if (response.success !== true) return { success: false, error: String(response.error || "Destination gate refused") };
+				if (response.success !== true) {
+					return {
+						success: false,
+						error: String(response.error || "Destination gate refused"),
+						...(isDestinationGateFailureCode(response.code) ? { code: response.code } : {}),
+					};
+				}
 				if (request.action !== "verify") {
 					const warnings = readArrivalWarnings(response.result?.warnings);
 					const name = request.action === "go_live" ? response.result?.platform_name : undefined;

@@ -15,6 +15,7 @@ import { readImportReport } from "./import-report.js";
 import { isInstanceRouteRejection } from "../common/request-errors.js";
 import { isGeneration, isLineage, lineageCommitPlan, transferCommitDecision } from "../lineage/lineage-registry.js";
 import { normalizeSourceTransferLockState } from "./source-lock-state.js";
+import { activateDestinationHold, discardDestinationHold, verifyDestinationHold } from "./destination-gate.js";
 import type { JobStatus, JobStatusBatch } from "../../shared/job-status.js";
 import type { SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, PassengerManifestEntry,
 	SourceTransferLockStateResponse } from "../../messages.js";
@@ -196,8 +197,7 @@ export class TransferOrchestrator {
 					let outcome: { sourceResolved: boolean; arrivalName?: string; current?: () => boolean; destinationHoldMissing?: boolean };
 					if (effectiveRollback) {
 						if (!intent.rollbackPending) {
-							intent.rollbackPending = true;
-							await this.plugin.persistPendingTransfers(intent.transferId);
+							await this.markPendingRollback(intent.transferId);
 						}
 						outcome = await this.recoverRollback(intent, current);
 					} else {
@@ -527,14 +527,7 @@ export class TransferOrchestrator {
 		try {
 			// Persist recovery intent BEFORE claiming the handoff or dispatching the import so any crash
 			// at or after claimHandoff always leaves a durable recovery record on disk.
-			this.plugin.persistPendingTransfer(this.pendingIntentFor(transfer, transferId), true);
-			try {
-				await this.plugin.persistPendingTransfers(transferId);
-			} catch (err: unknown) {
-				this.plugin.pendingTransfers?.delete(transferId);
-				this.plugin.clusterPauseHoldsChanged?.();
-				throw err;
-			}
+			await this.recordPendingIntent(this.pendingIntentFor(transfer, transferId));
 			await this.requestQueue.claimHandoff(transferId, targetInstanceId);
 			this.txLogger.startPhase(transferId, "transmission");
 			dispatchAttempted = true;
@@ -606,16 +599,42 @@ export class TransferOrchestrator {
 		this.txLogger.logTransactionEvent(transferId, "import_failed",
 			`Import failed: ${error}`, { error, transmissionMs });
 		await this.requestQueue.cancelHandoff(makeCanonicalTransferId(transfer.sourceInstanceId, transfer.sourceExportId), transfer.targetInstanceId, transferId);
-		const intent = this.plugin.pendingTransfers?.get(transferId);
-		if (intent) {
-			intent.rollbackPending = true;
-			intent.rollbackReason = transfer.error ?? "Import failed";
-			await this.plugin.persistPendingTransfers(transferId);
-		}
+		await this.markPendingRollback(transferId, { reason: transfer.error ?? "Import failed" });
 		await this.reconcileInterruptedSourceMeasured(transfer);
 		if (!transfer.timingPendingRecovery && this.plugin.pendingTransfers?.has(transferId)) {
 			await this.plugin.removePendingTransfer(transferId);
 		}
+	}
+
+	private async recordPendingIntent(intent: PendingTransferIntent): Promise<void> {
+		if (this.plugin.pendingStore) {
+			await this.plugin.pendingStore.recordAndPersist(intent);
+			return;
+		}
+		this.plugin.persistPendingTransfer(intent, true);
+		try {
+			await this.plugin.persistPendingTransfers(intent.transferId);
+		} catch (err: unknown) {
+			this.plugin.pendingTransfers?.delete(intent.transferId);
+			this.plugin.clusterPauseHoldsChanged?.();
+			throw err;
+		}
+	}
+
+	private async markPendingRollback(
+		transferId: string,
+		details: { reason?: string; validation?: PendingTransferIntent["rollbackValidation"] } = {},
+	): Promise<boolean> {
+		if (this.plugin.pendingStore) {
+			return this.plugin.pendingStore.markRollback(transferId, details);
+		}
+		const intent = this.plugin.pendingTransfers?.get(transferId);
+		if (!intent) return false;
+		intent.rollbackPending = true;
+		if (details.reason !== undefined) intent.rollbackReason = details.reason;
+		if (details.validation !== undefined) intent.rollbackValidation = details.validation;
+		await this.plugin.persistPendingTransfers(transferId);
+		return true;
 	}
 
 	private pendingIntentFor(transfer: ActiveTransfer, transferId: string): PendingTransferIntent {
@@ -983,9 +1002,6 @@ export class TransferOrchestrator {
 			return { sourceResolved: false };
 		}
 		this.txLogger.startPhase(transferId, "cleanup");
-		const gate = (action: "verify" | "go_live" | "discard", passengers?: PassengerManifestEntry[]) => timed("Destination transfer gate round trip", "round-trip", () =>
-			this.plugin.controller.sendTo({ instanceId: transfer.targetInstanceId },
-				new this.messages.DestinationTransferGateRequest({ transferId, action, passengers })));
 		const failed = async (error: string) => {
 			this.txLogger.endPhase(transferId, "cleanup");
 			if (transfer.status === "cleanup_failed" && transfer.error === error) return { sourceResolved: false };
@@ -1008,25 +1024,50 @@ export class TransferOrchestrator {
 			if (source?.state !== "pre_commit") {
 				return failed(`${reason}; the source is not provably undeleted (${source?.state ?? "no state"}), so both copies remain protected`);
 			}
-			const discarded = await gate("discard");
-			if (!discarded.success) return failed(`${reason}; destination hold discard not confirmed: ${discarded.error}`);
+			const discarded = await discardDestinationHold(this.plugin, this.messages, transfer.targetInstanceId, transferId);
+			switch (discarded.kind) {
+				case "discarded": break;
+				case "refused": return failed(`${reason}; destination hold discard not confirmed: ${discarded.error}`);
+				case "unavailable": return failed(`Transfer gate response unavailable: ${discarded.error}`);
+				default: return discarded satisfies never;
+			}
 			this.txLogger.endPhase(transferId, "cleanup");
 			this.txLogger.logTransactionEvent(transferId, "lineage_rollback", `${reason}. The destination hold was discarded before any source deletion.`, {});
 			return this.handleValidationFailure(transferId, transfer, { itemCountMatch: true, fluidCountMatch: true, mismatchDetails: reason });
 		};
 		try {
 			await this.plugin.persistPendingTransfers(transferId);
-			const held = await gate("verify");
-			if (!held.success && transfer.awaitingLateVerdict) {
-				this.txLogger.endPhase(transferId, "cleanup");
-				return { sourceResolved: false, destinationHoldMissing: held.error === `No destination hold for transfer_id ${transferId}` };
+			const verified = await verifyDestinationHold(this.plugin, this.messages, transfer.targetInstanceId, transferId);
+			switch (verified.kind) {
+				case "verified": break;
+				case "no_hold":
+					if (transfer.awaitingLateVerdict) {
+						this.txLogger.endPhase(transferId, "cleanup");
+						return { sourceResolved: false, destinationHoldMissing: true };
+					}
+					return failed(`Destination hold not confirmed: ${verified.error}`);
+				case "refused":
+					if (transfer.awaitingLateVerdict) {
+						this.txLogger.endPhase(transferId, "cleanup");
+						return { sourceResolved: false };
+					}
+					return failed(`Destination hold not confirmed: ${verified.error}`);
+				case "unavailable":
+					if (transfer.awaitingLateVerdict) {
+						this.txLogger.endPhase(transferId, "cleanup");
+						transfer.jobObservation = { state: "unavailable", message: "Status unavailable", reason: verified.error };
+						this.updateTransfer(transfer);
+						return { sourceResolved: false };
+					}
+					return failed(`Transfer gate response unavailable: ${verified.error}`);
+				default:
+					return verified satisfies never;
 			}
-			if (!held.success) return failed(`Destination hold not confirmed: ${held.error}`);
 			transfer.awaitingLateVerdict = false;
 			const intent = this.plugin.pendingTransfers?.get(transferId) ?? transfer;
-			const plan = lineageCommitPlan(intent, held as { lineage?: unknown; generation?: unknown });
+			const plan = lineageCommitPlan(intent, verified);
 			if (plan.kind === "refused") return rollbackBeforeDelete(plan.error);
-			if ((held as { localCopy?: boolean }).localCopy === true) {
+			if (verified.localCopy) {
 				return rollbackBeforeDelete("The destination already has another copy of this platform; resolve the quarantined copy first");
 			}
 			const commit = plan.kind === "lineage" ? {
@@ -1063,8 +1104,13 @@ export class TransferOrchestrator {
 					}
 				}
 				const current = watchDestination(this.plugin.controller, transfer.targetInstanceId);
-				const activated = await gate("go_live", transfer.passengers);
-				if (!activated.success) return failed(`Source deleted; destination activation not confirmed: ${activated.error}`);
+				const activated = await activateDestinationHold(this.plugin, this.messages, transfer.targetInstanceId, transferId, transfer.passengers);
+				switch (activated.kind) {
+					case "activated": break;
+					case "refused": return failed(`Source deleted; destination activation not confirmed: ${activated.error}`);
+					case "unavailable": return failed(`Transfer gate response unavailable: ${activated.error}`);
+					default: return activated satisfies never;
+				}
 				const cleanupMs = this.txLogger.endPhase(transferId, "cleanup");
 				if (activated.warnings) this.txLogger.addArrivalWarnings(transfer, activated.warnings);
 				transfer.status = "completed";
@@ -1107,16 +1153,17 @@ export class TransferOrchestrator {
 
 		// Record the verdict before releasing the source. A crash before removing
 		// the intent must resume a rollback even when the destination is offline.
-		const intent = this.plugin.pendingTransfers?.get(transferId);
-		if (intent) {
-			intent.rollbackPending = true;
-			if (validation) {
-				const { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails, cleanup_failed, cleanup_error } = validation;
-				intent.rollbackValidation = { itemCountMatch, fluidCountMatch, failedStage, mismatchDetails,
-					cleanup_failed, cleanup_error };
+		const rollbackValidation = validation
+			? {
+				itemCountMatch: validation.itemCountMatch,
+				fluidCountMatch: validation.fluidCountMatch,
+				failedStage: validation.failedStage,
+				mismatchDetails: validation.mismatchDetails,
+				cleanup_failed: validation.cleanup_failed,
+				cleanup_error: validation.cleanup_error,
 			}
-			await this.plugin.persistPendingTransfers(transferId);
-		}
+			: undefined;
+		await this.markPendingRollback(transferId, { validation: rollbackValidation });
 		const rollbackError = await this.tryUnlockSource(transferId, transfer);
 		if (!rollbackError && !destinationCleanupError) transfer.timingPendingRecovery = false;
 
@@ -1215,9 +1262,7 @@ export class TransferOrchestrator {
 			await this.requestQueue.cancelHandoff(canonical, intent.targetInstanceId, transferId);
 		}
 		const reason = "Transfer interrupted before import reached destination; destination confirmed no job, hold, or platform copy. Source restored.";
-		intent.rollbackPending = true;
-		intent.rollbackReason = reason;
-		await this.plugin.persistPendingTransfers(transferId);
+		await this.markPendingRollback(transferId, { reason });
 		transfer.error = reason;
 		transfer.failedAt = Date.now();
 		this.txLogger.logTransactionEvent(transferId, "destination_absent_rollback", reason, {
