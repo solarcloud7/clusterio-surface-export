@@ -80,8 +80,8 @@ export function nextCanaryVersion(publishedVersions = [], existingTags = [], run
 	return `0.0.1-canary.${Math.max(max + 1, run)}`;
 }
 
-// Re-stamp ONLY package/package.json's "version" inside an already-verified package.tgz
-// so production ships the exact same built files that soaked in beta.
+// Re-stamp package/package.json, package/module/module.json and package/module/version.lua inside an
+// already-built package.tgz so promoted channels keep the exact same built dist/ and Lua runtime files.
 export async function repackPluginTarball(sourceTarball, targetVersion, outTarball) {
 	const version = String(targetVersion ?? "").trim().replace(/^v/, "");
 	assert.ok(releaseVersion.test(version), `Unsupported release version: ${JSON.stringify(targetVersion)}`);
@@ -93,6 +93,17 @@ export async function repackPluginTarball(sourceTarball, targetVersion, outTarba
 		assert.equal(pkg.name, packageName, `Unexpected package name: ${pkg.name}`);
 		pkg.version = version;
 		await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+
+		const modPath = join(work, "package", "module", "module.json");
+		const mod = JSON.parse(await readFile(modPath, "utf8"));
+		assert.equal(mod.name, "surface_export", `Unexpected module name: ${mod.name}`);
+		mod.version = version;
+		await writeFile(modPath, JSON.stringify(mod, null, 2) + "\n");
+
+		const versionLuaPath = join(work, "package", "module", "version.lua");
+		await readFile(versionLuaPath, "utf8");
+		await writeFile(versionLuaPath, `return "${version}"\n`);
+
 		const repacked = join(work, "package.tgz");
 		execFileSync("tar", ["-czf", repacked, "-C", work, "package"]);
 		await mkdir(join(outTarball, ".."), {recursive: true});

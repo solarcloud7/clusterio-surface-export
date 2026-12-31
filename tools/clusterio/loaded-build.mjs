@@ -16,7 +16,7 @@ export const PROBE = "/sc local i=remote.interfaces['surface_export']; "
 export const PLUGIN_DIR = "docker/seed-data/external_plugins/surface_export";
 export const REMOTE_PLUGINS_TIMEOUT_MS = 10_000;
 const stampHint = (moduleDir = path.join(PLUGIN_DIR, "module")) => `node tools/shared/module-build.mjs --stamp ${JSON.stringify(moduleDir)}`;
-const VERSION = /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/;
+const VERSION = /^\d+\.\d+\.\d+(?:-(?:alpha|beta|canary|rc)\.\d+)?$/;
 const WORKING_DIR = "{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}";
 
 const USAGE = `usage: node tools/clusterio/loaded-build.mjs [--cluster dev|<name>] [--json]

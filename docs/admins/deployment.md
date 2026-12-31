@@ -30,8 +30,8 @@ using the three-channel model: green pushes to `main` automatically publish an i
 a release, dispatch `ci.yml` on `main` with `promote_bump` (`patch`, `minor`, or `major`,
 or an explicit `promote_version`). The workflow packs the built files once and pauses at
 two human-approval gates: **Approve beta publish** (publishes `@beta` + GitHub Pre-release)
-and **Approve production promotion** (re-stamps `package.json` from the same built source
-tarball for `@latest` + final GitHub Release). No test installs that archive. What changed
+and **Approve production promotion** (re-stamps `package.json`, `module/module.json`, and
+`module/version.lua` from the same built source tarball for `@latest` + final GitHub Release). No test installs that archive. What changed
 in each version is in the plugin's
 [changelog](../../docker/seed-data/external_plugins/surface_export/CHANGELOG.md).
 
