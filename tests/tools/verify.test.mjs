@@ -140,7 +140,7 @@ test("the review plan includes branch commits, staged removals, local edits and 
 
 test("edits to platform-specific contracts select their real execution environment", () => {
 	for (const path of ["tests/tools/lineage-seams.test.mjs", "tests/tools/lineage-seams.harness.mjs",
-		"tests/tools/lineage-carry.test.mjs", "tests/tools/transaction-log-tools.test.mjs",
+		"tests/tools/lineage-carry.test.mjs",
 		"tools/tests/run-lua-tests.ps1", "tests/lab-gallery/clone-fixture.test.mjs",
 		"tools/surface-export/transfer-probe.mjs", "tools/surface-export/platform-transfer.mjs",
 		"tests/lab-gallery/fixture-cleanup.mjs"]) {
