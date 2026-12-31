@@ -158,11 +158,12 @@ export class InstancePlugin {
 		this.i.handle(messages.ImportPlatformRequest, this.handleImportPlatformRequest.bind(this));
 		this.i.handle(messages.ImportBlueprintPlatformRequest, this.handleImportBlueprintPlatformRequest.bind(this));
 		this.i.handle(messages.JobsStatusRequest, async request => {
-			const inFlightBefore = new Set(this.inFlightImports.keys());
+			const inFlight = (this.inFlightImports ??= new Map<string, number>());
+			const inFlightBefore = new Set(inFlight.keys());
 			const batch = await this.lua.jobStatus(request.jobs);
 			for (const job of batch.jobs) {
 				if (job.state === "unavailable" && !job.phase && job.operationId
-					&& (inFlightBefore.has(job.operationId) || this.inFlightImports.has(job.operationId))) {
+					&& (inFlightBefore.has(job.operationId) || inFlight.has(job.operationId))) {
 					job.phase = "upload receiving";
 				}
 			}
@@ -1024,14 +1025,15 @@ export class InstancePlugin {
 		if (request.targetPlanet) {
 			(request.exportData as Record<string, unknown>)._targetPlanet = request.targetPlanet;
 		}
-		if (operationId) this.inFlightImports.set(operationId, (this.inFlightImports.get(operationId) ?? 0) + 1);
+		const inFlight = (this.inFlightImports ??= new Map<string, number>());
+		if (operationId) inFlight.set(operationId, (inFlight.get(operationId) ?? 0) + 1);
 		try {
 			return await this.importPlatform(request.exportData, request.forceName || "player");
 		} finally {
 			if (operationId) {
-				const remaining = (this.inFlightImports.get(operationId) ?? 1) - 1;
-				if (remaining <= 0) this.inFlightImports.delete(operationId);
-				else this.inFlightImports.set(operationId, remaining);
+				const remaining = (inFlight.get(operationId) ?? 1) - 1;
+				if (remaining <= 0) inFlight.delete(operationId);
+				else inFlight.set(operationId, remaining);
 			}
 		}
 	}
