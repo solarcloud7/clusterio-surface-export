@@ -38,8 +38,11 @@ export const RULES = [
 		appliesTo: [
 			"interfaces/remote/delete-platform-for-transfer.lua",
 			"utils/surface-lock.lua",
+			"utils/surface-lock-freeze.lua",
+			"utils/surface-lock-quarantine.lua",
 			"core/transfer-trigger.lua",
 			"core/export-pipeline.lua",
+			"core/export-completion.lua",
 		],
 		hint: "Source-delete/lock identity must use surface.index / unique platform.index, never the mutable "
 			+ "platform.name (rename dup exploit). Resolve name→index only at the admin boundary (fail-loud) "

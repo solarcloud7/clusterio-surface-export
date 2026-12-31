@@ -4,17 +4,13 @@ local ShipWait = require("modules/surface_export/utils/ship-wait")
 local CircuitMemory = require("modules/surface_export/import_phases/circuit_memory")
 local PassengerTransit = require("modules/surface_export/core/passenger-transit")
 local SourceBeltCargo = require("modules/surface_export/core/source-belt-cargo")
-
 local platform_identity = require("modules/surface_export/utils/platform-identity")
+local SurfaceLockFreeze = require("modules/surface_export/utils/surface-lock-freeze")
+local attach_quarantine = require("modules/surface_export/utils/surface-lock-quarantine")
 
 local SurfaceLock = {}
 
-local function has_location(record)
-    return type(record.force_name) == "string" and record.force_name ~= ""
-        and type(record.platform_index) == "number" and record.platform_index > 0
-        and record.platform_index % 1 == 0
-end
-
+local has_location = SurfaceLockFreeze.has_location
 local ACTIVATABLE_ENTITY_TYPES = GameUtils.ACTIVATABLE_ENTITY_TYPES
 local DEFAULT_TRANSFER_LOCK_TTL_TICKS = 36000
 local WORST_CASE_MARGIN_TICKS = 3000
@@ -25,227 +21,9 @@ local COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS = DEFAULT_TRANSFER_LOCK_TTL_TIC
 SurfaceLock.COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS = COMMITTED_SOURCE_TOMBSTONE_RETENTION_TICKS
 local EXPIRABLE_LOCK_KINDS = { transfer = true, export = true }
 
--- Notes in the lock what each machine was before it changes it.
-local function freeze_entities(surface, lock, remove_asteroids)
-    local original_states, burner_heat = lock.frozen_states, lock.burner_heat
-    local frozen_count = 0
-    -- Beacons stop last, after every machine's heat was read with its beacons running.
-    local burners, beacons = {}, {}
-
-    local captured_count = 0
-    local removed_count = 0
-    local entities = surface.find_entities_filtered({})
-    for _, entity in pairs(entities) do
-        if entity.valid and remove_asteroids and entity.type == "asteroid" then
-            local name = entity.name
-            local ok, destroyed = pcall(function() return entity.destroy() end)
-            if ok and destroyed then
-                removed_count = removed_count + 1
-            else
-                log(string.format("[SurfaceLock] freeze: removing asteroid '%s' failed: %s",
-                    tostring(name), tostring(destroyed)))
-            end
-        elseif entity.valid then
-            local burner = entity.burner
-            if burner and entity.unit_number and burner.heat > 0 then
-                burner_heat[entity.unit_number] = {before = burner.heat}
-                burners[#burners + 1] = entity
-            end
-            local activatable = ACTIVATABLE_ENTITY_TYPES[entity.type]
-            local ok, was_enabled = pcall(GameUtils.script_enabled, entity)
-            if not ok then
-                if activatable then
-                    log(string.format("[SurfaceLock] freeze: reading the script state failed for '%s': %s",
-                        tostring(entity.name), tostring(was_enabled)))
-                end
-            elseif activatable then
-                original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = was_enabled
-                captured_count = captured_count + 1
-                if was_enabled then
-                    if entity.type == "beacon" then beacons[#beacons + 1] = entity
-                    else entity.disabled_by_script = true end
-                    frozen_count = frozen_count + 1
-                end
-            elseif not was_enabled then
-                original_states[entity.unit_number or GameUtils.make_stable_id(entity)] = false
-                captured_count = captured_count + 1
-            end
-        end
-    end
-
-    GameUtils.run_beacons(beacons, false)
-    -- They stop one at a time, so beacons with opposite effects can cut the heat below the machine's own limit.
-    for _, entity in ipairs(burners) do burner_heat[entity.unit_number].locked = entity.burner.heat end
-
-    log(string.format("[SurfaceLock] Froze %d entities, captured %d original states, removed %d asteroids",
-        frozen_count, captured_count, removed_count))
-    lock.frozen_count = frozen_count
-end
-
--- Only once the beacons run again and before anything has burned.
-local function restore_heat(entities, burner_heat)
-    local stored = {}
-    for _, entity in pairs(entities) do
-        local heat = entity.valid and entity.unit_number and (burner_heat or {})[entity.unit_number]
-        if heat then stored[#stored + 1] = {entity = entity, heat = heat.before} end
-    end
-    local kept, first, refused = GameUtils.write_burner_heat(stored)
-    if not kept then
-        log(string.format("[SurfaceLock] %d machines did not get the heat back that the lock cut, first %s", #refused, first))
-    end
-end
-
-local function unfreeze_entities(surface, original_states, burner_heat)
-    if not original_states or not next(original_states) then
-        return 0
-    end
-    
-    local restored_count = 0
-    local entities = surface.find_entities_filtered({})
-    
-    for _, entity in pairs(entities) do
-        if entity.valid and ACTIVATABLE_ENTITY_TYPES[entity.type] then
-            local unit_id = entity.unit_number or GameUtils.make_stable_id(entity)
-            local was_active = original_states[unit_id]
-            
-            if was_active ~= nil then
-                local ok, err = pcall(function() entity.disabled_by_script = not was_active end)
-                if not ok then
-                    log(string.format("[SurfaceLock] unfreeze: restoring entity.active failed for '%s': %s",
-                        tostring(entity.name), tostring(err)))
-                elseif was_active then
-                    restored_count = restored_count + 1
-                end
-            end
-        end
-    end
-    
-    restore_heat(entities, burner_heat)
-
-    log(string.format("[SurfaceLock] Restored %d entities to active state", restored_count))
-    return restored_count
-end
-
-function SurfaceLock.activate_all(surface)
-    local activated_count = 0
-    
-    local entities = surface.find_entities_filtered({})
-    for _, entity in pairs(entities) do
-        if entity.valid then
-            GameUtils.pcall_warn("[SurfaceLock] activate_all: activating entity '" .. tostring(entity.name) .. "'", function()
-                if entity.is_updatable and entity.disabled_by_script then
-                    entity.disabled_by_script = false
-                    activated_count = activated_count + 1
-                end
-            end)
-        end
-    end
-    
-    log(string.format("[SurfaceLock] Activated %d entities", activated_count))
-    return activated_count
-end
-
-local function transfer_lock_on(platform)
-    local lock = platform and (storage.locked_platforms or {})[platform.index]
-    return lock and lock.kind == "transfer" and lock.surface_index == platform.surface.index and lock or nil
-end
-
--- Reserve empty hub slots for the whole batch before moving anything. Moving a
--- live stack preserves its identity and metadata. Overflow stays aboard the pod.
-local function complete_cargo_pods(surface, hub)
-    local incoming, outgoing, moves = {}, {}, {}
-    local target, limit
-    local reserved = {}
-    for _, pod in ipairs(surface.find_entities_filtered({type = "cargo-pod"})) do
-        local state = pod.cargo_pod_state
-        if state == "ascending" or state == "surface_transition" then
-            -- A pod for a ship that is being sent turns back, and would land here after this ship was read.
-            local station = pod.cargo_pod_destination.station
-            local target_surface = station and station.valid and station.surface
-            assert(not target_surface or target_surface.index ~= surface.index and not transfer_lock_on(target_surface.platform),
-                "A cargo pod is about to come back to this platform. Try again in a moment.")
-            outgoing[#outgoing + 1] = pod
-        elseif state == "descending" or state == "parking" or state == "awaiting_launch" then
-            local inventory = pod.get_inventory(defines.inventory.cargo_unit)
-            assert(inventory and inventory.valid, "Unreadable cargo pod inventory")
-            incoming[#incoming + 1] = { pod = pod, inventory = inventory }
-            for i = 1, #inventory do
-                local stack = inventory[i]
-                if stack.valid_for_read then
-                    if not target then
-                        target = hub and hub.valid and hub.get_inventory(defines.inventory.hub_main)
-                        assert(target and target.valid, "Unreadable hub inventory")
-                        limit = target.supports_bar() and target.get_bar() - 1 or #target
-                    end
-                    local cursor = 1
-                    while cursor <= limit and (reserved[cursor] or target[cursor].valid_for_read or not target[cursor].can_set_stack(stack)) do
-                        cursor = cursor + 1
-                    end
-                    assert(cursor <= limit, "No empty hub slot for cargo pod. Wait for delivery or free hub space.")
-                    moves[#moves + 1] = { source = stack, slot = target[cursor], count = stack.count }
-                    reserved[cursor] = true
-                end
-            end
-        else
-            error("Unknown cargo pod state: " .. tostring(state))
-        end
-    end
-    local items = 0
-    local moved, reason = pcall(function()
-        for _, move in ipairs(moves) do
-            assert(not move.slot.valid_for_read and move.slot.swap_stack(move.source)
-                and not move.source.valid_for_read and move.slot.valid_for_read and move.slot.count == move.count,
-                "Cargo pod stack move incomplete")
-            items = items + move.count
-        end
-    end)
-    if not moved then
-        for i = #moves, 1, -1 do
-            local move = moves[i]
-            if not move.source.valid_for_read and move.slot.valid_for_read then
-                assert(move.source.swap_stack(move.slot), "Cargo retained in hub. Inspect pod and hub before retrying.")
-            end
-        end
-        error(reason, 0)
-    end
-    for _, part in ipairs(incoming) do
-        assert(part.inventory.is_empty() and part.pod.destroy(), "Cargo pod delivery incomplete")
-    end
-    for _, pod in ipairs(outgoing) do pod.force_finish_ascending() end
-    return #incoming, #outgoing, items
-end
-SurfaceLock.complete_cargo_pods = complete_cargo_pods
-
--- Cargo that lands on the original once its hub was read would be deleted with it. This pod is just
--- leaving for orbit, so it can still turn back.
-function SurfaceLock.turn_back(pod)
-    local station = pod.valid and pod.cargo_pod_destination.station
-    if not (station and station.valid and transfer_lock_on(station.surface.platform)) then return end
-    local origin = pod.surface
-    pod.cargo_pod_destination = origin.platform and {type = defines.cargo_destination.station, station = origin.platform.hub}
-        or {type = defines.cargo_destination.surface, surface = origin}
-    log(string.format("[SurfaceLock] A cargo pod for the locked platform '%s' turned back to %s", station.surface.platform.name, origin.name))
-end
-
--- Pods on their way here that left their surface moments ago, so the event above already passed.
-local function leaving_pods(platform)
-    local here = platform.space_location and platform.space_location.name
-    local pods = {}
-    if not here then return pods end
-    local origins = {game.planets[here] and game.planets[here].surface}
-    for _, other in pairs(platform.force.platforms) do
-        if other.index ~= platform.index and other.surface and other.space_location and other.space_location.name == here then
-            origins[#origins + 1] = other.surface
-        end
-    end
-    for _, surface in ipairs(origins) do
-        for _, pod in ipairs(surface.find_entities_filtered({type = "cargo-pod"})) do
-            local station = pod.cargo_pod_state == "surface_transition" and pod.cargo_pod_destination.station
-            if station and station.valid and station.surface.index == platform.surface.index then pods[#pods + 1] = pod end
-        end
-    end
-    return pods
-end
+SurfaceLock.activate_all = SurfaceLockFreeze.activate_all
+SurfaceLock.complete_cargo_pods = SurfaceLockFreeze.complete_cargo_pods
+SurfaceLock.turn_back = SurfaceLockFreeze.turn_back
 
 -- The hub of a locked ship still places what was planned. An export reads the ship again when this happens
 -- while it reads.
@@ -433,6 +211,7 @@ function SurfaceLock.get_source_transfer_lock_state(transfer_id, platform_index,
     end
     return { state = "identity_mismatch", transferId = transfer_id, error = "no matching source lock or tombstone" }
 end
+
 function SurfaceLock.matches_platform(lock, platform)
     return type(lock) == "table" and platform and platform.valid and platform.surface and platform.surface.valid
         and platform.index == lock.platform_index and platform.surface.index == lock.surface_index
@@ -453,25 +232,6 @@ function SurfaceLock.destination_hold_owns_surface(surface, platform)
         end
     end
     return false, nil
-end
-
--- The lock is saved before this starts, so what stops halfway can be undone, now or by a later unlock.
-local function stop_ship(platform, force, lock)
-    local surface, hub, startup = platform.surface, platform.hub, lock.kind == "startup"
-    if hub then
-        local ok, err = pcall(GameUtils.stop_hub_deliveries, hub)
-        if not ok then
-            if not startup then error("Hub deliveries could not be stopped: " .. tostring(err), 0) end
-            log("[SurfaceLock] Hub deliveries could not be stopped: " .. tostring(err))
-        end
-        lock.hub_closed = GameUtils.close_hub(hub)
-    end
-    force.set_surface_hidden(surface, true)
-    platform.hidden = true
-    freeze_entities(surface, lock, lock.kind == "transfer")
-    -- Without its thrusters a ship still leaves its stop when the wait is over, and falls back, every other tick.
-    -- The game reports the pause at once, so this comes when open windows can already see the lock.
-    platform.paused = true
 end
 
 function SurfaceLock.lock_platform(platform, force, lock_opts)
@@ -539,16 +299,16 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
     end
 
     local hub = platform.hub
-    local incoming = lock_opts and lock_opts.kind == "transfer" and leaving_pods(platform) or {}
+    local incoming = lock_opts and lock_opts.kind == "transfer" and SurfaceLockFreeze.leaving_pods(platform) or {}
     for _, pod in ipairs(incoming) do
-        if transfer_lock_on(pod.surface.platform) then
+        if SurfaceLockFreeze.transfer_lock_on(pod.surface.platform) then
             return false, "A cargo pod from another platform that is being sent is on its way here. Try again in a moment."
         end
     end
     local descending, ascending, items = 0, 0, 0
     if not startup then
         local ok
-        ok, descending, ascending, items = pcall(complete_cargo_pods, surface, hub)
+        ok, descending, ascending, items = pcall(SurfaceLockFreeze.complete_cargo_pods, surface, hub)
         if not ok then return false, "Cargo pod preparation refused: " .. tostring(descending) end
     end
     if descending > 0 or ascending > 0 then
@@ -579,7 +339,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         hub_deliveries = hub and true or nil,
     }
     storage.locked_platforms[platform.index] = lock
-    local stopped, stop_err = pcall(stop_ship, platform, force, lock)
+    local stopped, stop_err = pcall(SurfaceLockFreeze.stop_ship, platform, force, lock)
     if not stopped then
         log(string.format("[SurfaceLock] Stopping '%s' failed: %s", platform.name, tostring(stop_err)))
         if startup then
@@ -599,7 +359,7 @@ function SurfaceLock.lock_platform(platform, force, lock_opts)
         GameUtils.pcall_warn("[SurfaceLock] turning back a cargo pod", function() SurfaceLock.turn_back(pod) end)
     end
 
-    log(string.format("[SurfaceLock] Locked platform '%s' (index %d), froze %d entities", 
+    log(string.format("[SurfaceLock] Locked platform '%s' (index %d), froze %d entities",
         platform.name, platform.index, lock.frozen_count))
 
     return true, nil
@@ -741,7 +501,7 @@ local function unlock_platform(platform_index, expected_name, recovery_bootstrap
             return false, "Failed to restore original platform schedule: " .. tostring(schedule_restore_err)
         end
     end
-    local restored = unfreeze_entities(surface, lock_data.frozen_states, lock_data.burner_heat)
+    local restored = SurfaceLockFreeze.unfreeze_entities(surface, lock_data.frozen_states, lock_data.burner_heat)
     if lock_data.hub_deliveries and platform.hub then
         GameUtils.pcall_warn("[SurfaceLock] restarting hub deliveries", function()
             GameUtils.restart_hub_deliveries(platform.hub)
@@ -776,78 +536,6 @@ function SurfaceLock.unlock_current_lock(platform_index, observed_lock)
     return unlock_platform(platform_index, nil, nil, nil, nil, observed_lock)
 end
 
-function SurfaceLock.transfer_owns_quarantine(lock, job_id)
-    return type(lock) == "table" and lock.kind == "quarantine" and type(lock.quarantine) == "table"
-        and type(job_id) == "string" and job_id ~= "" and lock.quarantine.owner_job_id == job_id
-end
-
-function SurfaceLock.claim_quarantine_for_transfer(platform_index, job_id)
-    local lock = SurfaceLock.get_lock_data(platform_index)
-    if not SurfaceLock.transfer_owns_quarantine(lock, job_id) then return false, "quarantine belongs to another transfer" end
-    lock.kind = "transfer"
-    lock.transfer_job_id = job_id
-    lock.phase = SOURCE_TRANSFER_PHASE_PRE_COMMIT
-    lock.released_quarantine = lock.quarantine
-    lock.quarantine = nil
-    return true, nil
-end
-
-function SurfaceLock.release_quarantine(platform_index, expected)
-    local lock = SurfaceLock.get_lock_data(platform_index)
-    if type(lock) ~= "table" or lock.kind ~= "quarantine" or type(lock.quarantine) ~= "table" then
-        return false, "Platform is not quarantined"
-    end
-    if type(expected) ~= "table" or expected.reason ~= lock.quarantine.reason or expected.lineage ~= lock.quarantine.lineage
-        or expected.epoch ~= lock.quarantine.epoch then
-        return false, "Quarantine identity changed"
-    end
-    return unlock_platform(platform_index, nil, nil, nil, nil, lock, "quarantine")
-end
-
-local RESTORED_FIELDS = { "kind", "phase", "transfer_job_id", "committed_transfer_id", "committed_tick", "quarantine", "expires_tick" }
-
-function SurfaceLock.is_resolution_candidate(lock)
-    return type(lock) == "table" and not lock.resolution_restore
-        and (lock.kind == "quarantine" or (lock.kind == "transfer" and SurfaceLock.source_lock_is_committed(lock)))
-end
-
-function SurfaceLock.convert_for_resolution(platform_index, request_id)
-    local lock = SurfaceLock.get_lock_data(platform_index)
-    if not SurfaceLock.is_resolution_candidate(lock) then return false, "Platform is not quarantined or tombstoned" end
-    if type(request_id) ~= "string" or request_id == "" then return false, "Resolution request identity is required" end
-    local restore = {}
-    for _, field in ipairs(RESTORED_FIELDS) do
-        restore[field] = lock[field]
-        lock[field] = nil
-    end
-    lock.resolution_restore = restore
-    lock.resolution_request_id = request_id
-    lock.kind = "transfer"
-    lock.phase = SOURCE_TRANSFER_PHASE_PRE_COMMIT
-    return true, nil
-end
-
-function SurfaceLock.restore_resolution_protection(lock)
-    local restore = type(lock) == "table" and lock.resolution_restore
-    if type(restore) ~= "table" then return false end
-    for _, field in ipairs(RESTORED_FIELDS) do lock[field] = restore[field] end
-    lock.resolution_restore = nil
-    lock.resolution_request_id = nil
-    return true
-end
-
-function SurfaceLock.release_for_resolution(platform_index, token)
-    if storage.source_recovery_ready ~= true then return false, "Startup recovery is not ready" end
-    local record = type(token) == "string" and token ~= "" and (storage.surface_export_resolutions or {})[token] or nil
-    local lock = SurfaceLock.get_lock_data(platform_index)
-    if not (record and record.release == true and record.platform_index == platform_index
-        and lock and lock.platform_uid == record.platform_uid) then
-        return false, "Resolution token does not authorize releasing this platform"
-    end
-    if not SurfaceLock.is_resolution_candidate(lock) then return false, "Platform is not quarantined or tombstoned" end
-    return unlock_platform(platform_index, nil, nil, nil, nil, lock, "resolution")
-end
-
 function SurfaceLock.is_locked(platform_index)
     return SurfaceLock.get_lock_data(platform_index) ~= nil
 end
@@ -861,85 +549,12 @@ function SurfaceLock.get_lock_data(platform_index)
     return (storage.locked_platforms or {})[platform_index]
 end
 
-function SurfaceLock.transfer_delete_identity_ok(lock, current_surface, expected_job_id)
-    local owned_quarantine = SurfaceLock.transfer_owns_quarantine(lock, expected_job_id)
-    if not lock or (lock.kind ~= "transfer" and not owned_quarantine) then
-        return false, "source is not locked-for-transfer (released by an administrator, or never locked)"
-    end
-    if type(expected_job_id) ~= "string" or expected_job_id == "" or (lock.transfer_job_id ~= expected_job_id and not owned_quarantine) then
-        return false, string.format("lock belongs to a different transfer (job_id '%s' != requested '%s')",
-            tostring(lock.transfer_job_id), tostring(expected_job_id))
-    end
-    if not (current_surface and current_surface.valid and current_surface.index == lock.surface_index) then
-        return false, "surface identity mismatch (index reused since lock?)"
-    end
-    if not has_location(lock) then
-        return false, "platform location unavailable"
-    end
-    local force = game.forces[lock.force_name]
-    if not SurfaceLock.matches_platform(lock, force and force.platforms[lock.platform_index]) then
-        return false, "platform identity changed or is unavailable"
-    end
-    return true, nil
-end
-
-function SurfaceLock.find_lock_key_by_name(platform_name)
-    if not storage.locked_platforms then
-        return nil
-    end
-    local found, count = nil, 0
-    for idx, lock_data in pairs(storage.locked_platforms) do
-        if lock_data.platform_name == platform_name then -- lint-lua:allow sanctioned name→index resolver at the ADMIN tooling boundary (fails loud on ambiguity below) — the owner-approved exception to "identity = surface.index"
-            found = idx
-            count = count + 1
-        end
-    end
-    if count > 1 then
-        return nil, "ambiguous: " .. count .. " locked platforms named '" .. tostring(platform_name) .. "' — unlock by index"
-    end
-    return found, nil
-end
-
-function SurfaceLock.scan_transfer_expiries()
-    if not storage.locked_platforms then
-        return { checked = 0, expired = 0, skipped = 0, failed = 0, committed = 0 }
-    end
-
-    local checked, expired, skipped, failed, committed = 0, 0, 0, 0, 0
-
-    for platform_index, lock_data in pairs(storage.locked_platforms) do
-        if type(lock_data) == "table" and EXPIRABLE_LOCK_KINDS[lock_data.kind] then
-            checked = checked + 1
-            if SurfaceLock.source_lock_is_committed(lock_data) then
-                committed = committed + 1
-                skipped = skipped + 1
-            elseif lock_data.kind == "transfer" or (storage.async_jobs or {})[lock_data.transfer_job_id] then
-                skipped = skipped + 1
-            else
-                local locked_tick = lock_data.locked_tick
-                if not locked_tick then
-                    skipped = skipped + 1
-                else
-                    local expires_tick = lock_data.expires_tick or (locked_tick + DEFAULT_TRANSFER_LOCK_TTL_TICKS)
-                    if game.tick >= expires_tick then
-                        log(string.format("[SurfaceLock] Export lock expired: '%s' (index %s, locked_tick=%s, expires_tick=%s)",
-                            tostring(lock_data.platform_name), tostring(platform_index), tostring(locked_tick), tostring(expires_tick)))
-                        local ok, err = SurfaceLock.unlock_current_lock(platform_index, lock_data)
-                        if ok then
-                            expired = expired + 1
-                        else
-                            failed = failed + 1
-                            log(string.format("[SurfaceLock] Transfer-lock expiry UNLOCK FAILED for '%s' (index %s): %s",
-                                tostring(lock_data.platform_name), tostring(platform_index), tostring(err)))
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    SurfaceLock.prune_committed_source_tombstones(game.tick)
-    return { checked = checked, expired = expired, skipped = skipped, failed = failed, committed = committed }
-end
+attach_quarantine(SurfaceLock, {
+    unlock_platform = unlock_platform,
+    has_location = has_location,
+    SOURCE_TRANSFER_PHASE_PRE_COMMIT = SOURCE_TRANSFER_PHASE_PRE_COMMIT,
+    DEFAULT_TRANSFER_LOCK_TTL_TICKS = DEFAULT_TRANSFER_LOCK_TTL_TICKS,
+    EXPIRABLE_LOCK_KINDS = EXPIRABLE_LOCK_KINDS,
+})
 
 return SurfaceLock
