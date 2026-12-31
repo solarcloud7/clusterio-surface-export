@@ -1,11 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { unavailableEvidence } from "./lib/history/entity-evidence.js";
 import { performance } from "node:perf_hooks";
-import { timed, timedSync, timingContext } from "./lib/history/timing.js";
 import path from "path";
-import { PlatformArrivals, watchDestination } from "./lib/connections/chat-relay.js";
 import type { Controller, ControllerPluginContext, InstanceRecord } from "@clusterio/controller";
 import * as lib from "@clusterio/lib";
+import { timingContext } from "./lib/history/timing.js";
+import { PlatformArrivals, watchDestination } from "./lib/connections/chat-relay.js";
 import { GatewayConfig } from "./lib/gateways/gateway-config.js";
 import { GatewayLinks, GATEWAY_LINKS_FILENAME } from "./lib/gateways/gateway-links.js";
 import { LineageRegistry, LINEAGE_REGISTRY_FILENAME } from "./lib/lineage/lineage-registry.js";
@@ -15,8 +13,6 @@ import type { Presence } from "./lib/lineage/lineage-classifier.js";
 import { RouteAlertRelay } from "./lib/gateways/route-alert-relay.js";
 import { ClusterPauseParticipant } from "./lib/connections/cluster-pause-participant.js";
 import { PlayerTravel } from "./lib/gateways/player-travel.js";
-
-type InstanceStatusChange = { id: number; status?: string };
 import { PlatformTree, instanceAddress } from "./lib/gateways/platform-tree.js";
 import { TransactionLogger } from "./lib/history/transaction-logger.js";
 import { SubscriptionManager } from "./lib/connections/subscription-manager.js";
@@ -24,18 +20,36 @@ import {
 	controllerFileName, reportSave, serverStartRefusal, unreadableFile, type ControllerFile,
 } from "./lib/storage/controller-files.js";
 import { loadStoredExports, persistStoredExports } from "./lib/storage/export-storage.js";
+import {
+	cleanupOldExports,
+	handleGetStoredExportRequest,
+	handleListExportsRequest,
+	handlePlatformExport,
+	handlePlatformExportMeasured,
+	listStoredExports,
+	receivePlatformExport,
+} from "./lib/storage/export-catalog.js";
 import { PendingTransferStore } from "./lib/storage/pending-transfer-store.js";
 import { loadControllerAudit, recordControllerAuditRow, retireQueueAuditRow } from "./lib/history/controller-audit.js";
 import { buildAuditRow, type AuditRow } from "./lib/history/audit-ledger.js";
-import { TransferOrchestrator, JobObservationStopped } from "./lib/transfers/transfer-orchestrator.js";
+import { getTransactionLogWithEvidence, readTransactionLog } from "./lib/history/transaction-log-reader.js";
+import {
+	handleExportPlatformForDownloadRequest,
+	handleExportPlatformForDownloadRequestMeasured,
+	handleImportBlueprintRequest,
+	handleImportBlueprintRequestAdmitted,
+	handleImportOperationCompleteEvent,
+	handleImportUploadedExportRequest,
+	handleImportUploadedExportRequestMeasured,
+	observeOperationRequest,
+	type ImportUploadedExportResult,
+	type SnapshotRequestEntry,
+} from "./lib/imports/controller-operations.js";
+import { TransferOrchestrator } from "./lib/transfers/transfer-orchestrator.js";
 import { FailureLog, stackOf } from "./lib/common/failure-log.js";
-import { isInstanceRouteRejection } from "./lib/common/request-errors.js";
 import { logUserActions } from "./lib/history/user-actions.js";
 import { createOperationRecord as buildOperationRecord } from "./lib/transfers/operation-record.js";
 import { recoveryMode, hasUnresolvedOwnership, protectedSourceIndexes, type PlatformSourceOfTruth } from "./shared/recovery.js";
-import { hasFailed, hasRecordedOutcome } from "./shared/operation-lifecycle.js";
-import { importableSnapshot } from "./shared/snapshot.js";
-import { DEFAULT_PLANET, planetNameError, platformNameError, readPlatformBlueprint } from "./shared/blueprint-import.js";
 import type {
 	IControllerPlugin,
 	ActiveTransfer,
@@ -46,11 +60,12 @@ import type {
 	StoredExport,
 	PersistedTransactionLog,
 } from "./lib/common/controller-types.js";
-import type { ExportData, TransactionLogEntryModel } from "./messages.js";
+import type { TransactionLogEntryModel } from "./messages.js";
 import * as messages from "./messages.js";
-import { normalizeExportMetrics, getErrorMessage, generateOperationId, STORAGE_FILENAME, buildImportMetrics, makeCanonicalTransferId } from "./helpers.js";
+import { getErrorMessage, STORAGE_FILENAME } from "./helpers.js";
 
-const PLUGIN_NAME = "surface_export";
+type InstanceStatusChange = { id: number; status?: string };
+
 const GATEWAY_INSTANCE_CONFIG_FIELDS = new Set(["instance.name"]);
 const TREE_INSTANCE_CONFIG_FIELDS = new Set(["instance.name"]);
 
@@ -112,6 +127,15 @@ export class ControllerPlugin implements IControllerPlugin {
 	private _pendingStore?: PendingTransferStore;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	auditLoadError: string | null = null;
+	startingInstances = new Set<number>();
+	private planetReportWarned?: Set<number>;
+	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
+	lineageRegistry!: LineageRegistry;
+	resolver!: LineageResolver;
+	snapshotRequests = new Map<string, SnapshotRequestEntry>();
+	importCompletions = new Map<string, Promise<void>>();
+	playerTravel!: PlayerTravel;
+	private lineageService?: ControllerLineage;
 
 	get pendingTransfersPath(): string {
 		return this.pendingStore.filePath ?? "";
@@ -152,14 +176,8 @@ export class ControllerPlugin implements IControllerPlugin {
 	set pendingTransfersLoadError(next: string | null) {
 		this.pendingStore.loadError = next;
 	}
-	startingInstances = new Set<number>();
-	private planetReportWarned?: Set<number>;
-	recoveryReservations = new Map<number, { epoch: string; mode: PlatformSourceOfTruth; allowAdoption: boolean; protectedSourceIndexes: number[] }>();
-	lineageRegistry!: LineageRegistry;
-	resolver!: LineageResolver;
-	private snapshotRequests = new Map<string, {signature: string; result: Promise<messages.SimpleResponse>}>();
-	private importCompletions = new Map<string, Promise<void>>();
-	playerTravel!: PlayerTravel;
+
+	private get lineage() { return this.lineageService ??= new ControllerLineage(this); }
 
 	async init() {
 		this.logger.info("Surface Export controller plugin initializing...");
@@ -222,6 +240,16 @@ export class ControllerPlugin implements IControllerPlugin {
 				...this.persistedTransactionLogs.map(log => log.transferId)]);
 		this.orchestrator.restoreImportObservations();
 
+		this.registerHandlers(gateways);
+
+		this.clusterPause = new ClusterPauseParticipant(this, this.logger);
+		this.clusterPause.attach(this.c);
+
+		this.logger.info("Surface Export controller plugin initialized");
+		this.startRecovery();
+	}
+
+	private registerHandlers(gateways: GatewayConfig) {
 		const byUser = logUserActions(this);
 		this.c.handle(messages.OperationTimingEvent, async (event: messages.OperationTimingEvent) => {
 			this.txLogger.acceptTiming(event.record);
@@ -265,12 +293,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.AbandonPlatformResolutionRequest, byUser.abandonDecision(this.handleAbandonPlatformResolutionRequest.bind(this)));
 		this.c.handle(messages.CloseUnknownUploadRequest, byUser.closeUpload(request => this.orchestrator.closeUnknownUpload(request.operationId)));
 		this.c.handle(messages.GetInstanceRosterRequest, this.handleGetInstanceRosterRequest.bind(this));
-
-		this.clusterPause = new ClusterPauseParticipant(this, this.logger);
-		this.clusterPause.attach(this.c);
-
-		this.logger.info("Surface Export controller plugin initialized");
-		this.startRecovery();
 	}
 
 	private startRecovery() {
@@ -329,9 +351,6 @@ export class ControllerPlugin implements IControllerPlugin {
 			+ "Its host runs an older Surface Export; update every host to the controller's version.");
 	}
 
-	private lineageService?: ControllerLineage;
-	private get lineage() { return this.lineageService ??= new ControllerLineage(this); }
-
 	handleLineageClassifyRequest(request: messages.LineageClassifyRequest, source?: { id: number }) {
 		return this.lineage.handleLineageClassifyRequest(request, source);
 	}
@@ -382,7 +401,7 @@ export class ControllerPlugin implements IControllerPlugin {
 			this.logger.error(`Gateway refresh after instance ${instanceId} recovered failed: ${stackOf(err)}`));
 	}
 
-	private requireRecoveryReady(instanceId: number) {
+	requireRecoveryReady(instanceId: number) {
 		if (this.recoveryReservations.has(instanceId)) throw new Error("Instance is reconciling its loaded save; retry after recovery completes");
 	}
 
@@ -432,122 +451,36 @@ export class ControllerPlugin implements IControllerPlugin {
 	readonly chatRelay = new PlatformArrivals();
 	readonly chatRelayV1 = this.chatRelay.released;
 
-	async receivePlatformExport(event: messages.PlatformExportEvent, src: lib.Address) {
-		// Clusterio checks that the sending host owns src. Bind the payload to that address
-		// before it can claim the canonical slot used by both push and cache recovery.
-		if (src.type !== lib.Address.instance || src.id !== event.instanceId) {
-			this.logger.warn("Ignored platform export with mismatched sender");
-			return;
-		}
-		await this.handlePlatformExport(event);
+	receivePlatformExport(event: messages.PlatformExportEvent, src: lib.Address) {
+		return receivePlatformExport(this, event, src);
 	}
 
-	// The orchestrator also calls this after verifying a retained export's job and epoch.
-	async handlePlatformExport(event: messages.PlatformExportEvent) {
-		const id = makeCanonicalTransferId(event.instanceId, event.exportId);
-		return timingContext.run(this.txLogger.clock(id), () => timed("Artifact receipt and storage", "inclusive", () => this.handlePlatformExportMeasured(event)));
+	handlePlatformExport(event: messages.PlatformExportEvent) {
+		return handlePlatformExport(this, event);
 	}
 
-	async handlePlatformExportMeasured(event: messages.PlatformExportEvent) {
-		const sourceExportId = event.exportId;
-		const canonicalExportId = makeCanonicalTransferId(event.instanceId, sourceExportId);
-		if (this.platformStorage.has(canonicalExportId)) return;
-		this.logger.info(`Received platform export: ${canonicalExportId} (source ${sourceExportId}) from instance ${event.instanceId} (${event.platformName})`);
-
-		try {
-			const serializedSize = timedSync("Artifact serialization", () => Buffer.byteLength(JSON.stringify(event.exportData), "utf8"));
-			this.platformStorage.set(canonicalExportId, {
-				exportId: canonicalExportId,
-				sourceExportId,
-				platformName: event.platformName,
-				platformIndex: event.platformIndex ?? null,
-				instanceId: event.instanceId,
-				exportData: event.exportData,
-				exportMetrics: event.exportMetrics || null,
-				timestamp: event.timestamp,
-				size: serializedSize,
-			});
-
-			this.logger.info(`Stored platform export: ${canonicalExportId}`);
-			this.txLogger.captureStoredTiming(this.platformStorage.get(canonicalExportId)!);
-
-			const maxStorage = Number(this.controller.config.get(`${PLUGIN_NAME}.max_storage_size`));
-			if (Number.isFinite(maxStorage) && this.platformStorage.size > maxStorage) {
-				this.cleanupOldExports(maxStorage);
-			}
-			await timed("Artifact storage write", "inclusive", () => this.persistStorage());
-			this.subscriptions.queueTreeBroadcast("player");
-		} catch (err: unknown) {
-			this.logger.error(`Error handling platform export: ${stackOf(err)}`);
-		}
+	handlePlatformExportMeasured(event: messages.PlatformExportEvent) {
+		return handlePlatformExportMeasured(this, event);
 	}
 
 	async handlePlatformStateChanged(event: { forceName?: string }) {
 		this.subscriptions.queueTreeBroadcast(event.forceName || "player");
 	}
 
-	private async failOperation(operation: ActiveTransfer, eventType: string, message: string, extra: Record<string, unknown> = {}) {
-		operation.status = "failed";
-		operation.error = operation.error || "";
-		operation.failedAt = Date.now();
-		this.txLogger.logTransactionEvent(operation.transferId, eventType, message, extra);
-		this.subscriptions.emitTransferUpdate(operation);
-		await this.txLogger.persistTransactionLog(operation.transferId);
-		this.orchestrator.pruneOldTransfers();
-	}
-
 	cleanupOldExports(maxStorage: number) {
-		const entries = Array.from(this.platformStorage.entries());
-		entries.sort((a, b) => a[1].timestamp - b[1].timestamp);
-
-		const toRemove = entries.length - maxStorage;
-		if (toRemove <= 0) {
-			return;
-		}
-		for (let i = 0; i < toRemove; i++) {
-			const exportId = entries[i][0];
-			this.platformStorage.delete(exportId);
-			this.logger.verbose(`Removed old export: ${exportId}`);
-		}
-
-		this.logger.info(`Cleaned up ${toRemove} old exports, now at ${this.platformStorage.size}`);
-		this.subscriptions.queueTreeBroadcast("player");
+		return cleanupOldExports(this, maxStorage);
 	}
 
 	listStoredExports() {
-		return Array.from(this.platformStorage.values()).map(data => ({
-			exportId: data.exportId,
-			sourceExportId: data.sourceExportId ?? null,
-			platformName: data.platformName,
-			instanceId: data.instanceId,
-			timestamp: data.timestamp,
-			size: data.size ?? Buffer.byteLength(JSON.stringify(data.exportData || {}), "utf8"),
-		}));
+		return listStoredExports(this);
 	}
 
-	async handleListExportsRequest() {
-		const unreadable = unreadableFile(this, "exports");
-		if (unreadable) throw new lib.UnavailableError(unreadable);
-		return this.listStoredExports();
+	handleListExportsRequest() {
+		return handleListExportsRequest(this);
 	}
 
-	async handleGetStoredExportRequest(request: { exportId: string }) {
-		const { exportId } = request;
-		const stored = this.platformStorage.get(exportId);
-		if (!stored) {
-			return { success: false, error: unreadableFile(this, "exports") ?? `Export not found: ${exportId}` };
-		}
-
-		return {
-			success: true,
-			exportId: stored.exportId,
-			platformName: stored.platformName,
-			instanceId: stored.instanceId,
-			timestamp: stored.timestamp,
-			size: stored.size ?? Buffer.byteLength(JSON.stringify(stored.exportData || {}), "utf8"),
-			sourceExportId: stored.sourceExportId ?? null,
-			exportData: stored.exportData,
-		};
+	handleGetStoredExportRequest(request: { exportId: string }) {
+		return handleGetStoredExportRequest(this, request);
 	}
 
 	async createOperationRecord(operationType: OperationType, options: OperationOptions = {}) {
@@ -564,399 +497,36 @@ export class ControllerPlugin implements IControllerPlugin {
 		return operation;
 	}
 
-	async handleImportUploadedExportRequest(request: messages.ImportUploadedExportOptions) {
-		if (!request.restoreExportId) return this.observeUploadedImport(request);
-		if (!request.restoreRequestId || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(request.restoreRequestId)) {
-			return { success: false, error: "Snapshot restoration requires a fresh request UUID" };
-		}
-		const id = `restore:${request.restoreRequestId}`;
-		const signature = JSON.stringify([request.restoreExportId, request.targetInstanceId, request.forceName || "player", request.platformName || null, request.targetPlanet || null]);
-		const pending = this.snapshotRequests.get(id);
-		if (pending) return pending.signature === signature ? pending.result : {success: false, error: "This request already belongs to another import"};
-		const prior = this.activeTransfers.get(id) || this.auditIndex.get(id)
-			|| this.persistedTransactionLogs.find(log => log.transferId === id)?.transferInfo;
-		if (prior) {
-			if (prior.targetInstanceId !== request.targetInstanceId || prior.exportId !== request.restoreExportId) {
-				return { success: false, error: "This restoration request already belongs to another import" };
-			}
-			return { success: !hasFailed(prior.status), operationId: id,
-				platformName: prior.platformName, targetInstanceId: prior.targetInstanceId,
-				error: prior.error || undefined, ...(prior.status === "unknown" && { outcomeUnknown: true }) };
-		}
-		if (this.snapshotRequests.size >= 100) return { success: false, error: "Too many pending restorations" };
-		const result = this.observeUploadedImport(request);
-		this.snapshotRequests.set(id, {signature, result});
-		try { return await result; } finally { this.snapshotRequests.delete(id); }
+	handleImportUploadedExportRequest(request: messages.ImportUploadedExportOptions) {
+		return handleImportUploadedExportRequest(this, request);
 	}
 
-	async handleImportBlueprintRequest(request: messages.ImportBlueprintOptions) {
-		return this.trackAdmission(() => this.handleImportBlueprintRequestAdmitted(request));
+	observeUploadedImport(request: messages.ImportUploadedExportOptions): Promise<ImportUploadedExportResult> {
+		return observeOperationRequest(this, "import", request, () => this.handleImportUploadedExportRequestMeasured(request));
 	}
 
-	async handleImportBlueprintRequestAdmitted(request: messages.ImportBlueprintOptions) {
-		const { targetInstanceId } = request;
-		try { this.requireRecoveryReady(targetInstanceId); }
-		catch (error) { return { success: false, error: getErrorMessage(error) }; }
-		let label: string;
-		try { label = (await readPlatformBlueprint(request.blueprintString)).label; }
-		catch (error) { return { success: false, error: `The blueprint string was refused: ${getErrorMessage(error)}` }; }
-		const platformName = request.platformName?.trim() || label || "Imported blueprint";
-		const targetPlanet = request.targetPlanet || DEFAULT_PLANET;
-		const refusal = platformNameError(platformName) ?? planetNameError(targetPlanet);
-		if (refusal) return { success: false, error: refusal };
-
-		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
-		if (!resolved) {
-			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
-		}
-		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
-		if (clusterPaused) return { success: false, error: `${clusterPaused} No platform was built.` };
-		const pausedTarget = await this.autoPauseRefusal(resolved.id, "destination");
-		if (pausedTarget) return { success: false, error: `${pausedTarget} No platform was built.` };
-		if (!this.isInstanceOnline(resolved.id)) {
-			return { success: false, error: `Destination instance ${resolved.id} is offline, unassigned, or unavailable` };
-		}
-
-		this.logger.info(`Blueprint import of "${platformName}" requested on instance ${resolved.id}`);
-		try {
-			const response = await this.c.sendTo({ instanceId: resolved.id },
-				new messages.ImportBlueprintPlatformRequest({ blueprintString: request.blueprintString, platformName, targetPlanet }),
-			) as ReturnType<typeof messages.ImportBlueprintPlatformRequest.Response.fromJSON>;
-			if (!response.success) this.logger.warn(`Blueprint import of "${platformName}" on instance ${resolved.id} failed: ${response.error}`);
-			return { ...response, platformName, targetInstanceId: resolved.id };
-		} catch (error) {
-			this.logger.error(`Blueprint import of "${platformName}" on instance ${resolved.id} has no result: ${stackOf(error)}`);
-			const answer = { success: false, platformName, targetInstanceId: resolved.id };
-			if (isInstanceRouteRejection(error)) return { ...answer, error: `${getErrorMessage(error)} No platform was built.` };
-			return { ...answer, outcomeUnknown: true, error: "The server sent no result, so it is unknown whether the platform was built. "
-				+ "Look at the platforms of that server before you try again." };
-		}
+	handleImportUploadedExportRequestMeasured(request: messages.ImportUploadedExportOptions): Promise<ImportUploadedExportResult> {
+		return handleImportUploadedExportRequestMeasured(this, request);
 	}
 
-	private async observeRequest<T extends { success: boolean; error?: string }>(operationType: "import" | "export", request: object, work: () => Promise<T>): Promise<T> {
-		const clock = this.txLogger.beginObservation(`request:${randomUUID()}`);
-		const result = await this.trackAdmission(() => timingContext.run(clock, work));
-		if (!result.success && !clock.operationId) {
-			try { await this.txLogger.rejectObservation(clock.jobId, { ...request, operationType }, result.error || `${operationType === "import" ? "Import" : "Export"} request rejected`); }
-			catch (error) { this.logger.warn(`Rejected-request profiling failed: ${getErrorMessage(error)}`); }
-		}
-		return result;
+	handleImportBlueprintRequest(request: messages.ImportBlueprintOptions) {
+		return handleImportBlueprintRequest(this, request);
 	}
 
-	private observeUploadedImport(request: messages.ImportUploadedExportOptions) {
-		return this.observeRequest("import", request, () => this.handleImportUploadedExportRequestMeasured(request));
+	handleImportBlueprintRequestAdmitted(request: messages.ImportBlueprintOptions) {
+		return handleImportBlueprintRequestAdmitted(this, request);
 	}
 
-	async handleImportUploadedExportRequestMeasured(request: messages.ImportUploadedExportOptions) {
-		const { targetInstanceId, forceName, platformName, targetPlanet, restoreExportId } = request;
-		try { this.requireRecoveryReady(targetInstanceId); }
-		catch (error) { return {success: false, error: getErrorMessage(error)}; }
-		const snapshot = restoreExportId ? this.platformStorage.get(restoreExportId) : undefined;
-		if (restoreExportId && !snapshot) {
-			return { success: false, error: `${unreadableFile(this, "exports") ?? "This snapshot is no longer available."} No platform was imported.` };
-		}
-		const suppliedData = snapshot ? snapshot.exportData : request.exportData;
-		let extracted;
-		try { extracted = importableSnapshot(suppliedData); }
-		catch (error) { return { success: false, error: getErrorMessage(error) }; }
-		const exportData = extracted.payload;
-
-		if (!exportData || typeof exportData !== "object" || Array.isArray(exportData)) {
-			return { success: false, error: "exportData must be a non-null object" };
-		}
-
-		const resolved = this.platformTree.resolveTargetInstance(targetInstanceId);
-		if (!resolved) {
-			return { success: false, error: `Target instance not found: ${targetInstanceId}` };
-		}
-		const clusterPaused = this.clusterPauseRefusal([resolved.id]);
-		if (clusterPaused) return { success: false, error: `${clusterPaused} No platform was imported.` };
-		const pausedTarget = await this.autoPauseRefusal(resolved.id, "destination");
-		if (pausedTarget) return { success: false, error: `${pausedTarget} No platform was imported.` };
-
-		const importData: ExportData = { ...exportData };
-		const validateSnapshot = Boolean(snapshot || extracted.fromBlackBox || importData._transferId);
-		delete importData._sourceInstanceId;
-		delete importData._transferId;
-		delete importData._lineage;
-		delete importData._lineageGeneration;
-		importData._standaloneImport = true;
-		importData._restoreSnapshot = validateSnapshot;
-		if (platformName && String(platformName).trim()) {
-			importData.platform_name = String(platformName).trim();
-		}
-		const resolvedForceName = forceName || importData?.platform?.force || "player";
-		const operation = await this.createOperationRecord("import", {
-			operationId: restoreExportId ? `restore:${request.restoreRequestId}` : undefined,
-			platformName: importData.platform_name || "Imported platform",
-			forceName: resolvedForceName,
-			sourceInstanceId: -1,
-			sourceInstanceName: snapshot ? "Restored snapshot" : "Imported JSON",
-			exportId: restoreExportId || undefined,
-			targetInstanceId: resolved.id,
-		});
-		(importData as Record<string, unknown>)._operationId = operation.transferId;
-		const uploadExportId = generateOperationId("uploaded");
-		const completedReply = () => hasRecordedOutcome(operation.status) ? {
-			success: operation.status === "completed", operationId: operation.transferId,
-			platformName: operation.platformName, targetInstanceId: resolved.id, error: operation.error || undefined,
-		} : null;
-
-		let dispatchAttempted = false;
-		try {
-			const payloadSizeBytes = timedSync("Payload serialization", () => Buffer.byteLength(JSON.stringify(importData), "utf8"));
-			operation.artifactSizeBytes = payloadSizeBytes;
-			this.txLogger.logTransactionEvent(operation.transferId, "import_requested",
-				`Import requested for ${operation.platformName}`, {targetInstanceId: resolved.id,
-					payloadSizeBytes, restoredFromExportId: restoreExportId || null});
-			this.subscriptions.emitTransferUpdate(operation);
-			if (!this.isInstanceOnline(resolved.id)) {
-				operation.error = `Destination instance ${resolved.id} is offline, unassigned, or unavailable`;
-				await this.failOperation(operation, "import_failed", operation.error);
-				return {success: false, operationId: operation.transferId, error: operation.error};
-			}
-			dispatchAttempted = true;
-			const response = await timed("Clusterio request round trip", "round-trip", () => this.c.sendTo(
-				{ instanceId: resolved.id },
-				new messages.ImportPlatformRequest({
-					exportId: uploadExportId,
-					exportData: importData,
-					forceName: resolvedForceName,
-					targetPlanet: targetPlanet ?? null,
-				}),
-			)) as messages.ImportResult & { platformName?: string; targetInstanceId?: number };
-			const terminalReply = completedReply();
-			if (terminalReply) return terminalReply;
-			if (!response?.success && !response?.admissionUncertain) {
-				const error = response?.error || "Import failed on target instance";
-				operation.error = error;
-				await this.failOperation(operation, "import_failed", `Import request failed: ${error}`, { error });
-				return {
-					success: false,
-					operationId: operation.transferId,
-					error,
-					targetInstanceId: resolved.id,
-				};
-			}
-			operation.status = "awaiting_completion";
-			operation.destinationJobId = response.jobId;
-			operation.jobEpoch = response.epoch;
-			operation.platformName = response.platformName || importData.platform_name || operation.platformName;
-			this.txLogger.logTransactionEvent(operation.transferId, "import_queued",
-				`Import accepted by instance ${resolved.id}; awaiting completion callback`, {
-					targetInstanceId: resolved.id,
-					uploadExportId,
-				});
-			this.subscriptions.emitTransferUpdate(operation);
-			await this.txLogger.persistTransactionLog(operation.transferId);
-
-			return {
-				success: true,
-				operationId: operation.transferId,
-				platformName: response.platformName || importData.platform_name || "Unknown",
-				targetInstanceId: resolved.id,
-				...(response.admissionUncertain && { outcomeUnknown: true }),
-			};
-		} catch (err: unknown) {
-			const terminalReply = completedReply();
-			if (terminalReply) return terminalReply;
-			const errMsg = getErrorMessage(err);
-			if (!dispatchAttempted || isInstanceRouteRejection(err)) {
-				operation.error = errMsg;
-				await this.failOperation(operation, "import_failed", `Import request rejected before dispatch: ${errMsg}`, {error: errMsg});
-				return {success: false, operationId: operation.transferId, error: errMsg};
-			}
-			operation.status = "awaiting_completion";
-			operation.jobObservation = {state: "unavailable", message: "Status unavailable", reason: errMsg};
-			this.subscriptions.emitTransferUpdate(operation);
-			await this.txLogger.persistTransactionLog(operation.transferId);
-			return {success: true, outcomeUnknown: true, operationId: operation.transferId, message: "Import status unavailable; awaiting confirmation"};
-		}
+	handleExportPlatformForDownloadRequest(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
+		return handleExportPlatformForDownloadRequest(this, request);
 	}
 
-	async handleExportPlatformForDownloadRequest(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
-		return this.observeRequest("export", request, () => this.handleExportPlatformForDownloadRequestMeasured(request));
+	handleExportPlatformForDownloadRequestMeasured(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
+		return handleExportPlatformForDownloadRequestMeasured(this, request);
 	}
 
-	async handleExportPlatformForDownloadRequestMeasured(request: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
-		const sourceInstanceId = Number(request.sourceInstanceId);
-		this.requireRecoveryReady(sourceInstanceId);
-		const sourcePlatformIndex = Number(request.sourcePlatformIndex);
-		const forceName = request.forceName || "player";
-
-		if (!Number.isInteger(sourceInstanceId)) {
-			return { success: false, error: `Invalid source instance: ${request.sourceInstanceId}` };
-		}
-		if (!Number.isInteger(sourcePlatformIndex) || sourcePlatformIndex < 1) {
-			return { success: false, error: `Invalid platform index: ${request.sourcePlatformIndex}` };
-		}
-
-		const sourceInstance = this.c.instances.get(sourceInstanceId);
-		if (!sourceInstance || sourceInstance.isDeleted) {
-			return { success: false, error: `Unknown source instance ${sourceInstanceId}` };
-		}
-		const clusterPaused = this.clusterPauseRefusal([sourceInstanceId]);
-		if (clusterPaused) return { success: false, error: `${clusterPaused} Nothing was locked or exported.` };
-		const pausedSource = await this.autoPauseRefusal(sourceInstanceId, "source");
-		if (pausedSource) return { success: false, error: `${pausedSource} Nothing was locked or exported.` };
-		const platformUid = await this.platformTree.resolvePlatformUid(sourceInstanceId, sourcePlatformIndex, forceName, request.sourcePlatformUid);
-		const operation = await this.createOperationRecord("export", {
-			platformUid,
-			platformName: `platform #${sourcePlatformIndex}`,
-			platformIndex: sourcePlatformIndex,
-			forceName,
-			sourceInstanceId,
-			targetInstanceId: -1,
-			targetInstanceName: "Browser download",
-		});
-		this.txLogger.logTransactionEvent(operation.transferId, "export_requested",
-			`Export requested from instance ${sourceInstanceId}, platform index ${sourcePlatformIndex}`, {
-				sourceInstanceId,
-				sourcePlatformIndex,
-			});
-		this.subscriptions.emitTransferUpdate(operation);
-
-		let exportReplyReceived = false;
-		try {
-			const exportRequestStartMs = performance.now();
-			const exportResponse = await timed("Clusterio request round trip", "round-trip", () => this.c.sendTo(
-				{ instanceId: sourceInstanceId },
-				new messages.ExportPlatformRequest({
-					operationId: operation.transferId,
-					platformIndex: sourcePlatformIndex,
-					platformUid,
-					forceName,
-					targetInstanceId: null,
-				}),
-			)) as messages.SimpleResponse & { exportId?: string; error?: string; admissionUncertain?: boolean };
-			exportReplyReceived = true;
-			const exportRequestMs = performance.now() - exportRequestStartMs;
-			if (exportResponse?.admissionUncertain || !exportResponse || (exportResponse.success && !exportResponse.exportId)) {
-				const error = exportResponse?.error || "Export admission is unconfirmed";
-				await this.orchestrator.observeUnconfirmedExport(operation, error);
-				return {success: false, operationId: operation.transferId, error};
-			}
-			if (!exportResponse?.success || !exportResponse.exportId) {
-				const error = exportResponse?.error || "Export failed";
-				operation.error = error;
-				await this.failOperation(operation, "export_failed", `Export request failed: ${error}`, { error, exportRequestMs });
-				return { success: false, operationId: operation.transferId, error };
-			}
-			const waitForStoreStartMs = performance.now();
-
-			const canonicalExportId = makeCanonicalTransferId(sourceInstanceId, exportResponse.exportId);
-			operation.exportId = canonicalExportId;
-			operation.sourceExportId = exportResponse.exportId;
-			const stored = await timed("Await artifact storage", "wait", () => this.orchestrator.waitForStoredExport(canonicalExportId));
-			const waitForStoredMs = performance.now() - waitForStoreStartMs;
-			operation.exportMetrics = normalizeExportMetrics({
-				...(stored.exportMetrics || {}),
-				requestExportAndLockMs: exportRequestMs,
-				waitForControllerStoreMs: waitForStoredMs,
-				controllerExportPrepTotalMs: exportRequestMs + waitForStoredMs,
-			});
-			await this.orchestrator.completeStoredExport(operation, stored);
-			return {
-				success: true,
-				operationId: operation.transferId,
-				exportId: stored.exportId,
-				platformName: stored.platformName,
-				instanceId: stored.instanceId,
-				timestamp: stored.timestamp,
-				size: stored.size ?? Buffer.byteLength(JSON.stringify(stored.exportData || {}), "utf8"),
-				exportData: stored.exportData,
-			};
-		} catch (err: unknown) {
-			const errMsg = getErrorMessage(err);
-			if (err instanceof JobObservationStopped || (!exportReplyReceived && !isInstanceRouteRejection(err))) {
-				await this.orchestrator.observeUnconfirmedExport(operation, errMsg);
-				return {success: false, operationId: operation.transferId, error: errMsg};
-			}
-			operation.error = errMsg;
-			await this.failOperation(operation, "export_failed", `Export failed: ${errMsg}`, { error: errMsg });
-			return { success: false, operationId: operation.transferId, error: errMsg };
-		}
-	}
-
-	async handleImportOperationCompleteEvent(event: messages.ImportOperationCompleteEvent): Promise<void> {
-		const operationId = event.operationId.trim();
-		if (!operationId) return;
-		this.importCompletions ??= new Map();
-		const inFlight = this.importCompletions.get(operationId);
-		if (inFlight) { await inFlight; return this.handleImportOperationCompleteEvent(event); }
-		const settling = Promise.resolve().then(() => this.handleImportOperationCompleteMeasured(event, operationId));
-		this.importCompletions.set(operationId, settling);
-		try { await settling; } finally { this.importCompletions.delete(operationId); }
-	}
-
-	private async handleImportOperationCompleteMeasured(event: messages.ImportOperationCompleteEvent, operationId: string) {
-		let operation = this.activeTransfers.get(operationId);
-		const retained = this.persistedTransactionLogs?.find(log => log.transferId === operationId);
-		if (operation && (operation.operationType !== "import" || operation.targetInstanceId !== event.instanceId)) {
-			this.logger.warn(`Ignoring mismatched import completion for ${operationId}`);
-			return;
-		}
-		if (hasRecordedOutcome(operation?.status || retained?.transferInfo.status)) return;
-		if (!operation) {
-			operation = await this.createOperationRecord("import", {
-				operationId,
-				platformName: event.platformName || "Imported platform",
-				sourceInstanceId: -1,
-				sourceInstanceName: "Imported JSON",
-				targetInstanceId: Number.isInteger(Number(event.instanceId)) ? Number(event.instanceId) : -1,
-				startedAt: retained?.transferInfo.startedAt,
-			});
-			if (retained) {
-				operation.arrivalWarnings = retained.transferInfo.arrivalWarnings ?? undefined;
-				if (retained.events && !this.transactionLogs.has(operationId)) this.transactionLogs.set(operationId, [...retained.events]);
-			}
-			this.txLogger.logTransactionEvent(operation.transferId, "import_recovered",
-				"Recovered import operation record from completion callback", {});
-		}
-
-		delete operation.jobObservation;
-		operation.platformName = event.platformName || operation.platformName;
-		if (Number.isInteger(Number(event.instanceId)) && Number(event.instanceId) > 0) {
-			operation.targetInstanceId = Number(event.instanceId);
-			operation.targetInstanceName = this.platformTree.resolveInstanceName(operation.targetInstanceId);
-		}
-		const importMetrics = buildImportMetrics(event.metrics, event.durationTicks ?? null);
-		if (importMetrics && Number.isInteger(Number(event.entityCount)) && Number(event.entityCount) >= 0) {
-			importMetrics.entities_created = Number(event.entityCount);
-		}
-		operation.importMetrics = (importMetrics || null) as messages.ImportMetrics | null;
-		if (event.validation) {
-			operation.validationResult = event.validation;
-		}
-
-		if (event.success) {
-			operation.status = "completed";
-			// An administrator can have closed the upload as unknown just before.
-			operation.error = null;
-			operation.completedAt = Date.now();
-			const durationMs = this.txLogger.getObservedDuration(operation);
-			this.txLogger.logTransactionEvent(operation.transferId, "import_completed",
-				`Import completed on instance ${operation.targetInstanceId}`, {
-					durationMs,
-					importMetrics: operation.importMetrics,
-				});
-		} else {
-			const error = event.error || "Import failed";
-			operation.status = event.cleanupFailed ? "cleanup_failed" : "failed";
-			operation.error = error;
-			operation.failedAt = Date.now();
-			operation.failedStage = event.failedStage as messages.ValidationResult["failedStage"];
-			this.txLogger.logTransactionEvent(operation.transferId, "import_failed",
-				`Import failed: ${error}`, {
-					error,
-					importMetrics: operation.importMetrics,
-				});
-		}
-
-		this.subscriptions.emitTransferUpdate(operation);
-		this.subscriptions.queueTreeBroadcast(operation.forceName || "player");
-		await this.txLogger.persistTransactionLog(operation.transferId);
-		this.orchestrator.pruneOldTransfers();
+	handleImportOperationCompleteEvent(event: messages.ImportOperationCompleteEvent): Promise<void> {
+		return handleImportOperationCompleteEvent(this, event);
 	}
 
 	async handleArrivalWarningsRequest(request: messages.ArrivalWarningsRequest, source: { id: number }): Promise<messages.SimpleResponse> {
@@ -983,105 +553,16 @@ export class ControllerPlugin implements IControllerPlugin {
 		return this.txLogger.getTransferSummaries(request?.limit || 50);
 	}
 
-	async handleGetTransactionLog(request: { transferId?: string }) {
-		const detail = await this.readTransactionLog(request);
-		const summary = detail.summary;
-		const validation = summary?.validation;
-		if (!validation || typeof validation !== "object") return detail;
-		const reference = validation.failureBlackBox;
-		const instanceId = detail.transferInfo?.targetInstanceId;
-		if (typeof reference?.file !== "string" || typeof reference.tick !== "number" || !Number.isInteger(reference.tick)
-			|| !detail.transferId || typeof instanceId !== "number" || !Number.isInteger(instanceId)) return detail;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		try {
-			const entityEvidence = await Promise.race([
-				this.c.sendTo({ instanceId }, new messages.ReadEntityEvidenceRequest(detail.transferId, reference.file, reference.tick)),
-				new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Diagnostic request timed out")), 3000); }),
-			]);
-			return { ...detail, summary: { ...summary, validation: { ...validation, entityEvidence } } };
-		} catch (error) {
-			return { ...detail, summary: { ...summary, validation: { ...validation,
-				entityEvidence: unavailableEvidence(reference.file, `Destination diagnostic is unavailable: ${getErrorMessage(error)}. Reopen this operation to retry.`),
-			} } };
-		} finally { if (timer) clearTimeout(timer); }
+	handleGetTransactionLog(request: { transferId?: string }) {
+		return getTransactionLogWithEvidence(this as unknown as {
+			controller?: Controller;
+			c?: Pick<Controller, "sendTo">;
+			readTransactionLog: ControllerPlugin["readTransactionLog"];
+		}, request);
 	}
 
-	async readTransactionLog(request: { transferId?: string }) {
-		const { transferId } = request;
-		const detailUnreadable = unreadableFile(this, "transferDetails");
-
-		if (!transferId || transferId === "latest") {
-			if (this.persistedTransactionLogs.length === 0) {
-				return { success: false, error: detailUnreadable ?? "No transaction logs available" };
-			}
-			const latestLog = this.persistedTransactionLogs[this.persistedTransactionLogs.length - 1];
-			return {
-				success: true,
-				transferId: latestLog.transferId,
-				events: latestLog.events,
-				transferInfo: latestLog.transferInfo,
-				summary: latestLog.summary || null,
-			};
-		}
-
-		const transfer = this.activeTransfers.get(transferId);
-		const persistedLog = this.persistedTransactionLogs.find(log => log.transferId === transferId);
-		if (this.transactionLogs.has(transferId) && (transfer || !persistedLog)) {
-			const events = this.transactionLogs.get(transferId);
-
-			return {
-				success: true,
-				transferId,
-				events,
-				transferInfo: transfer ? this.txLogger.buildTransferInfo(transfer) : null,
-				summary: transfer
-					? this.txLogger.buildDetailedTransferSummary(transferId, transfer, this.txLogger.getLastEventTimestamp(transferId))
-					: null,
-			};
-		}
-
-		if (persistedLog) {
-			return {
-				success: true,
-				transferId: persistedLog.transferId,
-				events: persistedLog.events,
-				transferInfo: persistedLog.transferInfo,
-				summary: persistedLog.summary || null,
-			};
-		}
-
-		const auditRow = this.auditIndex.get(transferId);
-		if (auditRow) {
-			return {
-				success: true,
-				transferId,
-				events: [],
-				detailRetained: false,
-				...(detailUnreadable ? { detailUnreadable } : {}),
-				transferInfo: {
-					transferId: auditRow.transferId,
-					operationType: auditRow.operationType,
-					exportId: auditRow.exportId,
-					artifactSizeBytes: auditRow.artifactSizeBytes,
-					platformName: auditRow.platformName,
-					platformIndex: auditRow.platformIndex,
-					sourceInstanceId: auditRow.sourceInstanceId,
-					sourceInstanceName: auditRow.sourceInstanceName,
-					targetInstanceId: auditRow.targetInstanceId,
-					targetInstanceName: auditRow.targetInstanceName,
-					status: auditRow.status,
-					startedAt: auditRow.startedAt,
-					completedAt: auditRow.completedAt,
-					failedAt: auditRow.failedAt,
-					error: auditRow.error,
-					arrivalWarnings: auditRow.arrivalWarnings,
-					restoreIssue: auditRow.restoreIssue,
-				},
-				summary: null,
-			};
-		}
-
-		return { success: false, error: detailUnreadable ?? unreadableFile(this, "transferHistory") ?? `Transaction log not found for transfer: ${transferId}` };
+	readTransactionLog(request: { transferId?: string }) {
+		return readTransactionLog(this, request);
 	}
 
 	async loadStorage() {
