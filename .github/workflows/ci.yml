@@ -273,6 +273,11 @@ jobs:
         env:
           CANARY_VERSION: ${{ steps.canary.outputs.canary_version }}
         run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "Skipping stale canary publish: $GITHUB_SHA is behind origin/main"
+            exit 0
+          fi
           node tools/release/promote.mjs repack "$CANARY_VERSION" source-package/package.tgz canary-package/package.tgz
           npm publish ./canary-package/package.tgz --ignore-scripts --provenance --access public --tag canary
 

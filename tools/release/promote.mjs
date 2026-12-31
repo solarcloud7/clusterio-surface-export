@@ -66,17 +66,18 @@ export function nextBetaVersion(baseVersion, publishedVersions = [], existingTag
 	return `${base}-beta.${max + 1}`;
 }
 
+const canaryPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-canary\.([1-9]\d*)$/;
+
+// Canary uses 0.0.1-canary.<N> so it never satisfies ^<nextPatch>-beta.1 (in SemVer
+// "beta" < "canary" alphabetically) and stays above any legacy 0.0.0-stage release.
 export function nextCanaryVersion(publishedVersions = [], existingTags = [], runNumber = 1) {
-	const base = nextStableVersion("patch", publishedVersions, existingTags);
-	const prefix = `${base}-canary.`;
 	let max = 0;
 	for (const entry of publishedVersions) {
-		if (!entry.startsWith(prefix)) continue;
-		const rest = entry.slice(prefix.length);
-		if (/^[1-9]\d*$/.test(rest)) max = Math.max(max, Number(rest));
+		const match = canaryPattern.exec(entry);
+		if (match) max = Math.max(max, Number(match[1]));
 	}
 	const run = Number.isInteger(Number(runNumber)) && Number(runNumber) > 0 ? Number(runNumber) : 1;
-	return `${base}-canary.${Math.max(max + 1, run)}`;
+	return `0.0.1-canary.${Math.max(max + 1, run)}`;
 }
 
 // Re-stamp ONLY package/package.json's "version" inside an already-verified package.tgz
