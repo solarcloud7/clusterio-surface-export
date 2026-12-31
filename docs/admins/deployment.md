@@ -28,10 +28,11 @@ not supported on the alphas; the `0.13.0` betas require Clusterio 2.1 (2.1.2 aft
 using the three-channel model: green pushes to `main` automatically publish an isolated
 `0.0.1-canary.<run>` build to npm's `canary` tag (no git tag or GitHub Release). To promote
 a release, dispatch `ci.yml` on `main` with `promote_bump` (`patch`, `minor`, or `major`,
-or an explicit `promote_version`). The workflow packs the verified archive once and pauses at
+or an explicit `promote_version`). The workflow packs the built files once and pauses at
 two human-approval gates: **Approve beta publish** (publishes `@beta` + GitHub Pre-release)
-and **Approve production promotion** (promotes that exact verified archive to `@latest` +
-final GitHub Release). What changed in each version is in the plugin's
+and **Approve production promotion** (re-stamps `package.json` from the same built source
+tarball for `@latest` + final GitHub Release). No test installs that archive. What changed
+in each version is in the plugin's
 [changelog](../../docker/seed-data/external_plugins/surface_export/CHANGELOG.md).
 
 npm's `latest` tag still points to `0.9.82`, written for the Clusterio alpha API.

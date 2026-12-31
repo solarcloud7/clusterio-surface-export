@@ -44,6 +44,7 @@ test("the loaded ID only verifies the deployed checkout while its Lua and module
 	const expected = () => developmentExpectation(transport);
 	assert.match(expected().error, /local-build\.lua/);
 	assert.match(expected().error, /module-build\.mjs --stamp/);
+	assert.ok(expected().error.includes(JSON.stringify(moduleDir)), expected().error);
 	assert.deepEqual(inspected[0].slice(0, 2), ["inspect", "surface-export-controller"]);
 	const game = { version: "1.0.0", buildId: stampModule(moduleDir) };
 	const check = () => verdictFor(game, expected()).verdict;
@@ -52,7 +53,10 @@ test("the loaded ID only verifies the deployed checkout while its Lua and module
 	const before = statSync(source);
 	writeFileSync(source, "return 2");
 	utimesSync(source, before.atime, before.mtime);
-	assert.equal(check(), "MISMATCH");
+	const stale = verdictFor(game, expected());
+	assert.equal(stale.verdict, "MISMATCH");
+	assert.match(stale.detail, /module-build\.mjs --stamp/);
+	assert.match(stale.detail, /restart the instances/);
 	writeFileSync(source, "return 1");
 	assert.equal(check(), "MATCH");
 	const moved = path.join(moduleDir, "restore.lua");
@@ -71,9 +75,14 @@ test("the loaded ID only verifies the deployed checkout while its Lua and module
 	assert.equal(check(), "UNREADABLE");
 });
 
-test("a missing compose checkout remains unknown", () => {
+test("a missing compose checkout remains unknown", t => {
 	assert.match(developmentExpectation({ docker: () => "<no value>\n" }).error, /no compose working_dir label/);
 	assert.match(developmentExpectation({ docker: () => { throw new Error("no such container"); } }).error, /cannot read .* label: no such container/);
+	const emptyCheckout = mkdtempSync(path.join(tmpdir(), "loaded-empty-"));
+	t.after(() => rmSync(emptyCheckout, { recursive: true, force: true }));
+	const missingPackage = developmentExpectation({ docker: () => `${emptyCheckout}\n` }).error;
+	assert.match(missingPackage, /package\.json/);
+	assert.doesNotMatch(missingPackage, /module-build\.mjs --stamp/);
 });
 
 test("a remote expectation is the controller's plugin version, or only a note when unavailable", async () => {
