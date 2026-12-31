@@ -8,7 +8,7 @@ local env=setmetatable({game={tick=7,print=noop,forces={}},log=noop,
   helpers={decode_string=function(raw) reads=reads+1;return raw end,json_to_table=function(raw) return decoded[raw] end}}, {__index=_G})
 local stub=setmetatable({},{__index=function() return noop end})
 local modules={['utils/operation-timing']=setmetatable({scope=function(_,_,fn,...) return fn(...) end},{__index=function() return noop end})}
-local real={['core/import-pipeline']=true,['core/import-completion']=true,['core/async-processor']=true,
+local real={['core/import-pipeline']=true,['core/import-completion']=true,['core/import-completion-restore']=true,['core/async-processor']=true,
   ['utils/section-codec']=true,['utils/json-compat']=true,['utils/table-utils']=true}
 env.require=function(path)
   local name=path:match('^modules/surface_export/(.*)$')

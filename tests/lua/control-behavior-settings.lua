@@ -197,6 +197,9 @@ package.loaded["modules/surface_export/utils/util"] = { QUALITY_NORMAL = "normal
 package.loaded["modules/surface_export/utils/game-utils"] = { safe_get = function(object, key) return object[key] end }
 package.loaded["modules/surface_export/export_scanners/inventory-scanner"] = { extract_all_inventories = function() return {} end }
 package.loaded["modules/surface_export/import_phases/furnace_progress"] = {}
+package.preload["modules/surface_export/export_scanners/entity-handlers-world"] = function()
+	return dofile(root .. "export_scanners/entity-handlers-world.lua")
+end
 local Handlers = dofile(root .. "export_scanners/entity-handlers.lua")
 for _, controlled in ipairs({true, false}) do
 	local source = entity("programmable-speaker", nil)

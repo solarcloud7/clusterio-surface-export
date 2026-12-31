@@ -110,6 +110,7 @@ env.require = function(name)
 	return assert(short and modules[short], "unexpected module " .. name)
 end
 modules["utils/game-utils"] = assert(loadfile(root .. "utils/game-utils.lua", "t", env))()
+modules["interfaces/gui/selection-lab-exec"] = assert(loadfile(root .. "interfaces/gui/selection-lab-exec.lua", "t", env))()
 local SelectionLab = assert(loadfile(root .. "interfaces/gui/selection-lab.lua", "t", env))()
 env.require = function() error("Require cannot be used outside control.lua parsing") end
 

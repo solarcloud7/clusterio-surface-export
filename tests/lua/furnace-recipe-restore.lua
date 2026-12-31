@@ -270,6 +270,9 @@ do
   utils.CRAFT_TYPES, utils.read_craft, utils.safe_get = real.CRAFT_TYPES, real.read_craft, function(entity, key) return entity[key] end
   utils.read_temperature = real.read_temperature
 end
+package.preload["modules/surface_export/export_scanners/entity-handlers-world"] = function()
+  return dofile(root .. "export_scanners/entity-handlers-world.lua")
+end
 local handlers = dofile(root .. "export_scanners/entity-handlers.lua")
 storage = {}
 

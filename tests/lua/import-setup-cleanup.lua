@@ -61,7 +61,7 @@ local function fixture(fault, deletion, real_gateway)
     modules['utils/util'] = {sum_items = function()
         if fault == "totals" then error("injected totals error") end; return 0
     end, sum_fluids = function() return 0 end}
-    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['import_phases/entity_creation']=true,['core/import-completion']=true,['core/import-reporting']=true,
+    local real = {['control']=true,['core/source-recovery']=true,['utils/platform-identity']=true,['core/destination-hold']=true,['core/import-pipeline']=true,['import_phases/entity_creation']=true,['core/import-completion']=true,['core/import-completion-restore']=true,['core/import-reporting']=true,
         ['utils/transfer-receipts']=true,['utils/ship-wait']=true,['core/async-processor']=true,['core/job-results']=true,['core/job-status']=true,['core/gateway']=true}
     env.require = function(path)
         if path == 'modules/clusterio/api' then return {events={on_server_startup='startup',on_instance_updated='updated'},send_json=noop} end

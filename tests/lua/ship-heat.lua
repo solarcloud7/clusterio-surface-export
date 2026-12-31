@@ -51,7 +51,7 @@ local modules = {
 	["core/source-belt-cargo"] = {owning_lock = noop},
 	["utils/surface-lock"] = {get_lock_data = function() return {} end},
 }
-local real = {["core/export-pipeline"] = true, ["core/export-completion"] = true, ["core/entity-flags"] = true, ["export_scanners/entity-handlers"] = true, ["export_scanners/entity-scanner"] = true,
+local real = {["core/export-pipeline"] = true, ["core/export-completion"] = true, ["core/entity-flags"] = true, ["export_scanners/entity-handlers"] = true, ["export_scanners/entity-handlers-world"] = true, ["export_scanners/entity-scanner"] = true,
 	["export_scanners/source-cargo-integrity"] = true, ["validators/entity-flags"] = true, ["utils/game-utils"] = true, ["utils/machine-text"] = true}
 env.require = function(path)
 	local name = path:gsub("^modules/surface_export/", "")
