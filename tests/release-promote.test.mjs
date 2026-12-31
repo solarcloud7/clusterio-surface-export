@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 import {
+	highestReleaseBaseVersion,
 	latestStableVersion,
 	nextBetaVersion,
 	nextCanaryVersion,
@@ -39,6 +40,27 @@ test("nextStableVersion and resolveTargetVersion compute patch/minor/major from 
 	assert.equal(nextCanaryVersion(["0.12.4", "0.0.1-canary.20"], [], 15), "0.0.1-canary.21");
 	assert.equal(nextCanaryVersion(["0.9.82", "0.9.83-canary.1903"], [], 15), "0.0.1-canary.1904");
 	assert.throws(() => nextStableVersion("none", ["0.12.4"], []));
+});
+
+test("resolveTargetVersion refuses targets below the highest non-canary release line", () => {
+	assert.equal(highestReleaseBaseVersion(["0.9.82", "0.13.0-beta.8", "0.0.1-canary.1921"], ["v0.13.0-beta.8"]), "0.13.0");
+	assert.equal(highestReleaseBaseVersion(["0.9.82", "0.9.83-canary.1903"], ["v0.0.1-canary.1"]), "0.9.82");
+	assert.equal(highestReleaseBaseVersion([], []), null);
+
+	const published = ["0.9.82", "0.13.0-beta.8", "0.0.1-canary.1921"];
+	assert.throws(() => resolveTargetVersion({bump: "patch"}, published, []), /below existing release line 0\.13\.0/);
+	assert.throws(() => resolveTargetVersion({bump: "minor"}, published, []), /below existing release line 0\.13\.0/);
+	assert.throws(() => resolveTargetVersion({bump: "patch", version: "0.12.0"}, published, []), /below existing release line 0\.13\.0/);
+	assert.equal(resolveTargetVersion({bump: "patch", version: "0.13.0"}, published, []), "0.13.0");
+	assert.equal(resolveTargetVersion({bump: "major"}, published, []), "1.0.0");
+
+	// Tag-only beta lines enforce the same floor.
+	assert.throws(() => resolveTargetVersion({bump: "patch"}, ["0.9.82"], ["v0.13.0-beta.8"]), /below existing release line 0\.13\.0/);
+	assert.throws(() => resolveTargetVersion({bump: "minor"}, ["0.9.82"], ["v0.13.0-beta.8"]), /below existing release line 0\.13\.0/);
+	assert.equal(resolveTargetVersion({bump: "patch", version: "0.13.0"}, ["0.9.82"], ["v0.13.0-beta.8"]), "0.13.0");
+
+	// Canary-only versions do not raise the release-line floor.
+	assert.equal(resolveTargetVersion({bump: "patch"}, ["0.9.82", "0.9.83-canary.1903"], []), "0.9.83");
 });
 
 test("repackPluginTarball re-stamps package and module version files while preserving built files verbatim", async () => {

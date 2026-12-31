@@ -10,6 +10,7 @@ import {join} from "node:path";
 export const packageName = "@solarcloud7/plugin-surface-export";
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const releaseVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|canary|rc)\.(?:0|[1-9]\d*))?$/;
+const nonCanaryRelease = /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
 const bumpKinds = new Set(["patch", "minor", "major"]);
 
 export function parseStableVersion(raw) {
@@ -43,6 +44,17 @@ export function nextStableVersion(bump, publishedVersions = [], existingTags = [
 	return `${major}.${minor}.${patch + 1}`;
 }
 
+export function highestReleaseBaseVersion(publishedVersions = [], existingTags = []) {
+	const bases = [];
+	for (const raw of [...publishedVersions, ...existingTags.map(t => t.replace(/^v/, ""))]) {
+		const match = nonCanaryRelease.exec(raw);
+		if (match) bases.push(match[1]);
+	}
+	if (!bases.length) return null;
+	bases.sort(compareStable);
+	return bases.at(-1);
+}
+
 export function resolveTargetVersion(
 	{bump = "patch", version = ""} = {},
 	publishedVersions = [],
@@ -50,8 +62,15 @@ export function resolveTargetVersion(
 	fallbackVersion = "0.0.0",
 ) {
 	const override = String(version ?? "").trim();
-	if (override) return parseStableVersion(override);
-	return nextStableVersion(bump, publishedVersions, existingTags, fallbackVersion);
+	const target = override
+		? parseStableVersion(override)
+		: nextStableVersion(bump, publishedVersions, existingTags, fallbackVersion);
+	const floor = highestReleaseBaseVersion(publishedVersions, existingTags);
+	assert.ok(
+		!floor || compareStable(target, floor) >= 0,
+		`Resolved target version ${target} is below existing release line ${floor}; pass an explicit version >= ${floor} (e.g. promote_version=${floor})`,
+	);
+	return target;
 }
 
 export function nextBetaVersion(baseVersion, publishedVersions = [], existingTags = []) {
@@ -137,7 +156,7 @@ if (import.meta.main) {
 		const gitTags = listGitTags();
 		const base = bumpKinds.has(arg0)
 			? resolveTargetVersion({bump: arg0, version: arg1 ?? ""}, npmVersions, gitTags)
-			: parseStableVersion(arg0);
+			: resolveTargetVersion({version: arg0}, npmVersions, gitTags);
 		assert.ok(!npmVersions.includes(base), `${packageName}@${base} is already published on npm`);
 		const betaVersion = nextBetaVersion(base, npmVersions, gitTags);
 		const outputs = [
