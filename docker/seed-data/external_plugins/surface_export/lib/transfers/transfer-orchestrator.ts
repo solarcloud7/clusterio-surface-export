@@ -13,7 +13,7 @@ import { TransferRecovery, adoptQueueHistory, restoreCheckpoint } from "./transf
 import { JobObserver } from "./job-observer.js";
 import { readImportReport } from "./import-report.js";
 import { isInstanceRouteRejection } from "../common/request-errors.js";
-import { isGeneration, isLineage, lineageCommitPlan } from "../lineage/lineage-registry.js";
+import { isGeneration, isLineage, lineageCommitPlan, transferCommitDecision } from "../lineage/lineage-registry.js";
 import { normalizeSourceTransferLockState } from "./source-lock-state.js";
 import type { JobStatus, JobStatusBatch } from "../../shared/job-status.js";
 import type { SimpleResponse, TransferValidationEvent, ValidationResult, ExportMetrics, PassengerManifestEntry,
@@ -126,15 +126,44 @@ export class TransferOrchestrator {
 				const id = parseCanonicalTransferId(intent.transferId);
 				const rollback = intent.rollbackPending === true;
 				if (!id || id.sourceInstanceId !== intent.sourceInstanceId
-					|| !this.plugin.isInstanceOnline(intent.sourceInstanceId)
-					|| (!rollback && !this.plugin.isInstanceOnline(intent.targetInstanceId))
+					|| this.startingTransfers.has(intent.transferId)
 					|| this.settlingTransfers.has(intent.transferId)) continue;
+				const prior = this.plugin.persistedTransactionLogs?.find(entry => entry.transferId === intent.transferId);
+				const auditRow = this.plugin.auditIndex?.get(intent.transferId);
+				const matchesIntent = (info: { operationType?: string | null; sourceInstanceId?: number | null; targetInstanceId?: number | null; startedAt?: number | null } | undefined) =>
+					Boolean(info)
+					&& (info!.operationType == null || info!.operationType === "transfer")
+					&& info!.sourceInstanceId === intent.sourceInstanceId
+					&& info!.targetInstanceId === intent.targetInstanceId
+					&& (intent.startedAt != null ? info!.startedAt === intent.startedAt : info!.startedAt == null);
+				if (!rollback && (
+					(auditRow?.rowKind === "terminal" && auditRow.status === "completed" && matchesIntent(auditRow))
+					|| (prior?.transferInfo.status === "completed" && matchesIntent(prior.transferInfo))
+				)) {
+					const existing = this.plugin.activeTransfers.get(intent.transferId);
+					if (existing) {
+						existing.status = "completed";
+						existing.timingPendingRecovery = false;
+						existing.awaitingLateVerdict = false;
+						existing.error = null;
+						existing.completedAt ??= auditRow?.completedAt ?? prior?.transferInfo.completedAt ?? Date.now();
+						delete existing.jobObservation;
+						this.updateTransfer(existing);
+					}
+					const retire = this.plugin.removePendingTransfer(intent.transferId);
+					this.settlingTransfers.set(intent.transferId, retire);
+					try { await retire; } finally { this.settlingTransfers.delete(intent.transferId); }
+					continue;
+				}
+				const cancelledHandoff = Boolean(this.requestQueue.handoffs.get(intent.transferId)?.cancelledBy);
+				const effectiveRollback = rollback || cancelledHandoff;
+				if (!this.plugin.isInstanceOnline(intent.sourceInstanceId)
+					|| (!effectiveRollback && !this.plugin.isInstanceOnline(intent.targetInstanceId))) continue;
 				let transfer = this.plugin.activeTransfers.get(intent.transferId);
-				if (transfer && !rollback && !transfer.awaitingLateVerdict && !transfer.timingPendingRecovery
+				if (transfer && !effectiveRollback && !transfer.awaitingLateVerdict && !transfer.timingPendingRecovery
 					&& !["cleanup_failed", "error"].includes(transfer.status)) continue;
 				// Never re-import. Only a validated hold or a saved release receipt can pass verify.
 				if (!transfer) {
-					const prior = this.plugin.persistedTransactionLogs?.find(entry => entry.transferId === intent.transferId);
 					if (prior && (prior.transferInfo.sourceInstanceId !== intent.sourceInstanceId
 						|| prior.transferInfo.targetInstanceId !== intent.targetInstanceId
 						|| prior.transferInfo.platformIndex !== intent.sourcePlatformIndex)) continue;
@@ -143,19 +172,19 @@ export class TransferOrchestrator {
 						targetInstanceId: intent.targetInstanceId, platformIndex: intent.sourcePlatformIndex,
 						platformName: intent.sourcePlatformName, forceName: intent.forceName,
 						exportId: intent.exportId, sourceExportId: intent.sourceExportId || id.sourceJobId,
-						startedAt: intent.startedAt ?? null, status: prior?.transferInfo.status === "cleanup_failed" ? "cleanup_failed" : rollback ? "failed" : "awaiting_validation",
+						startedAt: intent.startedAt ?? null, status: prior?.transferInfo.status === "cleanup_failed" ? "cleanup_failed" : effectiveRollback ? "failed" : "awaiting_validation",
 					});
-					transfer.awaitingLateVerdict = !rollback && !prior?.summary?.validation;
+					transfer.awaitingLateVerdict = !effectiveRollback && !prior?.summary?.validation;
 					restoreCheckpoint(transfer, prior);
-					if (rollback) {
+					if (prior?.events?.length && !this.plugin.transactionLogs?.has(intent.transferId)) {
+						this.plugin.transactionLogs?.set(intent.transferId, [...prior.events]);
+					}
+					if (effectiveRollback) {
 						transfer.sourceRollback = prior?.transferInfo.sourceRollback ?? "failed";
-						transfer.error = prior?.transferInfo.error ?? null;
-						if (prior?.events?.length && !this.plugin.transactionLogs?.has(intent.transferId)) {
-							this.plugin.transactionLogs?.set(intent.transferId, [...prior.events]);
-						}
+						transfer.error = prior?.transferInfo.error ?? intent.rollbackReason ?? null;
 					}
 					this.plugin.activeTransfers.set(intent.transferId, transfer);
-					if (!rollback) this.observationDue.set(intent.transferId, performance.now() + this.getValidationTimeoutMs());
+					if (!effectiveRollback) this.observationDue.set(intent.transferId, performance.now() + this.getValidationTimeoutMs());
 				}
 				transfer.lineage = intent.lineage ?? null;
 				transfer.lineageGeneration = intent.lineageGeneration ?? null;
@@ -164,9 +193,20 @@ export class TransferOrchestrator {
 				delete transfer.observedDurationMs;
 				const current = transfer;
 				const recovery = (async () => {
-					const outcome: { sourceResolved: boolean; arrivalName?: string; current?: () => boolean } = rollback
-						? await this.recoverRollback(intent, current)
-						: await this.handleValidationSuccess(intent.transferId, current);
+					let outcome: { sourceResolved: boolean; arrivalName?: string; current?: () => boolean; destinationHoldMissing?: boolean };
+					if (effectiveRollback) {
+						if (!intent.rollbackPending) {
+							intent.rollbackPending = true;
+							await this.plugin.persistPendingTransfers(intent.transferId);
+						}
+						outcome = await this.recoverRollback(intent, current);
+					} else {
+						outcome = await this.handleValidationSuccess(intent.transferId, current);
+						if (!outcome.sourceResolved && outcome.destinationHoldMissing && current.awaitingLateVerdict
+							&& !this.startingTransfers.has(intent.transferId)) {
+							outcome = await this.reconcileAbsentDestination(intent, current);
+						}
+					}
 					if (outcome.sourceResolved) {
 						await this.plugin.removePendingTransfer(intent.transferId, outcome.arrivalName, outcome.current);
 					}
@@ -485,6 +525,16 @@ export class TransferOrchestrator {
 		let importAccepted = false;
 		let dispatchAttempted = false;
 		try {
+			// Persist recovery intent BEFORE claiming the handoff or dispatching the import so any crash
+			// at or after claimHandoff always leaves a durable recovery record on disk.
+			this.plugin.persistPendingTransfer(this.pendingIntentFor(transfer, transferId), true);
+			try {
+				await this.plugin.persistPendingTransfers(transferId);
+			} catch (err: unknown) {
+				this.plugin.pendingTransfers?.delete(transferId);
+				this.plugin.clusterPauseHoldsChanged?.();
+				throw err;
+			}
 			await this.requestQueue.claimHandoff(transferId, targetInstanceId);
 			this.txLogger.startPhase(transferId, "transmission");
 			dispatchAttempted = true;
@@ -556,15 +606,20 @@ export class TransferOrchestrator {
 		this.txLogger.logTransactionEvent(transferId, "import_failed",
 			`Import failed: ${error}`, { error, transmissionMs });
 		await this.requestQueue.cancelHandoff(makeCanonicalTransferId(transfer.sourceInstanceId, transfer.sourceExportId), transfer.targetInstanceId, transferId);
+		const intent = this.plugin.pendingTransfers?.get(transferId);
+		if (intent) {
+			intent.rollbackPending = true;
+			intent.rollbackReason = transfer.error ?? "Import failed";
+			await this.plugin.persistPendingTransfers(transferId);
+		}
 		await this.reconcileInterruptedSourceMeasured(transfer);
+		if (!transfer.timingPendingRecovery && this.plugin.pendingTransfers?.has(transferId)) {
+			await this.plugin.removePendingTransfer(transferId);
+		}
 	}
 
-	enterAwaitingValidation(transfer: ActiveTransfer, transferId: string) {
-		this.txLogger.startPhase(transferId, "validation");
-		transfer.status = "awaiting_validation";
-		this.scheduleValidationTimeout(transferId);
-		this.updateTransfer(transfer);
-		this.plugin.persistPendingTransfer({
+	private pendingIntentFor(transfer: ActiveTransfer, transferId: string): PendingTransferIntent {
+		return {
 			transferId,
 			sourceExportId: transfer.sourceExportId,
 			sourceInstanceId: transfer.sourceInstanceId,
@@ -575,7 +630,14 @@ export class TransferOrchestrator {
 			startedAt: transfer.startedAt,
 			exportId: transfer.exportId ?? null,
 			...(transfer.lineage ? { lineage: transfer.lineage, lineageGeneration: transfer.lineageGeneration ?? null } : {}),
-		});
+		};
+	}
+
+	enterAwaitingValidation(transfer: ActiveTransfer, transferId: string) {
+		this.txLogger.startPhase(transferId, "validation");
+		transfer.status = "awaiting_validation";
+		this.scheduleValidationTimeout(transferId);
+		this.updateTransfer(transfer);
 	}
 
 	getValidationTimeoutMs(): number {
@@ -957,7 +1019,7 @@ export class TransferOrchestrator {
 			const held = await gate("verify");
 			if (!held.success && transfer.awaitingLateVerdict) {
 				this.txLogger.endPhase(transferId, "cleanup");
-				return {sourceResolved: false};
+				return { sourceResolved: false, destinationHoldMissing: held.error === `No destination hold for transfer_id ${transferId}` };
 			}
 			if (!held.success) return failed(`Destination hold not confirmed: ${held.error}`);
 			transfer.awaitingLateVerdict = false;
@@ -1073,6 +1135,98 @@ export class TransferOrchestrator {
 		return { sourceResolved: !rollbackError };
 	}
 
+	private async reconcileAbsentDestination(intent: PendingTransferIntent, transfer: ActiveTransfer): Promise<{ sourceResolved: boolean }> {
+		const transferId = intent.transferId;
+		if (this.stopped || this.startingTransfers.has(transferId)
+			|| this.requestQueue.admissionError
+			|| transfer.destinationJobId
+			|| !this.plugin.isInstanceOnline(intent.sourceInstanceId)
+			|| !this.plugin.isInstanceOnline(intent.targetInstanceId)) {
+			return { sourceResolved: false };
+		}
+		if (!isLineage(intent.lineage) || !isGeneration(intent.lineageGeneration)
+			|| unreadableFile(this.plugin, "platformHistories")
+			|| this.plugin.lineageRegistry.loadError
+			|| typeof this.plugin.lineageRegistry.get !== "function") {
+			return { sourceResolved: false };
+		}
+		const commit = {
+			lineage: intent.lineage,
+			transferId,
+			sourceInstanceId: intent.sourceInstanceId,
+			targetInstanceId: intent.targetInstanceId,
+			fromGeneration: intent.lineageGeneration,
+			toGeneration: intent.lineageGeneration + 1,
+			platformName: intent.sourcePlatformName,
+			forceName: intent.forceName || "player",
+		};
+		if (transferCommitDecision(this.plugin.lineageRegistry.get(intent.lineage), commit) !== "write") {
+			return { sourceResolved: false };
+		}
+		const sourceJobId = transfer.sourceExportId || intent.sourceExportId || parseCanonicalTransferId(transferId)?.sourceJobId;
+		if (!sourceJobId) return { sourceResolved: false };
+		const canonical = makeCanonicalTransferId(intent.sourceInstanceId, sourceJobId);
+		if (canonical !== transferId) return { sourceResolved: false };
+		const binding = this.requestQueue.handoffs.get(canonical);
+		if (binding && binding.destination !== intent.targetInstanceId) return { sourceResolved: false };
+
+		let destinationEpoch: string;
+		let sourceState: SourceTransferLockStateResponse;
+		try {
+			// Query by operationId only so Lua searches import_sessions, async_jobs, and async_job_results.
+			const batch: JobStatusBatch = await this.plugin.controller.sendTo(
+				{ instanceId: intent.targetInstanceId },
+				new this.messages.JobsStatusRequest([{ operationId: transferId }]),
+			);
+			if (batch?.version !== 1 || typeof batch.epoch !== "string" || batch.epoch === "" || !Array.isArray(batch.jobs)) {
+				return { sourceResolved: false };
+			}
+			const job = batch.jobs.find(entry => entry.operationId === transferId);
+			if (!job || job.state !== "unavailable" || job.phase || job.error || job.completion) {
+				return { sourceResolved: false };
+			}
+			destinationEpoch = batch.epoch;
+
+			const presence = (await this.plugin.lineagePresence(new Map([[intent.targetInstanceId, new Set([intent.lineage])]])))
+				.get(`${intent.targetInstanceId}\u0000${intent.lineage}`);
+			if (presence?.state !== "absent") {
+				return { sourceResolved: false };
+			}
+
+			sourceState = await this.querySourceLockState(transfer, sourceJobId);
+			if (sourceState.state !== "pre_commit") {
+				return { sourceResolved: false };
+			}
+		} catch (error) {
+			this.logger.warn(`Destination absence check for ${transferId} could not complete; protection retained: ${getErrorMessage(error)}`);
+			return { sourceResolved: false };
+		}
+
+		if (this.stopped || this.startingTransfers.has(transferId)
+			|| this.requestQueue.admissionError
+			|| this.plugin.pendingTransfers?.get(transferId) !== intent
+			|| !transfer.awaitingLateVerdict) {
+			return { sourceResolved: false };
+		}
+
+		// Cancel the handoff in transferQueue BEFORE persisting rollbackPending in openTransfers:
+		// if a crash occurs between the two writes, recoverPendingTransfers detects the cancelled handoff.
+		if (!binding || !binding.cancelledBy) {
+			await this.requestQueue.cancelHandoff(canonical, intent.targetInstanceId, transferId);
+		}
+		const reason = "Transfer interrupted before import reached destination; destination confirmed no job, hold, or platform copy. Source restored.";
+		intent.rollbackPending = true;
+		intent.rollbackReason = reason;
+		await this.plugin.persistPendingTransfers(transferId);
+		transfer.error = reason;
+		transfer.failedAt = Date.now();
+		this.txLogger.logTransactionEvent(transferId, "destination_absent_rollback", reason, {
+			sourceState: sourceState.state,
+			destinationEpoch,
+		});
+		return this.recoverRollback(intent, transfer);
+	}
+
 	private async recoverRollback(intent: PendingTransferIntent, transfer: ActiveTransfer): Promise<{ sourceResolved: boolean }> {
 		const transferId = intent.transferId;
 		// A rejected import can leave a destination copy. Keep that warning even
@@ -1085,6 +1239,8 @@ export class TransferOrchestrator {
 				transfer.status = "cleanup_failed";
 				transfer.error = [verdict.mismatchDetails, verdict.cleanup_error || "destination discard failed"].filter(Boolean).join("; ");
 			}
+		} else if (intent.rollbackReason && !transfer.error) {
+			transfer.error = intent.rollbackReason;
 		}
 		if (!hasRecordedOutcome(transfer.status)) {
 			transfer.status = "failed";
@@ -1138,7 +1294,8 @@ export class TransferOrchestrator {
 		const destinationCleanupError = transfer.validationResult?.cleanup_failed === true;
 		if (transfer.status !== "cleanup_failed" && !destinationCleanupError) {
 			transfer.status = "failed";
-			transfer.error = String(transfer.validationResult?.mismatchDetails || "Validation failed");
+			const rollbackReason = this.plugin.pendingTransfers?.get(transferId)?.rollbackReason;
+			transfer.error = String(transfer.validationResult?.mismatchDetails || rollbackReason || transfer.error || "Transfer interrupted before destination validation");
 		}
 		if (!destinationCleanupError) transfer.timingPendingRecovery = false;
 		transfer.awaitingLateVerdict = false;

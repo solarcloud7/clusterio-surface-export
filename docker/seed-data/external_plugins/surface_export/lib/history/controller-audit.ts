@@ -99,10 +99,24 @@ export async function retireQueueAuditRow(state: ControllerAuditState, queueId: 
 }
 
 export async function recordControllerAuditRow(state: ControllerAuditState, row: AuditRow) {
+	const existing = state.auditIndex.get(row.transferId);
+	if (row.rowKind === "terminal" && existing?.rowKind === "terminal"
+		&& existing.status === row.status
+		&& existing.startedAt === row.startedAt
+		&& existing.error === row.error
+		&& existing.sourceRollback === row.sourceRollback
+		&& existing.sourceRestored === row.sourceRestored
+		&& existing.timingPendingRecovery === row.timingPendingRecovery
+		&& existing.lateDestinationCleanup === row.lateDestinationCleanup
+		&& JSON.stringify(existing.arrivalWarnings ?? null) === JSON.stringify(row.arrivalWarnings ?? null)
+		&& JSON.stringify(existing.restoreIssue ?? null) === JSON.stringify(row.restoreIssue ?? null)
+		&& row.eventCount <= existing.eventCount) {
+		return;
+	}
 	try {
 		await append(state, row);
-		const existing = state.auditIndex.get(row.transferId);
-		if (!(existing && existing.rowKind === "terminal" && row.rowKind === "start")) {
+		const current = state.auditIndex.get(row.transferId);
+		if (!(current && current.rowKind === "terminal" && row.rowKind === "start")) {
 			state.auditIndex.set(row.transferId, row);
 		}
 		if (row.rowKind === "terminal") {

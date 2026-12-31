@@ -1117,11 +1117,11 @@ export class ControllerPlugin implements IControllerPlugin {
 		}
 	}
 
-	persistPendingTransfer(intent: PendingTransferIntent): void {
+	persistPendingTransfer(intent: PendingTransferIntent, deferWrite = false): void {
 		// Unresolved recovery authority is not log retention. Only explicit resolution removes it.
 		this.pendingTransfers.set(intent.transferId, intent);
 		this.clusterPauseHoldsChanged();
-		void this.persistPendingTransfers();
+		if (!deferWrite) void this.persistPendingTransfers();
 	}
 
 	async removePendingTransfer(transferId: string, arrivalName?: string, current?: () => boolean): Promise<void> {

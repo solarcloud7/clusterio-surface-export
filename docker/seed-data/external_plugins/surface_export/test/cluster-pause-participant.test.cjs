@@ -144,7 +144,7 @@ function orchestratorHarness(refusal) {
 	const sent = [];
 	const plugin = {
 		gatewayConfig: { transferRefusal: () => null },
-		logger: quiet, persistPendingTransfer: noop, removePendingTransfer: noop,
+		logger: quiet, persistPendingTransfer: noop, persistPendingTransfers: async () => true, removePendingTransfer: noop,
 		isInstanceOnline: () => true, autoPauseRefusal: async () => null, clusterPauseRefusal: () => refusal,
 		persistStorage: async () => {}, lineageRegistry: new LineageRegistry(), lineagePresence: presenceOf(),
 		platformStorage: { get: id => ({ exportId: id, exportData: withLineage({ platform: { force: "player" } }), platformName: "fixture",

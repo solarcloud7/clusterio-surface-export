@@ -141,11 +141,22 @@ test("a controller without the file starts transfers as before", async t => {
 	assert.deepEqual((await db.json(OPEN)).map(entry => entry.transferId), [ID]);
 });
 
-test("the original is not deleted while its entry cannot be written, and the transfer is finished afterwards", async t => {
+test("a transfer whose entry cannot be written is refused before anything is sent to the destination", async t => {
 	const { db, world, start } = await transferCluster(t);
 	const controller = await start();
 	db.onWrite(OPEN, async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); });
+	const res = await sendFromGame(controller);
+	assert.equal(res.success, false);
+	assert.equal(world.count("ImportPlatformRequest"), 0, "the destination must never receive an import whose recovery intent could not be persisted");
+	assert.equal(world.count("UnlockSourcePlatformRequest"), 1, "the untouched source is cleanly unlocked");
+	assert.equal(controller.plugin.pendingTransfers.size, 0);
+});
+
+test("the original is not deleted while its entry cannot be written, and the transfer is finished afterwards", async t => {
+	const { db, world, start } = await transferCluster(t);
+	const controller = await start();
 	assert.equal((await sendFromGame(controller)).success, true);
+	db.onWrite(OPEN, async () => { throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }); });
 	await controller.request(verdict(true), server(2));
 	assert.equal(world.count("DeleteSourcePlatformRequest"), 0, "the original was deleted without a saved entry");
 	const waiting = controller.plugin.activeTransfers.get(ID);
