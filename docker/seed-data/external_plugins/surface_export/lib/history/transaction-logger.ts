@@ -6,10 +6,10 @@ import { FailureLog, stackOf } from "../common/failure-log.js";
 import { buildAuditRow, type AuditRow } from "./audit-ledger.js";
 import { selectRetainedDetail, MIN_DETAIL_ENTRIES, MAX_DETAIL_ENTRIES } from "./detail-retention.js";
 import type { IControllerPlugin, ActiveTransfer, StoredExport, PersistedTransactionLog } from "../common/controller-types.js";
-import { TimingClock } from "./timing.js";
+import { TimingTracker } from "./timing-tracker.js";
 import { MAX_ARRIVAL_WARNINGS, newArrivalWarnings } from "./arrival-warnings.js";
 import { restoreIssue, type ArrivalWarning } from "../../shared/dto.js";
-import { mergeTiming, type TimingRecord, type OperationTiming } from "../../shared/timing.js";
+import type { TimingRecord } from "../../shared/timing.js";
 import { getErrorMessage, PLUGIN_NAME } from "../../helpers.js";
 import { lateDestinationCleanupFromEvents, sourceRollbackFromEvents, type SourceRollback } from "../../shared/recovery.js";
 import { hasFailed, hasRecordedOutcome } from "../../shared/operation-lifecycle.js";
@@ -18,208 +18,59 @@ import { formatMs } from "../../shared/utils.js";
 export class TransactionLogger {
 	private recoveryHydrated = new WeakSet<object>();
 	private plugin: IControllerPlugin;
-	private clocks = new Map<string, TimingClock>();
-	private spans = new Map<string, TimingRecord>();
-	private pendingTiming = new Map<string, { record: TimingRecord; received: number }>();
-	private timingWrites = new Map<string, ReturnType<typeof setTimeout>>();
+	private timing: TimingTracker;
 	private failures = new FailureLog();
-	private isArtifactTiming(record: TimingRecord, stored: StoredExport): boolean {
-		return (record.owner === "source-lua" && record.instanceId === stored.instanceId && record.exportId === stored.sourceExportId)
-			|| (record.owner === "controller" && record.operationId === stored.exportId && record.stage.startsWith("Artifact "));
+
+	get clocks() {
+		return this.timing.clocks;
 	}
 
-	clock(id: string): TimingClock {
-		let clock = this.clocks.get(id);
-		if (!clock) {
-			if (this.clocks.size >= 1000) {
-				for (const key of this.clocks.keys()) {
-					const active = this.plugin.activeTransfers.get(key);
-					if (active && !hasRecordedOutcome(active.status)) continue;
-					this.clocks.delete(key);
-					for (const spanKey of this.spans.keys()) if (spanKey.startsWith(`${key}:`)) this.spans.delete(spanKey);
-					this.plugin.logger.warn(`Released retained timing clock ${key}; any later handler uses a new local clock`);
-					break;
-				}
-			}
-			clock = new TimingClock(id, "controller", record => this.acceptTiming(record));
-			this.clocks.set(id, clock);
-		}
-		return clock;
+	get spans() {
+		return this.timing.spans;
+	}
+
+	get pendingTiming() {
+		return this.timing.pendingTiming;
+	}
+
+	get timingWrites() {
+		return this.timing.timingWrites;
+	}
+
+	clock(id: string) {
+		return this.timing.clock(id);
 	}
 
 	beginObservation(id: string) {
-		const previous = this.spans.get(`${id}:operation`);
-		if (previous && previous.status !== "running") {
-			this.clocks.delete(id);
-			for (const key of this.spans.keys()) if (key.startsWith(`${id}:`)) this.spans.delete(key);
-		}
-		const clock = this.clock(id);
-		if (!this.spans.has(`${id}:operation`)) this.spans.set(`${id}:operation`, clock.start("Observed operation", "inclusive"));
-		return clock;
+		return this.timing.beginObservation(id);
 	}
 
 	bindObservation(from: string, to: string) {
-		const clock = this.clocks.get(from);
-		if (!clock) return;
-		this.clocks.delete(from);
-		this.clocks.set(to, clock);
-		const span = this.spans.get(`${from}:operation`);
-		if (span) { this.spans.delete(`${from}:operation`); this.spans.set(`${to}:operation`, span); }
-		clock.bind(to);
+		this.timing.bindObservation(from, to);
 	}
 
-	async rejectObservation(id: string, request: Record<string, unknown>, error: string) {
-		const bound = [...this.clocks.values()].find(clock => clock.jobId === id);
-		if (bound?.operationId && !this.clocks.has(id)) id = bound.operationId;
-		if (this.plugin.activeTransfers.has(id)) return;
-		const clock = this.clocks.get(id), root = this.spans.get(`${id}:operation`);
-		if (!clock || !root) return;
-		const kind = request.operationType === "import" || request.operationType === "export" ? request.operationType : "transfer";
-		clock.stop(root, "failed");
-		const timing: OperationTiming = { v: 1, records: [] };
-		for (const [key, { record }] of this.pendingTiming) {
-			if (record.operationId !== id && record.clockId !== clock.clockId) continue;
-			timing.records.push(record); this.pendingTiming.delete(key);
-		}
-		// A rejected request may not identify any platform. It is evidence, never an executable transfer record.
-		const info = {
-			transferId: id, operationType: kind, platformName: `platform #${request.sourcePlatformIndex ?? "unknown"}`,
-			sourceInstanceId: Number(request.sourceInstanceId) || -1,
-			targetInstanceId: Number(request.targetInstanceId) || -1, status: "failed",
-			error, startedAt: clock.startedAtUtc, failedAt: Date.now(),
-			observedDurationMs: root.endMs! - root.startMs!,
-		} satisfies PersistedTransactionLog["transferInfo"];
-		const entry = { transferId: id, transferInfo: info,
-			summary: { ...info, timing, totalDurationMs: info.observedDurationMs,
-				timingBoundary: "Controller observation of a rejected request; no active operation record was created." },
-			events: [], savedAt: Date.now() };
-		this.plugin.persistedTransactionLogs = this.applyDetailRetention([...this.plugin.persistedTransactionLogs, entry]);
-		await this.plugin.recordAuditRow(buildAuditRow({ transferId: id, rowKind: "terminal", savedAt: entry.savedAt,
-			eventCount: 0, lastEventAt: info.failedAt, info }));
-		if (!this.plugin.transactionLogLoadError) await this.writeDetails();
+	rejectObservation(id: string, request: Record<string, unknown>, error: string) {
+		return this.timing.rejectObservation(id, request, error);
 	}
 
 	getObservedDuration(transfer: ActiveTransfer): number | null {
-		this.finishObservation(transfer);
-		return transfer.observedDurationMs ?? null;
+		return this.timing.getObservedDuration(transfer);
 	}
 
-	private finishObservation(transfer: ActiveTransfer) {
-		if (transfer.timingPendingRecovery) return;
-		if (transfer.observedDurationMs !== undefined) return;
-		if (!hasRecordedOutcome(transfer.status)) return;
-		const clock = this.clocks.get(transfer.transferId);
-		const span = this.spans.get(`${transfer.transferId}:operation`);
-		if (clock && span?.status === "running") {
-			clock.stop(span, transfer.status === "completed" ? "completed" : "failed");
-			transfer.observedDurationMs = span.endMs! - span.startMs!;
-			for (const [key, pending] of this.spans) {
-				if (key.startsWith(`${transfer.transferId}:`) && pending.status === "running") clock.stop(pending, "interrupted");
-			}
-		}
+	finishObservation(transfer: ActiveTransfer) {
+		this.timing.finishObservation(transfer);
+	}
+
+	collectTiming(transfer: ActiveTransfer): boolean {
+		return this.timing.collectTiming(transfer);
 	}
 
 	acceptTiming(record: TimingRecord) {
-		if (!record || record.v !== 1 || typeof record.clockId !== "string" || typeof record.id !== "string"
-			|| !Number.isSafeInteger(record.revision) || record.revision < 1) {
-			this.plugin.logger.warn("Discarded malformed timing record"); return;
-		}
-		if (record.stage === "runtime_started" && record.instanceId !== undefined) {
-			const transfers = [...this.plugin.activeTransfers.values(), ...this.plugin.persistedTransactionLogs
-				.filter(entry => !this.plugin.activeTransfers.has(entry.transferId))
-				.map(entry => ({ transferId: entry.transferId, timing: entry.summary?.timing as OperationTiming | undefined }))];
-			for (const transfer of transfers) {
-				if (!transfer.timing) continue;
-				let changed = false;
-				transfer.timing.records = transfer.timing.records.map(previous => {
-					if (previous.instanceId !== record.instanceId || previous.status !== "running") return previous;
-					changed = true;
-					return { ...previous, status: "interrupted", endMs: null, executionMs: null, error: "Instance restarted before the stage finished" };
-				});
-				if (changed) this.scheduleTimingWrite(transfer.transferId);
-			}
-			return;
-		}
-		const key = `${record.clockId}:${record.id}`;
-		let storedMatch = false;
-		for (const [id, stored] of this.plugin.platformStorage) {
-			if (!this.isArtifactTiming(record, stored)) continue;
-			const records = stored.timing?.records ?? [];
-			const prior = records.find(value => value.clockId === record.clockId && value.id === record.id);
-			if (!prior || prior.revision < record.revision) {
-				stored.timing = { v: 1, records: mergeTiming(records, record) };
-				this.scheduleTimingWrite(id);
-			}
-			storedMatch = true;
-		}
-		const previous = this.pendingTiming.get(key);
-		if (!previous || previous.record.revision < record.revision) this.pendingTiming.set(key, { record, received: Date.now() });
-		let discarded = 0;
-		for (const [id, value] of this.pendingTiming) {
-			if (Date.now() - value.received > 300000 || this.pendingTiming.size > 10000) {
-				this.pendingTiming.delete(id);
-				discarded++;
-			}
-		}
-		if (discarded) this.plugin.logger.warn(`Discarded ${discarded} unmatched timing records (five-minute age or 10000-record limit)`);
-		for (const [id, transfer] of this.plugin.activeTransfers) {
-			if (this.collectTiming(transfer)) this.scheduleTimingWrite(id);
-		}
-		for (const entry of this.plugin.persistedTransactionLogs) {
-			if (this.plugin.activeTransfers.has(entry.transferId)) continue;
-			const transfer = { ...entry.transferInfo, transferId: entry.transferId,
-				timing: entry.summary?.timing as OperationTiming | undefined } as ActiveTransfer;
-			if (this.collectTiming(transfer)) {
-				entry.summary = { ...entry.summary, timing: transfer.timing };
-				this.scheduleTimingWrite(entry.transferId);
-			}
-		}
-		if (storedMatch) this.pendingTiming.delete(key);
-	}
-
-	private collectTiming(transfer: ActiveTransfer): boolean {
-		let changed = false;
-		const stored = transfer.exportId ? this.plugin.platformStorage.get(transfer.exportId) : undefined;
-		for (const record of stored?.timing?.records ?? []) {
-			const prior = transfer.timing?.records.find(value => value.clockId === record.clockId && value.id === record.id);
-			if (!prior || prior.revision < record.revision) {
-				transfer.timing = { v: 1, records: mergeTiming(transfer.timing?.records ?? [], record) }; changed = true;
-			}
-		}
-		for (const [key, { record }] of this.pendingTiming) {
-			const direct = record.operationId === transfer.transferId;
-			const sharedArtifact = stored && this.isArtifactTiming(record, stored);
-			if (!direct && !sharedArtifact && record.operationId
-				&& (this.plugin.activeTransfers.has(record.operationId) || this.plugin.platformStorage.has(record.operationId))) continue;
-			const exportMatch = record.exportId && record.instanceId === transfer.sourceInstanceId
-				&& (record.exportId === transfer.sourceExportId || `${record.instanceId}:${record.exportId}` === transfer.exportId);
-			const clockMatch = transfer.timing?.records.some(existing => existing.clockId === record.clockId);
-			// A retry starts a new controller clock before replacing the settled operation.
-			// Keep its early records pending; late records on the old clock still belong to the old attempt.
-			if (record.owner === "controller" && !clockMatch && transfer.observedDurationMs !== undefined
-				&& this.clocks.get(transfer.transferId)?.clockId === record.clockId) continue;
-			if (!direct && !exportMatch && !clockMatch) continue;
-			const prior = transfer.timing?.records.find(value => value.clockId === record.clockId && value.id === record.id);
-			if (!prior || prior.revision < record.revision) {
-				transfer.timing = { v: 1, records: mergeTiming(transfer.timing?.records ?? [], record) }; changed = true;
-			}
-			this.pendingTiming.delete(key);
-		}
-		return changed;
+		this.timing.acceptTiming(record);
 	}
 
 	captureStoredTiming(stored: StoredExport) {
-		// A standalone export can consume source measurements before its artifact arrives.
-		for (const transfer of this.plugin.activeTransfers.values()) {
-			for (const record of transfer.timing?.records ?? []) {
-				if (this.isArtifactTiming(record, stored)) stored.timing = { v: 1, records: mergeTiming(stored.timing?.records ?? [], record) };
-			}
-		}
-		for (const [key, { record }] of this.pendingTiming) {
-			if (!this.isArtifactTiming(record, stored)) continue;
-			stored.timing = { v: 1, records: mergeTiming(stored.timing?.records ?? [], record) };
-			this.pendingTiming.delete(key);
-		}
+		this.timing.captureStoredTiming(stored);
 	}
 
 	private async writeDetails() {
@@ -228,33 +79,23 @@ export class TransactionLogger {
 		this.failures.worked("details");
 	}
 
-	private scheduleTimingWrite(id: string) {
-		if (this.timingWrites.has(id)) return;
-		this.timingWrites.set(id, setTimeout(() => {
-			this.timingWrites.delete(id);
-			void this.flushTiming(id).catch(error => {
-				if (this.failures.isNew("details", error)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(error)}`);
-			});
-		}, 250));
-	}
-
-	private async flushTiming(id: string) {
-		if (this.plugin.platformStorage.has(id)) await this.plugin.persistStorage();
-		const active = this.plugin.activeTransfers.get(id);
-		if (active) await this.persistTransactionLog(id, false);
-		else if (!this.plugin.transactionLogLoadError) {
-			await this.writeDetails();
-		}
-		const summary = active ? this.buildDetailedTransferSummary(id, active)
-			: this.plugin.persistedTransactionLogs.find(entry => entry.transferId === id)?.summary;
-		if (summary) this.plugin.subscriptions.emitLogUpdate(id, {
-			timestamp: new Date().toISOString(), timestampMs: Date.now(), elapsedMs: 0, deltaMs: 0,
-			eventType: "timing_updated", message: "Profiling measurements updated", timing: summary.timing,
-		});
+	scheduleTimingWrite(id: string) {
+		this.timing.scheduleTimingWrite(id);
 	}
 
 	constructor(plugin: IControllerPlugin) {
 		this.plugin = plugin;
+		this.timing = new TimingTracker(plugin, {
+			onAcceptTiming: record => this.acceptTiming(record),
+			onScheduleTimingWrite: id => this.scheduleTimingWrite(id),
+			applyDetailRetention: entries => this.applyDetailRetention(entries),
+			writeDetails: () => this.writeDetails(),
+			persistTransactionLog: (id, profile) => this.persistTransactionLog(id, profile),
+			buildDetailedTransferSummary: (id, transfer) => this.buildDetailedTransferSummary(id, transfer),
+			reportDetailsFailure: error => {
+				if (this.failures.isNew("details", error)) this.plugin.logger.error(`Failed to persist transaction log: ${stackOf(error)}`);
+			},
+		});
 	}
 
 	private hydrateRecovery(
@@ -315,7 +156,7 @@ export class TransactionLogger {
 	}
 
 	buildTransferSummary(transferId: string, transfer: ActiveTransfer, lastEventAt: number | null = null) {
-		this.finishObservation(transfer);
+		this.timing.finishObservation(transfer);
 		const info = this.buildTransferInfo(transfer);
 		const storedExport = info.exportId ? this.plugin.platformStorage.get(info.exportId) : null;
 		const artifactSizeBytes = info.artifactSizeBytes
@@ -382,7 +223,7 @@ export class TransactionLogger {
 	}
 
 	buildDetailedTransferSummary(transferId: string, transfer: ActiveTransfer, lastEventAt: number | null = null) {
-		this.collectTiming(transfer);
+		this.timing.collectTiming(transfer);
 		const info = this.buildTransferInfo(transfer);
 		const endAt = info.completedAt || info.failedAt || lastEventAt || Date.now();
 		const durationMs = transfer.observedDurationMs ?? (transfer.timing?.v === 1 ? null : info.startedAt ? Math.max(0, endAt - info.startedAt) : null);
@@ -531,13 +372,13 @@ export class TransactionLogger {
 		const rollback = sourceRollbackFromEvents([{ eventType }]);
 		if (observed && rollback) observed.sourceRollback = rollback;
 		if (observed && lateDestinationCleanupFromEvents([{ eventType, ...data }])) observed.lateDestinationCleanup = true;
-		if (observed) this.finishObservation(observed);
+		if (observed) this.timing.finishObservation(observed);
 
 		const now = atMs ?? Date.now();
 		const events = this.plugin.transactionLogs.get(transferId) ?? [];
 		this.plugin.transactionLogs.set(transferId, events);
 
-		const elapsedMs = atMs === null && this.clocks.has(transferId) ? this.clock(transferId).offset() : observed?.startedAt ? now - observed.startedAt : 0;
+		const elapsedMs = atMs === null && this.timing.hasClock(transferId) ? this.clock(transferId).offset() : observed?.startedAt ? now - observed.startedAt : 0;
 		const lastEvent = events.length > 0 ? events[events.length - 1] : null;
 		const deltaMs = lastEvent?.timestampMs ? now - lastEvent.timestampMs : 0;
 
@@ -618,27 +459,11 @@ export class TransactionLogger {
 	}
 
 	startPhase(transferId: string, phaseName: string) {
-		const labels: Record<string, string> = { transmission: "Import request round trip", validation: "Await destination completion", cleanup: "Source cleanup round trip" };
-		const kind = phaseName === "validation" ? "wait" : "round-trip";
-		this.spans.set(`${transferId}:${phaseName}`, this.clock(transferId).start(labels[phaseName] ?? phaseName, kind));
-		const transfer = this.plugin.activeTransfers.get(transferId);
-		if (transfer) {
-			if (!transfer.phases) transfer.phases = {};
-			transfer.phases[phaseName] = { startMs: Date.now() };
-		}
+		this.timing.startPhase(transferId, phaseName);
 	}
 
 	endPhase(transferId: string, phaseName: string) {
-		const span = this.spans.get(`${transferId}:${phaseName}`);
-		if (span) this.clock(transferId).stop(span);
-		const transfer = this.plugin.activeTransfers.get(transferId);
-		if (transfer?.phases?.[phaseName]) {
-			const phase = transfer.phases[phaseName];
-			phase.endMs = Date.now();
-			phase.durationMs = span?.endMs !== null && span?.endMs !== undefined ? span.endMs - span.startMs! : phase.endMs - phase.startMs;
-			return phase.durationMs;
-		}
-		return 0;
+		return this.timing.endPhase(transferId, phaseName);
 	}
 
 	async archiveRecycledTransferId(transferId: string, startedAt: number | null | undefined) {
@@ -682,8 +507,8 @@ export class TransactionLogger {
 
 			if (!events || !transfer) return;
 
-			this.finishObservation(transfer);
-			if (profile && this.clocks.has(transferId)) persistence = this.clock(transferId).start("Audit persistence", "inclusive");
+			this.timing.finishObservation(transfer);
+			if (profile && this.timing.hasClock(transferId)) persistence = this.clock(transferId).start("Audit persistence", "inclusive");
 			const transferInfo = this.buildTransferInfo(transfer);
 			const summary = this.buildDetailedTransferSummary(transferId, transfer, this.getLastEventTimestamp(transferId));
 			const entry = {
@@ -797,16 +622,16 @@ export class TransactionLogger {
 				return;
 			}
 			this.plugin.persistedTransactionLogs = logs;
-   for (const entry of logs) {
-    // Logs written before history carried the finding still have it in retained detail.
-    if (entry.transferInfo && entry.summary?.validation?.restoreReport) {
-     entry.transferInfo.restoreIssue ??= restoreIssue(entry.summary.validation.restoreReport);
-    }
-    if (entry.summary?.timing?.v !== 1) continue;
-    entry.summary.timing.records = entry.summary.timing.records.map((record: TimingRecord) => record.status === "running"
-     ? { ...record, status: "interrupted", endMs: null, executionMs: null, error: "Controller restarted before a finish was recorded" }
-     : record);
-   }
+			for (const entry of logs) {
+				// Logs written before history carried the finding still have it in retained detail.
+				if (entry.transferInfo && entry.summary?.validation?.restoreReport) {
+					entry.transferInfo.restoreIssue ??= restoreIssue(entry.summary.validation.restoreReport);
+				}
+				if (entry.summary?.timing?.v !== 1) continue;
+				entry.summary.timing.records = entry.summary.timing.records.map((record: TimingRecord) => record.status === "running"
+					? { ...record, status: "interrupted", endMs: null, executionMs: null, error: "Controller restarted before a finish was recorded" }
+					: record);
+			}
 			this.plugin.transactionLogLoadError = null;
 			this.plugin.logger.info(`Loaded ${this.plugin.persistedTransactionLogs.length} transaction logs`);
 		} catch (err: unknown) {

@@ -117,11 +117,13 @@ test("a finished transfer leaves the file when the disk works again, also when n
 	await pump(5000);
 	assert.equal(queue.entries.size, 0);
 	assert.deepEqual(await saved(), ["1"]);
-	world.disk = atomicOverwriteFile;
+	let savedWrite;
+	const persisted = new Promise(resolve => { savedWrite = resolve; });
+	world.disk = (file, data) => atomicOverwriteFile(file, data).finally(savedWrite);
 	world.now += 30_000;
 	// Without another request only the timer of the queue looks again.
 	t.mock.timers.tick(100);
-	for (const end = Date.now() + 5000; Date.now() < end && (await saved()).length;);
+	await persisted;
 	assert.deepEqual(await saved(), [], "after a restart the finished transfer would be reported as interrupted");
 	assert.equal(errors.length, 1);
 });
