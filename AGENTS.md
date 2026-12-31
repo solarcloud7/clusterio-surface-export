@@ -12,7 +12,7 @@
 - **Establish the reference first.** Measure both worlds before transfer and
   compare the arrival and resident against their originals. Keep natural drift
   visible. A successful transfer alone cannot establish fidelity.
-- **Reuse evidence.** On start or resume, check the conversation, `npm run handoff -- --offline`
+- **Reuse evidence.** On start or resume, check the conversation, `git log`
   and [prior findings](tests/lab-gallery/findings.md). Before repeating an experiment,
   state the open question and which decision the result could change.
 
@@ -43,5 +43,6 @@ Working with the tools:
 - Lua goes to the game as one line, so a comment removes everything after it.
 - Editing a tracked file during verification makes its result worthless.
 - Report a command's exit code. Its last line can look fine after a failure.
+- Use the 5 root commands: `npm run check`, `npm run test`, `npm run verify`, `npm run gallery`, and `npm run doctor`.
 - Before trusting a live result, run `npm run doctor`: a server may still run an older build.
 - Test what code does, not which words it contains. Empty output must fail.

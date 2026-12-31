@@ -116,7 +116,7 @@ Clusterio itself logs a request without permission.
 
 | Permission | Access |
 |---|---|
-| `surface_export.ui.view` | Plugin page, platform tree, gateway links and the list of quarantined copies. Reading live server settings also requires `core.instance.get_config`. Reading applied passenger rules requires `core.controller.get_config` in addition to page access. |
+| `surface_export.ui.view` | Plugin page, platform tree, gateway links, optional location icons (`GetLocationIconRequest`), and the list of quarantined copies. Reading live server settings also requires `core.instance.get_config`. Reading applied passenger rules requires `core.controller.get_config` in addition to page access. |
 | `surface_export.exports.list` | List stored exports and download them. |
 | `surface_export.exports.transfer` | Transfer and import actions, including blueprints, snapshot recovery and gateway links. Also export a platform from a running server and download it. |
 | `surface_export.logs.view` | Transaction summaries and details. Live log details need this and `surface_export.ui.view`. |
@@ -129,4 +129,5 @@ to submit a mutation. Local-only controller/host hardening fields are configured
 by the deployment, not the plugin Settings form.
 
 Definitions: [plugin registration](../../docker/seed-data/external_plugins/surface_export/index.ts)
-and [request permissions](../../docker/seed-data/external_plugins/surface_export/messages.ts).
+and [request permissions](../../docker/seed-data/external_plugins/surface_export/messages.ts)
+(re-exporting domain modules under `shared/messages/`).

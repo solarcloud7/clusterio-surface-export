@@ -16,7 +16,7 @@ test("version stamp agrees across package.json, module.json, and version.lua", (
 	releaseChannel(pkg.version);
 
 	assert.equal(mod.version, pkg.version,
-		"module.json version drifted from package.json — only the bump scripts may write these");
+		"module.json version drifted from package.json — update module/module.json to match package.json");
 	assert.equal(stamp.trim(), `return "${pkg.version}"`,
-		"module/version.lua stamp drifted from package.json — only Update-ModuleVersionStamp may write it");
+		"module/version.lua stamp drifted from package.json — update module/version.lua to match package.json");
 });

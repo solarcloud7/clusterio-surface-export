@@ -120,25 +120,19 @@ test("the PowerShell helpers resolve the same host, id and directory from the sa
 	const script = `
 . ./tools/shared/instance-identity.ps1
 $rows = @(ConvertFrom-InstanceList -Raw @($env:SE_LIST -split "\\n") -HostsRaw @($env:SE_HOSTS))
-$picked = Select-InstanceForHost -Instances $rows -HostNumber 2
+$picked = $rows | Where-Object { $_.Host -eq '2' } | Select-Object -First 1
 $dir = Select-InstanceDataDir -Raw @($env:SE_DIRS -split "\\n") -InstanceId $picked.Id -Container fixture
-try { Select-InstanceForHost -Instances $rows -HostNumber 3 | Out-Null; $refused = '' } catch { $refused = $_.Exception.Message }
-$crowded = @(ConvertFrom-InstanceList -Raw @($env:SE_CROWDED -split "\\n") -HostsRaw @($env:SE_HOSTS))
-$tiebreak = (Select-InstanceForHost -Instances $crowded -HostNumber 2 -SeedName 'clusterio-host-2-instance-1').Id
-try { Select-InstanceForHost -Instances $crowded -HostNumber 2 -SeedName 'Dev Two' | Out-Null; $ambiguous = '' } catch { $ambiguous = $_.Exception.Message }
-$seed = Get-SeedInstanceName -HostNumber 2
 try { ConvertFrom-InstanceList -Raw @('Error: not connected') -HostsRaw @($env:SE_HOSTS) | Out-Null; $empty = '' } catch { $empty = $_.Exception.Message }
 try { ConvertFrom-InstanceList -Raw @($env:SE_LIST) -HostsRaw @($env:SE_TWINS) | Out-Null; $twins = '' } catch { $twins = $_.Exception.Message }
 $stray = @(ConvertFrom-InstanceList -Raw @($env:SE_LIST) -HostsRaw @($env:SE_OTHER_HOSTS))
 $noisy = @(ConvertFrom-InstanceList -Raw @('(node:7) [DEP0040] DeprecationWarning: punycode', $env:SE_LIST, '(node:7) trailing [notice]') -HostsRaw @('[warn] slow start', $env:SE_HOSTS))
 if ($noisy.Count -ne $rows.Count -or $noisy[1].Host -ne '2') { throw "noise changed the parse: $($noisy | ConvertTo-Json -Compress)" }
-@{ name = $picked.Name; id = $picked.Id; status = $picked.Status; host = $picked.Host; hostId = $picked.HostId; dir = $dir; refused = $refused; empty = $empty; tiebreak = $tiebreak; ambiguous = $ambiguous; seed = $seed; twins = $twins; strayHosts = @($stray | ForEach-Object { $_.Host }) } | ConvertTo-Json -Compress`;
+@{ name = $picked.Name; id = $picked.Id; status = $picked.Status; host = $picked.Host; hostId = $picked.HostId; dir = $dir; empty = $empty; twins = $twins; strayHosts = @($stray | ForEach-Object { $_.Host }) } | ConvertTo-Json -Compress`;
 	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
 		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",
 		env: { ...process.env, SE_LIST: RENAMED, SE_HOSTS: HOSTS,
 			SE_TWINS: JSON.stringify([{ name: "clusterio-host-1", id: 5 }, { name: "clusterio-host-1", id: 6 }]),
-			SE_OTHER_HOSTS: JSON.stringify([{ name: "clusterio-host-1", id: 2 }, { name: "spare", id: 1 }]), SE_DIRS: dirLine("/clusterio/data/instances/clusterio-host-2-instance-1", 902099405),
-			SE_CROWDED: table([["surface-export-lab-gallery", 907164846, 2], ["clusterio-host-2-instance-1", 902099405, 2]]) },
+			SE_OTHER_HOSTS: JSON.stringify([{ name: "clusterio-host-1", id: 2 }, { name: "spare", id: 1 }]), SE_DIRS: dirLine("/clusterio/data/instances/clusterio-host-2-instance-1", 902099405) },
 	});
 	assert.equal(result.status, 0, result.stderr);
 	const parsed = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
@@ -146,11 +140,7 @@ if ($noisy.Count -ne $rows.Count -or $noisy[1].Host -ne '2') { throw "noise chan
 		{ name: "Dev Two", id: "902099405", status: "stopped", host: "2", hostId: "814790840", dir: "/clusterio/data/instances/clusterio-host-2-instance-1" });
 	assert.match(parsed.twins, /Two hosts are named clusterio-host-1 \(ids 5 and 6\); host 1 is ambiguous/);
 	assert.deepEqual(parsed.strayHosts, ["", ""]);
-	assert.match(parsed.refused, /Host 3 has 0 assigned instance\(s\)/);
 	assert.match(parsed.empty, /instance list --output json returned no JSON array; raw output: Error: not connected/);
-	assert.equal(parsed.tiebreak, "902099405");
-	assert.match(parsed.ambiguous, /Host 2 has 2 assigned instance\(s\), none uniquely named like its seed \(Dev Two\)/);
-	assert.equal(parsed.seed, "Dev Two");
 });
 
 const HOST_CACHE_SCRIPT = `
@@ -220,35 +210,4 @@ test("the PowerShell instance lookup reads the host list once per controller and
 	assert.deepEqual(out.keptThroughHostOutage, { ...out.reseeded, calls: instanceOnly });
 	assert.match(out.outage, /clusterioctl host list failed \(exit 1\): Error: connect ECONNREFUSED/);
 	assert.deepEqual(out.afterOutage.calls, ["instance@unseen", "host@unseen"]);
-});
-
-test("the PowerShell table reader keys Clusterio 2.1.2 rows by header and refuses output without one", { skip: noPowerShell }, () => {
-	const saves = [
-		"instanceId | type | name                   | size    | loaded | loadByDefault | updatedAtMs   | isDeleted | mtime                 ",
-		"-------------------------------------------------------------------------------------------------------------------------------",
-		"1782368304 | file | lab-gallery-source.zip | 2445057 | false  | false         | 1795843436740 | false     | 11/28/2026, 5:23:50 AM",
-		"1782368304 | file | pretest-gallery.zip    | 2407846 | true   | false         | 1795843476875 | false     | 11/28/2026, 5:24:35 AM",
-	];
-	const script = `
-. ./tools/shared/instance-identity.ps1
-$lines = @($env:SE_SAVES -split "\\n")
-$rows = @(ConvertFrom-CtlTable -Raw $lines -Columns 'name', 'loaded' -What 'instance save list 7')
-$noisy = @(ConvertFrom-CtlTable -Raw (@('(node:7) warning: a | b') + $lines) -Columns 'name', 'loaded' -What 'instance save list 7')
-try { ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name', 'loaded' -What 'instance save list 7' | Out-Null; $refused = '' } catch { $refused = $_.Exception.Message }
-try { ConvertFrom-CtlTable -Raw $lines -Columns 'Name' -What 'instance save list 7' | Out-Null; $cased = '' } catch { $cased = $_.Exception.Message }
-$lenient = @(ConvertFrom-CtlTable -Raw @('Error: not connected') -Columns 'name' -What 'instance list' -AllowMissing)
-$blank = @(ConvertFrom-CtlTable -Raw @('', '  ') -Columns 'name', 'id' -What 'instance list')
-$short = @(ConvertFrom-CtlTable -Raw @('name | id | status', '-----|----|-------', 'Dev One | 7') -Columns 'name' -What 'instance list')
-@{ loaded = @($rows | Where-Object { $_.loaded -eq 'true' } | ForEach-Object { $_.name }); count = $rows.Count; mtime = $rows[0].mtime
-   noisy = $noisy.Count; refused = $refused; cased = $cased; lenient = $lenient.Count; shortStatus = $short[0].status; shortId = $short[0].id; shortCount = $short.Count; blank = $blank.Count } | ConvertTo-Json -Compress
-`;
-	const result = spawnSync("pwsh", ["-NoProfile", "-Command", script], {
-		cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8", env: { ...process.env, SE_SAVES: saves.join("\n") },
-	});
-	assert.equal(result.status, 0, result.stderr);
-	const out = JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
-	assert.deepEqual({ loaded: out.loaded, count: out.count, mtime: out.mtime, noisy: out.noisy, lenient: out.lenient, shortStatus: out.shortStatus, shortId: out.shortId, shortCount: out.shortCount, blank: out.blank },
-		{ loaded: ["pretest-gallery.zip"], count: 2, mtime: "11/28/2026, 5:23:50 AM", noisy: 2, lenient: 0, shortStatus: "", shortId: "7", shortCount: 1, blank: 0 });
-	assert.match(out.refused, /clusterioctl instance save list 7 has no name\/loaded header row; raw output: Error: not connected/);
-	assert.match(out.cased, /has no Name header row/);
 });

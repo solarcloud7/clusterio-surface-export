@@ -43,6 +43,7 @@ test("the loaded ID only verifies the deployed checkout while its Lua and module
 	const transport = { docker: args => { inspected.push(args); return `${checkout}\n`; } };
 	const expected = () => developmentExpectation(transport);
 	assert.match(expected().error, /local-build\.lua/);
+	assert.match(expected().error, /module-build\.mjs --stamp/);
 	assert.deepEqual(inspected[0].slice(0, 2), ["inspect", "surface-export-controller"]);
 	const game = { version: "1.0.0", buildId: stampModule(moduleDir) };
 	const check = () => verdictFor(game, expected()).verdict;
