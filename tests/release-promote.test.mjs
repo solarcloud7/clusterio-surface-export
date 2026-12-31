@@ -94,4 +94,18 @@ test("ci.yml enforces two-button promotion with no direct tag-push publish bypas
 	assert.match(ci, /environment:\s+approve-production/);
 	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[[^\]]*approve-beta[^\]]*\][\s\S]*environment:\s+npm-publish/);
 	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[[^\]]*approve-production[^\]]*\][\s\S]*environment:\s+npm-publish/);
+	const plan = ci.slice(ci.indexOf("  plan-promotion:"), ci.indexOf("  approve-beta:"));
+	assert.match(plan, /promote\.mjs repack "\$BETA_VERSION"/);
+	assert.match(plan, /release-notes\.mjs --tag "\$BETA_TAG" --package "\$TMPDIR\/beta\.tgz" --allow-unreleased/);
+	assert.match(plan, /promote\.mjs repack "\$BASE_VERSION"/);
+	assert.match(plan, /release-notes\.mjs --tag "\$PROD_TAG" --package "\$TMPDIR\/prod\.tgz" --allow-unreleased/);
+	for (const [job, nextJob, tagVar, pkg] of [
+		["  release-beta:", "  approve-production:", "$BETA_TAG", "beta-package/package.tgz"],
+		["  release-production:", null, "$PROD_TAG", "prod-package/package.tgz"],
+	]) {
+		const body = nextJob ? ci.slice(ci.indexOf(job), ci.indexOf(nextJob)) : ci.slice(ci.indexOf(job));
+		const notesAt = body.indexOf(`release-notes.mjs --tag "${tagVar}" --package ${pkg} --allow-unreleased`);
+		const pushAt = body.indexOf(`git push origin "refs/tags/${tagVar}"`);
+		assert.ok(notesAt >= 0 && pushAt > notesAt, `${job} must generate release notes before pushing the tag`);
+	}
 });

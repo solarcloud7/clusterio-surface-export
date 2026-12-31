@@ -36,4 +36,21 @@ test("upgrades opt out of overlap once, even from a file without a version", () 
 			assert.equal(later.get(limit), 1);
 		}
 	}
+	for (const canary of ["0.0.1-canary.1", "0.0.1-canary.1917", "0.9.83-canary.1903"]) {
+		const config = Config.fromJSON({ [version]: canary, [limit]: 2, "surface_export.max_storage_size": 73 }, "controller");
+		assert.equal(config.get(limit), 2);
+		assert.equal(config.get("surface_export.max_storage_size"), 73);
+	}
+	class CanaryConfig extends Config {
+		static pluginVersions = new Map([[plugin.name, "0.0.1-canary.1917"]]);
+	}
+	const canaryRestart = CanaryConfig.fromJSON(
+		{ [version]: "0.0.1-canary.1917", [limit]: 2, "surface_export.max_storage_size": 73 },
+		"controller",
+	);
+	assert.equal(canaryRestart.get(limit), 2);
+	assert.equal(canaryRestart.dirty, false);
+	const badCanary = Config.fromJSON({ [version]: "0.0.1-canary.0", [limit]: 2 }, "controller");
+	assert.equal(badCanary.get(limit), 1);
+	assert.equal(badCanary.dirty, true);
 });

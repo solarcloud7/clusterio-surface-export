@@ -6,6 +6,11 @@ sees; internal refactors are omitted. Pull request numbers refer to
 
 ## Unreleased
 
+- Planet, platform, and space icons in the web UI can now load real Factorio artwork when
+  `@solarcloud7/clusterio-asset-library` (`^0.10.1`) is installed on the controller, falling back cleanly when it is not.
+- Controller restarts during an active transfer now recover persisted transfer state and clean up locks instead of
+  stranding surfaces.
+- Canary builds no longer reset `surface_export.max_inflight_transfers_per_instance` back to `1` on controller restart.
 - A very full machine no longer stops a transfer. This was a furnace whose input was full while it crafted, or a
   recycler that held more than one stack of a product. Both now arrive with everything.
 - The page, the messages and the guides now say "import" where they said "upload". The commands are called
