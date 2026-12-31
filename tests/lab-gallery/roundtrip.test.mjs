@@ -7,7 +7,6 @@ import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
 import { recordChecks } from "../../tools/shared/verification-run.mjs";
 import { loadGalleryManifest } from "./manifest.mjs";
 import { faultEvidence, galleryEvidence } from "../../tools/tests/testkit/property-evidence.mjs";
-import { transferEvidence } from "../../tools/tests/testkit/transfer-evidence.mjs";
 import { allRows, coverageOffline } from "../../tools/tests/testkit/coverage.mjs";
 import { renderChecklist } from "../../tools/tests/testkit/coverage-text.mjs";
 import { galleryVerdict } from "./verdict.mjs";
@@ -455,7 +454,7 @@ test("a negative run requires an executed fault, the specific mismatch and intac
 	}
 });
 
-test("the handoff rechecks both controls and never inherits an older fault pass after a failure", async t => {
+test("fault evidence rechecks both controls and never inherits an older fault pass after a failure", async t => {
 	const root = mkdtempSync(join(tmpdir(), "fault-proof-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const dir = mkdtempSync(join(root, "verify-"));
@@ -501,7 +500,7 @@ test("a refusal beside a failing control proves nothing", async t => {
 	assert.equal(faultEvidence(root, source, loadIndex().application_version).verification, "unknown");
 });
 
-test("the dashboard distinguishes measured ownership and refusal from edits to copies of the readings", async t => {
+test("coverage evidence distinguishes measured ownership and refusal from stale or damaged readings", async t => {
 	const artifacts = mkdtempSync(join(tmpdir(), "transfer-dashboard-"));
 	t.after(() => rmSync(artifacts, { recursive: true, force: true }));
 	const dir = mkdtempSync(join(artifacts, "verify-"));
@@ -557,24 +556,7 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	assert.equal(requests(), "unknown");
 	const stale = galleryEvidence(pin, { artifacts, current: { sourceSha256: "changed" } });
 	assert.match(renderChecklist(report(stale)), /Gallery \| gate-item-loss .*\| unknown \|/);
-	assert.equal(transferEvidence(stale, pin).checked, undefined);
-	const { round, fault: rejected, swap, missing } = transferEvidence(saved, pin);
-	assert.deepEqual(round.points.map(p => p.right), [true, true, true, true]);
-	assert.deepEqual(transferEvidence(saved, pin).checked.refusals.rounds, [3, 7]);
-	assert.deepEqual(round.points.map(p => [p.stage, p.host, p.platform, p.pickup]), [
-		["source", 1, 3, false], ["transfer", 2, 4, false], ["refusal", 2, 4, false], ["return", 1, 4, false],
-	]);
-	assert.equal(round.matching.length, 9);
-	assert.deepEqual(rejected.points.map(p => [p.stage, p.host, p.pickup]), [
-		["source", 1, false], ["rejected", 2, true], ["refusal", 1, false],
-	]);
-	assert.equal(rejected.points[1].rounds, undefined);
-	assert.equal(swap.verification, "failed");
-	assert.deepEqual(swap.points.map(p => p.rounds), [[7, 3], [3, 7]]);
-	assert.deepEqual(swap.matching, [1, 2, 5, 6, 7, 8, 9]);
-	assert.equal(missing.verification, "unknown");
-	assert.equal(missing.points[1].pickup, null);
-	assert.deepEqual(saved, read(), "the examples must leave both the original data and the saved verdicts alone");
+	assert.deepEqual(saved, read(), "coverage evaluation must leave both the original data and the saved verdicts alone");
 	assert.equal(read().control.verification, "passed");
 	assert.equal(read().fault.verification, "passed");
 	assert.equal(galleryEvidence(pin, { artifacts, current: { sourceSha256: "changed" } }).control.data, undefined);
@@ -585,8 +567,6 @@ test("the dashboard distinguishes measured ownership and refusal from edits to c
 	writeFileSync(file, "{}");
 	const changed = read();
 	assert.equal(changed.properties[0].verification, "unknown");
-	assert.equal(transferEvidence(changed, pin).round.points, undefined);
-	assert.equal(transferEvidence(changed, pin).swap, undefined);
 });
 
 test("a failed transfer shows the measured loss at arrival without inventing a return", async t => {
@@ -605,12 +585,9 @@ test("a failed transfer shows the measured loss at arrival without inventing a r
 			to: { success: true, platform: 4, live: 4, held: false, receiptMatches: true } });
 	} }, current, () => current), /transfer.chest/);
 	const snapshot = galleryEvidence(pin, { runDirectory: dir, current });
-	const view = transferEvidence(snapshot, pin);
 	assert.equal(snapshot.properties[0].verification, "unknown");
-	assert.equal(view.round.verification, "failed");
-	assert.match(view.round.reason, /Chest changed at transfer/);
-	assert.deepEqual(view.round.points.map(p => p.rounds), [[7, 3], [3, 7]]);
-	assert.equal(view.swap, undefined);
+	assert.equal(snapshot.control.verification, "failed");
+	assert.match(snapshot.control.reason, /Chest changed at transfer/);
 	const same = JSON.parse(readFileSync(file));
 	same.measurements[1].chest = same.measurements[0].chest;
 	assert.equal(galleryVerdict(same, pin).verification, "unknown");
@@ -648,8 +625,6 @@ test("a failed broken restore keeps its own diagnosis and each kind of run count
 	assert.equal(failed.fault.verification, "failed");
 	assert.match(failed.fault.reason, /at refusal/);
 	assert.equal(failed.properties[0].verification, "unknown");
-	assert.equal(transferEvidence(failed, pin).swap, undefined);
-	assert.equal(transferEvidence(failed, pin).fault.points.at(-1).pickup, true);
 	await run(() => {});
 	assert.equal(faultEvidence(artifacts, current, pin).verification, "passed");
 	await run(() => {}, false);
@@ -671,6 +646,5 @@ test("a failed broken restore keeps its own diagnosis and each kind of run count
 	for (const paired of [true, false]) {
 		await assert.rejects(run(edit(d => d.observations.unshift(null)), paired), /Unexpected property observation/);
 		assert.equal(faultEvidence(artifacts, current, pin).verification, "unknown");
-		assert.equal(transferEvidence(read(), pin).swap, undefined);
 	}
 });

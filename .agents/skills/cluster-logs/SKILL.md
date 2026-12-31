@@ -8,7 +8,6 @@ description: Inspect bounded Clusterio plugin and Factorio logs for errors, tran
 Use checked-in readers before constructing shell pipelines:
 
 ```powershell
-./tools/clusterio/check-cluster-logs.ps1 -Grep 'error|transfer|validation'
 node tools/clusterio/read-cluster-logs.mjs 'error|transfer|validation' 20 2000
 ```
 
@@ -22,6 +21,6 @@ Host logs live under `/clusterio/logs/host/`; engine/Lua output is in each insta
 Restart and recreation have different retention effects; do not claim a restart
 universally erases `docker logs`.
 
-Use `tools/clusterio/rcon.ps1` instead of personal aliases. Resolve the intended
+Use `node tools/clusterio/ctl.mjs` instead of personal aliases. Resolve the intended
 deployment's container names, which differ from Clusterio hostnames. Keep tokens
 out of reports.

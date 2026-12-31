@@ -8,7 +8,7 @@ challenge the evidence. The deterministic checks decide what the run established
 
 - [ ] Check the branch, revision and pending changes. Preserve unrelated work.
   For a PR, identify the actual base and head.
-- [ ] Consult the [previous investigations](lab-gallery/findings.md) and the handoff.
+- [ ] Consult the [previous investigations](lab-gallery/findings.md) and [subsystem tricks](../docs/factorio-subsystems.md).
   Identify one unresolved behavior and the measurement that would distinguish the
   outcomes. Use the existing Gallery runner and keep the original failure as evidence.
 - [ ] Name the behavior to keep, which world should own the platform and the
@@ -73,9 +73,8 @@ challenge the evidence. The deterministic checks decide what the run established
   run record. Distinguish **measured** results, **documented** API behavior,
   **inferred** explanations and **owner decisions**. Show the underlying readings and
   their limits. Separate preservation, detected loss and confirmed refusal.
-- [ ] Report skipped checks, unknowns, changed expectations and the next useful step.
-  Before handing off, save the finding, evidence location and open question with
-  [the existing handoff](README.md). Carry forward unresolved notes when updating it.
+- [ ] Report skipped checks, unknowns, changed expectations and the next useful step
+  in the PR description alongside the `ci-artifacts/verify-*/verification.json` run record.
   Separate local results from deployed behavior. Keep credentials and private saves
   out of commits and reports. Verify authorization separately for testing, deployment,
   merging and publication.

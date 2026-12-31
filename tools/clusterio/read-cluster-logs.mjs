@@ -1,7 +1,7 @@
 // requires: Docker and the surface-export-controller and host containers; arguments are a case-insensitive filter pattern, a match count per source (1-200) and a scan window per log file (200-100000)
 // produces: the newest matching lines from the controller and host plugin logs and controller stdout, each host's Factorio log tail and the controller's instance list; exit 1 when a source could not be read, with the reason beside it, 2 for usage with nothing read
 // does not: search records older than the scan window, pass the filter through a shell, or change cluster state
-// Implementation of check-cluster-logs.ps1. User filters never enter a shell command.
+// User filters never enter a shell command.
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { developmentCluster, failureReason, HOSTS, report } from "../shared/cluster-transport.mjs";

@@ -5,8 +5,19 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import { CONTROLLER, createClusterTransport, execFileAsync, execFileBlocking } from "./cluster-transport.mjs";
-import { controllerToken, ctlConfig } from "./ctl-config.mjs";
 export { parseInstanceList } from "./cluster-instances.mjs";
+
+const CTL_TOKEN_KEYS = ["ctl.controller_token", "control.controller_token"];
+function controllerToken(config) {
+	for (const key of CTL_TOKEN_KEYS) {
+		const value = config?.[key];
+		if (typeof value === "string" && value.length > 0) return value;
+	}
+	return undefined;
+}
+function ctlConfig({ controllerUrl: url, token, maxReconnectDelay = 60 }) {
+	return { "ctl.controller_url": url, "ctl.controller_token": token, "ctl.max_reconnect_delay": maxReconnectDelay };
+}
 
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 export const REMOTE_CLUSTERS_FILE = path.resolve(HERE, "../clusterio/remote-clusters.local.json");

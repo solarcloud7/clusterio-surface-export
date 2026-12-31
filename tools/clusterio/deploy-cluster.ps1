@@ -402,7 +402,7 @@ try {
 Write-Host ""
 $httpPort = (Get-Content $EnvFile | Where-Object { $_ -match '^CONTROLLER_HTTP_PORT=(\d+)' } | ForEach-Object { $Matches[1] } | Select-Object -First 1) ?? "8080"
 Write-Host "Web UI: http://localhost:$httpPort" -ForegroundColor Green
-Write-Host "Admin token: run tools/clusterio/get-admin-token.ps1" -ForegroundColor Green
+Write-Host "Admin token: use clusterio-docker's tools/get-admin-token.ps1 or /clusterio/tokens/config-control.json" -ForegroundColor Green
 Write-Host ""
 Write-Host "Cluster topology:" -ForegroundColor Cyan
 Write-Host "  Controller (http://localhost:$httpPort)" -ForegroundColor White

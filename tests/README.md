@@ -16,8 +16,6 @@ These commands answer common questions from existing evidence or a disposable ga
 
 | Question | Command |
 |---|---|
-| Why did a run fail? | `npm run handoff -- --run verify-XXXXXX` |
-| What did the last runs read for one property? | `npm run handoff -- --property LuaEntity.energy` or any part of a path |
 | What is left to decide or prove? | `node tools/tests/testkit/cli.mjs coverage status` |
 | How does the game behave? | `node tools/tests/testkit/cli.mjs probe --offline "return game.tick"` |
 
@@ -113,7 +111,7 @@ must match. Without a comparable run, differences are unpaired. `observations.js
 keeps the measured differences and read failures. Only a current readable match
 can show that a previous difference disappeared. No group grants an exemption.
 
-## Verification and handoff
+## Verification
 
 Run `npm run doctor` for a read-only check of prerequisites, engine versions,
 Gallery save hashes, local build freshness, container health and the loaded
@@ -122,12 +120,7 @@ or `npm run --silent doctor -- --json` for structured output. Failures exit 1.
 Stale local output and missing build stamps are warnings because verification
 builds separately. An unstamped server cannot confirm the deployed commit.
 
-Run `npm run notices` before testing a Discord message. It shows each development
-server's channels and where each Chat Relay notice goes, and exits 1 when a notice
-that is switched on has no channel. Chat Relay itself drops such a notice silently.
-Change a setting with `clusterioctl chat-relay set`.
-
-Run `npm run verify` from the root with Node 24. It checks the branch against the
+Run `npm run check` for fast local checks without starting game servers, or `npm run verify` from the root with Node 24. It checks the branch against the
 local `origin/main` (or `main`), including staged, unstaged and untracked files.
 Use `npm run verify -- --plan` to preview the selection, `--base <ref>` to compare
 with another branch, or `--all` for every group. Refresh the base before review.
@@ -136,17 +129,6 @@ The repository tests always run, also for a documentation-only change.
 Add `--quick` to leave out the three Gallery groups, which start game servers. That takes about two
 minutes, and CI runs the three groups on every pull request. Use it for a change that cannot affect a
 transfer. A quick run never counts as a full one.
-
-The plan compares decisions with the Git merge base. Each run saves
-`scope.json` with old and new values, history, API files and behavioral checks
-to inspect. A missing comparison needs investigation. Review the diff for
-changes to what the tests actually require, including rationale edits.
-The plan and the handoff point out possible reductions and never block a merge.
-The comparison covers the starting stacks, removing a board fixture, redirecting a measurement,
-changing the operation, dropping or changing an existing assertion, accepting
-a destination failure, skipping a fixture or paste field, and reducing a detailed audit to totals.
-Decisions recovered before the first merge are
-compared with their first committed version on the branch.
 
 Plugin builds, lint and Lua checks require PowerShell 7.3+ and Docker. They use
 the existing build dependency cache and separate outputs in `ci-artifacts/verify-*`.
@@ -164,18 +146,9 @@ test instead. Any other skipped test fails the run, also when PowerShell is miss
 CI accepts no skipped test in the repository or in the two plugins.
 
 Each run records its scope, source fingerprint and outcomes in
-`ci-artifacts/verify-*/verification.json`. Run `npm run handoff` to combine
-the latest record and a fresh diagnosis into `ci-artifacts/handoff.md`.
-Each group's output is kept beside it, and a failed run's cause leads the handoff.
+`ci-artifacts/verify-*/verification.json`. Each group's output is kept beside it.
 A reference comparison also writes about 300 MB of raw readings. After each one, only the two newest runs,
 the last one in which everything passed and the runs that a tracked file names keep theirs.
-Local verification refreshes this offline after success or failure. Use
-`npm run handoff -- --offline` to refresh it manually without a cluster probe.
-Use `--objective "goal"` and repeat `--issue "follow-up"` to supply findings.
-These redacted local notes survive refreshes until replaced or cleared with
-`--clear`. Keep credentials out of notes. A focused run remains distinct from
-the last full run. Check the checkout match before relying on earlier results.
-The handoff highlights the latest matching comparison and its open questions.
 The [investigation history](lab-gallery/findings.md) travels with the checkout.
 
 | Directory or runner | Scope |
@@ -240,17 +213,13 @@ copy loses a machine on purpose, and the restore must name it. Set
 `SX_GALLERY_BREAK_RESTORE=1` to take items from the first restored ship: the `restore`
 line must then fail. The results are in `restore.json`.
 
-## Reading the existing dashboard and targeted checks
+## Reading coverage and targeted checks
 
-Run `npm run dashboard` and open [Transfer evidence](http://127.0.0.1:3199/).
-**Round trip** shows the platform, inserter and chest at each checkpoint.
-**Broken restore** shows the isolated rejection test from the newest run that had one.
-If a measured change stops the trip, the dashboard shows the failure at that
-checkpoint. Later checkpoints stay unknown. Separate runs count together only
-on the same files, and a newer failed or unfinished run of the same kind replaces an older pass.
-The simulation buttons recheck edited copies in memory. The protection section
-uses real refusals from that run. Run `npm run gallery -- --negative` and
-select **Refresh** to record both kinds of evidence.
+Use `node tools/tests/testkit/cli.mjs coverage status` or
+`node tools/tests/testkit/cli.mjs coverage --md ci-artifacts/support.md` to inspect the
+checklist offline. Record a ruling with
+`node tools/tests/testkit/cli.mjs coverage mark LuaTile.hidden_tile <ruling> "<reason>"`,
+which writes [`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
 
 The local board only checks that transfer scenarios are ready. The control run then
 transfers every one of them and reads both ends. It fails while any is pending. A full control run checks
@@ -279,21 +248,7 @@ transfer and reads the other ghost before validation. Each attempt must refuse
 that specific loss, leave the original unlocked with its requests intact and
 discard the copy. The proxy serves as a control.
 
-Open [Property decisions](http://127.0.0.1:3199/#decisions) to edit the checklist.
-The Wanted checkbox records a support decision. Use the menu for derived,
-excluded or deferred properties. The ledger lists the owner's rulings on API members.
-The few that fit no single member are in [the findings](lab-gallery/findings.md#differences-the-ledger-cannot-hold).
-It can name any member of the pinned API. Each same-save review groups its
-differences by the same names and marks the ones without a ruling.
-Record a ruling outside the dashboard with
-`node tools/tests/testkit/cli.mjs coverage mark LuaTile.hidden_tile <ruling> "<reason>"`. Pending edits stay visible under every filter. Save writes
-all highlighted rows to
-[`coverage-triage.json`](../tools/tests/testkit/coverage-triage.json).
-The recovery used the original ledger at `74b004c3` and kept later decisions
-through `2107d46e`. Filter by **Changed decisions or API** to review differences.
-
-Run `npm run support` to regenerate `ci-artifacts/support.md`. The acceptance
-run also writes a report beside its verification record. Both views use the same
+The acceptance run also writes `support.md` beside its verification record. Both views use the same
 API index, decisions, explicit Lua mappings and local readings. A passing
 contract applies to its named fixture and engine version. Missing, changed
 or incomplete evidence leaves verification unknown. Name tag claims require the

@@ -11,12 +11,17 @@ import { pathToFileURL } from "node:url";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
 import { sourceIdentity } from "../shared/verification-evidence.mjs";
 import { recordChecks, runLogged } from "../shared/verification-run.mjs";
-import { writeHandoff } from "./handoff.mjs";
 import { removeOldReadings } from "./old-readings.mjs";
-import { comparisonBase, scopeReview } from "./scope-review.mjs";
 import { linuxTests, noUnlistedSkips } from "./skipped-tests.mjs";
 
 export const plugin = "docker/seed-data/external_plugins/surface_export";
+
+function comparisonBase(root, ref) {
+	const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
+	const target = ref || (git("branch", "--list", "-r", "origin/main") ? "origin/main" : "main");
+	const commit = git("rev-parse", "--verify", "--end-of-options", target + "^{commit}");
+	return git("merge-base", commit, "HEAD");
+}
 
 export function changes(root, base) {
 	const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
@@ -137,20 +142,6 @@ export function tidy(artifacts, remove = removeOldReadings) {
 	} catch (error) { console.error("Could not remove old readings:", error.message); }
 }
 
-export async function withHandoff(verify, refresh) {
-	let verified = false;
-	try {
-		await verify();
-		verified = true;
-	} finally {
-		try { await refresh(); }
-		catch (error) {
-			if (verified) throw error;
-			console.error("Also failed to refresh the handoff:", error.message);
-		}
-	}
-}
-
 async function main() {
 	const { values } = parseArgs({ options: {
 		reference: { type: "boolean" },
@@ -162,24 +153,27 @@ async function main() {
 	if (values.all && values.base) throw new Error("Choose --all or --base <ref>");
 	if (values.gallery && (values.base || values.all || values.quick)) throw new Error("Use --gallery alone");
 	const source = values.plan ? null : sourceIdentity(REPO_ROOT);
-	const review = scopeReview(REPO_ROOT, values.base);
-	if (values.base && review.unavailable) throw new Error(review.unavailable + " Check --base or use --all.");
-	const full = values.all || !!review.unavailable;
-	const files = full || values.gallery ? [] : changes(REPO_ROOT, values.base);
+	let files = [];
+	let full = Boolean(values.all);
+	if (!full && !values.gallery) {
+		try { files = changes(REPO_ROOT, values.base); }
+		catch (error) {
+			if (values.base) throw new Error(`Check --base or use --all (${error.message}).`);
+			full = true;
+		}
+	}
 	const needed = values.gallery ? ["plugin", "web", values.reference ? "reference" : "gallery"] : selectChecks(files, full);
 	if (values.negative) needed.push("negative");
 	const later = values.quick ? needed.filter(name => galleryChecks.includes(name)) : [];
 	const plan = needed.filter(name => !later.includes(name));
-	if (values.plan) return console.log(JSON.stringify({ files, plan, review }, null, 2));
+	if (values.plan) return console.log(JSON.stringify({ files, plan }, null, 2));
 	mkdirSync(join(REPO_ROOT, "ci-artifacts"), { recursive: true });
 	const dir = mkdtempSync(join(REPO_ROOT, "ci-artifacts/verify-"));
-	writeFileSync(join(dir, "scope.json"), JSON.stringify(review, null, 2) + "\n");
-	if (review.unavailable || review.owner) console.warn(review.unavailable || "Owner review required. See scope.json");
 	const tasks = checks(dir);
 	console.log("Selected checks:", plan.join(", "));
 	if (later.length) console.log("Left to CI:", later.join(", "));
 	console.log("Verification evidence:", dir);
-	try { await withHandoff(() => executePlan(dir, source, plan, tasks, lanes), () => writeHandoff({ offline: true, review, dir })); }
+	try { await executePlan(dir, source, plan, tasks, lanes); }
 	finally { if (plan.includes("reference")) tidy(join(REPO_ROOT, "ci-artifacts")); }
 	console.log("Completed:", plan.join(", "));
 }
