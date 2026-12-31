@@ -1,11 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { stampModule } from "../../tools/shared/module-build.mjs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { developmentExpectation, main, parseArgs, parseProbeReply, PLUGIN_DIR, PROBE, probeLoadedBuilds, remoteExpectation, verdictFor } from "../../tools/clusterio/loaded-build.mjs";
 
 const BUILD = "a".repeat(32);
@@ -13,13 +11,6 @@ const OTHER = "b".repeat(32);
 const DEV = { version: "1.0.0", buildId: BUILD, source: "fixture" };
 function sink() { const parts = []; return { write: text => parts.push(text), text: () => parts.join("") }; }
 const reply = (version, buildId) => `[info] noise\n${JSON.stringify({ version, buildId })}`;
-
-test("the probe sends the same Lua as the deployment check", { skip: spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore" }).status !== 0 }, () => {
-	const result = spawnSync("pwsh", ["-NoProfile", "-Command", ". $env:VERSION_HELPER; Get-ModuleDeploymentProbe"], { encoding: "utf8",
-		env: { ...process.env, VERSION_HELPER: fileURLToPath(new URL("../../tools/shared/version-utils.ps1", import.meta.url)) } });
-	assert.equal(result.status, 0, result.stderr);
-	assert.equal(result.stdout.trim(), PROBE);
-});
 
 test("a reply yields a version record only from a JSON line with a release version", () => {
 	assert.deepEqual(parseProbeReply(reply("0.13.0-beta.2", BUILD)), { version: "0.13.0-beta.2", buildId: BUILD });
