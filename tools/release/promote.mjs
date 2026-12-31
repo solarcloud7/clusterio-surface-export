@@ -9,7 +9,7 @@ import {join} from "node:path";
 
 export const packageName = "@solarcloud7/plugin-surface-export";
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
-const releaseVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
+const releaseVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|canary|rc)\.(?:0|[1-9]\d*))?$/;
 const bumpKinds = new Set(["patch", "minor", "major"]);
 
 export function parseStableVersion(raw) {
@@ -66,6 +66,19 @@ export function nextBetaVersion(baseVersion, publishedVersions = [], existingTag
 	return `${base}-beta.${max + 1}`;
 }
 
+export function nextCanaryVersion(publishedVersions = [], existingTags = [], runNumber = 1) {
+	const base = nextStableVersion("patch", publishedVersions, existingTags);
+	const prefix = `${base}-canary.`;
+	let max = 0;
+	for (const entry of publishedVersions) {
+		if (!entry.startsWith(prefix)) continue;
+		const rest = entry.slice(prefix.length);
+		if (/^[1-9]\d*$/.test(rest)) max = Math.max(max, Number(rest));
+	}
+	const run = Number.isInteger(Number(runNumber)) && Number(runNumber) > 0 ? Number(runNumber) : 1;
+	return `${base}-canary.${Math.max(max + 1, run)}`;
+}
+
 // Re-stamp ONLY package/package.json's "version" inside an already-verified package.tgz
 // so production ships the exact same built files that soaked in beta.
 export async function repackPluginTarball(sourceTarball, targetVersion, outTarball) {
@@ -120,6 +133,16 @@ if (import.meta.main) {
 			`beta_version=${betaVersion}`,
 			`beta_tag=v${betaVersion}`,
 			`prod_tag=v${base}`,
+		];
+		if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, outputs.join("\n") + "\n");
+		console.log(outputs.join("\n"));
+	} else if (command === "canary") {
+		const npmVersions = await fetchNpmVersions();
+		const gitTags = listGitTags();
+		const canaryVersion = nextCanaryVersion(npmVersions, gitTags, args[0] ?? process.env.GITHUB_RUN_NUMBER ?? 1);
+		const outputs = [
+			`canary_version=${canaryVersion}`,
+			`canary_tag=v${canaryVersion}`,
 		];
 		if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, outputs.join("\n") + "\n");
 		console.log(outputs.join("\n"));

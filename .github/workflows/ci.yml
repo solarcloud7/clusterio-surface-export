@@ -191,7 +191,7 @@ jobs:
   # ===========================================================================
   package-acceptance:
     name: Pack release package
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -231,6 +231,50 @@ jobs:
             ci-artifacts/release-package/package.tgz
           if-no-files-found: error
           retention-days: 14
+
+  # ===========================================================================
+  # Continuous @canary channel — automatic on every green push to main.
+  # No git tags, no GitHub Releases, never touches @beta or @latest.
+  # ===========================================================================
+  publish-canary:
+    name: Publish canary to npm (@canary)
+    needs: [integration-tests, fast-checks, package-acceptance]
+    if: >-
+      !cancelled() && github.repository == 'solarcloud7/clusterio-surface-export' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.fast-checks.result == 'success' &&
+      needs.integration-tests.result == 'success' &&
+      needs.package-acceptance.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    environment: npm-publish
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Download accepted package from this run
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
+          path: source-package
+      - name: Resolve next canary version
+        id: canary
+        run: node tools/release/promote.mjs canary "$GITHUB_RUN_NUMBER"
+      - name: Re-stamp verified tarball for canary and publish
+        env:
+          CANARY_VERSION: ${{ steps.canary.outputs.canary_version }}
+        run: |
+          node tools/release/promote.mjs repack "$CANARY_VERSION" source-package/package.tgz canary-package/package.tgz
+          npm publish ./canary-package/package.tgz --ignore-scripts --provenance --access public --tag canary
 
   # ===========================================================================
   # Two-button promotion path (approve-beta -> soak -> approve-production)
