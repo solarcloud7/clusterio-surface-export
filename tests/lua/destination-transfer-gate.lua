@@ -379,6 +379,7 @@ print("PASS a memory restoration saved before it began starts over with its save
 local stub = setmetatable({}, {__index = function() return noop end})
 env.require = function(name)
     if name:find("core/destination-hold", 1, true) then return holds end
+    if name:find("core/import-completion-restore", 1, true) then return assert(loadfile(root .. "core/import-completion-restore.lua", "t", env))() end
     return stub
 end
 local completion = assert(loadfile(root .. "core/import-completion.lua", "t", env))()
