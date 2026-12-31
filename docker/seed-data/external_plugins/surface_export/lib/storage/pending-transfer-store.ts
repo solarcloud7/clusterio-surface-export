@@ -21,7 +21,7 @@ export interface PendingTransferStoreHost extends ControllerFileState {
  */
 export class PendingTransferStore {
 	private entriesMap = new Map<string, PendingTransferIntent>();
-	private filePath: string | null = null;
+	filePath: string | null = null;
 	private readonly failures = new FailureLog();
 	loadError: string | null = null;
 

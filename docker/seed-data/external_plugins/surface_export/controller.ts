@@ -110,9 +110,16 @@ export class ControllerPlugin implements IControllerPlugin {
 	subscriptions!: SubscriptionManager;
 	orchestrator!: TransferOrchestrator;
 	private _pendingStore?: PendingTransferStore;
-	pendingTransfersPath!: string;
 	private recoveryTimer?: ReturnType<typeof setInterval>;
 	auditLoadError: string | null = null;
+
+	get pendingTransfersPath(): string {
+		return this.pendingStore.filePath ?? "";
+	}
+
+	set pendingTransfersPath(next: string) {
+		this.pendingStore.filePath = next;
+	}
 
 	private createPendingStore(): PendingTransferStore {
 		const self = this;
@@ -177,7 +184,6 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.auditIndex = new Map();
 		this.auditRevisions = new Map();
 		this.transactionLogLoadError = null;
-		this.pendingTransfersPath = file(controllerFileName("openTransfers"));
 		this.playerTravel = new PlayerTravel(this.c, this.logger);
 		this.playerTravel.save = write => reportSave(this, "playerLocations", write);
 		await this.playerTravel.load(file(controllerFileName("playerLocations")));
@@ -186,6 +192,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.txLogger = new TransactionLogger(this);
 		this.subscriptions = new SubscriptionManager(this, lib, messages);
 		this._pendingStore = this.createPendingStore();
+		this.pendingTransfersPath = file(controllerFileName("openTransfers"));
 		this.orchestrator = new TransferOrchestrator(this, messages);
 
 		await this.loadStorage();
