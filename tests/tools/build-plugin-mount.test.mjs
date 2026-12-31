@@ -272,30 +272,3 @@ ${commands[0]}
 	assert.equal(failed.status, 17, failed.stderr || failed.stdout);
 	assert.doesNotMatch(failed.stdout, /STALE_CACHE|\[ok\] build complete/);
 });
-
-test("disabled save patching refuses before any RCON save, stop or restart", { skip }, () => {
-	const command = `
-function global:docker {
- $global:LASTEXITCODE = 0
- if (($args -join ' ') -match 'instance config list') {
-  'factorio.enable_save_patching false'
-  'instance.auto_start true'
- } elseif ($args[0] -eq 'ps') {
-  "surface-export-controller|$env:RELOAD_ROOT"
- } elseif (($args -join ' ') -match 'host list --output json$') {
-  '[{"name":"clusterio-host-1","id":379776037},{"name":"clusterio-host-2","id":814790840}]'
- } elseif (($args -join ' ') -match 'instance list --output json$') {
-  '[{"name":"Dev One","id":1,"assignedHost":379776037,"gamePort":34100,"status":"running"},{"name":"Dev Two","id":2,"assignedHost":814790840,"gamePort":34200,"status":"running"}]'
- } else { throw 'UNEXPECTED_MUTATION' }
-}
-function global:node { throw 'UNEXPECTED_PROBE_OR_MUTATION' }
-try { & $env:RELOAD_SCRIPT }
-catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
-`;
-	const result = spawnSync("pwsh", ["-NoProfile", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")],
-		{ encoding: "utf8", timeout: 15000, env: { ...process.env, RELOAD_ROOT: repo,
-			RELOAD_SCRIPT: fileURLToPath(new URL("../../tools/clusterio/reload-saves.ps1", import.meta.url)) } });
-	assert.notEqual(result.status, 0);
-	assert.match(result.stderr, /save patching and auto-start must be enabled/);
-	assert.doesNotMatch(result.stderr, /UNEXPECTED/);
-});

@@ -33,9 +33,11 @@ docker/server-settings.json
 /.claude/
 # Local skill installer state.
 /skills-lock.json
-# Track maintained shared skills; other agent state remains local.
+# Track maintained shared skills and engineering checklists; other agent state remains local.
 /.agents/*
 !/.agents/skills/
+!/.agents/best-practices.md
+!/.agents/bad-practices.md
 /.codex/
 
 # Mod packaging

@@ -1,4 +1,4 @@
-#Requires -Version 7.3
+﻿#Requires -Version 7.3
 
 $script:ControlConfig = "/clusterio/tokens/config-control.json"
 $script:RepoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -271,7 +271,7 @@ function Sync-ControllerWebBundle {
 }
 
 function Assert-PluginArtifactsFresh {
-    param([string]$Remedy = "Run deploy.ps1 -Scope plugin -KeepSaves to build and reload.")
+    param([string]$Remedy = "Rebuild plugin artifacts with tools/clusterio/build-plugin.ps1 (or npm run build inside the plugin directory).")
     $pluginRoot = Join-Path $script:RepoRoot 'docker/seed-data/external_plugins/surface_export'
     $inputs = @(
         Get-ChildItem "$pluginRoot/lib", "$pluginRoot/shared", "$pluginRoot/web" -File -Recurse
