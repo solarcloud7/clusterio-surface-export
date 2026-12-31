@@ -1,18 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Empty, Select, Space, Spin, Switch, Tooltip, Typography, message as antMessage } from "antd";
-import { LockOutlined, ReloadOutlined, UnlockOutlined, UploadOutlined } from "@ant-design/icons";
-import {
-	Background,
-	ControlButton,
-	Controls,
-	MarkerType,
-	MiniMap,
-	Panel,
-	ConnectionMode,
-	ReactFlow,
-	useEdgesState,
-	useNodesState,
-} from "@xyflow/react";
+import { Alert, Button, Empty, Spin, message as antMessage } from "antd";
+import { LockOutlined, UnlockOutlined } from "@ant-design/icons";
+import { Background, ControlButton, Controls, MiniMap, ConnectionMode, ReactFlow, useEdgesState, useNodesState } from "@xyflow/react";
 import type { Connection, Edge, FinalConnectionState, FitViewOptions, Node } from "@xyflow/react";
 import { useAccount } from "@clusterio/web_ui";
 
@@ -23,73 +12,31 @@ import {
 	ALL_HOSTS,
 	CAPTION_HEIGHT,
 	CAPTION_WIDTH,
-	DIMMED_OPACITY,
 	NODE_DIAMETER,
 	buildGraph,
-	gatewayFromHandleId,
-	groupTraffic,
 	instanceIdFromNodeId,
-	instanceNodeId,
 	platformIndexFromHandleId,
 	preservePositions,
-	sourceHandleId,
-	targetHandleId,
 } from "./gateway-graph.js";
-import { LINK_COLOUR } from "./gateway-colours.js";
-import { appliedLinkKeys, linkKey, parseLinkKey, parseLinkKeys, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
+import { appliedLinkKeys, linkKey, parseLinkKeys, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
 import { CONTROLLER_PROBLEM, requestFailure } from "../request-failure.js";
 import { getErrorMessage } from "../utils.js";
-import type { PlatformLike, TrafficPair } from "./gateway-graph.js";
+import type { PlatformLike } from "./gateway-graph.js";
 import { NodeActionsContext, ShowPlanetsContext, platformActionKey } from "./node-actions.js";
-import AutoPauseIcon, { AUTO_PAUSE_LABEL } from "./AutoPauseIcon.js";
 import {
-	EDGE_SHAPES, applySavedLayout, clearLayout, loadEdgeShape, loadLayout, loadShowPlanets, saveEdgeShape, saveLayout, saveShowPlanets,
+	applySavedLayout, clearLayout, loadEdgeShape, loadLayout, loadShowPlanets, saveEdgeShape, saveLayout, saveShowPlanets,
 } from "./layout-store.js";
 import type { EdgeShape } from "./layout-store.js";
-import { SHIP_LEGEND, noteLiveSeen, noteTerminalSeen, shipExpiryMs, shipPhaseFor, shipsInFlight, transientEdgeId } from "./transfer-motion.js";
-import type { ShipTransfer } from "./transfer-motion.js";
-import { ONE_GATE_NAME } from "../../shared/dto.js";
-import { CANVAS_EDGE_TYPES, CANVAS_NODE_TYPES, GATEWAY_EDGE_TYPE } from "./node-types.js";
+import { noteLiveSeen, noteTerminalSeen, shipExpiryMs, shipPhaseFor, shipsInFlight } from "./transfer-motion.js";
+import { CANVAS_EDGE_TYPES, CANVAS_NODE_TYPES } from "./node-types.js";
+import { buildCanvasEdges, connectionRefusal, linkEdgePair, miniMapNodeColor } from "./canvas-edges.js";
+import { CanvasLegendPanel, CanvasTopLeftPanel, CanvasTopRightPanel } from "./CanvasToolbar.js";
 import ConnectionLine from "./ConnectionLine.js";
 import TransferModal from "../TransferModal.js";
 import { exportPlatformToDownload } from "../platform-actions.js";
 import type { PlatformActionSource } from "../platform-actions.js";
 import type { SurfaceExportPlugin, SurfaceExportState } from "../view-models.js";
-
-const { Text } = Typography;
-
-function miniMapNodeColor(node: Node) {
-	return (node.data as { online?: boolean }).online ? "#1668dc" : "#5a5a5a";
-}
-
-function connectionRefusal(link: Connection | Edge): string | null {
-	const sourceInstanceId = instanceIdFromNodeId(link.source);
-	const targetInstanceId = instanceIdFromNodeId(link.target);
-	const fromPlatform = platformIndexFromHandleId(link.sourceHandle) != null;
-	if (sourceInstanceId == null || targetInstanceId == null) {
-		return "Could not read that connection — nothing was started or staged.";
-	}
-	if (sourceInstanceId === targetInstanceId) {
-		return fromPlatform
-			? "A platform cannot transfer to the instance it is already on."
-			: "A server cannot be linked to itself.";
-	}
-	if (platformIndexFromHandleId(link.targetHandle) != null) {
-		return "Drop it on the other server's Gateway, not on one of its platforms.";
-	}
-	if (fromPlatform) {
-		return gatewayFromHandleId(link.targetHandle) != null ? null : "Drop a platform on a server's Gateway.";
-	}
-	if (gatewayFromHandleId(link.sourceHandle) == null || gatewayFromHandleId(link.targetHandle) == null) {
-		return "Drag from one server's Gateway to another server's Gateway to link them.";
-	}
-	return null;
-}
-
-function linkEdgePair(edge: Edge): GatewayLinkPair | null {
-	return edge.id.startsWith("link:") ? parseLinkKey(edge.id.slice("link:".length)) : null;
-}
 
 export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	plugin: SurfaceExportPlugin;
@@ -233,76 +180,14 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 			previous,
 			applySavedLayout(graph.nodes as unknown as Node[], savedLayout.current),
 		));
-		setEdges(() => {
-			const focused = new Set(
-				graph.nodes.filter(node => !node.data.dimmed).map(node => instanceIdFromNodeId(node.id)),
-			);
-			const byInstance = new Map(graph.nodes.map(node => [node.data.instanceId as number, node.data]));
-			const dimStyle = (a: number, b: number) => (
-				focused.has(a) || focused.has(b) ? undefined : { opacity: DIMMED_OPACITY }
-			);
-			const anchorGateway = ONE_GATE_NAME;
-
-			const traffic = new Map(groupTraffic<ShipTransfer>(ships, new Set(byInstance.keys()))
-				.map(pair => [pair.key, pair]));
-			const drawnIds = new Set(byInstance.keys());
-			const linked = new Set(linkKeys);
-			const pairs: Array<TrafficPair<ShipTransfer>> = [...traffic.values()];
-			for (const [a, b] of parseLinkKeys(linkKeys)) {
-				const key = `${a}|${b}`;
-				if (!traffic.has(key) && drawnIds.has(a) && drawnIds.has(b)) {
-					pairs.push({ key, sourceInstanceId: a, targetInstanceId: b, forward: false, reverse: false, ships: [] });
-				}
-			}
-			const reachable = { type: MarkerType.ArrowClosed, color: LINK_COLOUR };
-
-			return pairs.map(pair => {
-				const isLinked = linked.has(pair.key);
-				if (pair.ships.length === 0) {
-					const unsaved = !savedKeys.includes(pair.key);
-					return {
-						id: `link:${pair.key}`,
-						source: instanceNodeId(pair.sourceInstanceId),
-						sourceHandle: sourceHandleId(anchorGateway),
-						target: instanceNodeId(pair.targetInstanceId),
-						targetHandle: targetHandleId(anchorGateway),
-						type: GATEWAY_EDGE_TYPE,
-						deletable: interactive,
-						selectable: interactive,
-						style: {
-							...(dimStyle(pair.sourceInstanceId, pair.targetInstanceId) ?? { opacity: unsaved ? 1 : 0.45 }),
-							...(unsaved ? { strokeDasharray: "2 4" } : {}),
-						},
-						markerEnd: reachable,
-						markerStart: reachable,
-						data: { colour: LINK_COLOUR, shape: edgeShape, sourceInstanceId: pair.sourceInstanceId, transfers: [] },
-					};
-				}
-				return {
-					id: transientEdgeId(pair.key),
-					source: instanceNodeId(pair.sourceInstanceId),
-					sourceHandle: sourceHandleId(anchorGateway),
-					target: instanceNodeId(pair.targetInstanceId),
-					targetHandle: targetHandleId(anchorGateway),
-					type: GATEWAY_EDGE_TYPE,
-					deletable: false,
-					selectable: false,
-					style: {
-						...dimStyle(pair.sourceInstanceId, pair.targetInstanceId),
-						strokeDasharray: "6 4",
-					},
-					markerEnd: pair.forward || isLinked ? reachable : undefined,
-					markerStart: pair.reverse || isLinked ? reachable : undefined,
-					data: {
-						transient: true,
-						colour: LINK_COLOUR,
-						shape: edgeShape,
-						sourceInstanceId: pair.sourceInstanceId,
-						transfers: pair.ships,
-					},
-				};
-			});
-		});
+		setEdges(() => buildCanvasEdges({
+			graphNodes: graph.nodes,
+			ships,
+			edgeShape,
+			linkKeys,
+			savedKeys,
+			interactive,
+		}));
 	}, [graph, ships, edgeShape, linkKeys, savedKeys, interactive, setNodes, setEdges]);
 
 	const nodeActions = useMemo(() => ({
@@ -537,117 +422,33 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 						maskColor="rgba(0, 0, 0, 0.6)"
 						nodeBorderRadius={20}
 					/>
-					<Panel position="top-left" style={{ maxWidth: "calc(100% - 260px)" }}>
-						<Space size="small" wrap>
-							<Select
-								size="small"
-								value={effectiveHostFilter}
-								onChange={setHostFilter}
-								popupMatchSelectWidth={false}
-								style={{ minWidth: 160 }}
-								options={[
-									{ value: ALL_HOSTS, label: "All hosts" },
-									...graph.hosts.map(host => ({ value: host.key, label: host.name })),
-								]}
-							/>
-							<Select
-								size="small"
-								showSearch
-								allowClear
-								value={null}
-								placeholder="Find an instance"
-								style={{ minWidth: 190 }}
-								popupMatchSelectWidth={false}
-								filterOption={(input, option) =>
-									String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
-								}
-								options={graph.nodes.map(node => ({
-									value: node.id,
-									label: String(node.data.instanceName || node.id),
-								}))}
-								onChange={value => value && focusNode(String(value))}
-							/>
-							<Select
-								size="small"
-								showSearch
-								allowClear
-								value={null}
-								placeholder="Find a platform"
-								style={{ minWidth: 190 }}
-								popupMatchSelectWidth={false}
-								filterOption={(input, option) =>
-									String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
-								}
-								options={platformOptions}
-								onChange={value => value && focusNode(String(value).split(":").slice(0, -1).join(":"))}
-							/>
-							<Tooltip title="The shape traffic lines are drawn with">
-								<Select
-									size="small"
-									value={edgeShape}
-									style={{ minWidth: 110 }}
-									popupMatchSelectWidth={false}
-									onChange={changeEdgeShape}
-									options={EDGE_SHAPES.map(shape => ({ value: shape, label: shape }))}
-								/>
-							</Tooltip>
-							<Tooltip title="Show each server's active planets under its Gateway">
-								<Space size={4}>
-									<Switch size="small" checked={showPlanets} onChange={changeShowPlanets} aria-label="Show planets" />
-									<Text type="secondary" style={{ fontSize: 12 }}>Planets</Text>
-								</Space>
-							</Tooltip>
-							<Tooltip title="Forget the saved positions and frame every instance">
-								<Button size="small" icon={<ReloadOutlined />} onClick={resetLayout}>Reset</Button>
-							</Tooltip>
-							<Tooltip title="Import a platform from a JSON export file">
-								<Button size="small" icon={<UploadOutlined />} onClick={onOpenImport}>Import</Button>
-							</Tooltip>
-						</Space>
-					</Panel>
-					<Panel position="bottom-center" className="surface-export-legend">
-						{SHIP_LEGEND.map(entry => (
-							<span key={entry.tone} className="surface-export-legend-item">
-								<span className={`surface-export-legend-dot surface-export-ship-${entry.tone}`} />
-								{entry.label}
-							</span>
-						))}
-						<span className="surface-export-legend-item surface-export-legend-autopause"
-							title="This server stops while no players are online; transfers, imports and exports are refused">
-							<AutoPauseIcon size={14} />
-							{AUTO_PAUSE_LABEL}
-						</span>
-					</Panel>
-					<Panel position="top-right">
-						{linkError ? (
-							<Text type="danger" style={{ fontSize: 12, display: "block", maxWidth: 260, textAlign: "right" }}>{linkError}</Text>
-						) : null}
-						{canEdit && (edits.size > 0 || (interactive && selectedInstanceIds.length >= 2)) ? (
-							<Space size="small" wrap style={{ justifyContent: "flex-end", display: "flex", marginBottom: 4 }}>
-								{interactive && selectedInstanceIds.length >= 2 ? (
-									<>
-										<Tooltip title="Link every selected server to every other one">
-											<Button size="small" onClick={() => bulkLink(true)}>Link selected</Button>
-										</Tooltip>
-										<Tooltip title="Remove the links between the selected servers">
-											<Button size="small" onClick={() => bulkLink(false)}>Unlink selected</Button>
-										</Tooltip>
-									</>
-								) : null}
-								{edits.size > 0 ? <Button size="small" onClick={revert} disabled={saving}>Revert</Button> : null}
-								{pendingCount > 0 ? (
-									<Button size="small" type="primary" loading={saving} onClick={() => void save()}>
-										{`Save ${pendingCount} link change${pendingCount === 1 ? "" : "s"}`}
-									</Button>
-								) : null}
-							</Space>
-						) : null}
-						<Text type="secondary" style={{ fontSize: 12, display: "block", maxWidth: 220, textAlign: "right" }}>
-							{canEdit
-								? "linked servers reach each other · drag from one Gateway to another to link them · select a link and press Delete to unlink · drag a platform onto a server to transfer it"
-								: "linked servers reach each other · read-only"}
-						</Text>
-					</Panel>
+					<CanvasTopLeftPanel
+						effectiveHostFilter={effectiveHostFilter}
+						hosts={graph.hosts}
+						nodes={graph.nodes}
+						platformOptions={platformOptions}
+						edgeShape={edgeShape}
+						showPlanets={showPlanets}
+						onHostFilterChange={setHostFilter}
+						onFocusNode={focusNode}
+						onEdgeShapeChange={changeEdgeShape}
+						onShowPlanetsChange={changeShowPlanets}
+						onResetLayout={resetLayout}
+						onOpenImport={onOpenImport}
+					/>
+					<CanvasLegendPanel />
+					<CanvasTopRightPanel
+						linkError={linkError}
+						canEdit={canEdit}
+						interactive={interactive}
+						editsSize={edits.size}
+						selectedCount={selectedInstanceIds.length}
+						pendingCount={pendingCount}
+						saving={saving}
+						onBulkLink={bulkLink}
+						onRevert={revert}
+						onSave={() => void save()}
+					/>
 				</ReactFlow>
 			)}
 			<TransferModal

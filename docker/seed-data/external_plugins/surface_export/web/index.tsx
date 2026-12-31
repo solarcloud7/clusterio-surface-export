@@ -1,30 +1,14 @@
-import React, { useContext, useEffect, useState } from "react";
-import { Badge, Tabs, Tooltip, notification } from "antd";
-import { WarningOutlined } from "@ant-design/icons";
-
-import {
-	ControlContext,
-	PageHeader,
-	PageLayout,
-} from "@clusterio/web_ui";
+import { notification } from "antd";
 import type { Control, WebPluginContext } from "@clusterio/web_ui";
 import * as messageDefs from "../messages.js";
-import PerformanceTab from "./PerformanceTab.js";
-import TransactionLogsTab from "./TransactionLogsTab.js";
-import GatewayCanvas from "./gateway/GatewayCanvas.js";
-import ImportModal from "./ImportModal.js";
-import FileProblems from "./FileProblems.js";
-import RecoveryWarnings from "./RecoveryWarnings.js";
-import QuarantinedPlatforms from "./QuarantinedPlatforms.js";
-import { QuarantineContext, useLineageConflicts, useQuarantineKeys } from "./lineage-conflicts.js";
-import { LocationIconProvider } from "./icons.js";
-import SettingsTab from "./SettingsTab.js";
-import type { JsonObject, LogEvent, SurfaceExportPlugin, SurfaceExportState, TransferSummary } from "./view-models.js";
+import SurfaceExportPage, { SidebarLabel } from "./SurfaceExportPage.js";
+import { buildTreeStateFromSnapshot, mergeIncomingLogEvent, mergeLoadedTransactionLog } from "./log-merge.js";
+import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 
-import { summaryFromTransferInfo, mergeTransferSummary, getErrorMessage, getProp } from "./utils.js";
+import { mergeTransferSummary, getErrorMessage, getProp } from "./utils.js";
 import { decideSnapshot, entriesChangedSince, freshRevisionWatermarks, isFreshRevision } from "../shared/revision-gate.js";
 import { nextLiveStatus, resubscribeDelayMs, shouldRetryResubscribe } from "../shared/live-status.js";
-import type { ConnectionEvent, LiveStatus, SyncOutcome } from "../shared/live-status.js";
+import type { ConnectionEvent, SyncOutcome } from "../shared/live-status.js";
 import "./style.css";
 
 const {
@@ -62,153 +46,8 @@ function useSurfaceExportPlugin(control: Control): SurfaceExportPlugin {
 	return plugin as unknown as SurfaceExportPlugin;
 }
 
-function useSurfaceExportState(plugin: SurfaceExportPlugin) {
-	const [state, setState] = useState<SurfaceExportState>(plugin.getState());
-
-	useEffect(() => {
-		function onUpdate() {
-			setState(plugin.getState());
-		}
-
-		plugin.onUpdate(onUpdate);
-		return () => plugin.offUpdate(onUpdate);
-	}, [plugin]);
-
-	return state;
-}
-
-const LIVE_STATUS_DISPLAY: Record<LiveStatus, { status: "success" | "processing" | "default" | "warning"; text: string; hint: string }> = {
-	live: { status: "success", text: "live", hint: "Subscribed — the page updates on its own." },
-	reconnecting: { status: "processing", text: "reconnecting", hint: "The controller connection dropped. Reconnecting; this page is not updating." },
-	offline: { status: "default", text: "offline", hint: "The controller connection is closed. What you see is the last state received, not current." },
-	degraded: { status: "warning", text: "not updating", hint: "Connected, but the live subscription failed. Retrying — what you see may be stale." },
-};
-
-function LiveStatusBadge({ state }: { state: SurfaceExportState }) {
-	const display = LIVE_STATUS_DISPLAY[state.liveStatus];
-	const hint = state.liveError ? `${display.hint} (${state.liveError})` : display.hint;
-	return (
-		<Tooltip title={hint}>
-			<span data-testid="live-status" data-live-status={state.liveStatus} style={{ fontSize: 12 }}>
-				<Badge status={display.status} text={display.text} />
-			</span>
-		</Tooltip>
-	);
-}
-
 const QUARANTINE_POLL_MS = 30_000;
 const CONNECTION_EVENTS: readonly ConnectionEvent[] = ["connect", "drop", "resume", "close"];
-
-function SidebarLabel({ plugin }: { plugin: Pick<SurfaceExportPlugin, "getState" | "watchQuarantine"> }) {
-	const read = () => plugin.getState().quarantine?.conflicts.length ?? 0;
-	const [count, setCount] = useState(read);
-	useEffect(() => plugin.watchQuarantine?.(() => setCount(read())) ?? undefined, [plugin]);
-	return (
-		<span data-testid="surface-export-sidebar">
-			Surface Export
-			{count > 0 && <Badge data-testid="surface-export-sidebar-alert" count={count} size="small" style={{ marginLeft: 8 }}
-				title={`${count} quarantined platform${count === 1 ? "" : "s"} waiting for a decision`} />}
-		</span>
-	);
-}
-
-// The sidebar link carries no tab, so the page reopens on the tab this browser had open last.
-const LAST_TAB_KEY = "surface_export.last_tab";
-
-function lastOpenTab(): string | null {
-	try {
-		return window.localStorage.getItem(LAST_TAB_KEY);
-	} catch (err: unknown) {
-		console.warn("surface_export: could not read the last open tab; opening Gateways", err);
-		return null;
-	}
-}
-
-function rememberOpenTab(key: string): void {
-	try {
-		window.localStorage.setItem(LAST_TAB_KEY, key);
-	} catch (err: unknown) {
-		console.warn("surface_export: could not remember the open tab; the page will reopen on Gateways", err);
-	}
-}
-
-function SurfaceExportPage() {
-	const control = useContext(ControlContext);
-	const plugin = useSurfaceExportPlugin(control);
-	const state = useSurfaceExportState(plugin);
-	const [profiling, openProfiling] = useState(0);
-	const [importModalOpen, setImportModalOpen] = useState(false);
-	const quarantine = useLineageConflicts(plugin, state);
-	const quarantinedKeys = useQuarantineKeys(quarantine.conflicts);
-	const [activeTab, setActiveTab] = useState<string>(() => {
-		const t = new URLSearchParams(window.location.search).get("tab") ?? lastOpenTab();
-		return t && ["logs", "performance", "gateways", "settings"].includes(t) ? t : "gateways";
-	});
-	function handleTabChange(key: string) {
-		setActiveTab(key);
-		rememberOpenTab(key);
-		const params = new URLSearchParams(window.location.search);
-		params.set("tab", key);
-		window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
-	}
-	const tabItems: Array<{ key: string; label: React.ReactNode; children: React.ReactNode }> = [];
-	const quarantined = state.quarantine?.conflicts.length ?? 0;
-	if (state.canViewLogs !== false) {
-		tabItems.push({
-			key: "logs",
-			label: "Transaction Logs",
-			children: <TransactionLogsTab plugin={plugin} state={state} onOpenImport={() => setImportModalOpen(true)} />,
-		}, {
-			key: "performance",
-			label: "Performance",
-			children: <PerformanceTab active={activeTab === "performance"} plugin={plugin} state={state} onSettings={() => { openProfiling(n => n + 1); handleTabChange("settings"); }} />,
-		});
-	}
-	tabItems.push({
-		key: "gateways",
-		label: quarantined
-			? <Tooltip title={`${quarantined} quarantined platform${quarantined === 1 ? "" : "s"} waiting for a decision`}>
-				<span data-testid="gateways-tab-warning">Gateways <WarningOutlined className="se-tab-warning" /> <span className="se-tab-warning">{quarantined}</span></span>
-			</Tooltip>
-			: "Gateways",
-		children: <QuarantineContext.Provider value={quarantinedKeys}>
-			<RecoveryWarnings state={state} />
-			<QuarantinedPlatforms plugin={plugin} state={state} view={quarantine} />
-			<GatewayCanvas plugin={plugin} state={state} onOpenImport={() => setImportModalOpen(true)} />
-		</QuarantineContext.Provider>,
-	});
-
-	tabItems.push({ key: "settings", label: "Settings", children: <SettingsTab active={activeTab === "settings"} state={state} profiling={profiling}
-		onPerformance={state.canViewLogs !== false ? () => handleTabChange("performance") : undefined} /> });
-	const effectiveTab = tabItems.some(t => t.key === activeTab) ? activeTab : "gateways";
-
-	useEffect(() => {
-		document.body.classList.add("surface-export-page");
-		return () => document.body.classList.remove("surface-export-page");
-	}, []);
-
-	return (
-		<LocationIconProvider loader={plugin.getLocationIcon ? query => plugin.getLocationIcon!(query) : null}>
-			<PageLayout nav={[]}>
-				{}
-				<PageHeader title="Surface Export" />
-				<FileProblems state={state} />
-				<Tabs
-					activeKey={effectiveTab}
-					onChange={handleTabChange}
-					items={tabItems}
-					tabBarExtraContent={<LiveStatusBadge state={state} />}
-				/>
-				<ImportModal
-					open={importModalOpen}
-					onClose={() => setImportModalOpen(false)}
-					plugin={plugin}
-					state={state}
-				/>
-			</PageLayout>
-		</LocationIconProvider>
-	);
-}
 
 export class WebPlugin {
 	private static readonly instances = new WeakMap<Control, WebPlugin>();
@@ -263,7 +102,7 @@ export class WebPlugin {
 				path: "/surface-export",
 				sidebarName: (<SidebarLabel plugin={this} />) as unknown as string,
 				permission: PERMISSIONS.UI_VIEW,
-				content: <SurfaceExportPage />,
+				content: <SurfaceExportPage resolvePlugin={useSurfaceExportPlugin} />,
 			},
 		];
 	}
@@ -493,14 +332,7 @@ export class WebPlugin {
 			const snapshot = decideSnapshot(snapshotRevision, this.state.lastTreeRevision);
 			const snapshotState = snapshot.apply
 				? {
-					tree: {
-						forceName: String(getProp(treeResponse, "forceName", "player")),
-						hosts: getProp(treeResponse, "hosts", []) as NonNullable<SurfaceExportState["tree"]>["hosts"],
-						unassignedInstances: getProp(treeResponse, "unassignedInstances", []) as NonNullable<SurfaceExportState["tree"]>["unassignedInstances"],
-						fileProblems: getProp(treeResponse, "fileProblems", []) as NonNullable<SurfaceExportState["tree"]>["fileProblems"],
-						revision: snapshot.watermark ?? 0,
-						generatedAt: Number(getProp(treeResponse, "generatedAt", Date.now())),
-					},
+					tree: buildTreeStateFromSnapshot(treeResponse, snapshot.watermark ?? 0),
 					...(snapshot.watermark !== null ? { lastTreeRevision: snapshot.watermark } : {}),
 				}
 				: {};
@@ -575,54 +407,7 @@ export class WebPlugin {
 			throw new Error(String(getProp(response, "error", "Failed to load transaction log")));
 		}
 
-		const existing = this.state.logDetails[transferId] || {};
-		let transferInfo = getProp(response, "transferInfo", null) as JsonObject | null || existing.transferInfo || null;
-		const responseEvents = getProp(response, "events", null);
-		let events = Array.isArray(responseEvents) ? responseEvents as Array<LogEvent> : existing.events || [];
-		let summary = getProp(response, "summary", null) as JsonObject | null || existing.summary || null;
-		let detailRetained = getProp(response, "detailRetained", true) as boolean;
-		let detailUnreadable = getProp(response, "detailUnreadable", undefined) as string | undefined;
-		// A log push can arrive while the snapshot request is in flight. Preserve its evidence and outcome.
-		if (existing !== before && existing.events?.length) {
-			const latest = (entries: LogEvent[]) => Math.max(0, ...entries.map(entry => Number(entry.timestampMs) || 0));
-			if (latest(existing.events) >= latest(events)) {
-				transferInfo = existing.transferInfo || transferInfo;
-				summary = existing.summary || summary;
-				detailRetained = existing.detailRetained !== false;
-				detailUnreadable = existing.detailUnreadable;
-			}
-			const identity = (entry: LogEvent) => JSON.stringify([entry.timestampMs, entry.eventType, entry.message]);
-			const merged = new Map(events.map(entry => [identity(entry), entry]));
-			for (const entry of existing.events) merged.set(identity(entry), entry);
-			events = [...merged.values()].sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0));
-		}
-		const detail = {
-			transferInfo,
-			summary,
-			events,
-			detailRetained,
-			detailUnreadable,
-		};
-
-		const transferSummary = summaryFromTransferInfo(transferInfo, events.length ? events[events.length - 1].timestampMs : null);
-		const currentSummary = this.state.transferSummaries.find(entry => entry.transferId === transferId);
-		if (transferSummary) {
-			transferSummary.transferId = transferId;
-			transferSummary.downloadable = currentSummary?.downloadable ?? false;
-		}
-		const latestSummaryTime = (entry?: TransferSummary | null) => Math.max(entry?.lastEventAt || 0, entry?.completedAt || 0, entry?.failedAt || 0, entry?.startedAt || 0);
-		const keepPushedSummary = currentSummary !== summaryBefore
-			&& latestSummaryTime(currentSummary) >= latestSummaryTime(transferSummary);
-
-		this.setState({
-			logDetails: {
-				...this.state.logDetails,
-				[transferId]: detail,
-			},
-			transferSummaries: transferSummary && !keepPushedSummary
-				? mergeTransferSummary(this.state.transferSummaries, transferSummary)
-				: this.state.transferSummaries,
-		});
+		this.setState(mergeLoadedTransactionLog(this.state, transferId, response, before, summaryBefore));
 	}
 
 	async handleTreeUpdate(event: JsonObject) {
@@ -633,14 +418,13 @@ export class WebPlugin {
 		const tree = (event.tree ?? {}) as { hosts?: Array<unknown>; unassignedInstances?: Array<unknown>; fileProblems?: Array<unknown> };
 
 		this.setState({
-			tree: {
-				forceName: String(event.forceName || "player"),
-				hosts: (tree.hosts || []) as NonNullable<SurfaceExportState["tree"]>["hosts"],
-				unassignedInstances: (tree.unassignedInstances || []) as NonNullable<SurfaceExportState["tree"]>["unassignedInstances"],
-				fileProblems: (tree.fileProblems || []) as NonNullable<SurfaceExportState["tree"]>["fileProblems"],
-				revision,
-				generatedAt: Number(event.generatedAt ?? Date.now()),
-			},
+			tree: buildTreeStateFromSnapshot({
+				forceName: event.forceName,
+				hosts: tree.hosts,
+				unassignedInstances: tree.unassignedInstances,
+				fileProblems: tree.fileProblems,
+				generatedAt: event.generatedAt,
+			}, revision),
 			loadingTree: false,
 			treeError: null,
 			lastTreeRevision: revision,
@@ -664,56 +448,8 @@ export class WebPlugin {
 		if (!isFreshRevision(revision, this.state.lastLogRevision)) {
 			return;
 		}
-		const transferId = String(event.transferId || "");
-		if (!transferId) {
-			return;
-		}
-
-		const existing = this.state.logDetails[transferId] || { events: [] };
-		if ((event.event as JsonObject)?.eventType === "timing_updated") {
-			const timing = (event.event as JsonObject).timing;
-			this.setState({ lastLogRevision: revision, logDetails: { ...this.state.logDetails, [transferId]: { ...existing, summary: { ...existing.summary, timing } } } });
-			return;
-		}
-		const events = [...existing.events];
-		const incoming = (event.event || {}) as LogEvent;
-		const lastEvent = events.length ? events[events.length - 1] : null;
-		const isDuplicate = lastEvent
-			&& lastEvent.timestampMs === incoming.timestampMs
-			&& lastEvent.eventType === incoming.eventType
-			&& lastEvent.message === incoming.message;
-		if (!isDuplicate) {
-			events.push(incoming);
-		}
-
-		const detail = {
-			...existing,
-			detailRetained: true,
-			detailUnreadable: undefined,
-			transferInfo: (event.transferInfo as JsonObject) || existing.transferInfo || null,
-			summary: (event.summary as JsonObject) || existing.summary || null,
-			events,
-		};
-
-		let transferSummary = null;
-		if (event.transferInfo) {
-			transferSummary = summaryFromTransferInfo(event.transferInfo as JsonObject, incoming.timestampMs || null);
-			if (transferSummary) {
-				transferSummary.transferId = transferId;
-				transferSummary.downloadable = this.state.transferSummaries.find(entry => entry.transferId === transferId)?.downloadable ?? false;
-			}
-		}
-
-		this.setState({
-			logDetails: {
-				...this.state.logDetails,
-				[transferId]: detail,
-			},
-			transferSummaries: transferSummary
-				? mergeTransferSummary(this.state.transferSummaries, transferSummary)
-				: this.state.transferSummaries,
-			lastLogRevision: revision,
-		});
+		const next = mergeIncomingLogEvent(this.state, event, revision);
+		if (next) this.setState(next);
 	}
 }
 
