@@ -85,6 +85,7 @@ export type SurfaceExportPlugin = {
 	closeUnknownUpload(operationId: string): Promise<import("../messages.js").SimpleResponse>;
 	refreshSnapshots?(): Promise<void>;
 	getGatewayLinks?(): Promise<import("../shared/dto.js").GatewayListingResponse>;
+	getLocationIcon?(payload: { name: string; instanceId?: number | null; modPackId?: number | null }): Promise<import("../messages.js").LocationIconResponse>;
 	setGatewayLinks?(payload: { link: import("../shared/gateway-links.js").GatewayLinkPair[]; unlink: import("../shared/gateway-links.js").GatewayLinkPair[] }):
 		Promise<import("../messages.js").SimpleResponse>;
 	listLineageConflicts?(): Promise<ReturnType<typeof import("../messages.js").ListLineageConflictsRequest.Response.fromJSON>>;

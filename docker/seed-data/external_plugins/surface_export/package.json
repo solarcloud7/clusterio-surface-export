@@ -56,7 +56,8 @@
     "@clusterio/controller": "^2.1.2",
     "@clusterio/ctl": "^2.1.2",
     "@clusterio/host": "^2.1.2",
-    "@clusterio/lib": "^2.1.2"
+    "@clusterio/lib": "^2.1.2",
+    "@solarcloud7/clusterio-asset-library": "^0.10.1"
   },
   "peerDependenciesMeta": {
     "@clusterio/controller": {
@@ -67,6 +68,9 @@
     },
     "@clusterio/host": {
       "optional": true
+    },
+    "@solarcloud7/clusterio-asset-library": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -75,6 +79,7 @@
     "@clusterio/host": "2.1.2",
     "@clusterio/lib": "2.1.2",
     "@clusterio/web_ui": "2.1.2",
+    "@solarcloud7/clusterio-asset-library": "^0.10.1",
     "@types/node": "^24.13.4",
     "@types/react": "^18.2.65",
     "@types/react-dom": "^18.2.22",

@@ -17,6 +17,7 @@ import FileProblems from "./FileProblems.js";
 import RecoveryWarnings from "./RecoveryWarnings.js";
 import QuarantinedPlatforms from "./QuarantinedPlatforms.js";
 import { QuarantineContext, useLineageConflicts, useQuarantineKeys } from "./lineage-conflicts.js";
+import { LocationIconProvider } from "./icons.js";
 import SettingsTab from "./SettingsTab.js";
 import type { JsonObject, LogEvent, SurfaceExportPlugin, SurfaceExportState, TransferSummary } from "./view-models.js";
 
@@ -30,6 +31,7 @@ const {
 	PERMISSIONS,
 	GetPlatformTreeRequest,
 	GetGatewaysRequest,
+	GetLocationIconRequest,
 	SetGatewayLinkRequest,
 	GetStoredExportRequest,
 	ImportUploadedExportRequest,
@@ -186,23 +188,25 @@ function SurfaceExportPage() {
 	}, []);
 
 	return (
-		<PageLayout nav={[]}>
-			{}
-			<PageHeader title="Surface Export" />
-			<FileProblems state={state} />
-			<Tabs
-				activeKey={effectiveTab}
-				onChange={handleTabChange}
-				items={tabItems}
-				tabBarExtraContent={<LiveStatusBadge state={state} />}
-			/>
-			<ImportModal
-				open={importModalOpen}
-				onClose={() => setImportModalOpen(false)}
-				plugin={plugin}
-				state={state}
-			/>
-		</PageLayout>
+		<LocationIconProvider loader={plugin.getLocationIcon ? query => plugin.getLocationIcon!(query) : null}>
+			<PageLayout nav={[]}>
+				{}
+				<PageHeader title="Surface Export" />
+				<FileProblems state={state} />
+				<Tabs
+					activeKey={effectiveTab}
+					onChange={handleTabChange}
+					items={tabItems}
+					tabBarExtraContent={<LiveStatusBadge state={state} />}
+				/>
+				<ImportModal
+					open={importModalOpen}
+					onClose={() => setImportModalOpen(false)}
+					plugin={plugin}
+					state={state}
+				/>
+			</PageLayout>
+		</LocationIconProvider>
 	);
 }
 
@@ -518,6 +522,10 @@ export class WebPlugin {
 
 	async getGatewayLinks() {
 		return this.link.send(new GetGatewaysRequest()) as Promise<messageDefs.GatewayListingResponse>;
+	}
+
+	async getLocationIcon(payload: { name: string; instanceId?: number | null; modPackId?: number | null }) {
+		return this.link.send(new GetLocationIconRequest(payload)) as Promise<messageDefs.LocationIconResponse>;
 	}
 
 	async setGatewayLinks(payload: { link: messageDefs.GatewayLinkPair[]; unlink: messageDefs.GatewayLinkPair[] }) {
