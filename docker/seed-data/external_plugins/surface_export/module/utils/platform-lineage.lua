@@ -143,6 +143,11 @@ function PlatformLineage.presence(lineage)
 			return {present = true, generation = hold.generation, held = true}
 		end
 	end
+	for _, job in pairs(storage.async_jobs or {}) do
+		if type(job) == "table" and job.type == "import" and job.lineage == lineage then
+			return {present = true, generation = job.lineage_generation and (job.lineage_generation + 1) or nil, held = true}
+		end
+	end
 	return {present = false}
 end
 

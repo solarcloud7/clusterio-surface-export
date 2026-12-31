@@ -12,7 +12,7 @@ import type {
 	ValidationResult,
 } from "../../shared/dto.js";
 import type { JobObservation } from "../../shared/job-status.js";
-import type { TransferCommit } from "../../shared/lineage.js";
+import type { LineageEntry, TransferCommit } from "../../shared/lineage.js";
 import type { PlatformSourceOfTruth, SourceRollback } from "../../shared/recovery.js";
 import type { OperationTiming, TimingClockContract } from "../../shared/timing.js";
 
@@ -133,6 +133,7 @@ export interface PendingTransferIntent {
 	lineage?: string | null;
 	lineageGeneration?: number | null;
 	rollbackPending?: boolean;
+	rollbackReason?: string;
 	rollbackValidation?: Pick<ValidationResult, "itemCountMatch" | "fluidCountMatch" | "failedStage" | "mismatchDetails"
 		| "cleanup_failed" | "cleanup_error">;
 }
@@ -144,11 +145,12 @@ export interface IControllerPlugin {
 	lineagePresence(wanted: Map<number, Set<string>>): Promise<Map<string, { state: "present" } | { state: "absent" } | { state: "unknown"; reason: string }>>;
 	lineageRegistry: {
 		loadError: string | null;
+		get?(lineage: string): LineageEntry | undefined;
 		precheckTransfer(commit: TransferCommit): string | null;
 		commitTransfer(commit: TransferCommit): Promise<"write" | "noop">;
 	};
 	pendingTransfers?: Map<string, PendingTransferIntent>;
-	persistPendingTransfer(intent: PendingTransferIntent): void;
+	persistPendingTransfer(intent: PendingTransferIntent, deferWrite?: boolean): void;
 	persistPendingTransfers(requiredTransferId?: string): Promise<boolean>;
 	removePendingTransfer(transferId: string, arrivalName?: string, current?: () => boolean): Promise<void>;
 	isInstanceOnline(instanceId: number): boolean;

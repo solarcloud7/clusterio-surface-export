@@ -1037,10 +1037,26 @@ test("preflight: an auto-paused source is refused before the import, with unlock
 	assert.equal(calls.importSends, 0);
 });
 
+test("a failed pending-intent write BEFORE dispatch refuses without sending import", async () => {
+	const { orch, activeTransfers, calls } = makeHarness(() => ({ success: true }));
+	const plugin = orch.plugin;
+	plugin.persistPendingTransfers = async () => { throw new Error("disk full persisting intent"); };
+
+	const res = await orch.transferPlatform("export_1", 2);
+
+	assert.equal(calls.importSends, 0, "import must not be sent when durable recovery intent failed to persist");
+	assert.equal(res.success, false, "the failed intent write fails the transfer");
+	assert.equal(calls.unlockRouteTaken, 1, "nothing was sent, so the source is cleanly unlocked");
+	const transfer = onlyTransfer(activeTransfers);
+	assert.equal(transfer.status, "failed");
+});
+
 test("a throw AFTER the destination accepted must NOT authorize an unlock", async () => {
 	const { orch, activeTransfers, calls } = makeHarness(() => ({ success: true }));
 	const plugin = orch.plugin;
-	plugin.persistPendingTransfer = () => { throw new Error("disk full persisting intent"); };
+	plugin.subscriptions.emitTransferUpdate = (transfer) => {
+		if (transfer.status === "awaiting_validation") throw new Error("post-acceptance update failure");
+	};
 
 	const res = await orch.transferPlatform("export_1", 2);
 

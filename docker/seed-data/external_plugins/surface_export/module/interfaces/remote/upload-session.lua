@@ -50,6 +50,15 @@ function Upload.jobs(request_json)
       end
     end
     local status = job_id and AsyncProcessor.get_job_status(job_id) or {state = "unavailable"}
+    if status.state == "unavailable" and not attempt then
+      for _, record in pairs((storage.import_sessions or {}).records or {}) do
+        if (job_id and record.job_id == job_id)
+          or (type(ref.operationId) == "string" and record.operation_id == ref.operationId) then
+          attempt = record
+          break
+        end
+      end
+    end
     if status.state == "unavailable" and attempt then
       status.phase = "upload " .. attempt.state
       status.error = attempt.error or "Upload receipt retained; job status unavailable"

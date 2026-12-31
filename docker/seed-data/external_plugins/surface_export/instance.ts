@@ -85,6 +85,7 @@ export class InstancePlugin {
 	private planetReportProblem?: string;
 	private planetReportGeneration = 0;
 	private blueprintImportRunning = false;
+	private inFlightImports = new Map<string, number>();
 	private async withTiming<T>(jobId: string, exportId: string | undefined, stage: string, fn: () => Promise<T>): Promise<T> {
 		const clock = new TimingClock(jobId, "instance", record => {
 			record.instanceId = this.i.id;
@@ -156,7 +157,17 @@ export class InstancePlugin {
 		this.i.handle(messages.ReadEntityEvidenceRequest, request => readEntityEvidence(this.instance.path("script-output"), request));
 		this.i.handle(messages.ImportPlatformRequest, this.handleImportPlatformRequest.bind(this));
 		this.i.handle(messages.ImportBlueprintPlatformRequest, this.handleImportBlueprintPlatformRequest.bind(this));
-		this.i.handle(messages.JobsStatusRequest, request => this.lua.jobStatus(request.jobs));
+		this.i.handle(messages.JobsStatusRequest, async request => {
+			const inFlightBefore = new Set(this.inFlightImports.keys());
+			const batch = await this.lua.jobStatus(request.jobs);
+			for (const job of batch.jobs) {
+				if (job.state === "unavailable" && !job.phase && job.operationId
+					&& (inFlightBefore.has(job.operationId) || this.inFlightImports.has(job.operationId))) {
+					job.phase = "upload receiving";
+				}
+			}
+			return batch;
+		});
 		this.i.handle(messages.AnnouncePlayerTravelRequest, request => this.lua.announcePlayerTravel(request));
 		this.i.handle(messages.RelayRouteAlertRequest, request => this.lua.relayRouteAlert(request));
 		this.i.handle(messages.ReadExportRequest, this.handleReadExportRequest.bind(this));
@@ -1003,6 +1014,7 @@ export class InstancePlugin {
 	}
 
 	async handleImportPlatformRequestMeasured(request: { exportData: ExportData; forceName?: string; targetPlanet?: string | null }) {
+		const operationId = String(request.exportData?._operationId || request.exportData?._transferId || "");
 		const hasTransferId = Boolean(request.exportData && request.exportData._transferId);
 		const dataSize = request.exportData ? JSON.stringify(request.exportData).length : 0;
 		this.logger.info(`ImportPlatformRequest received: force=${request.forceName}, isTransfer=${hasTransferId}, dataSize=${(dataSize / 1024).toFixed(1)}KB, targetPlanet=${request.targetPlanet ?? "default"}`);
@@ -1012,7 +1024,16 @@ export class InstancePlugin {
 		if (request.targetPlanet) {
 			(request.exportData as Record<string, unknown>)._targetPlanet = request.targetPlanet;
 		}
-		return await this.importPlatform(request.exportData, request.forceName || "player");
+		if (operationId) this.inFlightImports.set(operationId, (this.inFlightImports.get(operationId) ?? 0) + 1);
+		try {
+			return await this.importPlatform(request.exportData, request.forceName || "player");
+		} finally {
+			if (operationId) {
+				const remaining = (this.inFlightImports.get(operationId) ?? 1) - 1;
+				if (remaining <= 0) this.inFlightImports.delete(operationId);
+				else this.inFlightImports.set(operationId, remaining);
+			}
+		}
 	}
 
 	async handleInstanceListPlatformsRequest(request: { forceName?: string }) {
