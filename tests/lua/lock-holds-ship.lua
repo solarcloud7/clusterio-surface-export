@@ -30,7 +30,7 @@ local function world(paused)
 		["export_scanners/source-cargo-integrity"] = {new = function() return {} end},
 		["export_scanners/tile_scanner"] = {scan_surface = function() return {} end},
 	}
-	local real = {["utils/ship-wait"] = true, ["utils/surface-lock"] = true, ["core/export-pipeline"] = true, ["core/construction-requests"] = true, ["core/transfer-refusal"] = true}
+	local real = {["utils/ship-wait"] = true, ["utils/surface-lock"] = true, ["utils/surface-lock-freeze"] = true, ["utils/surface-lock-quarantine"] = true, ["core/export-pipeline"] = true, ["core/export-completion"] = true, ["core/construction-requests"] = true, ["core/transfer-refusal"] = true}
 	env.require = function(path)
 		local name = path:gsub("^modules/surface_export/", "")
 		if real[name] and not modules[name] then modules[name] = assert(loadfile(root .. name .. ".lua", "t", env))() end

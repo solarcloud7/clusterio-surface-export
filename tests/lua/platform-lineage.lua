@@ -155,6 +155,8 @@ end
 do
     local env, force, add = world()
     env.require = function(name)
+        if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", env))() end
+        if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", env))() end
         if name:find("platform-identity", 1, true) then return function(p) return "copy:" .. p.index end end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("circuit_memory", 1, true) then return {pending_on_surface = function() return false end} end
@@ -295,6 +297,8 @@ do
             source_recovery_identities = {[3] = {surface_index = 8, hub_unit_number = 16, uid = "current:16"}}},
         game = {tick = 100000, forces = {player = force}, print = noop}, log = noop}, {__index = _G})
     env.require = function(name)
+        if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", env))() end
+        if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", env))() end
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         if name:find("passenger-transit", 1, true) then return {transfer_released = noop} end
         if name:find("platform-schedule", 1, true) then return {apply = function() return true end} end
@@ -412,7 +416,8 @@ do
         local short = name:match("^modules/surface_export/(.*)$") or name
         if modules[short] then return modules[short] end
         local loaded
-        if short == "utils/platform-identity" or short == "utils/surface-lock" or short == "utils/platform-lineage"
+        if short == "utils/platform-identity" or short == "utils/surface-lock" or short == "utils/surface-lock-freeze"
+            or short == "utils/surface-lock-quarantine" or short == "utils/platform-lineage"
             or short == "utils/transfer-receipts" then
             loaded = assert(loadfile(root .. short .. ".lua", "t", env))()
         elseif short == "utils/game-utils" then

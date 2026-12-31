@@ -52,10 +52,13 @@ local function scenario(side, fault)
         ["import_phases/entity_creation"] = {placement_order = function(records) return records end},
     }
     local stub = setmetatable({}, {__index = function() return noop end})
-    local env = setmetatable({storage = {source_recovery_ready = true, async_job_id_counter = 0, async_jobs = {}}, log = noop,
+    local env
+    env = setmetatable({storage = {source_recovery_ready = true, async_job_id_counter = 0, async_jobs = {}}, log = noop,
         game = {tick = 100, print = noop, forces = {player = force}}, script = {active_mods = {base = "2.1.17"}},
         defines = {inventory = {hub_main = 1}}, require = function(path)
-            return modules[path:match("^modules/surface_export/(.*)$")] or stub
+            local short = path:match("^modules/surface_export/(.*)$")
+            if short == "core/export-completion" then return assert(loadfile(root .. short .. ".lua", "t", env))() end
+            return modules[short] or stub
         end}, {__index = _G})
     local pipeline = assert(loadfile(root .. "core/" .. side .. "-pipeline.lua", "t", env))()
     local id, err
@@ -155,9 +158,14 @@ do
             if event == "surface_export_complete" then completions[#completions + 1] = payload end
         end},
     }
-    local env = setmetatable({storage = storage, game = {tick = 100, forces = {player = {platforms = {[3] = ship}}}, print = noop}, log = noop,
+    local env
+    env = setmetatable({storage = storage, game = {tick = 100, forces = {player = {platforms = {[3] = ship}}}, print = noop}, log = noop,
         defines = {inventory = {}}, table_size = function(t) assert(next(t) == nil); return 0 end,
-        require = function(path) return modules[path:gsub("^modules/surface_export/", "")] or {} end}, {__index = _G})
+        require = function(path)
+            local short = path:gsub("^modules/surface_export/", "")
+            if short == "core/export-completion" then return assert(loadfile(root .. short .. ".lua", "t", env))() end
+            return modules[short] or {}
+        end}, {__index = _G})
     local pipeline = assert(loadfile(root .. "core/export-pipeline.lua", "t", env))()
     pipeline.complete(job)
     assert(diagnostic and diagnostic.reason == "source_census_mismatch" and diagnostic.mismatch_count == 1)

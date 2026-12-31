@@ -43,7 +43,7 @@ local function world(ship)
 		["export_scanners/source-cargo-integrity"] = {new = function() return {} end},
 		["export_scanners/tile_scanner"] = {scan_surface = function() return {} end},
 	}
-	local real = {"core/transfer-refusal", "core/transfer-trigger", "core/async-processor", "core/export-pipeline", "core/gateway",
+	local real = {"core/transfer-refusal", "core/transfer-trigger", "core/async-processor", "core/export-pipeline", "core/export-completion", "core/gateway",
 		"core/gateway-guard", "core/construction-requests", "interfaces/commands/base", "interfaces/remote/base",
 		"interfaces/remote/export-platform", "interfaces/remote/export-platform-to-file", "interfaces/remote/clone-platform",
 		"interfaces/gui/gateway-transfer"}

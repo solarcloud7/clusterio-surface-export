@@ -129,6 +129,8 @@ env.require = function(name)
 	if name:find("inventory-scanner", 1, true) then return scanner end
 	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
 	if name:find("connection_restoration", 1, true) or name:find("machine-text", 1, true) then return {} end
+	if name:find("deserializer-items", 1, true) then return assert(loadfile(root .. "core/deserializer-items.lua", "t", env))() end
+	if name:find("deserializer-behaviors", 1, true) then return assert(loadfile(root .. "core/deserializer-behaviors.lua", "t", env))() end
 	error(name)
 end
 scanner = assert(loadfile(root .. "export_scanners/inventory-scanner.lua", "t", env))()

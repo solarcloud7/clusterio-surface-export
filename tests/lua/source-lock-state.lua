@@ -10,6 +10,8 @@ local function new_env()
         log = noop, defines = {cargo_destination = {station = "station", surface = "surface"}},
     }, {__index = _G})
     env.require = function(name)
+        if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", env))() end
+        if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", env))() end
         if name:find("platform-identity", 1, true) then return assert(loadfile(root .. "utils/platform-identity.lua", "t", env))() end
         return {ACTIVATABLE_ENTITY_TYPES = {["assembling-machine"] = true}, BELT_ENTITY_TYPES = {["transport-belt"] = true}}
     end

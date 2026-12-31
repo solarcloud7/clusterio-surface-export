@@ -1,6 +1,9 @@
 local root = "docker/seed-data/external_plugins/surface_export/module/"
 local real_require = require
-require = function()
+require = function(name)
+  if name == "modules/surface_export/core/export-completion" then
+    return dofile(root .. "core/export-completion.lua")
+  end
   return setmetatable({}, { __index = function() return function() end end })
 end
 local ExportPipeline = dofile(root .. "core/export-pipeline.lua")

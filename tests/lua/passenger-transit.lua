@@ -239,6 +239,8 @@ env.require = function(name)
 	if name:find("utils/util", 1, true) then return util_stub end
 	if name == "modules/surface_export/core/entity-flags" then return dofile(root .. "core/entity-flags.lua") end
 	if name:find("connection_restoration", 1, true) or name:find("machine-text", 1, true) then return {} end
+	if name:find("deserializer-items", 1, true) then return assert(loadfile(root .. "core/deserializer-items.lua", "t", env))() end
+	if name:find("deserializer-behaviors", 1, true) then return assert(loadfile(root .. "core/deserializer-behaviors.lua", "t", env))() end
 	return base_require(name)
 end
 deserializer = assert(loadfile(root .. "core/deserializer.lua", "t", env))()
@@ -721,6 +723,8 @@ lock_env.require = function(name)
 			released[#released + 1] = job
 		end}
 	end
+	if name:find("surface-lock-freeze", 1, true) then return assert(loadfile(root .. "utils/surface-lock-freeze.lua", "t", lock_env))() end
+	if name:find("surface-lock-quarantine", 1, true) then return assert(loadfile(root .. "utils/surface-lock-quarantine.lua", "t", lock_env))() end
 	error(name)
 end
 ship_surface.find_entities_filtered = function() return {} end

@@ -6,6 +6,12 @@ package.preload["modules/surface_export/export_scanners/inventory-scanner"] = fu
 package.preload["modules/surface_export/import_phases/connection_restoration"] = function()
   return dofile(root .. "import_phases/connection_restoration.lua")
 end
+package.preload["modules/surface_export/core/deserializer-items"] = function()
+  return dofile(root .. "core/deserializer-items.lua")
+end
+package.preload["modules/surface_export/core/deserializer-behaviors"] = function()
+  return dofile(root .. "core/deserializer-behaviors.lua")
+end
 
 defines = {
   inventory = { chest = 1 },
