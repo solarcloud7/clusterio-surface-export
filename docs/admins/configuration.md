@@ -140,6 +140,15 @@ within a few seconds, Chat Relay leaves some of the notices out.
 A failed notice never stops a transfer. The controller log then names the ship and
 the reason, or Chat Relay logs that it cannot use the notifications.
 
+## Optional Asset Library icons
+
+If `@solarcloud7/clusterio-asset-library` and an Asset Library provider plugin are installed
+on the controller, Surface Export automatically serves pack-scoped `space-location` PNG icons
+to the Gateways map, instance settings and Transfer dialog. Only the selected PNG bytes and
+dimensions cross the wire (`GetLocationIconRequest`); catalog paths, ZIPs and full sheets stay
+on the controller. When the optional library or icon is unavailable, the UI falls back cleanly
+to Clusterio's standard `FactorioIcon` and text labels in the same fixed box size.
+
 ## Mod map setting
 
 `surfexp-platform-boarding` is a runtime-global boolean in the companion mod,

@@ -47,10 +47,19 @@ Use the [coverage checklist and targeted checks](tests/README.md#reading-coverag
 to review the intended behavior and the evidence for individual properties.
 
 Each page on the [releases list](https://github.com/solarcloud7/clusterio-surface-export/releases), newest first,
-names the versions that release was built and tested with. The release workflow packed
-the package once, published that file to npm and attached it there. The current seed runtime and
-dependency pins are in their configuration; the Docker image revision is in
-[.env.example](.env.example).
+names the versions that release was built and tested with. Green pushes to `main`
+automatically publish an isolated `@canary` build (`0.0.1-canary.<run>`). Releases use
+two-button manual promotion from the same verified archive (`@beta` pre-release, then
+`@latest` production). The current seed runtime and dependency pins are in their
+configuration; the Docker image revision is in [.env.example](.env.example).
+
+| Root command | Purpose |
+|---|---|
+| `npm run check` | Fast local checks without starting game servers |
+| `npm run test` | Repository and tool unit tests (`tests/**/*.test.mjs`) |
+| `npm run verify` | Branch-scoped verification (adds plugin, Lua and Gallery as needed) |
+| `npm run gallery` | Live disposable-server Gallery transfer verification |
+| `npm run doctor` | Read-only check of prerequisites, pins, build freshness and cluster health |
 
 | Area | Limits |
 |---|---|

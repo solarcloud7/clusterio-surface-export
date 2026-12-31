@@ -25,10 +25,14 @@ prerelease and do not load on Clusterio 2.0; the `0.12.0` betas run on Clusterio
 not supported on the alphas; the `0.13.0` betas require Clusterio 2.1 (2.1.2 after `0.13.0-beta.5`) and do not install on
 2.0. Every release is published by the
 [release workflow](https://github.com/solarcloud7/clusterio-surface-export/actions/workflows/ci.yml)
-from a `v*` tag. Its tests must have passed on exactly that commit, on `main` or in the
-release run itself. The release run packs the archive, publishes it and
-attaches it to its release page. No test installs that archive. What changed in each version is
-in the plugin's [changelog](../../docker/seed-data/external_plugins/surface_export/CHANGELOG.md).
+using the three-channel model: green pushes to `main` automatically publish an isolated
+`0.0.1-canary.<run>` build to npm's `canary` tag (no git tag or GitHub Release). To promote
+a release, dispatch `ci.yml` on `main` with `promote_bump` (`patch`, `minor`, or `major`,
+or an explicit `promote_version`). The workflow packs the verified archive once and pauses at
+two human-approval gates: **Approve beta publish** (publishes `@beta` + GitHub Pre-release)
+and **Approve production promotion** (promotes that exact verified archive to `@latest` +
+final GitHub Release). What changed in each version is in the plugin's
+[changelog](../../docker/seed-data/external_plugins/surface_export/CHANGELOG.md).
 
 npm's `latest` tag still points to `0.9.82`, written for the Clusterio alpha API.
 Its Clusterio peer requirement, `^2.0.0`, no longer blocks installation now that
