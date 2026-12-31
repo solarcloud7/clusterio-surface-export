@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GATEWAY_INFO, MOD_PORTAL, PLUGIN_DIR, changelogSection, imageTag, releaseFacts, releaseNotes }
+import { packageName, repackPluginTarball } from "../../tools/release/promote.mjs";
+import { GATEWAY_INFO, MOD_PORTAL, PLUGIN_DIR, changelogSection, imageTag, readPackageManifest, releaseFacts, releaseNotes }
 	from "../../tools/release/release-notes.mjs";
 
 const CHANGELOG = [
@@ -54,6 +55,18 @@ test("a missing or empty changelog section refuses instead of publishing an empt
 	assert.throws(() => changelogSection(CHANGELOG, "1.2.0"), /no "## 1\.2\.0" section/);
 	assert.throws(() => changelogSection(CHANGELOG, "1.2.0-beta"), /no "## 1\.2\.0-beta" section/);
 	assert.throws(() => changelogSection("## 2.0.0\n\n## 1.0.0\n- x\n", "2.0.0"), /section 2\.0\.0 is empty/);
+});
+
+test("allowUnreleased falls back to ## Unreleased only when opted in and the version section is absent", () => {
+	const withUnreleased = CHANGELOG.replace("## 1.2.0-beta.3", "## Unreleased\n\n- Pending change.\n\n## 1.2.0-beta.3");
+	assert.equal(changelogSection(withUnreleased, "1.2.0-beta.2", { allowUnreleased: true }), "### Group\n\n- Middle change. (#2)");
+	assert.equal(changelogSection(withUnreleased, "1.3.0-beta.1", { allowUnreleased: true }), "- Pending change.");
+	assert.throws(() => changelogSection(withUnreleased, "1.3.0-beta.1"), /no "## 1\.3\.0-beta\.1" section/);
+	assert.throws(() => changelogSection("## 2.0.0\n\n## Unreleased\n- Pending.\n", "2.0.0", { allowUnreleased: true }),
+		/section 2\.0\.0 is empty/);
+	assert.throws(() => changelogSection(CHANGELOG, "1.3.0", { allowUnreleased: true }), /no "## 1\.3\.0" or "## Unreleased" section/);
+	assert.throws(() => changelogSection("## Unreleased\n\n## 1.0.0\n- x\n", "1.3.0", { allowUnreleased: true }),
+		/section Unreleased is empty/);
 });
 
 test("the image tag comes from exactly one uncommented CLUSTERIO_IMAGE_TAG line", () => {
@@ -117,4 +130,41 @@ test("the command writes this checkout's notes and prerelease flag", t => {
 	const refused = spawnSync(process.execPath, ["tools/release/release-notes.mjs", "--tag", "v0.0.0"], { cwd: root, encoding: "utf8" });
 	assert.notEqual(refused.status, 0);
 	assert.match(refused.stderr, /does not match package version/);
+});
+
+test("a repacked tarball drives tag matching, version source, and prerelease output even when checkout differs", async t => {
+	const dir = mkdtempSync(join(tmpdir(), "se-release-notes-pkg-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const root = fileURLToPath(new URL("../../", import.meta.url));
+	const baseManifest = JSON.parse(readFileSync(join(root, PLUGIN_DIR, "package.json"), "utf8"));
+	const pkgDir = join(dir, "src", "package");
+	mkdirSync(join(pkgDir, "module"), { recursive: true });
+	writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ ...baseManifest, name: packageName }, null, 2));
+	writeFileSync(join(pkgDir, "module", "module.json"), JSON.stringify({ name: "surface_export", version: baseManifest.version }, null, 2));
+	writeFileSync(join(pkgDir, "module", "version.lua"), `return "${baseManifest.version}"\n`);
+	const srcTgz = join(dir, "source.tgz");
+	execFileSync("tar", ["-czf", srcTgz, "-C", join(dir, "src"), "package"]);
+
+	for (const [version, expectedPrerelease] of [["0.13.0-beta.99", "true"], ["0.13.0", "false"]]) {
+		const repacked = join(dir, `${version}.tgz`);
+		await repackPluginTarball(srcTgz, version, repacked);
+		assert.equal(readPackageManifest(repacked).version, version);
+		const notesPath = join(dir, `${version}.md`);
+		const output = join(dir, `${version}.output`);
+		const run = spawnSync(process.execPath, [
+			"tools/release/release-notes.mjs", "--tag", `v${version}`, "--package", repacked, "--allow-unreleased", "--out", notesPath,
+		], { cwd: root, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output } });
+		assert.equal(run.status, 0, run.stderr);
+		const notes = readFileSync(notesPath, "utf8");
+		assert.match(notes, /`package\.tgz` `package\.json` `version`/);
+		assert.match(notes, new RegExp(`Generated from the files at \`v${version.replaceAll(".", "\\.")}\``));
+		assert.equal(readFileSync(output, "utf8"), `prerelease=${expectedPrerelease}\n`);
+	}
+
+	const betaTgz = join(dir, "0.13.0-beta.99.tgz");
+	const mismatch = spawnSync(process.execPath, [
+		"tools/release/release-notes.mjs", "--tag", "v0.13.0", "--package", betaTgz, "--allow-unreleased",
+	], { cwd: root, encoding: "utf8" });
+	assert.notEqual(mismatch.status, 0);
+	assert.match(mismatch.stderr, /does not match package version 0\.13\.0-beta\.99/);
 });
