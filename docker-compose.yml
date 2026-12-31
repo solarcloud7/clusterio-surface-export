@@ -25,8 +25,7 @@
 #   4. Update HOST_COUNT in controller environment
 #
 # The repository tooling currently expects exactly two seeded hosts:
-# tools/tests/cluster-readiness.mjs refuses any other count, and
-# patch-and-reset.ps1 resets only hosts 1 and 2.
+# tools/tests/cluster-readiness.mjs refuses any other count.
 #
 # IMPORTANT: The hostname MUST stay "clusterio-host-N" pattern for
 # automatic token loading (the number selects the token file, seed folder and port range; the host id comes from the token).
