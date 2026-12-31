@@ -12,6 +12,7 @@ import { ControllerLineage } from "./lib/lineage/controller-lineage.js";
 import type { Presence } from "./lib/lineage/lineage-classifier.js";
 import { RouteAlertRelay } from "./lib/gateways/route-alert-relay.js";
 import { ClusterPauseParticipant } from "./lib/connections/cluster-pause-participant.js";
+import { AssetLibraryIcons, type AssetLibraryHostContext } from "./lib/connections/asset-library.js";
 import { PlayerTravel } from "./lib/gateways/player-travel.js";
 import { PlatformTree, instanceAddress } from "./lib/gateways/platform-tree.js";
 import { TransactionLogger } from "./lib/history/transaction-logger.js";
@@ -72,11 +73,15 @@ const TREE_INSTANCE_CONFIG_FIELDS = new Set(["instance.name"]);
 export class ControllerPlugin implements IControllerPlugin {
 	private static readonly instances = new WeakMap<Controller, ControllerPlugin>();
 
-	private constructor(readonly controller: Controller, readonly logger: lib.Logger) {}
+	private constructor(
+		readonly controller: Controller,
+		readonly logger: lib.Logger,
+		private readonly pluginContext?: ControllerPluginContext,
+	) {}
 
 	static async fromContext(context: ControllerPluginContext): Promise<ControllerPlugin> {
 		const { controller, logger, plugin: info } = context;
-		const plugin = new ControllerPlugin(controller, logger);
+		const plugin = new ControllerPlugin(controller, logger, context);
 		await plugin.init();
 		controller.hooks.shutdown.attach(info.name, () => plugin.onShutdown());
 		controller.hooks.instanceStatusChanged.attach(info.name, instance => plugin.onInstanceStatusChanged(instance));
@@ -114,6 +119,7 @@ export class ControllerPlugin implements IControllerPlugin {
 	gatewayConfig?: GatewayConfig;
 	routeAlerts?: RouteAlertRelay;
 	clusterPause?: ClusterPauseParticipant;
+	assetLibrary!: AssetLibraryIcons;
 	consecutiveStorageWriteFailures!: number;
 	transactionLogPath!: string;
 	auditLedgerPath!: string;
@@ -244,6 +250,8 @@ export class ControllerPlugin implements IControllerPlugin {
 
 		this.clusterPause = new ClusterPauseParticipant(this, this.logger);
 		this.clusterPause.attach(this.c);
+		this.assetLibrary = new AssetLibraryIcons(this.pluginContext as unknown as AssetLibraryHostContext | undefined);
+		await this.assetLibrary.connect();
 
 		this.logger.info("Surface Export controller plugin initialized");
 		this.startRecovery();
@@ -279,6 +287,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.c.handle(messages.SetSurfaceExportSubscriptionRequest, this.subscriptions.handleSetSurfaceExportSubscriptionRequest.bind(this.subscriptions));
 		this.c.handle(messages.PlatformStateChangedEvent, this.handlePlatformStateChanged.bind(this));
 		this.c.handle(messages.GetGatewaysRequest, gateways.handleGetGatewaysRequest.bind(gateways));
+		this.c.handle(messages.GetLocationIconRequest, (request: messages.GetLocationIconRequest) => this.assetLibrary.getLocationIcon(request));
 		this.c.handle(messages.SetGatewayLinkRequest, byUser.changeLinks(async request => {
 			const result = await gateways.handleSetGatewayLinkRequest(request);
 			this.subscriptions.queueTreeBroadcast(this.lastTreeForceName || "player");
@@ -411,6 +420,7 @@ export class ControllerPlugin implements IControllerPlugin {
 		this.orchestrator.stop();
 		this.gatewayConfig?.stop();
 		this.subscriptions.treeBroadcastLimiter.cancel();
+		await this.assetLibrary?.close();
 		this.logger.info(`Shutting down - ${this.platformStorage.size} platforms in storage`);
 	}
 

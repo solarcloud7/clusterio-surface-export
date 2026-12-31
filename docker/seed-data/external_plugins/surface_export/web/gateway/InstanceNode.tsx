@@ -119,7 +119,7 @@ export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
 	const gateway = ONE_GATE_NAME;
 
 	return (
-		<IconPackScope modPackId={node.modPackId}>
+		<IconPackScope modPackId={node.modPackId} instanceId={node.instanceId}>
 			<div
 				className={
 					`surface-export-instance-node${node.online ? " surface-export-instance-node-online" : " surface-export-instance-node-offline"}`

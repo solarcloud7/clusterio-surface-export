@@ -4,6 +4,7 @@ import type { PrototypeMetadataEntry } from "@clusterio/web_ui";
 import { hasIconExport, selectIconPack } from "../shared/icon-pack.js";
 import { selectNavigableLocationNames, selectPlanetNames } from "../shared/planets.js";
 import type { SpaceConnectionLike } from "../shared/planets.js";
+import type { LocationIconResponse } from "../messages.js";
 
 type Metadata = Map<string, Map<string, PrototypeMetadataEntry>> | undefined;
 
@@ -28,19 +29,84 @@ function findEntry(metadata: Metadata, name: string, preferTypes?: string[]): Pr
 	return undefined;
 }
 
-const IconPackContext = React.createContext<number | null>(null);
+type IconScopeValue = { modPackId: number | null; instanceId: number | null };
+const IconPackContext = React.createContext<IconScopeValue>({ modPackId: null, instanceId: null });
 
-export function IconPackScope({ modPackId, children }: { modPackId: number | null | undefined; children: React.ReactNode }) {
-	return <IconPackContext.Provider value={modPackId ?? null}>{children}</IconPackContext.Provider>;
+export type LocationIconQuery = { name: string; instanceId?: number | null; modPackId?: number | null };
+export type LocationIconLoader = (query: LocationIconQuery) => Promise<LocationIconResponse>;
+const LocationIconContext = React.createContext<LocationIconLoader | null>(null);
+const locationIconCaches = new WeakMap<LocationIconLoader, Map<string, LocationIconResponse>>();
+
+function iconCacheFor(loader: LocationIconLoader): Map<string, LocationIconResponse> {
+	let cache = locationIconCaches.get(loader);
+	if (!cache) {
+		cache = new Map();
+		locationIconCaches.set(loader, cache);
+	}
+	return cache;
+}
+
+export function LocationIconProvider({ loader, children }: { loader: LocationIconLoader | null; children: React.ReactNode }) {
+	return <LocationIconContext.Provider value={loader}>{children}</LocationIconContext.Provider>;
+}
+
+export function IconPackScope({ modPackId, instanceId, children }: {
+	modPackId?: number | null;
+	instanceId?: number | null;
+	children: React.ReactNode;
+}) {
+	const value = React.useMemo(
+		() => ({ modPackId: modPackId ?? null, instanceId: instanceId ?? null }),
+		[modPackId, instanceId],
+	);
+	return <IconPackContext.Provider value={value}>{children}</IconPackContext.Provider>;
 }
 
 function useProtoLookup() {
-	const scopedId = React.useContext(IconPackContext);
+	const { modPackId: scopedId } = React.useContext(IconPackContext);
 	const defaultPack = useDefaultModPack();
 	const [packs] = useModPacks();
 	const modPack = React.useMemo(() => selectIconPack(scopedId, defaultPack, packs.values()), [scopedId, defaultPack, packs]);
 	const metadata = useExportPrototypeMetadata(modPack);
 	return { modPack, modPackId: modPack?.id, metadata };
+}
+
+function useEnhancedLocationIcon(name: string): LocationIconResponse | null {
+	const loader = React.useContext(LocationIconContext);
+	const { modPackId, instanceId } = React.useContext(IconPackContext);
+	const cacheKey = `${instanceId ?? ""}|${modPackId ?? ""}|${name}`;
+	const [state, setState] = React.useState<{ key: string; icon: LocationIconResponse | null }>(() => {
+		if (!loader) return { key: cacheKey, icon: null };
+		return { key: cacheKey, icon: iconCacheFor(loader).get(cacheKey) ?? null };
+	});
+
+	React.useEffect(() => {
+		if (!loader) {
+			setState({ key: cacheKey, icon: null });
+			return undefined;
+		}
+		const cache = iconCacheFor(loader);
+		const cached = cache.get(cacheKey);
+		if (cached) {
+			setState({ key: cacheKey, icon: cached });
+			return undefined;
+		}
+		setState({ key: cacheKey, icon: null });
+		let active = true;
+		void loader({ name, instanceId, modPackId }).then(
+			result => {
+				if (!result || typeof result.available !== "boolean") return;
+				cache.set(cacheKey, result);
+				if (active) setState({ key: cacheKey, icon: result });
+			},
+			err => {
+				console.warn(`surface_export: location icon lookup failed for "${name}"`, err);
+			},
+		);
+		return () => { active = false; };
+	}, [loader, cacheKey, name, instanceId, modPackId]);
+
+	return state.key === cacheKey ? state.icon : null;
 }
 
 function useNavigableLocationNames(): string[] | null {
@@ -128,12 +194,40 @@ export function ProtoIcon({ name, size = FACTORIO_ICON_NATURAL_PX, title, prefer
 
 type IconProps = { name: string; size?: number; title?: string };
 
-export const PlanetIcon = (props: IconProps) => <ProtoIcon preferTypes={["planet", "space-location"]} {...props} />;
+export function PlanetIcon({ name, size = FACTORIO_ICON_NATURAL_PX, title }: IconProps) {
+	const enhanced = useEnhancedLocationIcon(name);
+	if (enhanced?.available && enhanced.pngBase64) {
+		return (
+			<span
+				title={title ?? name}
+				style={{
+					display: "inline-block",
+					width: size,
+					height: size,
+					overflow: "hidden",
+					verticalAlign: "middle",
+					flexShrink: 0,
+				}}
+			>
+				<img
+					src={`data:image/png;base64,${enhanced.pngBase64}`}
+					alt=""
+					width={size}
+					height={size}
+					data-icon-source="asset-library"
+					data-icon-pack-id={enhanced.packId}
+					style={{ display: "block", width: size, height: size, objectFit: "contain" }}
+				/>
+			</span>
+		);
+	}
+	return <ProtoIcon preferTypes={["planet", "space-location"]} name={name} size={size} title={title} />;
+}
 export const ItemIcon = (props: IconProps) => <ProtoIcon preferTypes={["item"]} {...props} />;
 export const FluidIcon = (props: IconProps) => <ProtoIcon preferTypes={["fluid"]} {...props} />;
 export const EntityIcon = (props: IconProps) => <ProtoIcon {...props} />;
 
-export function usePlanetOptions() {
+export function usePlanetOptions(instanceId?: number | null, modPackId?: number | null) {
 	const { metadata } = useProtoLookup();
 	const navigable = useNavigableLocationNames();
 	return React.useMemo(() => {
@@ -143,10 +237,12 @@ export function usePlanetOptions() {
 				value: name,
 				label: (
 					<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-						<PlanetIcon name={name} size={20} />
+						<IconPackScope instanceId={instanceId} modPackId={modPackId}>
+							<PlanetIcon name={name} size={20} />
+						</IconPackScope>
 						<span>{name}</span>
 					</span>
 				),
 			}));
-	}, [metadata, navigable]);
+	}, [metadata, navigable, instanceId, modPackId]);
 }

@@ -378,3 +378,64 @@ export class PushGatewayConfigRequest {
 	static Response = SIMPLE_RESPONSE;
 }
 
+export interface LocationIconResponse {
+	available: boolean;
+	pngBase64?: string;
+	width?: number;
+	height?: number;
+	packId?: number;
+	identity?: string;
+}
+
+export class GetLocationIconRequest {
+	declare ["constructor"]: typeof GetLocationIconRequest;
+	static plugin = PLUGIN_NAME;
+	static type = "request" as const;
+	static src = "control" as const;
+	static dst = "controller" as const;
+	static permission = PERMISSIONS.UI_VIEW;
+	static jsonSchema: JsonSchema = {
+		type: "object",
+		properties: {
+			name: { type: "string", minLength: 1, maxLength: 200 },
+			instanceId: { type: ["integer", "null"] },
+			modPackId: { type: ["integer", "null"] },
+		},
+		required: ["name"],
+		additionalProperties: false,
+	};
+
+	name: string;
+	instanceId?: number | null;
+	modPackId?: number | null;
+
+	constructor(json: { name: string; instanceId?: number | null; modPackId?: number | null }) {
+		this.name = json.name;
+		if (json.instanceId !== undefined) this.instanceId = json.instanceId;
+		if (json.modPackId !== undefined) this.modPackId = json.modPackId;
+	}
+
+	static fromJSON(json: { name: string; instanceId?: number | null; modPackId?: number | null }) {
+		return new GetLocationIconRequest(json);
+	}
+
+	static Response = {
+		jsonSchema: {
+			type: "object",
+			properties: {
+				available: { type: "boolean" },
+				pngBase64: { type: "string" },
+				width: { type: "integer" },
+				height: { type: "integer" },
+				packId: { type: "integer" },
+				identity: { type: "string" },
+			},
+			required: ["available"],
+			additionalProperties: false,
+		} as JsonSchema,
+		fromJSON(json: unknown) {
+			return json as LocationIconResponse;
+		},
+	};
+}
+

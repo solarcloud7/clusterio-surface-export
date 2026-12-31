@@ -210,6 +210,7 @@ export const plugin = {
 		messages.SurfaceExportLogUpdateEvent,
 		messages.PlatformStateChangedEvent,
 		messages.GetGatewaysRequest,
+		messages.GetLocationIconRequest,
 		messages.SetGatewayLinkRequest,
 		messages.GetGatewayConfigRequest,
 		messages.RecoveryPolicyRequest,

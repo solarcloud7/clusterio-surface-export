@@ -26,6 +26,7 @@ const REQUIRED = {
 		passengers: [VIEW, "core.controller.get_config"],
 	},
 	GetGatewaysRequest: VIEW,
+	GetLocationIconRequest: VIEW,
 	ListLineageConflictsRequest: VIEW,
 	SetSurfaceExportSubscriptionRequest: VIEW, // live log details need LOGS as well, see below
 	// Read a stored export

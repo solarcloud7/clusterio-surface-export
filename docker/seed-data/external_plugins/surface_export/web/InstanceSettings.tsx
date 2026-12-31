@@ -41,7 +41,7 @@ export function SettingRow({ field, draft, server, servers, reports, disabled, o
 		<div className="se-option-body">
 			<label htmlFor={id}>{label}</label>
 			<p id={id + "-help"}>{field.help} {!server && <span className="se-when">Applies {field.applies[0].toLowerCase() + field.applies.slice(1)}.</span>}</p>
-			{kind === "planets" && server && planetNames.length > 0 && <IconPackScope modPackId={server.modPackId ?? undefined}>
+			{kind === "planets" && server && planetNames.length > 0 && <IconPackScope modPackId={server.modPackId ?? undefined} instanceId={server.instanceId}>
 				<div className="se-planets">{planetNames.map((p, i) => <span key={p}><PlanetIcon name={p} size={20} title="" />
 					{p}{i === 0 && " (home)"}</span>)}</div>
 			</IconPackScope>}
