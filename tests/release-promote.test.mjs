@@ -7,6 +7,7 @@ import {test} from "node:test";
 import {
 	latestStableVersion,
 	nextBetaVersion,
+	nextCanaryVersion,
 	nextStableVersion,
 	packageName,
 	parseStableVersion,
@@ -34,6 +35,8 @@ test("nextStableVersion and resolveTargetVersion compute patch/minor/major from 
 	assert.equal(nextStableVersion("major", ["0.12.4"], ["v0.12.5"]), "1.0.0");
 	assert.equal(resolveTargetVersion({bump: "minor", version: ""}, ["0.12.4"], []), "0.13.0");
 	assert.equal(resolveTargetVersion({bump: "patch", version: "0.14.0"}, ["0.12.4"], []), "0.14.0");
+	assert.equal(nextCanaryVersion(["0.12.4"], [], 15), "0.12.5-canary.15");
+	assert.equal(nextCanaryVersion(["0.12.4", "0.12.5-canary.20"], [], 15), "0.12.5-canary.21");
 	assert.throws(() => nextStableVersion("none", ["0.12.4"], []));
 });
 
@@ -72,6 +75,7 @@ test("ci.yml enforces two-button promotion with no direct tag-push publish bypas
 	assert.doesNotMatch(ci, /^\s+publish:/m);
 	assert.doesNotMatch(ci, /refs\/tags\/v/);
 	assert.match(ci, /promote_bump:[\s\S]*type:\s+choice[\s\S]*-\s+none[\s\S]*-\s+patch[\s\S]*-\s+minor[\s\S]*-\s+major/);
+	assert.match(ci, /publish-canary:[\s\S]*github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'[\s\S]*environment:\s+npm-publish[\s\S]*--tag canary/);
 	assert.match(ci, /environment:\s+approve-beta/);
 	assert.match(ci, /environment:\s+approve-production/);
 	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[[^\]]*approve-beta[^\]]*\][\s\S]*environment:\s+npm-publish/);
