@@ -336,142 +336,131 @@ local function needs_scratch(side_groups)
     return false
 end
 
-local function run_side_restore(side_groups, entity_map, platform_label, scratch)
-    local label = tostring(platform_label or "unnamed")
-    local function item_key(name, quality)
-        return name .. "\0" .. (quality or QUALITY_NORMAL)
+local function item_key(name, quality)
+    return name .. "\0" .. (quality or QUALITY_NORMAL)
+end
+
+local function collect_side_lines(g, entity_map)
+    local lines = {}
+    for _, m in ipairs(g.members) do
+        local entity = entity_map[m.id]
+        if entity and entity.valid then lines[#lines + 1] = entity.get_transport_line(m.li) end
     end
-    local function side_lines(g)
-        local lines = {}
-        for _, m in ipairs(g.members) do
-            local entity = entity_map[m.id]
-            if entity and entity.valid then lines[#lines + 1] = entity.get_transport_line(m.li) end
-        end
-        return lines
-    end
-    local function snapshot(lines)
-        local result = { total = 0, by_key = {}, by_id = {} }
-        for _, line in ipairs(lines) do
-            for _, item in ipairs(line.get_detailed_contents()) do
-                local id = tostring(item.unique_id)
-                if not result.by_id[id] then
-                    local quality = (item.stack.quality and item.stack.quality.name) or QUALITY_NORMAL
-                    local key = item_key(item.stack.name, quality)
-                    local count = item.stack.count
-                    result.by_id[id] = { key = key, count = count }
-                    result.by_key[key] = (result.by_key[key] or 0) + count
-                    result.total = result.total + count
-                end
-            end
-        end
-        return result
-    end
-    local state_stats = { applied = 0, unmatched = 0, failed = 0, merge_discarded = 0, declined = 0 }
-    local state_logged = 0
-    local function may_log()
-        state_logged = state_logged + 1
-        return state_logged <= 10
-    end
-    local function line_ids(line)
-        local ids = {}
-        for _, item in ipairs(line.get_detailed_contents()) do ids[item.unique_id] = true end
-        return ids
-    end
-    local function apply_state(line, before_ids, st, stack_def, count)
-        local landed_stack, arrivals = nil, 0
+    return lines
+end
+
+local function snapshot_lines(lines)
+    local result = { total = 0, by_key = {}, by_id = {} }
+    for _, line in ipairs(lines) do
         for _, item in ipairs(line.get_detailed_contents()) do
-            if not before_ids[item.unique_id] then
-                arrivals = arrivals + 1
-                landed_stack = item.stack
+            local id = tostring(item.unique_id)
+            if not result.by_id[id] then
+                local quality = (item.stack.quality and item.stack.quality.name) or QUALITY_NORMAL
+                local key = item_key(item.stack.name, quality)
+                local count = item.stack.count
+                result.by_id[id] = { key = key, count = count }
+                result.by_key[key] = (result.by_key[key] or 0) + count
+                result.total = result.total + count
             end
         end
-        local readable = landed_stack and landed_stack.valid_for_read
-        if arrivals ~= 1 or not readable or landed_stack.count ~= count then
-            state_stats.unmatched = state_stats.unmatched + 1
-            if may_log() then
-                log(string.format("[BeltRestoration] STATE UNMATCHED: %d new stack(s) after the write, count %s vs %d written "
-                    .. "— item state not applied", arrivals, readable and tostring(landed_stack.count) or "nil", count))
-            end
-            return
+    end
+    return result
+end
+
+local function line_ids(line)
+    local ids = {}
+    for _, item in ipairs(line.get_detailed_contents()) do ids[item.unique_id] = true end
+    return ids
+end
+
+local function apply_landed_item_state(line, before_ids, st, stack_def, count, scratch, state_stats, may_log)
+    local landed_stack, arrivals = nil, 0
+    for _, item in ipairs(line.get_detailed_contents()) do
+        if not before_ids[item.unique_id] then
+            arrivals = arrivals + 1
+            landed_stack = item.stack
         end
-        local scalars = st
-        local wrote, refused = false, false
-        if st.export_string then
-            scalars = {}
-            for key, value in pairs(st) do
-                if key ~= "export_string" and not FIELDS_CARRIED_BY_EXPORT_STRING[key] then
-                    scalars[key] = value
-                end
-            end
-            local keeps, seen = BeltRestoration.export_string_keeps_identity(scratch, stack_def.name,
-                stack_def.quality, count, st.export_string)
-            if keeps then
-                local ok, result = pcall(function() return landed_stack.import_stack(st.export_string) end)
-                if ok and result == 0 then
-                    wrote = true
-                else
-                    refused = true
-                    if may_log() then
-                        log(string.format("[BeltRestoration] STATE export_string WRITE FAILED for %s: %s",
-                            tostring(stack_def.name), ok and ("import_stack returned " .. tostring(result)) or tostring(result)))
-                    end
-                end
-            else
-                state_stats.declined = state_stats.declined + 1
-                if may_log() then
-                    log(string.format("[BeltRestoration] STATE DECLINED export_string for %s (%s) x%d: the scratch preflight read "
-                        .. "%s — the live stack was not written",
-                        tostring(stack_def.name), tostring(stack_def.quality or QUALITY_NORMAL), count, tostring(seen)))
-                end
+    end
+    local readable = landed_stack and landed_stack.valid_for_read
+    if arrivals ~= 1 or not readable or landed_stack.count ~= count then
+        state_stats.unmatched = state_stats.unmatched + 1
+        if may_log() then
+            log(string.format("[BeltRestoration] STATE UNMATCHED: %d new stack(s) after the write, count %s vs %d written "
+                .. "— item state not applied", arrivals, readable and tostring(landed_stack.count) or "nil", count))
+        end
+        return
+    end
+    local scalars = st
+    local wrote, refused = false, false
+    if st.export_string then
+        scalars = {}
+        for key, value in pairs(st) do
+            if key ~= "export_string" and not FIELDS_CARRIED_BY_EXPORT_STRING[key] then
+                scalars[key] = value
             end
         end
-        if next(scalars) ~= nil then
-            local ok, err = pcall(Deserializer.restore_item_properties, landed_stack, scalars)
-            if ok then
+        local keeps, seen = BeltRestoration.export_string_keeps_identity(scratch, stack_def.name,
+            stack_def.quality, count, st.export_string)
+        if keeps then
+            local ok, result = pcall(function() return landed_stack.import_stack(st.export_string) end)
+            if ok and result == 0 then
                 wrote = true
             else
                 refused = true
                 if may_log() then
-                    log(string.format("[BeltRestoration] STATE WRITE FAILED for %s: %s",
-                        landed_stack.valid_for_read and landed_stack.name or "?", tostring(err)))
+                    log(string.format("[BeltRestoration] STATE export_string WRITE FAILED for %s: %s",
+                        tostring(stack_def.name), ok and ("import_stack returned " .. tostring(result)) or tostring(result)))
                 end
             end
-        end
-        if wrote and not refused then
-            local verified, reason = pcall(InventoryScanner.verify_item_state, landed_stack, st)
-            if not verified then
-                log("[BeltRestoration] Readback failed: " .. tostring(reason))
-                refused = true
+        else
+            state_stats.declined = state_stats.declined + 1
+            if may_log() then
+                log(string.format("[BeltRestoration] STATE DECLINED export_string for %s (%s) x%d: the scratch preflight read "
+                    .. "%s — the live stack was not written",
+                    tostring(stack_def.name), tostring(stack_def.quality or QUALITY_NORMAL), count, tostring(seen)))
             end
         end
-        if refused then
-            state_stats.failed = state_stats.failed + 1
-        elseif wrote then
-            state_stats.applied = state_stats.applied + 1
+    end
+    if next(scalars) ~= nil then
+        local ok, err = pcall(Deserializer.restore_item_properties, landed_stack, scalars)
+        if ok then
+            wrote = true
+        else
+            refused = true
+            if may_log() then
+                log(string.format("[BeltRestoration] STATE WRITE FAILED for %s: %s",
+                    landed_stack.valid_for_read and landed_stack.name or "?", tostring(err)))
+            end
         end
     end
-    local function insert_with_state(line, k, stack_def, count, st)
-        local before_ids = st and line_ids(line) or nil
-        -- Rebuilt corners can expose a shorter local line. Keep the captured entity
-        -- and lane; longitudinal position may change, but quantity and state may not.
-        assert(type(k) == 'number' and k == k and math.abs(k) < math.huge, 'invalid captured position')
-        k = math.max(0, math.min(k, line.line_length * 256))
-        VersionCompat.belt_force_insert_at(line, k / 256, stack_def, count)
-        if before_ids then apply_state(line, before_ids, st, stack_def, count) end
-        return k -- the actual write coordinate, for the diagnostic trace
+    if wrote and not refused then
+        local verified, reason = pcall(InventoryScanner.verify_item_state, landed_stack, st)
+        if not verified then
+            log("[BeltRestoration] Readback failed: " .. tostring(reason))
+            refused = true
+        end
     end
-    local side_before = {}
-    local preexisting_ids = {}
-    for gi, g in ipairs(side_groups) do
-        local snap = snapshot(side_lines(g))
-        side_before[gi] = snap
-        for id in pairs(snap.by_id) do preexisting_ids[id] = true end
+    if refused then
+        state_stats.failed = state_stats.failed + 1
+    elseif wrote then
+        state_stats.applied = state_stats.applied + 1
     end
-    local expected_by_side = {}
-    local placed, unplaced, anomalies = 0, 0, 0
-    local ledger = {}
-    local unplaced_list = {}
-    local unknown_logged = 0
+end
+
+local function insert_with_state(line, k, stack_def, count, st, scratch, state_stats, may_log)
+    local before_ids = st and line_ids(line) or nil
+    -- Rebuilt corners can expose a shorter local line. Keep the captured entity
+    -- and lane; longitudinal position may change, but quantity and state may not.
+    assert(type(k) == 'number' and k == k and math.abs(k) < math.huge, 'invalid captured position')
+    k = math.max(0, math.min(k, line.line_length * 256))
+    VersionCompat.belt_force_insert_at(line, k / 256, stack_def, count)
+    if before_ids then
+        apply_landed_item_state(line, before_ids, st, stack_def, count, scratch, state_stats, may_log)
+    end
+    return k -- the actual write coordinate, for the diagnostic trace
+end
+
+local function hydrate_source_positions(side_groups)
     for _, g in ipairs(side_groups) do
         if type(g.item_source_positions) == "table" and #g.item_source_positions % 3 == 0 then
             for si, slot in ipairs(g.slots) do
@@ -486,43 +475,57 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
                 type(g.item_source_positions) == "table" and #g.item_source_positions or -1))
         end
     end
+end
+
+local function place_side_group_slots(side_groups, entity_map, scratch, state_stats, may_log)
+    local expected_by_side = {}
+    local placed, unplaced = 0, 0
+    local ledger = {}
+    local unplaced_list = {}
+    local unknown_logged = 0
     local pending = {}
     for gi, g in ipairs(side_groups) do
         local exp = {}
         expected_by_side[gi] = exp
         for _, slot in ipairs(g.slots) do
-          if not prototypes.item[slot.n] or (slot.q and not prototypes.quality[slot.q]) then
-            unplaced = unplaced + slot.ct
-            unplaced_list[#unplaced_list + 1] = slot
-            unknown_logged = unknown_logged + 1
-            if unknown_logged <= 10 then
-                log(string.format("[BeltRestoration] UNKNOWN PROTOTYPE %s (quality %s) x%d — skipped, counts as unplaced",
-                    slot.n, tostring(slot.q), slot.ct))
-            end
-          else
-            local src = slot.src
-            local belt = src and entity_map[src.id]
-            if belt and belt.valid then
-                local wanted_key = item_key(slot.n, slot.q)
-                local written_k = insert_with_state(belt.get_transport_line(src.li), src.k,
-                    { name = slot.n, quality = slot.q, count = slot.ct }, slot.ct, slot.st)
-                placed = placed + slot.ct
-                exp[wanted_key] = (exp[wanted_key] or 0) + slot.ct
-                ledger[#ledger + 1] = { e = belt, li = src.li, k = written_k, slot = slot, key = wanted_key }
+            if not prototypes.item[slot.n] or (slot.q and not prototypes.quality[slot.q]) then
+                unplaced = unplaced + slot.ct
+                unplaced_list[#unplaced_list + 1] = slot
+                unknown_logged = unknown_logged + 1
+                if unknown_logged <= 10 then
+                    log(string.format("[BeltRestoration] UNKNOWN PROTOTYPE %s (quality %s) x%d — skipped, counts as unplaced",
+                        slot.n, tostring(slot.q), slot.ct))
+                end
             else
-                pending[#pending + 1] = { slot = slot, gi = gi }
+                local src = slot.src
+                local belt = src and entity_map[src.id]
+                if belt and belt.valid then
+                    local wanted_key = item_key(slot.n, slot.q)
+                    local written_k = insert_with_state(belt.get_transport_line(src.li), src.k,
+                        { name = slot.n, quality = slot.q, count = slot.ct }, slot.ct, slot.st,
+                        scratch, state_stats, may_log)
+                    placed = placed + slot.ct
+                    exp[wanted_key] = (exp[wanted_key] or 0) + slot.ct
+                    ledger[#ledger + 1] = { e = belt, li = src.li, k = written_k, slot = slot, key = wanted_key }
+                else
+                    pending[#pending + 1] = { slot = slot, gi = gi }
+                end
             end
-          end
         end
     end
     for _, entry in ipairs(pending) do
         unplaced = unplaced + entry.slot.ct
         unplaced_list[#unplaced_list + 1] = entry.slot
     end
+    return expected_by_side, placed, unplaced, ledger, unplaced_list
+end
+
+local function verify_side_brackets(side_groups, entity_map, side_before, expected_by_side)
+    local anomalies = 0
     local physical_delta = {}
     for gi, g in ipairs(side_groups) do
         local before = side_before[gi]
-        local after = snapshot(side_lines(g))
+        local after = snapshot_lines(collect_side_lines(g, entity_map))
         local exp = expected_by_side[gi]
         local keys = {}
         for key in pairs(before.by_key) do keys[key] = true end
@@ -543,144 +546,170 @@ local function run_side_restore(side_groups, entity_map, platform_label, scratch
     for key, delta in pairs(physical_delta) do
         if delta == 0 then physical_delta[key] = nil end
     end
-    -- Successful restores need the physical bracket above, not the expensive position trace.
-    -- Failures always retain their forensic trace regardless of this opt-in setting.
-    local dbg = storage.surface_export_config and storage.surface_export_config.belt_trace
-    if dbg or anomalies > 0 then
-        local function line_key_of(entity, li)
-            return tostring(entity.unit_number or entity) .. "/" .. li
+    return anomalies, physical_delta
+end
+
+local function trace_belt_reconciliation(side_groups, entity_map, ledger, preexisting_ids, unplaced_list)
+    local function line_key_of(entity, li)
+        return tostring(entity.unit_number or entity) .. "/" .. li
+    end
+    local function loc(entity)
+        local p = entity.position
+        if p then
+            return string.format("%s (%.1f, %.1f)", tostring(entity.name), p.x, p.y)
         end
-        local function loc(entity)
-            local p = entity.position
-            if p then
-                return string.format("%s (%.1f, %.1f)", tostring(entity.name), p.x, p.y)
+        return tostring(entity.name)
+    end
+    local by_line = {}
+    for _, p in ipairs(ledger) do
+        if p.e.valid then
+            local lk = line_key_of(p.e, p.li)
+            local t = by_line[lk]
+            if not t then
+                t = {}
+                by_line[lk] = t
             end
-            return tostring(entity.name)
+            t[#t + 1] = p
         end
-        local by_line = {}
-        for _, p in ipairs(ledger) do
-            if p.e.valid then
-                local lk = line_key_of(p.e, p.li)
-                local t = by_line[lk]
-                if not t then
-                    t = {}
-                    by_line[lk] = t
-                end
-                t[#t + 1] = p
-            end
-        end
-        local stats = { phys = 0, traced = 0, same_line = 0, moved_line = 0, no_src = 0,
-            preexisting = 0, born = 0, vanished = 0, ct_drift = 0, aliased = 0 }
-        local born_by_key, van_by_key = {}, {}
-        local born_logged, van_logged, moved_logged = 0, 0, 0
-        local dk_sum, dk_n, dk_max = 0, 0, 0
-        local seen_recon = {}
-        for _, g in ipairs(side_groups) do
-            for _, m in ipairs(g.members) do
-                local entity = entity_map[m.id]
-                if entity and entity.valid then
-                    local plist = by_line[line_key_of(entity, m.li)] or {}
-                    local tol = math.floor(entity.prototype.belt_speed * 256 + 0.5) + 2
-                    for _, it in ipairs(entity.get_transport_line(m.li).get_detailed_contents()) do
-                        local uid = tostring(it.unique_id)
-                        if seen_recon[uid] then
-                            stats.aliased = stats.aliased + 1
-                        else
-                            seen_recon[uid] = true
-                            stats.phys = stats.phys + 1
-                            local kphys = math.floor((it.position or 0) * 256 + 0.5)
-                            local q = (it.stack.quality and it.stack.quality.name) or QUALITY_NORMAL
-                            local key = item_key(it.stack.name, q)
-                            local best, bestd
-                            for _, p in ipairs(plist) do
-                                if not p.hit and item_key(p.slot.n, p.slot.q) == key then
-                                    local d = math.abs(kphys - p.k)
-                                    if d <= tol and (bestd == nil or d < bestd) then
-                                        best, bestd = p, d
-                                    end
+    end
+    local stats = { phys = 0, traced = 0, same_line = 0, moved_line = 0, no_src = 0,
+        preexisting = 0, born = 0, vanished = 0, ct_drift = 0, aliased = 0 }
+    local born_by_key, van_by_key = {}, {}
+    local born_logged, van_logged, moved_logged = 0, 0, 0
+    local dk_sum, dk_n, dk_max = 0, 0, 0
+    local seen_recon = {}
+    for _, g in ipairs(side_groups) do
+        for _, m in ipairs(g.members) do
+            local entity = entity_map[m.id]
+            if entity and entity.valid then
+                local plist = by_line[line_key_of(entity, m.li)] or {}
+                local tol = math.floor(entity.prototype.belt_speed * 256 + 0.5) + 2
+                for _, it in ipairs(entity.get_transport_line(m.li).get_detailed_contents()) do
+                    local uid = tostring(it.unique_id)
+                    if seen_recon[uid] then
+                        stats.aliased = stats.aliased + 1
+                    else
+                        seen_recon[uid] = true
+                        stats.phys = stats.phys + 1
+                        local kphys = math.floor((it.position or 0) * 256 + 0.5)
+                        local q = (it.stack.quality and it.stack.quality.name) or QUALITY_NORMAL
+                        local key = item_key(it.stack.name, q)
+                        local best, bestd
+                        for _, p in ipairs(plist) do
+                            if not p.hit and item_key(p.slot.n, p.slot.q) == key then
+                                local d = math.abs(kphys - p.k)
+                                if d <= tol and (bestd == nil or d < bestd) then
+                                    best, bestd = p, d
                                 end
                             end
-                            if best then
-                                best.hit = true
-                                stats.traced = stats.traced + 1
-                                if it.stack.count ~= best.slot.ct then
-                                    stats.ct_drift = stats.ct_drift + 1
-                                    log(string.format(
-                                        "[BeltRestoration] CT-DRIFT %s at %s line %d k %d: placed ct %d, physical ct %d",
-                                        it.stack.name, loc(entity), m.li, kphys, best.slot.ct, it.stack.count))
-                                end
-                                local src = best.slot.src
-                                if src then
-                                    local se = entity_map[src.id]
-                                    if se and se.valid and se == entity and src.li == m.li then
-                                        stats.same_line = stats.same_line + 1
-                                        if src.k then
-                                            local dk = math.abs(kphys - src.k)
-                                            dk_sum = dk_sum + dk
-                                            dk_n = dk_n + 1
-                                            if dk > dk_max then dk_max = dk end
-                                        end
-                                    else
-                                        stats.moved_line = stats.moved_line + 1
-                                        if moved_logged < 5 then
-                                            moved_logged = moved_logged + 1
-                                            log(string.format(
-                                                "[BeltRestoration] MOVED-LINE %s: captured entity %s line %d k %s -> placed %s line %d k %d",
-                                                it.stack.name, tostring(src.id), src.li, tostring(src.k),
-                                                loc(entity), m.li, best.k))
-                                        end
+                        end
+                        if best then
+                            best.hit = true
+                            stats.traced = stats.traced + 1
+                            if it.stack.count ~= best.slot.ct then
+                                stats.ct_drift = stats.ct_drift + 1
+                                log(string.format(
+                                    "[BeltRestoration] CT-DRIFT %s at %s line %d k %d: placed ct %d, physical ct %d",
+                                    it.stack.name, loc(entity), m.li, kphys, best.slot.ct, it.stack.count))
+                            end
+                            local src = best.slot.src
+                            if src then
+                                local se = entity_map[src.id]
+                                if se and se.valid and se == entity and src.li == m.li then
+                                    stats.same_line = stats.same_line + 1
+                                    if src.k then
+                                        local dk = math.abs(kphys - src.k)
+                                        dk_sum = dk_sum + dk
+                                        dk_n = dk_n + 1
+                                        if dk > dk_max then dk_max = dk end
                                     end
                                 else
-                                    stats.no_src = stats.no_src + 1
+                                    stats.moved_line = stats.moved_line + 1
+                                    if moved_logged < 5 then
+                                        moved_logged = moved_logged + 1
+                                        log(string.format(
+                                            "[BeltRestoration] MOVED-LINE %s: captured entity %s line %d k %s -> placed %s line %d k %d",
+                                            it.stack.name, tostring(src.id), src.li, tostring(src.k),
+                                            loc(entity), m.li, best.k))
+                                    end
                                 end
-                            elseif preexisting_ids[uid] then
-                                stats.preexisting = stats.preexisting + 1
                             else
-                                stats.born = stats.born + 1
-                                born_by_key[key] = (born_by_key[key] or 0) + it.stack.count
-                                if born_logged < 30 then
-                                    born_logged = born_logged + 1
-                                    log(string.format(
-                                        "[BeltRestoration] BORN-AT-DEST %s x%d at %s line %d linepos %.3f (k %d) — no placement within %d/256 matches it",
-                                        it.stack.name, it.stack.count, loc(entity),
-                                        m.li, it.position or -1, kphys, tol))
-                                end
+                                stats.no_src = stats.no_src + 1
+                            end
+                        elseif preexisting_ids[uid] then
+                            stats.preexisting = stats.preexisting + 1
+                        else
+                            stats.born = stats.born + 1
+                            born_by_key[key] = (born_by_key[key] or 0) + it.stack.count
+                            if born_logged < 30 then
+                                born_logged = born_logged + 1
+                                log(string.format(
+                                    "[BeltRestoration] BORN-AT-DEST %s x%d at %s line %d linepos %.3f (k %d) — no placement within %d/256 matches it",
+                                    it.stack.name, it.stack.count, loc(entity),
+                                    m.li, it.position or -1, kphys, tol))
                             end
                         end
                     end
                 end
             end
         end
-        for _, p in ipairs(ledger) do
-            if not p.hit then
-                stats.vanished = stats.vanished + 1
-                local key = item_key(p.slot.n, p.slot.q)
-                van_by_key[key] = (van_by_key[key] or 0) + p.slot.ct
-                if van_logged < 30 and p.e.valid then
-                    van_logged = van_logged + 1
-                    log(string.format(
-                        "[BeltRestoration] VANISHED %s x%d: placed at %s line %d k %d, nothing physical within tolerance",
-                        p.slot.n, p.slot.ct, loc(p.e), p.li, p.k))
-                end
+    end
+    for _, p in ipairs(ledger) do
+        if not p.hit then
+            stats.vanished = stats.vanished + 1
+            local key = item_key(p.slot.n, p.slot.q)
+            van_by_key[key] = (van_by_key[key] or 0) + p.slot.ct
+            if van_logged < 30 and p.e.valid then
+                van_logged = van_logged + 1
+                log(string.format(
+                    "[BeltRestoration] VANISHED %s x%d: placed at %s line %d k %d, nothing physical within tolerance",
+                    p.slot.n, p.slot.ct, loc(p.e), p.li, p.k))
             end
         end
-        for key, n in pairs(born_by_key) do
-            log(string.format("[BeltRestoration] BORN-BY-KEY %q: %d items with no matching placement", key, n))
-        end
-        for key, n in pairs(van_by_key) do
-            log(string.format("[BeltRestoration] VANISHED-BY-KEY %q: %d placed items with no physical match", key, n))
-        end
-        for i, slot in ipairs(unplaced_list) do
-            if i > 10 then break end
-            log(string.format("[BeltRestoration] UNPLACED %s x%d%s", slot.n, slot.ct,
-                slot.src and string.format(" (captured from entity %s line %d k %s)",
-                    tostring(slot.src.id), slot.src.li, tostring(slot.src.k)) or ""))
-        end
-        log(string.format(
-            "[BeltRestoration] RECON: physical %d | traced %d (same-line %d, moved-line %d, no-src %d) | preexisting %d | BORN %d | VANISHED %d | ct-drift %d | aliased %d | unplaced-slots %d | source-pos-offset avg %.1f max %d (n=%d)",
-            stats.phys, stats.traced, stats.same_line, stats.moved_line, stats.no_src,
-            stats.preexisting, stats.born, stats.vanished, stats.ct_drift, stats.aliased,
-            #unplaced_list, dk_n > 0 and dk_sum / dk_n or 0, dk_max, dk_n))
+    end
+    for key, n in pairs(born_by_key) do
+        log(string.format("[BeltRestoration] BORN-BY-KEY %q: %d items with no matching placement", key, n))
+    end
+    for key, n in pairs(van_by_key) do
+        log(string.format("[BeltRestoration] VANISHED-BY-KEY %q: %d placed items with no physical match", key, n))
+    end
+    for i, slot in ipairs(unplaced_list) do
+        if i > 10 then break end
+        log(string.format("[BeltRestoration] UNPLACED %s x%d%s", slot.n, slot.ct,
+            slot.src and string.format(" (captured from entity %s line %d k %s)",
+                tostring(slot.src.id), slot.src.li, tostring(slot.src.k)) or ""))
+    end
+    log(string.format(
+        "[BeltRestoration] RECON: physical %d | traced %d (same-line %d, moved-line %d, no-src %d) | preexisting %d | BORN %d | VANISHED %d | ct-drift %d | aliased %d | unplaced-slots %d | source-pos-offset avg %.1f max %d (n=%d)",
+        stats.phys, stats.traced, stats.same_line, stats.moved_line, stats.no_src,
+        stats.preexisting, stats.born, stats.vanished, stats.ct_drift, stats.aliased,
+        #unplaced_list, dk_n > 0 and dk_sum / dk_n or 0, dk_max, dk_n))
+end
+
+local function run_side_restore(side_groups, entity_map, platform_label, scratch)
+    local label = tostring(platform_label or "unnamed")
+    local state_stats = { applied = 0, unmatched = 0, failed = 0, merge_discarded = 0, declined = 0 }
+    local state_logged = 0
+    local function may_log()
+        state_logged = state_logged + 1
+        return state_logged <= 10
+    end
+    local side_before = {}
+    local preexisting_ids = {}
+    for gi, g in ipairs(side_groups) do
+        local snap = snapshot_lines(collect_side_lines(g, entity_map))
+        side_before[gi] = snap
+        for id in pairs(snap.by_id) do preexisting_ids[id] = true end
+    end
+    hydrate_source_positions(side_groups)
+    local expected_by_side, placed, unplaced, ledger, unplaced_list =
+        place_side_group_slots(side_groups, entity_map, scratch, state_stats, may_log)
+    local anomalies, physical_delta = verify_side_brackets(side_groups, entity_map, side_before, expected_by_side)
+    -- Successful restores need the physical bracket above, not the expensive position trace.
+    -- Failures always retain their forensic trace regardless of this opt-in setting.
+    local dbg = storage.surface_export_config and storage.surface_export_config.belt_trace
+    if dbg or anomalies > 0 then
+        trace_belt_reconciliation(side_groups, entity_map, ledger, preexisting_ids, unplaced_list)
     end
     if state_stats.applied + state_stats.unmatched + state_stats.failed + state_stats.merge_discarded
         + state_stats.declined > 0 then
