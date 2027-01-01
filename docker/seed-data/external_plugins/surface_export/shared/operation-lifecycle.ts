@@ -1,3 +1,25 @@
+export const OPERATION_STATUSES = [
+	"queued",
+	"preparing",
+	"transporting",
+	"in_progress",
+	"awaiting_validation",
+	"awaiting_completion",
+	"completed",
+	"failed",
+	"cleanup_failed",
+	"error",
+	"unknown",
+] as const;
+
+export type OperationStatus = typeof OPERATION_STATUSES[number];
+
+const OPERATION_STATUS_SET: ReadonlySet<string> = new Set(OPERATION_STATUSES);
+
+export function isOperationStatus(value: unknown): value is OperationStatus {
+	return typeof value === "string" && OPERATION_STATUS_SET.has(value);
+}
+
 type OperationState = { status: string; timingPendingRecovery?: boolean | null };
 
 export function isSourceJobPending(status: string): boolean {
@@ -13,7 +35,7 @@ export function isJobObservationPending(status: string): boolean {
 }
 
 export function hasFailed(status?: string | null): boolean {
-	return ["failed", "error", "cleanup_failed"].includes(status ?? "");
+	return status === "failed" || status === "error" || status === "cleanup_failed";
 }
 
 export function hasRecordedOutcome(status?: string | null): boolean {

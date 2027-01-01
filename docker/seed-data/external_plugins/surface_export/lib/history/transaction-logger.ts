@@ -115,7 +115,7 @@ export class TransactionLogger {
 			lateDestinationCleanup: transfer.lateDestinationCleanup,
 			sourceRollback: transfer.sourceRollback,
 			timingPendingRecovery: transfer.timingPendingRecovery,
-			sourceRestored: !transfer.timingPendingRecovery && ["failed", "error"].includes(transfer.status)
+			sourceRestored: !transfer.timingPendingRecovery && hasFailed(transfer.status) && transfer.status !== "cleanup_failed"
 				&& transfer.sourceRollback === "succeeded",
 			queuedRequestId: transfer.queuedRequestId,
 			transferId: transfer.transferId,

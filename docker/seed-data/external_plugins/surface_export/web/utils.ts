@@ -1,6 +1,7 @@
 import type { JsonObject, LogEvent, TransferSummary } from "./view-models.js";
 import type { GanttRow, TimelineAttribution } from "./view-models.js";
 import { buildTransferTimeline, toGanttGeometry, type TimelineEventInput } from "../shared/transfer-timeline.js";
+import { isOperationStatus } from "../shared/operation-lifecycle.js";
 
 function getString(obj: JsonObject, key: string, fallback: string): string;
 function getString(obj: JsonObject, key: string, fallback?: null): string | null;
@@ -27,6 +28,9 @@ export function getProp<T>(obj: object | null | undefined, key: string, fallback
 export { getErrorMessage } from "../shared/utils.js";
 
 export function statusColor(status: string) {
+	if (!isOperationStatus(status)) {
+		return "default";
+	}
 	switch (status) {
 	case "transporting":
 	case "in_progress":
@@ -40,8 +44,12 @@ export function statusColor(status: string) {
 	case "error":
 	case "cleanup_failed":
 		return "error";
-	default:
+	case "queued":
+	case "preparing":
+	case "unknown":
 		return "default";
+	default:
+		return status satisfies never;
 	}
 }
 

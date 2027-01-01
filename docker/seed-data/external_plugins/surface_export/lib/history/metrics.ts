@@ -1,8 +1,9 @@
 import * as lib from "@clusterio/lib";
 import type { ActiveTransfer } from "../common/controller-types.js";
 import { FAILED_STAGES } from "../../shared/dto.js";
+import type { OperationStatus } from "../../shared/operation-lifecycle.js";
 
-const TERMINAL_RESULT: Record<string, string> = {
+const TERMINAL_RESULT: Partial<Record<OperationStatus, "success" | "failure" | "cleanup_failed">> = {
 	completed: "success",
 	failed: "failure",
 	error: "failure",
@@ -28,9 +29,9 @@ const entitiesTransferredTotal = new lib.Counter(
 );
 
 const exportTicks = new lib.Histogram(
- "surface_export_export_ticks",
- "Simulation ticks elapsed during source export; not elapsed seconds or a stall measurement.",
- { labels: ["operation"], buckets: [0, 1, 5, 10, 25, 50, 100, 500, 1000] },
+	"surface_export_export_ticks",
+	"Simulation ticks elapsed during source export; not elapsed seconds or a stall measurement.",
+	{ labels: ["operation"], buckets: [0, 1, 5, 10, 25, 50, 100, 500, 1000] },
 );
 
 export function recordOperationOutcome(operation: ActiveTransfer | null | undefined): void {
@@ -60,7 +61,7 @@ export function recordOperationOutcome(operation: ActiveTransfer | null | undefi
 	}
 
 	const ticks = operation.exportMetrics?.instanceAsyncExportTicks;
- if (typeof ticks === "number" && Number.isFinite(ticks) && ticks >= 0) {
-  exportTicks.labels({ operation: operationLabel }).observe(ticks);
- }
+	if (typeof ticks === "number" && Number.isFinite(ticks) && ticks >= 0) {
+		exportTicks.labels({ operation: operationLabel }).observe(ticks);
+	}
 }

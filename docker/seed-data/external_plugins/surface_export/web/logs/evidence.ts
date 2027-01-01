@@ -3,7 +3,7 @@ import type { EntityEvidence } from "../../shared/entity-evidence.js";
 import { restoreIssue } from "../../shared/dto.js";
 import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
-import { hasFailed, isOperationOver as terminal } from "../../shared/operation-lifecycle.js";
+import { hasFailed, isOperationOver as terminal, isOperationStatus, type OperationStatus } from "../../shared/operation-lifecycle.js";
 export { terminal };
 
 export function record(value: unknown): JsonObject {
@@ -28,12 +28,22 @@ export function matchesOutcome(row: Outcome, filter: string) {
 	if (row.status === "completed") return filter === "completed" || (filter === "attention" && !!completionWarning(row));
 	return filter === (hasFailed(row.status) || row.status === "unknown" ? "attention" : "active");
 }
-export const statusLabel = (row: Outcome) => completionWarning(row) ?? ({
-	queued: "Queued", preparing: "Preparing export",
-	completed: "Completed", failed: "Failed", error: "Error", cleanup_failed: "Cleanup needs attention",
-	transporting: "In transit", awaiting_validation: "Validating", awaiting_completion: "Finishing", in_progress: "In progress",
+const STATUS_LABELS: Record<OperationStatus, string> = {
+	queued: "Queued",
+	preparing: "Preparing export",
+	completed: "Completed",
+	failed: "Failed",
+	error: "Error",
+	cleanup_failed: "Cleanup needs attention",
+	transporting: "In transit",
+	awaiting_validation: "Validating",
+	awaiting_completion: "Finishing",
+	in_progress: "In progress",
 	unknown: "Result unknown",
-}[row.status || ""] || row.status || "Unknown");
+};
+
+export const statusLabel = (row: Outcome) => completionWarning(row)
+	?? (isOperationStatus(row.status) ? STATUS_LABELS[row.status] : (row.status || "Unknown"));
 
 export function route(row: TransferSummary): string {
 	const instance = (name?: string | null, id?: number) => name || (id != null && id >= 0 ? `Instance ${id}` : "Unknown instance");
@@ -110,7 +120,7 @@ export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const checked = operation !== "import" ? "Arrived and verified against recorded cargo checks"
 		: validation.restoreReport ? "Imported and verified against the recorded checks" : "Imported. Item and fluid counts matched";
 	const outcome = status === "cleanup_failed" ? "Cleanup needs attention"
-		: ["failed", "error"].includes(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`
+		: hasFailed(status) ? `Failed${recoveryText ? `; ${recoveryText.toLowerCase()}` : "; recovery not confirmed"}`
 			: status === "completed" ? operation === "export" ? "Export stored"
 				: auditFailed && !keptWithDifferences ? "Completed; audit reported a failure"
 					: warning ?? (verified ? checked : "Completed; audit evidence unavailable")
