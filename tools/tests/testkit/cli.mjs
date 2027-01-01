@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // requires: a subcommand and its arguments. Probe needs Docker, the Gallery engine cache and the host image.
-// produces: the subcommand's report on stdout; probe answers Lua questions from a disposable copy of a save; coverage status counts what is left on the ledger; coverage mark and unmark write coverage-triage.json; exit 0 on a pass, 1 on a failed question, 2 on a usage error or an unknown API name
+// produces: the subcommand's report on stdout; probe answers Lua questions from a disposable copy of a save; api queries the pinned Factorio 2.1 API index offline; exit 0 on a pass, 1 on a failed question, 2 on a usage error or an unknown API name
 // does not: contact a running cluster or prove that a transfer keeps a property
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { lookup, formatLookup } from "./api-oracle.mjs";
 
@@ -41,78 +41,7 @@ async function cmdApi() {
 	process.exit(result.ok ? 0 : 2);
 }
 
-async function cmdCoverage() {
-	if (rest[0] === "mark" || rest[0] === "unmark") {
-		const verb = rest[0];
-		const target = /^(\w+)\.(\w+)$/.exec(rest[1] || "");
-		if (!target) {
-			fail(verb === "mark"
-				? "usage: coverage mark <Class.attribute> <track|derived|ignore|defer> \"<reason>\""
-				: "usage: coverage unmark <Class.attribute>");
-		}
-		const { markTriage, unmarkTriage } = await import("./coverage.mjs");
-		const result = verb === "mark"
-			? markTriage({ class: target[1], attribute: target[2], disposition: rest[2], reason: rest[3] })
-			: unmarkTriage({ class: target[1], attribute: target[2] });
-		console.log(result.message);
-		return;
-	}
-	if (rest[0] === "status") {
-		if (rest.length > 1) fail("usage: coverage status");
-		const { arrivalDifferences, coverageOffline } = await import("./coverage.mjs");
-		const { remaining } = await import("./coverage-text.mjs");
-		const { acceptedRuns, galleryEvidence } = await import("./property-evidence.mjs");
-		const { loadIndex } = await import("./api-oracle.mjs");
-		const { latestRun } = await import("../../shared/verification-run.mjs");
-		const { sourceIdentity } = await import("../../shared/verification-evidence.mjs");
-		const { REPO_ROOT } = await import("../../shared/seeded-instances.mjs");
-		const { join } = await import("node:path");
-		const artifacts = join(REPO_ROOT, "ci-artifacts");
-		const runs = existsSync(artifacts) ? acceptedRuns(artifacts) : undefined;
-		if (!runs) {
-			console.log(remaining(coverageOffline()).join("\n") + "\nNo files have passed every Gallery check on this computer.");
-			return;
-		}
-		// Today's rulings against the last files that passed, named so nobody reads it as today's files.
-		const { gallery: arrivals, negative: refusals, reference } = runs;
-		const gallery = galleryEvidence(loadIndex().application_version, { artifacts, current: reference.source });
-		let lines = remaining(coverageOffline({ gallery }), arrivalDifferences(join(artifacts, reference.directory)).members);
-		const older = [gallery.control, gallery.fault].find(e => e.verification === "unknown" && !e.reason.startsWith("Could not"));
-		if (older) {
-			const kept = lines.filter(line => !line.endsWith(" — unknown"));
-			lines = [...kept, (lines.length - kept.length) + " are unknown. These runs passed against older expectations (" + older.reason.split(/:?\n/)[0] + ")"];
-		}
-		console.log(lines.join("\n"));
-		const full = reference.full && [arrivals, refusals].every(r => r.directory === reference.directory);
-		console.log((full ? "Evidence " + reference.directory : "Not a full run, so lint, unit and Lua tests may not have run on these files. Arrivals " +
-			arrivals.directory + ", refusals " + refusals.directory + ", name tags and differences " + reference.directory) + ", started " + reference.started +
-			(sourceIdentity(REPO_ROOT).sourceSha256 === reference.source.sourceSha256 ? ". The files match this checkout." : ". The files have changed since."));
-		const newest = [...["gallery", "negative", "reference"].map(kind => latestRun(artifacts, r => r.checks.some(c => c.name === kind))),
-			latestRun(artifacts, r => r.full && r.source.sourceSha256 === reference.source.sourceSha256)];
-		for (const line of new Set(newest.filter(r => r && r.status !== "passed").map(r => "Another run, " + r.directory + ", did not pass (" + r.status + ")."))) {
-			console.log(line);
-		}
-		return;
-	}
-	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
-		class: { type: "string" }, md: { type: "string" }, json: { type: "string" },
-	} });
-	if (positionals.length) fail("usage: coverage [--class A,B] [--md <path>] [--json <path>]");
-	const { coverageOffline } = await import("./coverage.mjs");
-	const { renderChecklist, summarize } = await import("./coverage-text.mjs");
-	const report = coverageOffline({ classes: values.class?.split(",").map(s => s.trim()) });
-	const { mkdirSync, writeFileSync } = await import("node:fs");
-	const { tmpdir } = await import("node:os");
-	const { dirname, join } = await import("node:path");
-	const mdPath = values.md ?? join(tmpdir(), "testkit-coverage-checklist.md");
-	mkdirSync(dirname(mdPath), { recursive: true });
-	writeFileSync(mdPath, renderChecklist(report));
-	if (values.json) writeFileSync(values.json, JSON.stringify(report, null, 2));
-	console.log(summarize(report));
-	console.log(`checklist: ${mdPath}${values.json ? `\njson: ${values.json}` : ""}`);
-}
-
-const COMMANDS = { probe: cmdProbe, api: cmdApi, coverage: cmdCoverage };
+const COMMANDS = { probe: cmdProbe, api: cmdApi };
 if (!COMMANDS[command]) {
 	fail(`usage: node tools/tests/testkit/cli.mjs <${Object.keys(COMMANDS).join("|")}> [...]`);
 }

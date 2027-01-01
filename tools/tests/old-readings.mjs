@@ -6,8 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../shared/seeded-instances.mjs";
-import { readRun } from "../shared/verification-run.mjs";
-import { acceptedRuns } from "./testkit/property-evidence.mjs";
+import { latestRun, readRun } from "../shared/verification-run.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -29,7 +28,8 @@ export function removeOldReadings(artifacts, { cited = citedRuns(), now = Date.n
 		if (files.length && (run.status !== "incomplete" || now - Date.parse(run.started) > DAY)) runs.push({ run, files });
 	}
 	runs.sort((a, b) => a.run.started < b.run.started ? 1 : -1);
-	const accepted = acceptedRuns(artifacts)?.reference.directory;
+	const accepted = latestRun(artifacts, r => r.status === "passed"
+		&& ["gallery", "negative", "reference"].every(k => r.checks.some(c => c.name === k && c.status === "passed")))?.directory;
 	const old = runs.slice(keep).filter(({ run }) => run.directory !== accepted && !cited.has(run.directory));
 	let bytes = 0;
 	for (const file of old.flatMap(r => r.files)) {

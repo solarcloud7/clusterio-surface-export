@@ -95,8 +95,7 @@ export async function recordChecks(dir, plan, tasks, source, identify = () => so
 				throw error;
 			}
 			if (check.name === "reference") {
-				check.evidence = readReferenceEvidence(dir, check.engine, source);
-				console.log(check.evidence.coverage);
+				check.evidence = readReferenceEvidence(dir, check.engine);
 				if (check.evidence.verification !== "passed") throw new Error(check.evidence.reason);
 				for (const claim of check.evidence.claims) console.log(claim.verification, claim.behavior);
 			}
