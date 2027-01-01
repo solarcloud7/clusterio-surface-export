@@ -10,13 +10,13 @@ import {
 	message as antMessage,
 } from "antd";
 import type { UploadChangeParam, UploadFile } from "antd/es/upload/interface";
-import type { ImportBlueprintOptions, ImportUploadedExportOptions } from "../messages.js";
+import type { ImportBlueprintOptions, ImportUploadedExportOptions } from "../../messages.js";
 import { UploadOutlined } from "@ant-design/icons";
 
 import { usePlanetOptions } from "./icons.js";
-import { destinationOptions, canSelectDestination } from "../shared/destination-options.js";
-import { importableSnapshot, newRestoreRequestId } from "../shared/snapshot.js";
-import { classifyImportText, platformLeftBehind, platformNameError, type BlueprintDescription } from "../shared/blueprint-import.js";
+import { destinationOptions, canSelectDestination } from "../../shared/destination-options.js";
+import { importableSnapshot, newRestoreRequestId } from "../../shared/snapshot.js";
+import { classifyImportText, platformLeftBehind, platformNameError, type BlueprintDescription } from "../../shared/blueprint-import.js";
 import { CONTROLLER_PROBLEM, requestFailure } from "./request-failure.js";
 import { readTextFile, getErrorMessage, getProp } from "./utils.js";
 import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
@@ -200,7 +200,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 			cancelButtonProps={{ disabled: importing }}
 			okButtonProps={{ loading: importing, disabled: importing || !!unfinished || (!payload && !blueprint && !snapshot) || !targetAvailable }}
 		>
-			<Space direction="vertical" size="middle" style={{ width: "100%" }}>
+			<Space direction="vertical" size="middle" className="se-full-width">
 				{snapshot ? <Alert type="warning" showIcon message={snapshot.platformName}
 					description={`${snapshot.timestamp == null ? "Snapshot date unavailable" : `Snapshot saved ${new Date(snapshot.timestamp).toLocaleString()}`}. This creates a new platform on the selected destination. Another copy may already exist, including on offline instances. The original transfer history stays unchanged.`} /> : <Upload
 					accept=".json,.txt,application/json,text/plain"
@@ -237,7 +237,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 					options={instanceOptions}
 					value={targetInstanceId}
 					onChange={value => setTargetInstanceId(value)}
-					style={{ width: "100%" }}
+					className="se-full-width"
 				/>
 
 				<Select
@@ -247,7 +247,7 @@ export default function ImportModal({ open, onClose, plugin, state, snapshot }: 
 					value={targetPlanet}
 					onChange={value => setTargetPlanet(value)}
 					allowClear
-					style={{ width: "100%" }}
+					className="se-full-width"
 				/>
 
 				{blueprint ? null : <Input

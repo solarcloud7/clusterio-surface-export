@@ -1,6 +1,6 @@
-import { INSTANCE_SETTINGS, PLANETS_FIELD } from "../shared/instance-settings.js";
-import { getErrorMessage } from "../shared/utils.js";
-import { configuredPlanets } from "../shared/planets.js";
+import { INSTANCE_SETTINGS, PLANETS_FIELD } from "../../shared/instance-settings.js";
+import { getErrorMessage } from "../../shared/utils.js";
+import { configuredPlanets } from "../../shared/planets.js";
 
 export type Target = "cluster" | number;
 export type Value = string | boolean | number | null;

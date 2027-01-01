@@ -13,7 +13,7 @@ const eslint = new ESLint({
 	},
 });
 
-for (const file of ["web/TransactionLogsTab.tsx"]) {
+for (const file of ["web/logs/TransactionLogsTab.tsx"]) {
 	test(`frontend correctness guards reject unsafe code in ${file}`, async () => {
 		const source = `
 class Transport { send() { return this; } }

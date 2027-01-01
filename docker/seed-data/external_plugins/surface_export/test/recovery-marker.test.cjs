@@ -46,9 +46,9 @@ test("historical cleanup failures expire while unresolved markers start at their
 test("log summary conversion replaces stale rollback claims and preserves explicit false", () => {
 	const utils = {};
 	vm.runInNewContext(ts.transpileModule(
-		fs.readFileSync(path.join(__dirname, "../web/utils.ts"), "utf8"),
+		fs.readFileSync(path.join(__dirname, "../web/shared/utils.ts"), "utf8"),
 		{ compilerOptions: { module: ts.ModuleKind.CommonJS } },
-	).outputText, { exports: utils, require: name => require(`../dist/node/${name.slice(3)}`) });
+	).outputText, { exports: utils, require: name => require(`../dist/node/${name.replace(/^(?:\.\.\/)+/, "")}`) });
 	assert.equal(utils.summaryFromTransferInfo({ transferId: "live" }).startedAt, null);
 	let rows = [{ transferId: "live", status: "failed", sourceRollback: "succeeded", sourceRestored: true }];
 	for (const outcome of ["attempted", "failed", "succeeded"]) {

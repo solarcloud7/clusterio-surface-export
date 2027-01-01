@@ -37,14 +37,14 @@ export function CanvasTopLeftPanel({
 	onOpenImport: () => void;
 }) {
 	return (
-		<Panel position="top-left" style={{ maxWidth: "calc(100% - 260px)" }}>
+		<Panel position="top-left" className="se-canvas-toolbar-left">
 			<Space size="small" wrap>
 				<Select
 					size="small"
 					value={effectiveHostFilter}
 					onChange={onHostFilterChange}
 					popupMatchSelectWidth={false}
-					style={{ minWidth: 160 }}
+					className="se-canvas-select-host"
 					options={[
 						{ value: ALL_HOSTS, label: "All hosts" },
 						...hosts.map(host => ({ value: host.key, label: host.name })),
@@ -56,7 +56,7 @@ export function CanvasTopLeftPanel({
 					allowClear
 					value={null}
 					placeholder="Find an instance"
-					style={{ minWidth: 190 }}
+					className="se-canvas-select-search"
 					popupMatchSelectWidth={false}
 					filterOption={(input, option) =>
 						String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
@@ -73,7 +73,7 @@ export function CanvasTopLeftPanel({
 					allowClear
 					value={null}
 					placeholder="Find a platform"
-					style={{ minWidth: 190 }}
+					className="se-canvas-select-search"
 					popupMatchSelectWidth={false}
 					filterOption={(input, option) =>
 						String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
@@ -85,7 +85,7 @@ export function CanvasTopLeftPanel({
 					<Select
 						size="small"
 						value={edgeShape}
-						style={{ minWidth: 110 }}
+						className="se-canvas-select-shape"
 						popupMatchSelectWidth={false}
 						onChange={onEdgeShapeChange}
 						options={EDGE_SHAPES.map(shape => ({ value: shape, label: shape }))}
@@ -94,7 +94,7 @@ export function CanvasTopLeftPanel({
 				<Tooltip title="Show each server's active planets under its Gateway">
 					<Space size={4}>
 						<Switch size="small" checked={showPlanets} onChange={onShowPlanetsChange} aria-label="Show planets" />
-						<Text type="secondary" style={{ fontSize: 12 }}>Planets</Text>
+						<Text type="secondary" className="se-canvas-toolbar-label">Planets</Text>
 					</Space>
 				</Tooltip>
 				<Tooltip title="Forget the saved positions and frame every instance">
@@ -152,10 +152,10 @@ export function CanvasTopRightPanel({
 	return (
 		<Panel position="top-right">
 			{linkError ? (
-				<Text type="danger" style={{ fontSize: 12, display: "block", maxWidth: 260, textAlign: "right" }}>{linkError}</Text>
+				<Text type="danger" className="se-canvas-link-error">{linkError}</Text>
 			) : null}
 			{canEdit && (editsSize > 0 || (interactive && selectedCount >= 2)) ? (
-				<Space size="small" wrap style={{ justifyContent: "flex-end", display: "flex", marginBottom: 4 }}>
+				<Space size="small" wrap className="se-canvas-link-actions">
 					{interactive && selectedCount >= 2 ? (
 						<>
 							<Tooltip title="Link every selected server to every other one">
@@ -174,7 +174,7 @@ export function CanvasTopRightPanel({
 					) : null}
 				</Space>
 			) : null}
-			<Text type="secondary" style={{ fontSize: 12, display: "block", maxWidth: 220, textAlign: "right" }}>
+			<Text type="secondary" className="se-canvas-toolbar-hint">
 				{canEdit
 					? "linked servers reach each other · drag from one Gateway to another to link them · select a link and press Delete to unlink · drag a platform onto a server to transfer it"
 					: "linked servers reach each other · read-only"}

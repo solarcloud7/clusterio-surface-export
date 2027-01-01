@@ -29,7 +29,7 @@ const link = node => (Array.isArray(node) ? node.map(link).find(Boolean) : node?
 /** Chooses the file and the server and presses the button. */
 async function submit(t, text, plugin, { snapshot, state = {}, name } = {}) {
 	let closed = 0;
-	const shown = await page.open(t, "/web/ImportModal.tsx", { open: true, plugin, snapshot, onClose: () => { closed++; },
+	const shown = await page.open(t, "/web/shared/ImportModal.tsx", { open: true, plugin, snapshot, onClose: () => { closed++; },
 		state: { tree, canViewLogs: true, ...state } });
 	if (text) await shown.settle(() => shown.find((_props, node) => node.nodeName === "LABEL").props.onChange({ fileList: [{ originFileObj: text }] }));
 	await shown.settle(() => shown.find(props => props["aria-label"] === "Destination instance").props.onChange(2));

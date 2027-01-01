@@ -1,5 +1,5 @@
 import { elapsed, type TimingRecord } from "../../shared/timing.js";
-import type { LogDetail } from "../view-models.js";
+import type { LogDetail } from "../shared/view-models.js";
 import { record } from "./evidence.js";
 import { timingMs as ms } from "./MeasuredTiming.js";
 

@@ -15,7 +15,7 @@ after(() => page?.close());
 /** Opens the history on the real controller. `look` draws what the page knows by then, it asks the controller for nothing. */
 async function history(t, controller) {
 	const plugin = await page.connect(t, controller);
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", { plugin, state: plugin.getState() });
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", { plugin, state: plugin.getState() });
 	const part = test => shown.find((props, node) => test(props, node))?.textContent.replaceAll(/\s+/g, " ").trim() ?? "";
 	return { ...shown, plugin, look: () => shown.update({ state: plugin.getState() }),
 		row: id => part(props => props["data-transfer-id"] === id), detail: () => part(props => props["data-testid"] === "transfer-detail"),
@@ -91,7 +91,7 @@ test("a warning for a transfer that has already left the controller's memory app
 
 test("warnings stay visible when the details have expired, and only a completed transfer is called completed with one", async t => {
 	const row = { transferId: "1:job", platformName: "ship 3", operationType: "transfer", status: "completed", arrivalWarnings: [heat] };
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", tab(row, { detailRetained: false }));
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", tab(row, { detailRetained: false }));
 	assert.match(shown.text(), /Completed with a warning/);
 	assert.ok(shown.text().includes(heat.text));
 	await filterOutcome(shown, "attention");
@@ -175,7 +175,7 @@ test("a lost answer to the closing of an upload says that the result is unknown 
 		[new PermissionError("Permission denied"), "error", /refused.*Permission denied/]]) {
 		const props = tab(open);
 		props.plugin.closeUnknownUpload = async () => { throw error; };
-		const shown = await page.open(t, "/web/TransactionLogsTab.tsx", props);
+		const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", props);
 		await shown.click(CLOSE);
 		await shown.settle(() => shown.questions[0].onOk());
 		assert.equal(shown.said.length, 1);
@@ -186,7 +186,7 @@ test("a lost answer to the closing of an upload says that the result is unknown 
 });
 
 test("closing is offered only for an upload whose result cannot be found, and only with the permission", async t => {
-	const offered = async (row, options) => (await page.open(t, "/web/TransactionLogsTab.tsx", tab({ ...open, ...row }), options)).button(CLOSE) !== undefined;
+	const offered = async (row, options) => (await page.open(t, "/web/logs/TransactionLogsTab.tsx", tab({ ...open, ...row }), options)).button(CLOSE) !== undefined;
 	assert.equal(await offered({}), true);
 	assert.equal(await offered({ operationType: "transfer" }), false, "a transfer is offered to be closed");
 	assert.equal(await offered({ operationType: "transfer", status: "awaiting_validation" }), false, "a transfer stays protected until its result is known");
@@ -325,7 +325,7 @@ test("a waiting transfer names what it waits for in the list and in the opened t
 	assert.doesNotMatch(shown.row("1:job"), /is busy with/);
 
 	const row = shown.plugin.getState().transferSummaries.find(entry => entry.transferId === transferId);
-	const again = await page.open(t, "/web/TransactionLogsTab.tsx", tab({ ...row, status: "preparing" }));
+	const again = await page.open(t, "/web/logs/TransactionLogsTab.tsx", tab({ ...row, status: "preparing" }));
 	assert.doesNotMatch(again.text(), /is busy with/, "the page keeps the last reason, so it must not show it any more");
 	await again.update(tab({ ...row, queueReason: null }));
 	assert.match(again.text(), /Queued/);
@@ -355,7 +355,7 @@ test("the same 11 batches in 10 tick intervals have distinct measured durations 
 	const props = pair();
 	const loaded = [];
 	props.plugin.loadTransactionLog = async id => loaded.push(id);
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", props);
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", props);
 	assert.deepEqual(loaded, ["selected"]);
 	await openReport(shown, "Timing");
 	await compare(shown);
@@ -372,7 +372,7 @@ test("the same 11 batches in 10 tick intervals have distinct measured durations 
 
 test("zero tick intervals retain measured work, and missing, ambiguous or unrelated stages yield no delta", async t => {
 	const current = { ...inventories, startMs: 2, endMs: 8, ticksElapsed: 0, executionMs: 5, workTicks: 1, batchCount: 1 };
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", pair(current, []));
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", pair(current, []));
 	await openReport(shown, "Timing");
 	await compare(shown);
 	assert.match(shown.text(), /6 ms elapsed.*5 ms execution.*Tick intervals 0/);
@@ -394,7 +394,7 @@ test("a comparison chosen while disconnected says it has not loaded, then loads 
 	const loaded = [];
 	props.plugin.loadTransactionLog = async id => loaded.push(id);
 	const offline = { ...props.state, liveStatus: "reconnecting", logDetails: { selected: props.state.logDetails.selected } };
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", { ...props, state: offline });
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", { ...props, state: offline });
 	await openReport(shown, "Timing");
 	await compare(shown);
 	assert.deepEqual(loaded, []);
@@ -413,7 +413,7 @@ test("cargo, ownership and the ability to restore each need their own evidence",
 	const row = { transferId: "ship", status: "completed", operationType: "transfer", observedDurationMs: 0 };
 	const summary = { validation: { success: true, itemCountMatch: true, fluidCountMatch: true, entityCount: 10, entityTypeBreakdown: { belt: 10 } },
 		timingBoundary: "Controller observation begins after the source export was stored." };
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", tab(row, { summary }), { may: () => false });
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", tab(row, { summary }), { may: () => false });
 	assert.match(shown.text(), /verified against recorded cargo checks.*Duration : 0ms.*Controller.*after the source export.*Partial evidence/);
 	assert.doesNotMatch(shown.text(), /confirmed source deletion/);
 	await shown.update(tab(row, { summary, events: [{ eventType: "transfer_completed" }] }));
@@ -432,7 +432,7 @@ test("cargo, ownership and the ability to restore each need their own evidence",
 test("new arrivals leave the chosen report open and import uses the existing permission and dialog", async t => {
 	let opened = 0;
 	const props = { ...pair(), onOpenImport: () => { opened++; } };
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", props, { may: permission => permission === messages.PERMISSIONS.TRANSFER_EXPORTS });
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", props, { may: permission => permission === messages.PERMISSIONS.TRANSFER_EXPORTS });
 	await shown.click("Import file or blueprint");
 	assert.equal(opened, 1);
 	await openReport(shown, "Timing");
@@ -443,18 +443,18 @@ test("new arrivals leave the chosen report open and import uses the existing per
 	await openReport(shown, "Timing");
 	assert.match(shown.text(), /87\.511 ms elapsed/);
 	assert.doesNotMatch(shown.text(), /167\.291 ms elapsed/);
-	const restricted = await page.open(t, "/web/TransactionLogsTab.tsx", props, { may: () => false });
+	const restricted = await page.open(t, "/web/logs/TransactionLogsTab.tsx", props, { may: () => false });
 	assert.equal(Boolean(restricted.button("Import file or blueprint")), false);
 });
 
-const performancePage = (t, props) => page.open(t, "/web/PerformanceTab.tsx", { active: true, ...props });
+const performancePage = (t, props) => page.open(t, "/web/performance/PerformanceTab.tsx", { active: true, ...props });
 const selectMeasure = (view, label, value) => view.settle(() => view.find(p => p["aria-label"] === label).props.onChange(value));
 
 test("an open report stays when its operation finishes and no longer matches the filter", async t => {
 	const row = { transferId: "watched", platformName: "Hauler", operationType: "transfer", status: "awaiting_validation", startedAt: 1000 };
 	const other = { ...row, transferId: "other", platformName: "Miner", startedAt: 2000 };
 	const rows = (...transferSummaries) => tab(row, {}, { transferSummaries });
-	const shown = await page.open(t, "/web/TransactionLogsTab.tsx", rows(row, other));
+	const shown = await page.open(t, "/web/logs/TransactionLogsTab.tsx", rows(row, other));
 	const listed = id => Boolean(shown.find(props => props["data-transfer-id"] === id));
 	const report = () => shown.find(props => props["data-testid"] === "transfer-detail")?.textContent ?? "";
 	await filterOutcome(shown, "active");

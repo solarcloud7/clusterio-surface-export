@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Collapse, Descriptions, Empty, Spin, Table, Tag, Tooltip, message as antMessage } from "antd";
 import { DownloadOutlined, RocketOutlined, RightOutlined } from "@ant-design/icons";
-import type { JsonObject, LogDetail, SurfaceExportPlugin, TransferSummary } from "../view-models.js";
-import { buildGanttRows, buildOperationCountRows, formatBytes, formatNumeric, getErrorMessage } from "../utils.js";
+import type { JsonObject, LogDetail, SurfaceExportPlugin, TransferSummary } from "../shared/view-models.js";
+import { buildGanttRows, buildOperationCountRows, formatBytes, formatNumeric, getErrorMessage } from "../shared/utils.js";
 import { formatMs } from "../../shared/utils.js";
 import { hasFailed } from "../../shared/operation-lifecycle.js";
 import { diagnosticReport, downloadJson, duration, evidence, record, route, terminal } from "./evidence.js";
@@ -15,7 +15,7 @@ import type { OperationTiming } from "../../shared/timing.js";
 import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../../messages.js";
 import type { FileProblemModel } from "../../shared/dto.js";
-import type { RestoreSnapshot } from "../ImportModal.js";
+import type { RestoreSnapshot } from "../shared/ImportModal.js";
 
 export default function TransferDetail({ row, detail, loading, error, queueProblem, onRetry, plugin, onRestore, profile }: {
 	row: TransferSummary; detail?: LogDetail; loading?: boolean; error?: string; onRetry?: () => void;

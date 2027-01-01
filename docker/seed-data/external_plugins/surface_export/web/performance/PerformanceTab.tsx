@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Empty, Select, Spin } from "antd";
-import { elapsed, type TimingRecord } from "../shared/timing.js";
-import type { LogDetail, SurfaceExportPlugin, SurfaceExportState, TransferSummary } from "./view-models.js";
-import { record, route, terminal } from "./logs/evidence.js";
-import { useLogRequests } from "./logs/useLogRequests.js";
-import { Reading } from "./logs/StageProfile.js";
-import { batchEvidence, change, comparePhases, measurements, outside, phases, stageKey, stageName, type Comparison } from "./logs/profile.js";
-import { timingMs as ms } from "./logs/MeasuredTiming.js";
-import TimingTable from "./logs/TimingTable.js";
-import "./logs/style.css";
-import "./performance.css";
+import { elapsed, type TimingRecord } from "../../shared/timing.js";
+import type { LogDetail, SurfaceExportPlugin, SurfaceExportState, TransferSummary } from "../shared/view-models.js";
+import { record, route, terminal } from "../logs/evidence.js";
+import { useLogRequests } from "../logs/useLogRequests.js";
+import { Reading } from "../logs/StageProfile.js";
+import { batchEvidence, change, comparePhases, measurements, outside, phases, stageKey, stageName, type Comparison } from "../logs/profile.js";
+import { timingMs as ms } from "../logs/MeasuredTiming.js";
+import TimingTable from "../logs/TimingTable.js";
+import "../logs/style.css";
+import "./style.css";
 
 type Pair = { a?: string; b: string };
 const kind = (r: TransferSummary) => r.operationType ?? "transfer";

@@ -119,6 +119,8 @@
 .se-transfer-detail pre { max-height: 440px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .se-transfer-detail .ant-collapse { margin-top: 16px; }
 .se-loading { padding: 50px 0; text-align: center; }
+.se-fluid-view-toggle { margin-bottom: 16px; }
+.se-timing-bar-legacy { background: #1890ff; }
 @container transactions (max-width: 900px) {
 	.se-logs-layout { grid-template-columns: minmax(0,1fr); gap: 14px; }
 	.se-history-controls { grid-template-columns: repeat(2, minmax(0,1fr)); }

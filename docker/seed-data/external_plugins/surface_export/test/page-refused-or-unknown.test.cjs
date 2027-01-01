@@ -26,7 +26,7 @@ const resolving = copy({ actions: [], resolution: { requestId: REQUEST, action: 
 /** Opens the list of quarantined copies. `answer` is what the controller replies, or throws. */
 async function quarantine(t, conflict, answer) {
 	let reads = 0;
-	const shown = await page.open(t, "/web/QuarantinedPlatforms.tsx", {
+	const shown = await page.open(t, "/web/gateway/QuarantinedPlatforms.tsx", {
 		plugin: { resolvePlatformLineage: answer, abandonPlatformResolution: answer }, state: { tree },
 		view: { conflicts: [conflict], unavailable: [], error: null, busy: false, setBusy() {}, refresh: async () => { reads++; } },
 	});
@@ -175,7 +175,7 @@ test("when servers cannot be loaded again, the last known ones stay and are call
 
 test("a server that waits for the controller is shown as waiting, not as blocked", async t => {
 	const at = (instanceId, instanceName, recovery, extra) => ({ ...server(instanceId, instanceName), recovery: { epoch: "boot", notices: [], ...recovery }, ...extra });
-	const shown = await page.open(t, "/web/RecoveryWarnings.tsx", { state: { tree: { ...tree, hosts: [], unassignedInstances: [
+	const shown = await page.open(t, "/web/shared/RecoveryWarnings.tsx", { state: { tree: { ...tree, hosts: [], unassignedInstances: [
 		at(1, "Nauvis", { state: "reconciling", waitingForController: true }), at(2, "Vulcanus", { state: "blocked", error: "The file is damaged." }),
 		at(3, "Gleba", { state: "reconciling" }), at(4, "Fulgora", { state: "reconciling", waitingForController: true }, { connected: false })] } } });
 	const alerts = name => { const found = shown.find(props => props["data-testid"] === name); return [found.props["data-type"], found.textContent]; };
@@ -188,7 +188,7 @@ test("a server that waits for the controller is shown as waiting, not as blocked
 });
 
 test("the settings say that a server waits for the controller", async () => {
-	const { appliedMode } = await page.load("/web/SettingsTab.tsx");
+	const { appliedMode } = await page.load("/web/settings/SettingsTab.tsx");
 	const says = (recovery, extra) => appliedMode({ status: "running", connected: true, recovery, ...extra }, "save_game");
 	assert.equal(says({ state: "reconciling", waitingForController: true }), "applied mode unverified · waiting for the controller");
 	assert.equal(says({ mode: "plugin_history", state: "reconciling", waitingForController: true }), "Plugin history applied · restart required · waiting for the controller");

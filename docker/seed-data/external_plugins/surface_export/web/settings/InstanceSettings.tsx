@@ -1,7 +1,7 @@
 import { InputNumber, Select, Switch } from "antd";
-import { IconPackScope, PlanetIcon } from "./icons.js";
-import { configuredPlanets } from "../shared/planets.js";
-import type { InstanceNodeModel } from "./view-models.js";
+import { IconPackScope, PlanetIcon } from "../shared/icons.js";
+import { configuredPlanets } from "../../shared/planets.js";
+import type { InstanceNodeModel } from "../shared/view-models.js";
 import { different, display, invalid, limit, policy, profile, type Draft, type Field, type Value, type Values } from "./settings-model.js";
 
 /** Recovery readiness and the applied policy are independent facts. */

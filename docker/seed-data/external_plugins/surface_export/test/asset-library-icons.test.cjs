@@ -176,7 +176,7 @@ test("PlanetIcon discards late in-flight responses when switching destinations a
 
 	const { act, createElement } = await import("react");
 	const { createRoot } = await import("react-dom/client");
-	const { LocationIconProvider, IconPackScope, PlanetIcon } = await page.load("/web/icons.tsx");
+	const { LocationIconProvider, IconPackScope, PlanetIcon } = await page.load("/web/shared/icons.tsx");
 
 	const pending = new Map();
 	const loader = query => {

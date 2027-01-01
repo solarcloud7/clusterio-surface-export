@@ -1,5 +1,5 @@
 import { Empty, Table } from "antd";
-import type { GanttRow, TimelineAttribution } from "../view-models.js";
+import type { GanttRow, TimelineAttribution } from "../shared/view-models.js";
 import type { OperationTiming } from "../../shared/timing.js";
 import MeasuredTiming, { timingMs } from "./MeasuredTiming.js";
 
@@ -18,7 +18,7 @@ export default function TimingTable({ rows, timing, compact = false }: {
     { title: "Stage / event", dataIndex: "label" }, { title: "Start", key: "start", render: (_, row: GanttRow) => timingMs(row.startMs) },
     { title: "End", key: "end", render: (_, row: GanttRow) => row.kind === "event" ? "-" : timingMs(row.endMs) },
     { title: "Elapsed", key: "duration", render: (_, row: GanttRow) => row.kind === "event" ? "-" : timingMs(row.durationMs) },
-    { title: "Waterfall (ms)", key: "bar", render: (_, row: GanttRow) => <div className="se-timing-track"><span style={{ left: `${row.ganttStartPct}%`, width: row.kind === "event" ? 2 : `${row.ganttWidthPct}%`, background: "#1890ff" }} /></div> },
+    { title: "Waterfall (ms)", key: "bar", render: (_, row: GanttRow) => <div className="se-timing-track"><span className="se-timing-bar-legacy" style={{ left: `${row.ganttStartPct}%`, width: row.kind === "event" ? 2 : `${row.ganttWidthPct}%` }} /></div> },
    ]} />
   </section>}
  </div>;

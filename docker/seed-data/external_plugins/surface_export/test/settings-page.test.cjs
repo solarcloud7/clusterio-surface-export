@@ -34,7 +34,7 @@ async function open(t, may) {
 		} else reads.push(id);
 		return { ...saved[id] };
 	} };
-	const view = await page.open(t, "/web/SettingsTab.tsx", { active: true, state }, { control, may });
+	const view = await page.open(t, "/web/settings/SettingsTab.tsx", { active: true, state }, { control, may });
 	const pick = async id => {
 		const node = view.find((props, el) => el.nodeName === "BUTTON" && el.textContent.includes("Dev #" + id));
 		assert.ok(node);
@@ -50,7 +50,7 @@ async function open(t, may) {
 
 test("review by ID, keep a rejected edit and never repeat a confirmed write", async t => {
 	const view = await open(t);
-	const { clusterFields, serverFields } = await page.load("/web/settings-model.ts");
+	const { clusterFields, serverFields } = await page.load("/web/settings/settings-model.ts");
 	assert.deepEqual(clusterFields.map(f => f.name).sort(), Object.keys(plugin.controllerConfigFields).sort());
 	assert.deepEqual(serverFields.map(f => f.name).sort(), Object.keys(plugin.instanceConfigFields).sort());
 	for (const f of clusterFields) assert.ok(view.text().includes(f.label), f.label + " missing from " + view.text());
@@ -130,7 +130,7 @@ test("review stops on invalid values and lost permissions", async t => {
 });
 
 test("reconcile ambiguous outcomes before retrying, and leave concurrent changes alone", async () => {
-	const { saveTarget, initial, edit } = await page.load("/web/settings-model.ts");
+	const { saveTarget, initial, edit } = await page.load("/web/settings/settings-model.ts");
 	const snapshot = n => ({ saved: { limit: n }, writable: ["limit"] });
 	const draft = edit(initial(snapshot(1)), "limit", 2);
 	let reads = 0, writes = 0;

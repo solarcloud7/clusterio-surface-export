@@ -1,4 +1,4 @@
-import type { TransferSummary } from "../view-models.js";
+import type { TransferSummary } from "../shared/view-models.js";
 import { shipPhaseFor } from "../../shared/transfer-status.js";
 import type { ShipTone } from "../../shared/transfer-status.js";
 
