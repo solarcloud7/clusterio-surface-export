@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
+import {fileURLToPath} from "node:url";
 import {
+	assertPublishableBeta,
 	highestReleaseBaseVersion,
 	latestStableVersion,
 	nextBetaVersion,
@@ -48,9 +50,15 @@ test("resolveTargetVersion refuses targets below the highest non-canary release 
 	assert.equal(highestReleaseBaseVersion([], []), null);
 
 	const published = ["0.9.82", "0.13.0-beta.8", "0.0.1-canary.1921"];
-	assert.throws(() => resolveTargetVersion({bump: "patch"}, published, []), /below existing release line 0\.13\.0/);
-	assert.throws(() => resolveTargetVersion({bump: "minor"}, published, []), /below existing release line 0\.13\.0/);
+	assert.throws(() => resolveTargetVersion({bump: "patch"}, published, []), /below existing release line 0\.13\.0.*promote_version=0\.13\.0/);
+	assert.throws(() => resolveTargetVersion({bump: "minor"}, published, []), /below existing release line 0\.13\.0.*promote_version=0\.13\.0/);
 	assert.throws(() => resolveTargetVersion({bump: "patch", version: "0.12.0"}, published, []), /below existing release line 0\.13\.0/);
+	assert.throws(
+		() => resolveTargetVersion({bump: "patch", version: "0.12.9"}, ["0.13.0"], []),
+		err => /below existing release line 0\.13\.0/.test(err.message)
+			&& /version > 0\.13\.0/.test(err.message)
+			&& !err.message.includes("promote_version=0.13.0"),
+	);
 	assert.equal(resolveTargetVersion({bump: "patch", version: "0.13.0"}, published, []), "0.13.0");
 	assert.equal(resolveTargetVersion({bump: "major"}, published, []), "1.0.0");
 
@@ -61,6 +69,29 @@ test("resolveTargetVersion refuses targets below the highest non-canary release 
 
 	// Canary-only versions do not raise the release-line floor.
 	assert.equal(resolveTargetVersion({bump: "patch"}, ["0.9.82", "0.9.83-canary.1903"], []), "0.9.83");
+});
+
+test("assertPublishableBeta refuses stale or superseded betas and accepts the next valid beta", () => {
+	assert.deepEqual(assertPublishableBeta("0.13.0-beta.9", ["0.9.82", "0.13.0-beta.8"], []), {base: "0.13.0", version: "0.13.0-beta.9"});
+	assert.deepEqual(assertPublishableBeta("v0.13.0-beta.9", ["0.9.82"], ["v0.13.0-beta.8"]), {base: "0.13.0", version: "0.13.0-beta.9"});
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", ["0.9.82", "1.0.0-beta.1"], []), /below existing release line 1\.0\.0/);
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", ["0.9.82", "1.0.0"], []), /below existing release line 1\.0\.0/);
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", ["0.9.82"], ["v1.0.0-beta.1"]), /below existing release line 1\.0\.0/);
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", ["0.13.0-beta.9"], []), /already published/);
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", ["0.13.0-beta.10"], []), /already exists/);
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", [], ["v0.13.0-beta.10"]), /already exists/);
+	assert.throws(() => assertPublishableBeta("0.13.0-beta.9", ["0.13.0"], []), /already published/);
+	assert.throws(() => assertPublishableBeta("0.13.0", [], []), /Expected a beta semantic version/);
+	assert.throws(() => assertPublishableBeta("", [], []), /Expected a beta semantic version/);
+});
+
+test("CLI resolve rejects missing or empty arguments before querying npm", () => {
+	const script = fileURLToPath(new URL("../tools/release/promote.mjs", import.meta.url));
+	for (const args of [["resolve"], ["resolve", ""]]) {
+		const run = spawnSync(process.execPath, [script, ...args], {encoding: "utf8"});
+		assert.notEqual(run.status, 0);
+		assert.match(run.stderr, /Expected a stable semantic version/);
+	}
 });
 
 test("repackPluginTarball re-stamps package and module version files while preserving built files verbatim", async () => {
@@ -116,6 +147,11 @@ test("ci.yml enforces two-button promotion with no direct tag-push publish bypas
 	assert.match(ci, /environment:\s+approve-production/);
 	assert.match(ci, /publish-beta:[\s\S]*needs:\s*\[[^\]]*approve-beta[^\]]*\][\s\S]*environment:\s+npm-publish/);
 	assert.match(ci, /publish-production:[\s\S]*needs:\s*\[[^\]]*approve-production[^\]]*\][\s\S]*environment:\s+npm-publish/);
+	const publishBeta = ci.slice(ci.indexOf("  publish-beta:"), ci.indexOf("  release-beta:"));
+	assert.match(publishBeta, /fetch-depth:\s*0/);
+	const checkAt = publishBeta.indexOf('promote.mjs check-beta "$BETA_VERSION"');
+	const publishAt = publishBeta.indexOf("npm publish ./beta-package/package.tgz");
+	assert.ok(checkAt >= 0 && publishAt > checkAt, "publish-beta must re-check the floor before npm publish");
 	const plan = ci.slice(ci.indexOf("  plan-promotion:"), ci.indexOf("  approve-beta:"));
 	assert.match(plan, /promote\.mjs repack "\$BETA_VERSION"/);
 	assert.match(plan, /release-notes\.mjs --tag "\$BETA_TAG" --package "\$TMPDIR\/beta\.tgz" --allow-unreleased/);

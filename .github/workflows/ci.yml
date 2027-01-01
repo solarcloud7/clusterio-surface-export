@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       promote_bump:
-        description: "Semver increment for two-button beta -> production promotion on main (choose 'none' to rehearse CI + pack only)"
+        description: "Semver increment for two-button beta -> production promotion on main (choose 'none' to rehearse CI + pack only; must be >= highest active release line, otherwise set promote_version)"
         required: true
         default: "none"
         type: choice
@@ -368,6 +368,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -382,6 +384,7 @@ jobs:
         env:
           BETA_VERSION: ${{ needs.plan-promotion.outputs.beta_version }}
         run: |
+          node tools/release/promote.mjs check-beta "$BETA_VERSION"
           node tools/release/promote.mjs repack "$BETA_VERSION" source-package/package.tgz beta-package/package.tgz
           npm publish ./beta-package/package.tgz --ignore-scripts --provenance --access public --tag beta
       - name: Retain beta tarball for GitHub Pre-release
