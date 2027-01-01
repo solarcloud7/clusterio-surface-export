@@ -342,6 +342,7 @@ jobs:
   approve-beta:
     name: Approve beta publish
     needs: plan-promotion
+    if: ${{ !cancelled() && needs.plan-promotion.result == 'success' }}
     runs-on: ubuntu-latest
     environment: approve-beta
     steps:
@@ -351,6 +352,11 @@ jobs:
   publish-beta:
     name: Publish beta to npm (@beta)
     needs: [package-acceptance, plan-promotion, approve-beta]
+    if: >-
+      !cancelled() &&
+      needs.package-acceptance.result == 'success' &&
+      needs.plan-promotion.result == 'success' &&
+      needs.approve-beta.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -390,6 +396,10 @@ jobs:
   release-beta:
     name: Create beta GitHub Pre-release
     needs: [plan-promotion, publish-beta]
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success' &&
+      needs.publish-beta.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -426,6 +436,10 @@ jobs:
   approve-production:
     name: Approve production promotion
     needs: [plan-promotion, release-beta]
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success' &&
+      needs.release-beta.result == 'success'
     runs-on: ubuntu-latest
     environment: approve-production
     steps:
@@ -435,6 +449,11 @@ jobs:
   publish-production:
     name: Publish production to npm (@latest)
     needs: [package-acceptance, plan-promotion, approve-production]
+    if: >-
+      !cancelled() &&
+      needs.package-acceptance.result == 'success' &&
+      needs.plan-promotion.result == 'success' &&
+      needs.approve-production.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -474,6 +493,10 @@ jobs:
   release-production:
     name: Create final GitHub Release
     needs: [plan-promotion, publish-production]
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success' &&
+      needs.publish-production.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
