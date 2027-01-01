@@ -3,8 +3,6 @@
 # Uses pre-built images from ghcr.io/clusterio/clusterio-docker
 # See: https://github.com/clusterio/clusterio-docker
 #
-# Existing deployments: read docs/admins/compose-volumes.md before the first recreation.
-#
 # Architecture:
 #   - 1 Controller (manages cluster, seeds data on first run)
 #   - 2 Hosts (run Factorio instances)
