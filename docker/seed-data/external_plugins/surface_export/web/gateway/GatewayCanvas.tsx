@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Button, Empty, Spin, message as antMessage } from "antd";
 import { LockOutlined, UnlockOutlined } from "@ant-design/icons";
 import { Background, ControlButton, Controls, MiniMap, ConnectionMode, ReactFlow, useEdgesState, useNodesState } from "@xyflow/react";
-import type { Connection, Edge, FinalConnectionState, FitViewOptions, Node } from "@xyflow/react";
+import type { Connection, Edge, FinalConnectionState, FitViewOptions, ReactFlowInstance } from "@xyflow/react";
 import { useAccount } from "@clusterio/web_ui";
 
 import "@xyflow/react/dist/style.css";
@@ -29,6 +29,7 @@ import {
 } from "./layout-store.js";
 import type { EdgeShape } from "./layout-store.js";
 import { noteLiveSeen, noteTerminalSeen, shipExpiryMs, shipPhaseFor, shipsInFlight } from "./transfer-motion.js";
+import type { InstanceFlowNode } from "./InstanceNode.js";
 import { CANVAS_EDGE_TYPES, CANVAS_NODE_TYPES } from "./node-types.js";
 import { buildCanvasEdges, connectionRefusal, linkEdgePair, miniMapNodeColor } from "./canvas-edges.js";
 import { CanvasLegendPanel, CanvasTopLeftPanel, CanvasTopRightPanel } from "./CanvasToolbar.js";
@@ -64,14 +65,11 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 		saveEdgeShape(shape);
 	}, []);
 
-	const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+	const [nodes, setNodes, onNodesChange] = useNodesState<InstanceFlowNode>([]);
 	const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
 	const savedLayout = useRef(loadLayout());
-	const flow = useRef<{
-		fitView: (options?: FitViewOptions) => void;
-		setCenter?: (x: number, y: number, options?: { zoom?: number; duration?: number }) => void;
-	} | null>(null);
+	const flow = useRef<ReactFlowInstance<InstanceFlowNode, Edge> | null>(null);
 	const [fitRequest, setFitRequest] = useState(0);
 
 	const onNodeDragStop = useCallback(() => {
@@ -135,7 +133,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	const resetLayout = useCallback(() => {
 		clearLayout();
 		savedLayout.current = {};
-		setNodes(graph.nodes as unknown as Node[]);
+		setNodes(graph.nodes);
 		setFitRequest(request => request + 1);
 	}, [graph, setNodes]);
 
@@ -178,7 +176,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	useEffect(() => {
 		setNodes(previous => preservePositions(
 			previous,
-			applySavedLayout(graph.nodes as unknown as Node[], savedLayout.current),
+			applySavedLayout(graph.nodes, savedLayout.current),
 		));
 		setEdges(() => buildCanvasEdges({
 			graphNodes: graph.nodes,
@@ -385,7 +383,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 					onEdgeClick={onEdgeClick}
 					onEdgesDelete={onEdgesDelete}
 					onNodeDragStop={onNodeDragStop}
-					onInit={instance => { flow.current = instance as unknown as typeof flow.current; }}
+					onInit={instance => { flow.current = instance; }}
 					nodeTypes={CANVAS_NODE_TYPES}
 					edgeTypes={CANVAS_EDGE_TYPES}
 					connectionLineComponent={ConnectionLine}

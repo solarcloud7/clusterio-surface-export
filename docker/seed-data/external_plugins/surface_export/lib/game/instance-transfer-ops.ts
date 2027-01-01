@@ -27,7 +27,7 @@ import type { SourceRecoveryReplies } from "./instance-recovery.js";
 
 export type PermissiveInstanceLink = {
 	handle(messageClass: unknown, handler: (...args: never[]) => unknown): void;
-	sendTo(dst: "controller", message: unknown): Promise<messages.SimpleResponse & { transferId?: string; safeToUnlockSource?: boolean }>;
+	sendTo<T = messages.SimpleResponse & { transferId?: string; safeToUnlockSource?: boolean }>(dst: "controller", message: unknown): Promise<T>;
 };
 
 export interface InstanceTransferOpsHost {

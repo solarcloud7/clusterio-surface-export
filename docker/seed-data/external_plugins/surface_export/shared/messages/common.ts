@@ -28,7 +28,7 @@ export {
 } from "../dto.js";
 
 export const PLUGIN_NAME = "surface_export";
-export type JsonSchema = Record<string, unknown>;
+export type JsonSchema = Readonly<Record<string, unknown>>;
 
 export class OperationTimingEvent {
 	declare ["constructor"]: typeof OperationTimingEvent;
@@ -62,7 +62,7 @@ export const SIMPLE_RESPONSE = {
 };
 
 
-export const APPLIED_PLANETS_SCHEMA = SHARED_APPLIED_PLANETS_SCHEMA as unknown as JsonSchema;
+export const APPLIED_PLANETS_SCHEMA: JsonSchema = SHARED_APPLIED_PLANETS_SCHEMA;
 export const LINEAGE_SCHEMA = { type: "string", maxLength: 200, pattern: "^lineage:[^:\\s]+:[1-9][0-9]*$" };
 
 export const PASSENGER_MANIFEST_SCHEMA: JsonSchema = {

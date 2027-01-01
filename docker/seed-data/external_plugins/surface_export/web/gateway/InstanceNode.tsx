@@ -1,11 +1,11 @@
 import { useCallback, useContext, useEffect, useState } from "react";
 import { Handle, Position, useStore, useUpdateNodeInternals } from "@xyflow/react";
-import type { NodeProps } from "@xyflow/react";
+import type { Node, NodeProps } from "@xyflow/react";
 import { Typography } from "antd";
 
 import { ONE_GATE_NAME } from "../../shared/dto.js";
 import { planetFooterNote, sourceHandleId, targetHandleId } from "./gateway-graph.js";
-import type { PlatformLike } from "./gateway-graph.js";
+import type { InstanceNodeData } from "./gateway-graph.js";
 import PlatformRows from "./PlatformRows.js";
 import { IconPackScope, PlanetIcon } from "../icons.js";
 import gatewayHubArt from "./assets/gateway-hub-128.png";
@@ -85,22 +85,10 @@ function useAutoHide(active: boolean, delayMs: number) {
 	};
 }
 
-export type InstanceNodeData = {
-	instanceId: number;
-	instanceName: string;
-	address: string;
-	online: boolean;
-	autoPause?: boolean;
-	hostKey: string;
-	hostName: string;
-	platforms: PlatformLike[];
-	platformError?: string | null;
-	planets?: string[] | null;
-	modPackId?: number | null;
-};
+export type { InstanceNodeData };
+export type InstanceFlowNode = Node<InstanceNodeData, "instance">;
 
-export function InstanceNode({ id, data, selected, isConnectable }: NodeProps) {
-	const node = data as unknown as InstanceNodeData;
+export function InstanceNode({ id, data: node, selected, isConnectable }: NodeProps<InstanceFlowNode>) {
 	const multiSelected = useStore(store => {
 		let seen = 0;
 		for (const node of store.nodeLookup.values()) {

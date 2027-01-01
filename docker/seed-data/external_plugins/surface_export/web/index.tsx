@@ -36,27 +36,27 @@ const {
 
 type ControlLike = {
 	connector: { connected: boolean; on(event: ConnectionEvent, listener: () => void): unknown };
-	send: (message: unknown) => Promise<unknown>;
+	send: <T = unknown>(message: unknown) => Promise<T>;
 	handle: (message: unknown, handler: (payload: unknown) => void | Promise<void>) => void;
 };
 
 function useSurfaceExportPlugin(control: Control): SurfaceExportPlugin {
 	const plugin = WebPlugin.get(control);
 	if (!plugin) throw new Error("The Surface Export web plugin is not loaded for this connection");
-	return plugin as unknown as SurfaceExportPlugin;
+	return plugin;
 }
 
 const QUARANTINE_POLL_MS = 30_000;
 const CONNECTION_EVENTS: readonly ConnectionEvent[] = ["connect", "drop", "resume", "close"];
 
-export class WebPlugin {
+export class WebPlugin implements SurfaceExportPlugin {
 	private static readonly instances = new WeakMap<Control, WebPlugin>();
 	private readonly link: ControlLike;
 
 	private callbacks: Array<() => void>;
 	private state: SurfaceExportState;
-	private resubscribeTimer: number | null = null;
-	private quarantineTimer: number | null = null;
+	private resubscribeTimer: ReturnType<typeof setTimeout> | null = null;
+	private quarantineTimer: ReturnType<typeof setInterval> | null = null;
 	private quarantineDenied = false;
 	private announcedQuarantine = new Set<string>();
 	private quarantineSeeded = false;
@@ -149,7 +149,7 @@ export class WebPlugin {
 		void this.refreshQuarantine();
 		this.quarantineTimer = setInterval(() => {
 			if (document.visibilityState === "visible") void this.refreshQuarantine();
-		}, QUARANTINE_POLL_MS) as unknown as number;
+		}, QUARANTINE_POLL_MS);
 	}
 
 	private stopQuarantinePolling() {
@@ -231,7 +231,7 @@ export class WebPlugin {
 			this.resubscribeTimer = setTimeout(() => {
 				this.resubscribeTimer = null;
 				this.resubscribeUntilLive(attempt + 1, generation);
-			}, delayMs) as unknown as number;
+			}, delayMs);
 		});
 	}
 
@@ -364,23 +364,23 @@ export class WebPlugin {
 		return this.link.send(new SetGatewayLinkRequest(payload)) as Promise<messageDefs.SimpleResponse>;
 	}
 
-	async getStoredExport(exportId: string) {
-		return this.link.send(new GetStoredExportRequest({ exportId }));
+	async getStoredExport(exportId: string): Promise<JsonObject> {
+		return this.link.send<JsonObject>(new GetStoredExportRequest({ exportId }));
 	}
-	async exportPlatformForDownload(payload: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }) {
-		return this.link.send(new ExportPlatformForDownloadRequest(payload));
-	}
-
-	async importUploadedExport(payload: messageDefs.ImportUploadedExportOptions) {
-		return this.link.send(new ImportUploadedExportRequest(payload));
+	async exportPlatformForDownload(payload: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }): Promise<JsonObject> {
+		return this.link.send<JsonObject>(new ExportPlatformForDownloadRequest(payload));
 	}
 
-	async importBlueprint(payload: messageDefs.ImportBlueprintOptions) {
-		return this.link.send(new ImportBlueprintRequest(payload));
+	async importUploadedExport(payload: messageDefs.ImportUploadedExportOptions): Promise<JsonObject> {
+		return this.link.send<JsonObject>(new ImportUploadedExportRequest(payload));
 	}
 
-	async startTransfer(payload: { platformName?: string; sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; targetInstanceId: number; forceName?: string; targetPlanet?: string | null }) {
-		return this.link.send(new StartPlatformTransferRequest(payload));
+	async importBlueprint(payload: messageDefs.ImportBlueprintOptions): Promise<JsonObject> {
+		return this.link.send<JsonObject>(new ImportBlueprintRequest(payload));
+	}
+
+	async startTransfer(payload: { platformName?: string; sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; targetInstanceId: number; forceName?: string; targetPlanet?: string | null }): Promise<JsonObject> {
+		return this.link.send<JsonObject>(new StartPlatformTransferRequest(payload));
 	}
 
 	async closeUnknownUpload(operationId: string) {

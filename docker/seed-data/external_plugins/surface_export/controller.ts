@@ -564,10 +564,10 @@ export class ControllerPlugin implements IControllerPlugin {
 	}
 
 	handleGetTransactionLog(request: { transferId?: string }) {
-		return getTransactionLogWithEvidence(this as unknown as {
-			controller?: Controller;
-			c?: Pick<Controller, "sendTo">;
-			readTransactionLog: ControllerPlugin["readTransactionLog"];
+		return getTransactionLogWithEvidence({
+			c: this.c,
+			controller: this.controller,
+			readTransactionLog: req => this.readTransactionLog(req),
 		}, request);
 	}
 

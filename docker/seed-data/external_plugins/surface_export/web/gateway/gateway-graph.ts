@@ -149,12 +149,27 @@ export const COLUMN_GAP = 90;
 
 export const DIMMED_OPACITY = 0.12;
 
+export type InstanceNodeData = {
+	dimmed?: boolean;
+	instanceId: number;
+	instanceName: string;
+	address: string;
+	online: boolean;
+	autoPause?: boolean;
+	hostKey: string;
+	hostName: string;
+	platforms: PlatformLike[];
+	platformError?: string | null;
+	planets?: string[] | null;
+	modPackId?: number | null;
+};
+
 export interface GraphNodeModel {
 	id: string;
 	type: "instance";
 	position: { x: number; y: number };
-	data: Record<string, unknown>;
-	style?: Record<string, number | string>;
+	data: InstanceNodeData;
+	style?: { opacity?: number };
 	deletable: false;
 }
 

@@ -217,6 +217,12 @@ export interface ExportMetrics {
 }
 
 export interface ImportMetrics {
+	tiles_ticks?: number;
+	entities_ticks?: number;
+	fluids_ticks?: number;
+	belts_ticks?: number;
+	state_ticks?: number;
+	validation_ticks?: number;
 	total_ticks?: number;
 	tiles_ms?: number;
 	entities_ms?: number;

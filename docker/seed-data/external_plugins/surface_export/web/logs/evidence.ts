@@ -52,7 +52,7 @@ export function duration(row: TransferSummary, now: number): number | null {
 
 export function evidence(row: TransferSummary, detail?: LogDetail) {
 	const retained = detail?.detailRetained !== false;
-	const summary = detail && retained ? buildDetailedLogSummary(detail as unknown as JsonObject) : null;
+	const summary = detail && retained ? buildDetailedLogSummary(detail) : null;
 	const validation = record(summary?.validation);
 	const rawSummary = record(detail?.summary);
 	const created = detail?.events.find(event => event.eventType === "transfer_created");
