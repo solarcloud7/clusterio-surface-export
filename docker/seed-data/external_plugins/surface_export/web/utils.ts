@@ -1,4 +1,4 @@
-import type { JsonObject, LogEvent, TransferSummary } from "./view-models.js";
+import type { JsonObject, LogDetail, LogEvent, TransferSummary } from "./view-models.js";
 import type { GanttRow, TimelineAttribution } from "./view-models.js";
 import { buildTransferTimeline, toGanttGeometry, type TimelineEventInput } from "../shared/transfer-timeline.js";
 
@@ -254,7 +254,7 @@ export function findLatestEvent(events: Array<LogEvent>, predicate: (event: LogE
 	return null;
 }
 
-export function buildDetailedLogSummary(detail: JsonObject) {
+export function buildDetailedLogSummary(detail: LogDetail | JsonObject) {
 	const transferInfoRaw = detail?.transferInfo;
 	const transferInfo = transferInfoRaw && typeof transferInfoRaw === "object" && !Array.isArray(transferInfoRaw)
 		? transferInfoRaw as JsonObject

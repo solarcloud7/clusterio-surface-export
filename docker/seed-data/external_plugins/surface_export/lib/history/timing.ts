@@ -28,33 +28,59 @@ export function timedSync<T>(stage: string, fn: () => T): T {
 	catch (error) { clock.stop(span, "failed"); throw error; }
 }
 
+const LUA_TIMING_KINDS: ReadonlySet<TimingRecord["kind"]> = new Set(["execution", "inclusive", "wait", "round-trip"]);
+const LUA_TIMING_OWNERS: ReadonlySet<TimingOwner> = new Set(["source-lua", "destination-lua", "recovery-lua"]);
+const LUA_TIMING_STATUSES: ReadonlySet<TimingRecord["status"]> = new Set(["running", "completed", "failed", "interrupted", "skipped"]);
+const isTimingKind = (value: unknown): value is TimingRecord["kind"] => typeof value === "string" && LUA_TIMING_KINDS.has(value as TimingRecord["kind"]);
+const isLuaTimingOwner = (value: unknown): value is TimingOwner => typeof value === "string" && LUA_TIMING_OWNERS.has(value as TimingOwner);
+const isTimingStatus = (value: unknown): value is TimingRecord["status"] => typeof value === "string" && LUA_TIMING_STATUSES.has(value as TimingRecord["status"]);
+const isNonNegSafeInt = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
 export function parseLuaTiming(line: string, instanceId: number, epoch: string): TimingRecord | null {
 	const index = line.indexOf(TIMING_MARKER);
 	if (index < 0) return null;
 	const parts = line.slice(index + TIMING_MARKER.length).split("\t");
-	let meta: Record<string, unknown>;
-	try { meta = JSON.parse(parts[0]); } catch (error) { console.warn("Invalid profiling metadata:", error); return null; }
-	if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+	let parsed: unknown;
+	try { parsed = JSON.parse(parts[0]); } catch (error) { console.warn("Invalid profiling metadata:", error); return null; }
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+	const meta = parsed as Record<string, unknown>;
 	if (meta.v !== 1 || typeof meta.jobId !== "string" || typeof meta.stage !== "string"
 		|| typeof meta.id !== "string" || !number(meta.revision)
 		|| !Number.isSafeInteger(meta.revision) || meta.revision < 1
-		|| !["execution", "inclusive", "wait", "round-trip"].includes(String(meta.kind))
-		|| [meta.jobId, meta.stage, meta.id].some(value => !value || String(value).length > 500)
-		|| !["source-lua", "destination-lua", "recovery-lua"].includes(String(meta.owner))
-		|| !["running", "completed", "failed", "interrupted", "skipped"].includes(String(meta.status))) return null;
+		|| !isTimingKind(meta.kind)
+		|| [meta.jobId, meta.stage, meta.id].some(value => !value || value.length > 500)
+		|| !isLuaTimingOwner(meta.owner)
+		|| !isTimingStatus(meta.status)) return null;
 	const parse = (i: number) => parts[i] === "-" ? null : parseProfiler(parts[i] ?? "");
-	const record = { ...meta, instanceId, clockId: `${instanceId}:${epoch}:${meta.jobId}`,
-		startMs: parse(1), endMs: parse(2), executionMs: parse(3), raw: line.slice(index),
-	} as unknown as TimingRecord;
+	const record: TimingRecord = {
+		v: 1,
+		id: meta.id,
+		clockId: `${instanceId}:${epoch}:${meta.jobId}`,
+		jobId: meta.jobId,
+		instanceId,
+		owner: meta.owner,
+		stage: meta.stage,
+		kind: meta.kind,
+		status: meta.status,
+		revision: meta.revision,
+		startMs: parse(1),
+		endMs: parse(2),
+		executionMs: parse(3),
+		raw: line.slice(index),
+	};
 	for (const key of ["operationId", "exportId", "parent"] as const) {
-		if (typeof record[key] !== "string") delete record[key];
+		const value = meta[key];
+		if (typeof value === "string") record[key] = value;
 	}
+	for (const key of ["startTick", "endTick", "ticksElapsed", "batchCount", "workTicks", "batch"] as const) {
+		const value = meta[key];
+		if (isNonNegSafeInt(value)) record[key] = value;
+	}
+	if (typeof meta.truncated === "boolean") record.truncated = meta.truncated;
+	if (typeof meta.error === "string") record.error = meta.error;
 	if (parts.length !== 4 || parts.slice(1).some(value => value !== "-" && parseProfiler(value) === null)) {
 		record.error = "Profiler output could not be parsed";
 		record.startMs = record.endMs = record.executionMs = null;
-	}
-	for (const key of ["startTick", "endTick", "ticksElapsed", "batchCount", "workTicks", "batch"] as const) {
-		if (record[key] !== undefined && (!Number.isSafeInteger(record[key]) || record[key]! < 0)) delete record[key];
 	}
 	if (record.startMs !== null && record.endMs !== null && record.endMs < record.startMs) {
 		record.error = "Profiler boundaries are reversed";

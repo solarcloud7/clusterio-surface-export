@@ -77,10 +77,10 @@ export type SurfaceExportPlugin = {
 	onUpdate(callback: () => void): void;
 	offUpdate(callback: () => void): void;
 	getStoredExport(exportId: string): Promise<JsonObject>;
-	exportPlatformForDownload(payload: JsonObject): Promise<JsonObject>;
+	exportPlatformForDownload(payload: { sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; forceName?: string }): Promise<JsonObject>;
 	importUploadedExport(payload: import("../messages.js").ImportUploadedExportOptions): Promise<JsonObject>;
 	importBlueprint(payload: import("../messages.js").ImportBlueprintOptions): Promise<JsonObject>;
-	startTransfer(payload: JsonObject): Promise<JsonObject>;
+	startTransfer(payload: { platformName?: string; sourceInstanceId: number; sourcePlatformIndex: number; sourcePlatformUid?: string; targetInstanceId: number; forceName?: string; targetPlanet?: string | null }): Promise<JsonObject>;
 	loadTransactionLog(transferId: string): Promise<void>;
 	closeUnknownUpload(operationId: string): Promise<import("../messages.js").SimpleResponse>;
 	refreshSnapshots?(): Promise<void>;

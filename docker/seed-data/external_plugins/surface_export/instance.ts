@@ -399,10 +399,10 @@ export class InstancePlugin {
 
 	async handleTeleportRosterRequest(): Promise<void> {
 		try {
-			const resp = (await this.link.sendTo(
+			const resp = await this.link.sendTo<{ instances?: messages.RosterInstance[] }>(
 				"controller",
 				new messages.GetInstanceRosterRequest({ instanceId: this.i.id }),
-			)) as unknown as { instances?: messages.RosterInstance[] };
+			);
 			const instances = resp?.instances || [];
 			await this.lua.pushTeleportRoster(JSON.stringify({ instances }));
 			this.logger.info(`Teleport roster pushed to Lua: ${instances.length} instance(s)`);
@@ -412,10 +412,10 @@ export class InstancePlugin {
 	}
 
 	private async pullGatewayConfig() {
-		const resp = (await this.link.sendTo(
+		const resp = await this.link.sendTo<Partial<messages.GatewayConfigPayload> | undefined>(
 			"controller",
 			new messages.GetGatewayConfigRequest({ instanceId: this.i.id, planets: this.appliedPlanets ?? undefined }),
-		)) as unknown as Partial<messages.GatewayConfigPayload> | undefined;
+		);
 		const applied = await this.applyGatewaysToLua({ ...resp, gateways: resp?.gateways || [] });
 		this.logger.info(`Gateway config pulled from controller: ${applied.gateways} gateway(s) applied`);
 	}

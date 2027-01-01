@@ -129,21 +129,47 @@ export function buildPayloadMetrics(exportData: ExportData | Record<string, unkn
 
 export function buildImportMetrics(raw: Record<string, unknown> | null | undefined, durationTicks: number | null = null): ImportMetrics | null {
 	if (!raw && durationTicks === null) return null;
-	const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-	const tickFields = ["tiles", "entities", "fluids", "belts", "state", "validation", "total"];
-	const countFields = ["tiles_placed", "entities_created", "entities_failed", "entities_skipped",
-		"entities_mapped", "fluids_restored",
-		"belt_items_restored", "belt_state_applied", "belt_state_unmatched", "belt_state_failed",
-		"belt_state_merge_discarded", "belt_state_declined",
-		"inventory_state_applied", "inventory_state_declined", "inventory_state_failed",
-		"circuits_connected", "copper_pruned", "proxies_linked", "total_items", "total_fluids"];
-	const result: Record<string, number> = {};
-	for (const f of tickFields) {
-		const ticks = input[f + "_ticks"] ?? (f === "total" ? durationTicks : undefined);
-		if (typeof ticks === "number" && Number.isSafeInteger(ticks) && ticks >= 0) result[f + "_ticks"] = ticks;
+	const input: Record<string, unknown> = raw && typeof raw === "object" ? raw : {};
+	const nonNegInt = (value: unknown): number | undefined => (
+		typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+	);
+	const count = (key: string): number => Number(input[key] || 0);
+	const metrics: ImportMetrics = {
+		tiles_placed: count("tiles_placed"),
+		entities_created: count("entities_created"),
+		entities_failed: count("entities_failed"),
+		entities_skipped: count("entities_skipped"),
+		entities_mapped: count("entities_mapped"),
+		fluids_restored: count("fluids_restored"),
+		belt_items_restored: count("belt_items_restored"),
+		belt_state_applied: count("belt_state_applied"),
+		belt_state_unmatched: count("belt_state_unmatched"),
+		belt_state_failed: count("belt_state_failed"),
+		belt_state_merge_discarded: count("belt_state_merge_discarded"),
+		belt_state_declined: count("belt_state_declined"),
+		inventory_state_applied: count("inventory_state_applied"),
+		inventory_state_declined: count("inventory_state_declined"),
+		inventory_state_failed: count("inventory_state_failed"),
+		circuits_connected: count("circuits_connected"),
+		copper_pruned: count("copper_pruned"),
+		proxies_linked: count("proxies_linked"),
+		total_items: count("total_items"),
+		total_fluids: count("total_fluids"),
+	};
+	const tickKeys = ["tiles_ticks", "entities_ticks", "fluids_ticks", "belts_ticks", "state_ticks", "validation_ticks", "total_ticks"] as const;
+	for (const key of tickKeys) {
+		const ticks = nonNegInt(input[key] ?? (key === "total_ticks" ? durationTicks : undefined));
+		if (ticks !== undefined) metrics[key] = ticks;
 	}
-	for (const f of countFields) result[f] = Number(input[f] || 0);
-	const metrics = result as unknown as ImportMetrics;
-	if (Array.isArray(input.phase_ticks)) metrics.phaseTicks = input.phase_ticks.filter(entry => entry && typeof entry.name === "string" && Number.isSafeInteger(entry.start_tick) && Number.isSafeInteger(entry.end_tick));
+	if (Array.isArray(input.phase_ticks)) {
+		metrics.phaseTicks = input.phase_ticks.filter(
+			(entry): entry is NonNullable<ImportMetrics["phaseTicks"]>[number] => Boolean(
+				entry && typeof entry === "object"
+				&& typeof (entry as { name?: unknown }).name === "string"
+				&& Number.isSafeInteger((entry as { start_tick?: unknown }).start_tick)
+				&& Number.isSafeInteger((entry as { end_tick?: unknown }).end_tick),
+			),
+		);
+	}
 	return metrics;
 }
