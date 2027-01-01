@@ -130,4 +130,19 @@ test("ci.yml enforces two-button promotion with no direct tag-push publish bypas
 		const pushAt = body.indexOf(`git push origin "refs/tags/${tagVar}"`);
 		assert.ok(notesAt >= 0 && pushAt > notesAt, `${job} must generate release notes before pushing the tag`);
 	}
+	const promotionJobs = [
+		["  approve-beta:", "  publish-beta:", ["plan-promotion"]],
+		["  publish-beta:", "  release-beta:", ["package-acceptance", "plan-promotion", "approve-beta"]],
+		["  release-beta:", "  approve-production:", ["plan-promotion", "publish-beta"]],
+		["  approve-production:", "  publish-production:", ["plan-promotion", "release-beta"]],
+		["  publish-production:", "  release-production:", ["package-acceptance", "plan-promotion", "approve-production"]],
+		["  release-production:", null, ["plan-promotion", "publish-production"]],
+	];
+	for (const [job, nextJob, required] of promotionJobs) {
+		const body = nextJob ? ci.slice(ci.indexOf(job), ci.indexOf(nextJob)) : ci.slice(ci.indexOf(job));
+		assert.match(body, /^\s+if:[\s>-]*(?:\$\{\{\s*)?!cancelled\(\)/m, `${job} must guard against transitive skips with !cancelled()`);
+		for (const dep of required) {
+			assert.match(body, new RegExp(`needs\\.${dep}\\.result == 'success'`), `${job} must check needs.${dep}.result == 'success'`);
+		}
+	}
 });
