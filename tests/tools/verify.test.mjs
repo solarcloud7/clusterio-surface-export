@@ -147,12 +147,11 @@ test("edits to platform-specific contracts select their real execution environme
 		assert.ok(selectChecks([path]).includes("lua"), path);
 	}
 	for (const path of ["tools/tests/measure-rig.ps1", "tools/tests/measure-rig.compose.yml",
-		".env.example", "tools/shared/cluster-transport.mjs", "tools/tests/testkit/property-evidence.mjs",
-		"tools/tests/testkit/coverage-text.mjs", "tools/shared/verification-run.mjs", "tools/tests/ci-gallery.mjs"]) assert.ok(selectChecks([path]).includes("gallery"), path);
+		".env.example", "tools/shared/cluster-transport.mjs", "tools/shared/verification-run.mjs", "tools/tests/ci-gallery.mjs"]) assert.ok(selectChecks([path]).includes("gallery"), path);
 });
 
 test("a tool change runs its contracts without requiring a game, while full checks include both plugins and Lua", () => {
-	const tools = selectChecks(["tools/tests/testkit/coverage.mjs"]);
+	const tools = selectChecks(["tools/tests/testkit/api-oracle.mjs"]);
 	assert.ok(tools.includes("repository"));
 	assert.ok(!tools.includes("lua"));
 	assert.deepEqual(selectChecks(["docs/README.md"]), ["repository"]);
@@ -173,7 +172,7 @@ test("the restoration gate and its observer require the real control before the 
 	const module = "docker/seed-data/external_plugins/surface_export/module/";
 	for (const path of [module + "core/deserializer.lua", module + "core/import-pipeline.lua",
 		module + "core/import-completion.lua", module + "export_scanners/source-cargo-integrity.lua",
-		"tests/lab-gallery/requirements.json", "tests/lab-gallery/verdict.mjs", "tools/tests/testkit/property-evidence.mjs",
+		"tests/lab-gallery/requirements.json", "tests/lab-gallery/verdict.mjs", "tests/lab-gallery/reference-evidence.mjs",
 		"tools/tests/ci-gallery.mjs", ".github/workflows/ci.yml"]) {
 		assert.deepEqual(selectChecks([path]).slice(-3), ["gallery", "negative", "reference"]);
 	}

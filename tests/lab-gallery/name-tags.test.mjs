@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fixture from "./reference-save.json" with { type: "json" };
 import { tagClaims } from "./name-tags.mjs";
-import { allRows, coverageOffline } from "../../tools/tests/testkit/coverage.mjs";
-import { renderChecklist } from "../../tools/tests/testkit/coverage-text.mjs";
 
 function observations() {
 	const pair = (prefix, unit) => ({
@@ -39,12 +37,4 @@ test("an intact arrival cannot hide tag theft, unrelated refusal, a lost origina
 		corrupt(o);
 		assert.ok(tagClaims(o).some(c => c.verification !== "passed"), String(corrupt));
 	}
-});
-
-test("the report distinguishes two-world evidence from untested persistence and missing readings", () => {
-	const row = r => allRows(r).find(c => c.class === "LuaEntity" && c.attribute === "name_tag");
-	const report = coverageOffline({ gallery: { properties: [], tags: { claims: tagClaims(observations()), verification: "passed" } } });
-	assert.equal(row(report).verification, "passed");
-	assert.match(renderChecklist(report), /Tags survive a save and reload — \*\*unknown/);
-	assert.equal(row(coverageOffline({ evidence: [] })).verification, "unknown");
 });

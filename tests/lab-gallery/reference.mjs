@@ -12,9 +12,8 @@ import {
 	checkPlayback, readPlayback,
 } from "./signal-controls.mjs";
 import { apiMember, decode, readSample, differences, review } from "./reference-diff.mjs";
-import { inspectSample, coverageRecord, coverageReview } from "./reference-evidence.mjs";
+import { inspectSample, loadExclusions } from "./reference-evidence.mjs";
 import { loadIndex } from "../../tools/tests/testkit/api-oracle.mjs";
-import { loadTriage } from "../../tools/tests/testkit/coverage.mjs";
 
 function record(dir, name, data) {
 	writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2) + "\n");
@@ -306,8 +305,6 @@ export async function runReference(cluster, ids, dir) {
 	}
 	const report = {};
 	const samples = {};
-	const snapshots = {};
-	const source = JSON.parse(readFileSync(join(dir, "../verification.json"))).source;
 	function save(status, complete = false) {
 		const counts = Object.fromEntries(Object.entries(report).map(([key, { changes, ...stats }]) => [key, stats]));
 		record(dir, "comparison", { status, complete, report: counts, samples });
@@ -335,7 +332,7 @@ export async function runReference(cluster, ids, dir) {
 		const playback = {};
 		for (const [key, sample] of Object.entries(samples)) {
 			assert.equal(sample.surface, a.subject.surface);
-			readings[key] = inspectSample(dir, key, sample, snapshots, key.startsWith("twin") ? undefined : present);
+			readings[key] = inspectSample(dir, key, sample, key.startsWith("twin") ? undefined : present);
 			signals[key] = observeSignals(sample, readings[key]);
 			playback[key] = readPlayback(readings[key]);
 			checkFixture(readings[key], key.startsWith("twin") ? resident : incoming, earlierReading(key, samples, readings));
@@ -376,16 +373,14 @@ export async function runReference(cluster, ids, dir) {
 		assert.equal(samples.arrival.surface, arrival.surface);
 		record(dir, "samples", samples);
 		for (const key of ["reference", "arrival"]) {
-			readings[key] = inspectSample(dir, key, samples[key], snapshots);
+			readings[key] = inspectSample(dir, key, samples[key]);
 			signals[key] = observeSignals(samples[key], readings[key]);
 			playback[key] = readPlayback(readings[key]);
 		}
-		const coverage = coverageRecord(source, snapshots);
-		record(dir, "coverage", coverage);
 		report.resident = compare(dir, readings, "twin", "reference", earlier);
 		report.transfer = compare(dir, readings, "original", "arrival", earlier);
 		report.sameTick = compare(dir, readings, "reference", "arrival", earlier);
-		const rulings = new Map(loadTriage().map(e => [e.class + "." + e.attribute, e]));
+		const rulings = loadExclusions();
 		const lost = [...unexplained(report.transfer.changes, rulings), ...wrongTimes(readings.original, readings.arrival,
 			{ original: samples.original.tick, arrival: samples.arrival.tick, passed: samples.reference.tick - samples.twin.tick })];
 		const disturbed = unexplained(report.resident.changes, rulings, true);
@@ -435,7 +430,7 @@ export async function runReference(cluster, ids, dir) {
 		record(dir, "controls", controls);
 		signalControls();
 		save("Measurements complete. Differences and unknowns require review.", true);
-		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history, rulings) + coverageReview(coverage) +
+		writeFileSync(join(dir, "review.md"), review(report, samples, fixture, history, rulings) +
 			"\n[Wired speaker](collision/delivery/speaker-circuit.json) records the two original circuits, " +
 			"their inputs and trigger response after delivery, and the destination save and reload.\n" +
 			"\n[Signal transfer](signal-transfer.json) compares the arrival with the source and the resident with its original. " +
@@ -448,7 +443,6 @@ export async function runReference(cluster, ids, dir) {
 		assert.equal(lost.length, 0, lost.length + " settings differ on arrival. See unexplained.json");
 		assert.equal(disturbed.length, 0, disturbed.length + " settings of the resident ship changed. See unexplained.json");
 	} catch (error) {
-		record(dir, "coverage-incomplete", { source, snapshots, error: error.message });
 		save("Incomplete. " + error.message);
 		throw error;
 	}

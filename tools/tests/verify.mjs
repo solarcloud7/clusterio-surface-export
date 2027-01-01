@@ -45,7 +45,7 @@ export function selectChecks(files, all = false) {
 		|| touches(/^tools\/tests\/(run-lua-tests\.ps1|skipped-tests\.mjs)$/);
 	const runtime = files.some(file => file.startsWith(plugin + "/") && /\.(ts|lua)$/.test(file));
 	const lua = full || pause || crossRuntime || runtime || touches(/\.lua$|^tests\/(lua|mods)\/|^tools\/clusterio\/lua-tests\.Dockerfile$/);
-	const galleryTools = touches(/^tools\/(tests\/testkit\/(property-evidence|coverage(-text)?)|shared\/verification-(run|evidence))\.mjs$/) ||
+	const galleryTools = touches(/^tools\/shared\/verification-(run|evidence)\.mjs$/) ||
 		touches(/^tools\/(tests\/measure-rig[.]|shared\/(cluster-transport|cluster-instances|seeded-instances)\.|surface-export\/pack-gateway-mod\.)|^\.env\.example$/);
 	const integration = full || galleryTools || touches(/^(tests\/(lab-gallery|integration)\/|tools\/tests\/(disposable-gallery|ci-gallery|cluster-readiness)|docker\/seed-data\/)/);
 	const surface = full || integration || lua || files.some(file => file.startsWith(plugin + "/"));
@@ -102,35 +102,13 @@ function checks(dir) {
 }
 
 export async function executePlan(dir, source, plan, tasks, lanes) {
-	let completed = false;
-	try {
-		const full = selectChecks([], true).every(name => plan.includes(name));
-		await recordChecks(dir, plan, tasks, source, undefined, full, lanes);
-		completed = true;
-	} finally {
-		if (plan.includes("gallery") || plan.includes("reference")) {
-			try {
-				const { coverageOffline } = await import("./testkit/coverage.mjs");
-				const { renderChecklist } = await import("./testkit/coverage-text.mjs");
-				writeFileSync(join(dir, "support.md"), renderChecklist(coverageOffline({ runDirectory: dir })));
-				if (completed && plan.includes("reference")) {
-					// Only publish a completed comparison from an unchanged checkout.
-					const tmp = join(dir, "history.tmp");
-					copyFileSync(join(dir, "reference/observations.json"), tmp);
-					renameSync(tmp, join(dir, "../gallery-history.json"));
-				}
-			} catch (error) {
-				try {
-					const file = join(dir, "verification.json");
-					const run = JSON.parse(readFileSync(file));
-					if (completed) run.status = "failed";
-					run.checks.push({ name: "support report", status: "failed" });
-					writeFileSync(file, JSON.stringify(run, null, 2) + "\n");
-				} catch (recordError) { console.error("Could not record report failure", recordError.message); }
-				if (completed) throw error;
-				console.error("Could not write support report:", error.message);
-			}
-		}
+	const full = selectChecks([], true).every(name => plan.includes(name));
+	await recordChecks(dir, plan, tasks, source, undefined, full, lanes);
+	if (plan.includes("reference")) {
+		// Only publish a completed comparison from an unchanged checkout.
+		const tmp = join(dir, "history.tmp");
+		copyFileSync(join(dir, "reference/observations.json"), tmp);
+		renameSync(tmp, join(dir, "../gallery-history.json"));
 	}
 }
 

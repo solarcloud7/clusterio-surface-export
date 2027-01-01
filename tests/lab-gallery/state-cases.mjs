@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import { readFileSync } from "node:fs";
 import { settled, waitForOwnership } from "./transfer-ownership.mjs";
 import { refuseNext } from "./item-loss.mjs";
-import { history } from "./preservation.mjs";
 
 const probe = readFileSync(new URL("state-cases.lua", import.meta.url), "utf8").replace(/^\s*--.*$/gm, "").replace(/\s+/g, " ");
 
@@ -599,7 +598,7 @@ export function releasedCharge({ after, power }) {
 }
 
 const toggles = ["send_to_orbit_automatically", "use_transitional_requests", "saved_request_from_buffers", "saved_set_requests"];
-const screens = history.filter(c => c.group === "applicability").map(c => c.property.split(".")[1]);
+const screens = ["loader_belt_stack_size_override", "mining_drill_filter_mode"];
 
 export class StateMismatch extends Error {
 	constructor(field, before, after, where = "on arrival") {
