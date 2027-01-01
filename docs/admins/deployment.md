@@ -18,6 +18,10 @@ user-facing changes.
 - **`@beta`:** Manually promoted preview release + GitHub Pre-release.
 - **`@latest`:** Manually promoted production release from the same verified tarball + GitHub Release.
 
+Promotions cannot target a version below the highest published or tagged non-canary release line
+(so while a higher `@beta` line is active, pass an explicit `promote_version` instead of a lower
+`patch`/`minor` bump, and older stable lines cannot be hotfixed through the promotion workflow).
+
 ## Install the plugin
 
 In your Clusterio installation directory (or via your `clusterio-docker` persistent plugin

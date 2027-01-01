@@ -1,5 +1,5 @@
-// requires: Node 24, tar, git (for resolve), network access to registry.npmjs.org (for resolve)
-// produces: GITHUB_OUTPUT beta/prod version metadata (resolve) or version-stamped package.tgz (repack)
+// requires: Node 24, tar, git (for resolve/check-beta), network access to registry.npmjs.org (for resolve/check-beta)
+// produces: GITHUB_OUTPUT beta/prod version metadata (resolve), live floor check (check-beta), or version-stamped package.tgz (repack)
 // does not: publish to npm, push git tags, modify the working tree, or rebuild plugin artifacts
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
@@ -11,6 +11,7 @@ export const packageName = "@solarcloud7/plugin-surface-export";
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const releaseVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|beta|canary|rc)\.(?:0|[1-9]\d*))?$/;
 const nonCanaryRelease = /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
+const betaRelease = /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-beta\.([1-9]\d*)$/;
 const bumpKinds = new Set(["patch", "minor", "major"]);
 
 export function parseStableVersion(raw) {
@@ -66,23 +67,50 @@ export function resolveTargetVersion(
 		? parseStableVersion(override)
 		: nextStableVersion(bump, publishedVersions, existingTags, fallbackVersion);
 	const floor = highestReleaseBaseVersion(publishedVersions, existingTags);
-	assert.ok(
-		!floor || compareStable(target, floor) >= 0,
-		`Resolved target version ${target} is below existing release line ${floor}; pass an explicit version >= ${floor} (e.g. promote_version=${floor})`,
-	);
+	if (floor && compareStable(target, floor) < 0) {
+		const hint = publishedVersions.includes(floor)
+			? `pass an explicit version > ${floor}`
+			: `pass an explicit version >= ${floor} (e.g. promote_version=${floor})`;
+		assert.fail(`Resolved target version ${target} is below existing release line ${floor}; ${hint}`);
+	}
 	return target;
 }
 
-export function nextBetaVersion(baseVersion, publishedVersions = [], existingTags = []) {
-	const base = parseStableVersion(baseVersion);
-	const prefix = `${base}-beta.`;
+function maxBetaNumber(baseVersion, publishedVersions = [], existingTags = []) {
+	const prefix = `${baseVersion}-beta.`;
 	let max = 0;
 	for (const entry of [...publishedVersions, ...existingTags.map(t => t.replace(/^v/, ""))]) {
 		if (!entry.startsWith(prefix)) continue;
 		const rest = entry.slice(prefix.length);
 		if (/^[1-9]\d*$/.test(rest)) max = Math.max(max, Number(rest));
 	}
-	return `${base}-beta.${max + 1}`;
+	return max;
+}
+
+export function nextBetaVersion(baseVersion, publishedVersions = [], existingTags = []) {
+	const base = parseStableVersion(baseVersion);
+	return `${base}-beta.${maxBetaNumber(base, publishedVersions, existingTags) + 1}`;
+}
+
+export function assertPublishableBeta(betaVersion, publishedVersions = [], existingTags = []) {
+	const version = String(betaVersion ?? "").trim().replace(/^v/, "");
+	const match = betaRelease.exec(version);
+	assert.ok(match, `Expected a beta semantic version like 0.13.0-beta.9, got ${JSON.stringify(betaVersion)}`);
+	const base = match[1];
+	const betaNum = Number(match[2]);
+	assert.ok(!publishedVersions.includes(version), `${packageName}@${version} is already published on npm`);
+	assert.ok(!publishedVersions.includes(base), `${packageName}@${base} is already published on npm; refusing to publish ${version}`);
+	const floor = highestReleaseBaseVersion(publishedVersions, existingTags);
+	assert.ok(
+		!floor || compareStable(base, floor) >= 0,
+		`Refusing to publish ${version} below existing release line ${floor}`,
+	);
+	const maxBeta = maxBetaNumber(base, publishedVersions, existingTags);
+	assert.ok(
+		betaNum > maxBeta,
+		`Refusing to publish ${version}; ${base}-beta.${maxBeta} already exists`,
+	);
+	return {base, version};
 }
 
 const canaryPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-canary\.([1-9]\d*)$/;
@@ -152,11 +180,12 @@ if (import.meta.main) {
 	const [command, ...args] = process.argv.slice(2);
 	if (command === "resolve") {
 		const [arg0, arg1] = args;
+		const explicitBase = bumpKinds.has(arg0) ? null : parseStableVersion(arg0);
 		const npmVersions = await fetchNpmVersions();
 		const gitTags = listGitTags();
-		const base = bumpKinds.has(arg0)
+		const base = explicitBase === null
 			? resolveTargetVersion({bump: arg0, version: arg1 ?? ""}, npmVersions, gitTags)
-			: resolveTargetVersion({version: arg0}, npmVersions, gitTags);
+			: resolveTargetVersion({version: explicitBase}, npmVersions, gitTags);
 		assert.ok(!npmVersions.includes(base), `${packageName}@${base} is already published on npm`);
 		const betaVersion = nextBetaVersion(base, npmVersions, gitTags);
 		const outputs = [
@@ -167,6 +196,11 @@ if (import.meta.main) {
 		];
 		if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, outputs.join("\n") + "\n");
 		console.log(outputs.join("\n"));
+	} else if (command === "check-beta") {
+		const npmVersions = await fetchNpmVersions();
+		const gitTags = listGitTags();
+		const result = assertPublishableBeta(args[0], npmVersions, gitTags);
+		console.log(`Verified ${packageName}@${result.version} against live npm and git tags`);
 	} else if (command === "canary") {
 		const npmVersions = await fetchNpmVersions();
 		const gitTags = listGitTags();
@@ -184,6 +218,6 @@ if (import.meta.main) {
 		const result = await repackPluginTarball(sourceTarball, targetVersion, outTarball);
 		console.log(`Repacked ${result.name}@${result.version} (${result.tag})`);
 	} else {
-		throw new Error("Usage: node tools/release/promote.mjs <resolve|repack> ...");
+		throw new Error("Usage: node tools/release/promote.mjs <resolve|check-beta|canary|repack> ...");
 	}
 }
