@@ -143,8 +143,8 @@ export function review(report, samples, fixture, history = [], rulings = new Map
 	}
 	const members = differingMembers(report.transfer.changes, rulings);
 	lines.push("", "## Original vs arrival", "",
-		members.filter(m => !m.ruling).length + " of " + members.length + " differing API members have no owner ruling in the " +
-			"[ledger](../../../tools/tests/testkit/coverage-triage.json). A ruling labels a difference and never hides it.", "",
+		members.filter(m => !m.ruling).length + " of " + members.length + " differing API members are not excluded in " +
+			"[reference-exclusions.json](../../../tests/lab-gallery/reference-exclusions.json).", "",
 		"The linked comparisons retain the full paths, including identifiers, timestamps and fields that also moved before transfer.", "",
 		"| API member | Readings | Ruling | Example before → after |", "|---|---:|---|---|");
 	for (const { member, rows, ruling } of members) {
