@@ -4,6 +4,7 @@ import { DownloadOutlined, RocketOutlined, RightOutlined } from "@ant-design/ico
 import type { JsonObject, LogDetail, SurfaceExportPlugin, TransferSummary } from "../view-models.js";
 import { buildGanttRows, buildOperationCountRows, formatBytes, formatNumeric, getErrorMessage } from "../utils.js";
 import { formatMs } from "../../shared/utils.js";
+import { hasFailed } from "../../shared/operation-lifecycle.js";
 import { diagnosticReport, downloadJson, duration, evidence, record, route, terminal } from "./evidence.js";
 import AuditTable, { auditLabel } from "./AuditTable.js";
 import TimingTable from "./TimingTable.js";
@@ -39,7 +40,7 @@ export default function TransferDetail({ row, detail, loading, error, queueProbl
 	const restoreImport = model.operation === "import" && row.transferId.startsWith("restore:");
 	const failure = model.validation.failedStage;
 	const reason = row.error || model.summary?.error || model.validation.mismatchDetails;
-	const failed = ["failed", "error"].includes(model.status);
+	const failed = hasFailed(model.status) && model.status !== "cleanup_failed";
 	const failureTitle = model.operation === "import" ? "Import failed" : model.operation === "export" ? "Export failed" : "Transfer failed";
 	const resultMissing = row.operationType === "import" && row.status === "awaiting_completion" && row.jobObservation?.state === "unavailable";
 	const canDownload = !!plugin && !!row.downloadable && !!row.exportId;

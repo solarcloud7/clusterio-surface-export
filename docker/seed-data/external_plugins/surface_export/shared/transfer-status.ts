@@ -1,3 +1,5 @@
+import { isOperationStatus, type OperationStatus } from "./operation-lifecycle.js";
+
 export type ShipTone = "queued" | "active" | "holding" | "success" | "failure";
 
 export interface ShipPhase {
@@ -9,7 +11,7 @@ export interface ShipPhase {
 	label: string;
 }
 
-const PHASES: Record<string, ShipPhase> = {
+const PHASES: Partial<Record<OperationStatus, ShipPhase>> = {
 	queued: {
 		distance: 0, holding: true, opening: false, terminal: false,
 		tone: "queued", label: "queued",
@@ -68,7 +70,7 @@ export function shipPhaseFor(transfer: string | PositionedTransfer | null | unde
 			if (transfer.sourceRollback === "released") return RELEASED;
 		}
 	}
-	return (status && PHASES[status]) || null;
+	return isOperationStatus(status) ? PHASES[status] ?? null : null;
 }
 
 export interface PositionedTransfer {

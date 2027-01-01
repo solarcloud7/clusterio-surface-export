@@ -17,20 +17,11 @@ import type { PlatformSourceOfTruth, SourceRollback } from "../../shared/recover
 import type { OperationTiming, TimingClockContract } from "../../shared/timing.js";
 import type { PendingTransferStore } from "../storage/pending-transfer-store.js";
 
+import type { OperationStatus } from "../../shared/operation-lifecycle.js";
+
 export type OperationType = "transfer" | "export" | "import";
 
-export type TransferStatus =
-	| "queued"
-	| "preparing"
-	| "transporting"
-	| "in_progress"
-	| "awaiting_validation"
-	| "awaiting_completion"
-	| "completed"
-	| "failed"
-	| "cleanup_failed"
-	| "error"
-	| "unknown";
+export type TransferStatus = OperationStatus;
 
 export interface PhaseRecord {
 	startMs: number;

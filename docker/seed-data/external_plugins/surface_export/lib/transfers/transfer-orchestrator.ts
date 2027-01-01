@@ -626,7 +626,7 @@ export class TransferOrchestrator {
 	pruneOldTransfers() {
 		if (this.plugin.activeTransfers.size <= 100) return;
 		const sorted = [...this.plugin.activeTransfers.entries()].filter(([id, transfer]) =>
-			["completed", "failed", "error"].includes(transfer.status) && !transfer.timingPendingRecovery
+			hasRecordedOutcome(transfer.status) && transfer.status !== "cleanup_failed" && !transfer.timingPendingRecovery
 			&& !transfer.awaitingLateVerdict && !this.plugin.pendingTransfers?.has(id)
 			&& !transfer.validationResult?.cleanup_failed);
 		sorted.sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0));
