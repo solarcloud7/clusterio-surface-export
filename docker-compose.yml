@@ -17,8 +17,7 @@
 # ============================================================================
 # Adding more hosts:
 #   1. Copy the surface-export-host-2 block and rename to surface-export-host-N
-#   2. Update ports to a new range (e.g., 34500-34509; 34300 belongs to the
-#      unrelated atlas cluster)
+#   2. Update ports to a new range (e.g., 34500-34509)
 #   3. Create seed-data/hosts/clusterio-host-N/<instance-name>/ folders
 #   4. Update HOST_COUNT in controller environment
 #
@@ -143,6 +142,5 @@ volumes:
   surface-export-host-2-logs:
   surface-export-host-2-factorio:
   surface-export-tokens:             # Token exchange between controller and hosts
-  factorio-client-2125:              # Full client at FACTORIO_CLIENT_TAG; the name tracks the seed engine (external — survives down -v).
-    external: true                   # The old shared `factorio-client` volume (2.0.77) is untouched —
-                                     # it is shared with the clusterio-docker/atlas project; never mutate it.
+  factorio-client-2125:              # Full client at FACTORIO_CLIENT_TAG; external so it survives `down -v`.
+    external: true
