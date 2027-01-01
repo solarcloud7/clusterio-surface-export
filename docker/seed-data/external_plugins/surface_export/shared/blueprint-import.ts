@@ -95,7 +95,7 @@ export function validateBlueprintJson(json: unknown): BlueprintJson {
 export function parseBlueprintJson(text: string): BlueprintJson {
 	let json: unknown;
 	try { json = JSON.parse(text); }
-	catch (error) { throw new Error(`not a blueprint string: ${errorText(error)}`); }
+	catch (error) { throw new Error(`not a blueprint string: ${errorText(error)}`, { cause: error }); }
 	return validateBlueprintJson(json);
 }
 
@@ -142,7 +142,7 @@ export async function decodeBlueprintString(text: string): Promise<BlueprintJson
 	if (!trimmed.startsWith("0")) throw new Error("not a blueprint string: it must start with the format version 0");
 	let decoded: string | null;
 	try { decoded = await inflate(base64Bytes(trimmed.slice(1)), MAX_BLUEPRINT_JSON_BYTES); }
-	catch (error) { throw new Error(`not a blueprint string: ${errorText(error)}`); }
+	catch (error) { throw new Error(`not a blueprint string: ${errorText(error)}`, { cause: error }); }
 	if (decoded === null) throw new Error(`the blueprint is too large: it unpacks to more than ${MAX_BLUEPRINT_JSON_BYTES / 1024 / 1024} MiB. Import a smaller blueprint`);
 	return parseBlueprintJson(decoded);
 }

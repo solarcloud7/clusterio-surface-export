@@ -25,6 +25,17 @@ import { TransferValidationService, type ValidationOutcome } from "./transfer-va
 
 export { JobObservationStopped } from "./transfer-job-monitor.js";
 
+type TransferPreflightContext = {
+	exportId: string;
+	exportData: StoredExport;
+	transferId: string;
+	sourceExportId: string;
+	targetInstanceId: number;
+	innerData: Record<string, unknown>;
+	lineage: string;
+	lineageGeneration: number;
+};
+
 export class TransferOrchestrator {
 	private plugin: IControllerPlugin;
 	private messages: typeof import("../../messages.js");
@@ -286,9 +297,20 @@ export class TransferOrchestrator {
 	}
 
 	private async startTransfer(exportId: string, targetInstanceId: number, exportMetrics: Record<string, unknown> | null, transferStartedAt: number | null, targetPlanet: string | null): Promise<TransferStartResult> {
+		const preflight = await this.preflightTransferStart(exportId, targetInstanceId);
+		if (!preflight.ok) return preflight.result;
+		const initialized = await this.initializeTransferRecord(preflight, exportMetrics, transferStartedAt);
+		if (!initialized.ok) return initialized.result;
+		return this.dispatchTransferImport(preflight, initialized.transfer, targetPlanet);
+	}
+
+	private async preflightTransferStart(
+		exportId: string,
+		targetInstanceId: number,
+	): Promise<{ ok: false; result: TransferStartResult } | ({ ok: true } & TransferPreflightContext)> {
 		const exportData = this.plugin.platformStorage.get(exportId);
 		if (!exportData) {
-			return { success: false, error: unreadableFile(this.plugin, "exports") ?? `Export not found: ${exportId}`, safeToUnlockSource: true };
+			return { ok: false, result: { success: false, error: unreadableFile(this.plugin, "exports") ?? `Export not found: ${exportId}`, safeToUnlockSource: true } };
 		}
 
 		const transferId = exportData.exportId || exportId;
@@ -302,71 +324,82 @@ export class TransferOrchestrator {
 			if (live) {
 				if (existingTransfer.targetInstanceId !== targetInstanceId
 					|| (this.requestQueue.handoffs.has(transferId) && this.requestQueue.handoffs.get(transferId)?.destination !== targetInstanceId)) {
-					return { success: false, safeToUnlockSource: false,
-						error: `Transfer ${transferId} is already active for destination ${existingTransfer.targetInstanceId}` };
+					return { ok: false, result: { success: false, safeToUnlockSource: false,
+						error: `Transfer ${transferId} is already active for destination ${existingTransfer.targetInstanceId}` } };
 				}
-				return { success: true, transferId, message: `Transfer already active: ${transferId}` };
+				return { ok: false, result: { success: true, transferId, message: `Transfer already active: ${transferId}` } };
 			}
 		}
 		if (existingTransfer || this.requestQueue.handoffs.has(transferId) || this.plugin.pendingTransfers?.has(transferId)
 			|| this.plugin.auditIndex?.has(transferId)
 			|| this.plugin.persistedTransactionLogs?.some(log => log.transferId === transferId)) {
-			return { success: false, safeToUnlockSource: false,
-				error: `Export ${transferId} already belongs to a handoff. Create a NEW export, or use Restore from snapshot for deliberate recovery.` };
+			return { ok: false, result: { success: false, safeToUnlockSource: false,
+				error: `Export ${transferId} already belongs to a handoff. Create a NEW export, or use Restore from snapshot for deliberate recovery.` } };
 		}
 		// The readable queue journal showed above that this export was never handed to a destination, so its source may be released.
 		const unreadable = this.admission.unreadableFileRefusal();
-		if (unreadable) return { success: false, safeToUnlockSource: true, error: `${unreadable} The source platform is unchanged.` };
+		if (unreadable) return { ok: false, result: { success: false, safeToUnlockSource: true, error: `${unreadable} The source platform is unchanged.` } };
 		if ([exportData.instanceId, targetInstanceId].some(id => this.plugin.recoveryReservations?.has(id))) {
-			return { success: false, error: "Instance is reconciling its loaded save; retry after recovery completes",
-				safeToUnlockSource: !this.plugin.recoveryReservations?.has(exportData.instanceId) };
+			return { ok: false, result: { success: false, error: "Instance is reconciling its loaded save; retry after recovery completes",
+				safeToUnlockSource: !this.plugin.recoveryReservations?.has(exportData.instanceId) } };
 		}
 		const admittedRequestId = timingContext.getStore()?.jobId;
 		const admitted = (admittedRequestId !== undefined && this.requestQueue.entries.has(admittedRequestId))
 			|| [...this.requestQueue.entries.values()].some(entry => entry.operation.sourceInstanceId === exportData.instanceId
 				&& entry.operation.sourceExportId === sourceExportId);
 		const clusterPaused = admitted ? null : this.plugin.clusterPauseRefusal?.([exportData.instanceId, targetInstanceId]);
-		if (clusterPaused) return { success: false, safeToUnlockSource: true, error: `${clusterPaused} The source platform is unchanged.` };
+		if (clusterPaused) return { ok: false, result: { success: false, safeToUnlockSource: true, error: `${clusterPaused} The source platform is unchanged.` } };
 		const unlinked = this.admission.linkRefusal(exportData.instanceId, targetInstanceId);
-		if (unlinked) return { success: false, safeToUnlockSource: true, error: `${unlinked} The source platform is unchanged.` };
+		if (unlinked) return { ok: false, result: { success: false, safeToUnlockSource: true, error: `${unlinked} The source platform is unchanged.` } };
 		if (!this.plugin.isInstanceOnline(targetInstanceId)) {
 			const name = this.plugin.platformTree.resolveInstanceName(targetInstanceId);
-			return { success: false, safeToUnlockSource: true, error:
+			return { ok: false, result: { success: false, safeToUnlockSource: true, error:
 				`Destination instance ${name ? `"${name}" ` : ""}(${targetInstanceId}) is offline — `
 				+ "transfer refused before starting. The source platform is unchanged; retry when the "
-				+ "destination is running." };
+				+ "destination is running." } };
 		}
 		for (const [instanceId, role] of [[exportData.instanceId, "source"], [targetInstanceId, "destination"]] as const) {
 			const refusal = await this.plugin.autoPauseRefusal(instanceId, role);
-			if (refusal) return { success: false, safeToUnlockSource: true, error: `${refusal} The source platform is unchanged.` };
+			if (refusal) return { ok: false, result: { success: false, safeToUnlockSource: true, error: `${refusal} The source platform is unchanged.` } };
 		}
 		const innerData = exportData.exportData;
 		if (!isLineage(innerData?.lineage) || !isGeneration(innerData?.generation)) {
-			return { success: false, safeToUnlockSource: true,
-				error: "This export has no platform lineage and cannot be transferred. Create a new export; download is unaffected." };
+			return { ok: false, result: { success: false, safeToUnlockSource: true,
+				error: "This export has no platform lineage and cannot be transferred. Create a new export; download is unaffected." } };
 		}
 		if (innerData.purpose === "resolution") {
-			return { success: false, safeToUnlockSource: false,
-				error: "This export is a resolution snapshot and cannot be transferred. Download it or restore it deliberately instead." };
+			return { ok: false, result: { success: false, safeToUnlockSource: false,
+				error: "This export is a resolution snapshot and cannot be transferred. Download it or restore it deliberately instead." } };
 		}
-		const presence = (await this.plugin.lineagePresence(new Map([[targetInstanceId, new Set([innerData.lineage as string])]])))
-			.get(`${targetInstanceId}\u0000${innerData.lineage as string}`);
+		const lineage = innerData.lineage;
+		const lineageGeneration = innerData.generation;
+		const presence = (await this.plugin.lineagePresence(new Map([[targetInstanceId, new Set([lineage])]])))
+			.get(`${targetInstanceId}\u0000${lineage}`);
 		if (presence?.state !== "absent") {
-			return { success: false, safeToUnlockSource: true, error: presence?.state === "present"
+			return { ok: false, result: { success: false, safeToUnlockSource: true, error: presence?.state === "present"
 				? "The destination already has a copy of this platform, possibly quarantined; resolve the quarantined copy first. The source platform is unchanged."
-				: `The destination could not confirm it has no copy of this platform (${presence?.state === "unknown" ? presence.reason : "no answer"}). The source platform is unchanged.` };
+				: `The destination could not confirm it has no copy of this platform (${presence?.state === "unknown" ? presence.reason : "no answer"}). The source platform is unchanged.` } };
 		}
 		const innerPlatform = innerData.platform as { force?: string } | undefined;
 		const original = await this.rollback.querySourceLockState({ sourceInstanceId: exportData.instanceId, platformIndex: Number(exportData.platformIndex),
 			platformName: exportData.platformName, forceName: String(innerData.force_name || innerPlatform?.force || "player") }, sourceExportId);
 		if (original.state !== "pre_commit") {
 			this.logger.warn(`Export ${transferId} was not sent; its original is ${original.state}${original.error ? `: ${original.error}` : ""}`);
-			return { success: false, safeToUnlockSource: !["committed", "source_gone_matching_transfer"].includes(original.state),
+			return { ok: false, result: { success: false, safeToUnlockSource: !["committed", "source_gone_matching_transfer"].includes(original.state),
 				error: original.state === "unknown/offline"
 					? "The server of the original ship could not be asked whether the ship is still locked for this transfer. Nothing was sent. Make sure that the server runs, then try again."
 					: "The original ship is not locked for this export, so the stored copy could be a second ship or an old state of it. Nothing was sent. "
-						+ "Start a normal transfer from the dashboard, the Gateway window or with clusterioctl surface-export start-transfer." };
+						+ "Start a normal transfer from the dashboard, the Gateway window or with clusterioctl surface-export start-transfer." } };
 		}
+		return { ok: true, exportId, exportData, transferId, sourceExportId, targetInstanceId, innerData, lineage, lineageGeneration };
+	}
+
+	private async initializeTransferRecord(
+		preflight: TransferPreflightContext,
+		exportMetrics: Record<string, unknown> | null,
+		transferStartedAt: number | null,
+	): Promise<{ ok: false; result: TransferStartResult } | { ok: true; transfer: ActiveTransfer }> {
+		const { exportId, exportData, transferId, sourceExportId, targetInstanceId, innerData, lineage, lineageGeneration } = preflight;
 		timingContext.enterWith(this.txLogger.beginObservation(transferId));
 		const { payloadMetrics, itemCounts, fluidCounts } = timedSync("Payload preparation", () => buildPayloadMetrics(innerData));
 		const platformInfo = (innerData?.platform && typeof innerData.platform === "object"
@@ -377,7 +410,7 @@ export class TransferOrchestrator {
 		const topLevelIndex = exportData.platformIndex;
 		const sourcePlatformIndex = Number.isInteger(topLevelIndex) ? (topLevelIndex as number) : null;
 		if (sourcePlatformIndex === null || sourcePlatformIndex < 1) {
-			return { success: false, safeToUnlockSource: true, error: `Transfer aborted: source platform index unavailable (top-level=${String(topLevelIndex)})` };
+			return { ok: false, result: { success: false, safeToUnlockSource: true, error: `Transfer aborted: source platform index unavailable (top-level=${String(topLevelIndex)})` } };
 		}
 
 		const operation = createOperationRecord("transfer", {
@@ -398,8 +431,8 @@ export class TransferOrchestrator {
 		});
 		operation.payloadMetrics = payloadMetrics;
 		operation.exportMetrics = mergedExportMetrics;
-		operation.lineage = innerData.lineage as string;
-		operation.lineageGeneration = innerData.generation as number;
+		operation.lineage = lineage;
+		operation.lineageGeneration = lineageGeneration;
 
 		const finiteMs = (value: unknown): value is number =>
 			typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -443,7 +476,7 @@ export class TransferOrchestrator {
 
 		const transfer = this.plugin.activeTransfers.get(transferId);
 		if (!transfer) {
-			return { success: false, safeToUnlockSource: true, error: "Failed to initialize transfer state" };
+			return { ok: false, result: { success: false, safeToUnlockSource: true, error: "Failed to initialize transfer state" } };
 		}
 		const requestMs = mergedExportMetrics?.requestExportAndLockMs;
 		const requestedAt = transferStartedAt ?? transfer.startedAt;
@@ -461,9 +494,16 @@ export class TransferOrchestrator {
 			});
 
 		await this.plugin.recordTransferStarted(transfer);
-
 		this.updateTransfer(transfer);
+		return { ok: true, transfer };
+	}
 
+	private async dispatchTransferImport(
+		preflight: TransferPreflightContext,
+		transfer: ActiveTransfer,
+		targetPlanet: string | null,
+	): Promise<TransferStartResult> {
+		const { exportId, exportData, transferId, targetInstanceId, innerData } = preflight;
 		let importAccepted = false;
 		let dispatchAttempted = false;
 		try {
@@ -497,7 +537,6 @@ export class TransferOrchestrator {
 				`Awaiting validation; verify job status after ${(transfer.armedValidationTimeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_SECONDS * 1000) / 1000}s`, { transmissionMs });
 
 			return { success: true, transferId, message: `Transfer initiated: ${transferId}` };
-
 		} catch (err: unknown) {
 			const errMsg = getErrorMessage(err);
 			this.logger.error(`Error transferring platform: ${stackOf(err)}`);
