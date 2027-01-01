@@ -4,17 +4,17 @@ import { WarningOutlined } from "@ant-design/icons";
 import { ControlContext, PageHeader, PageLayout } from "@clusterio/web_ui";
 import type { Control } from "@clusterio/web_ui";
 
-import PerformanceTab from "./PerformanceTab.js";
-import TransactionLogsTab from "./TransactionLogsTab.js";
+import PerformanceTab from "./performance/PerformanceTab.js";
+import TransactionLogsTab from "./logs/TransactionLogsTab.js";
 import GatewayCanvas from "./gateway/GatewayCanvas.js";
-import ImportModal from "./ImportModal.js";
-import FileProblems from "./FileProblems.js";
-import RecoveryWarnings from "./RecoveryWarnings.js";
-import QuarantinedPlatforms from "./QuarantinedPlatforms.js";
-import { QuarantineContext, useLineageConflicts, useQuarantineKeys } from "./lineage-conflicts.js";
-import { LocationIconProvider } from "./icons.js";
-import SettingsTab from "./SettingsTab.js";
-import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
+import ImportModal from "./shared/ImportModal.js";
+import FileProblems from "./shared/FileProblems.js";
+import RecoveryWarnings from "./shared/RecoveryWarnings.js";
+import QuarantinedPlatforms from "./gateway/QuarantinedPlatforms.js";
+import { QuarantineContext, useLineageConflicts, useQuarantineKeys } from "./shared/lineage-conflicts.js";
+import { LocationIconProvider } from "./shared/icons.js";
+import SettingsTab from "./settings/SettingsTab.js";
+import type { SurfaceExportPlugin, SurfaceExportState } from "./shared/view-models.js";
 import type { LiveStatus } from "../shared/live-status.js";
 
 function useSurfaceExportState(plugin: SurfaceExportPlugin) {
@@ -44,7 +44,7 @@ function LiveStatusBadge({ state }: { state: SurfaceExportState }) {
 	const hint = state.liveError ? `${display.hint} (${state.liveError})` : display.hint;
 	return (
 		<Tooltip title={hint}>
-			<span data-testid="live-status" data-live-status={state.liveStatus} style={{ fontSize: 12 }}>
+			<span data-testid="live-status" data-live-status={state.liveStatus} className="se-live-status">
 				<Badge status={display.status} text={display.text} />
 			</span>
 		</Tooltip>
@@ -58,7 +58,7 @@ export function SidebarLabel({ plugin }: { plugin: Pick<SurfaceExportPlugin, "ge
 	return (
 		<span data-testid="surface-export-sidebar">
 			Surface Export
-			{count > 0 && <Badge data-testid="surface-export-sidebar-alert" count={count} size="small" style={{ marginLeft: 8 }}
+			{count > 0 && <Badge data-testid="surface-export-sidebar-alert" count={count} size="small" className="se-sidebar-badge"
 				title={`${count} quarantined platform${count === 1 ? "" : "s"} waiting for a decision`} />}
 		</span>
 	);

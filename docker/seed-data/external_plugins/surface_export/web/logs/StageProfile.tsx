@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Select } from "antd";
 import { elapsed, type TimingRecord } from "../../shared/timing.js";
-import type { SurfaceExportState, TransferSummary } from "../view-models.js";
+import type { SurfaceExportState, TransferSummary } from "../shared/view-models.js";
 import { timingMs as ms } from "./MeasuredTiming.js";
 import { phases, matchingStages, stageKey as key, stageName, change } from "./profile.js";
 import { terminal } from "./evidence.js";

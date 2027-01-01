@@ -4,13 +4,13 @@ import { ClockCircleOutlined, ClusterOutlined, CloudServerOutlined, ReloadOutlin
 import { ControlContext, useAccount } from "@clusterio/web_ui";
 import { ConfigAccess, ControllerConfig, ControllerConfigGetRequest, ControllerConfigSetRequest,
 	InstanceConfig, InstanceConfigGetRequest, InstanceConfigSetRequest } from "@clusterio/lib";
-import { GetRunningSettingsRequest } from "../messages.js";
-import { getErrorMessage } from "./utils.js";
+import { GetRunningSettingsRequest } from "../../messages.js";
+import { getErrorMessage } from "../shared/utils.js";
 import { SettingRow, serverName } from "./InstanceSettings.js";
 import { different, display, edit, fieldsFor, initial, invalid, saveTarget,
 	type Draft, type Snapshot, type Target, type Values } from "./settings-model.js";
-import type { SurfaceExportState } from "./view-models.js";
-import "./settings.css";
+import type { SurfaceExportState } from "../shared/view-models.js";
+import "./style.css";
 
 export { appliedMode } from "./InstanceSettings.js";
 

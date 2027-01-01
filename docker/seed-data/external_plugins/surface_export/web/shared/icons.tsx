@@ -1,10 +1,10 @@
 import React from "react";
 import { FactorioIcon, useDefaultModPack, useExportPrototypeMetadata, useModPacks } from "@clusterio/web_ui";
 import type { PrototypeMetadataEntry } from "@clusterio/web_ui";
-import { hasIconExport, selectIconPack } from "../shared/icon-pack.js";
-import { selectNavigableLocationNames, selectPlanetNames } from "../shared/planets.js";
-import type { SpaceConnectionLike } from "../shared/planets.js";
-import type { LocationIconResponse } from "../messages.js";
+import { hasIconExport, selectIconPack } from "../../shared/icon-pack.js";
+import { selectNavigableLocationNames, selectPlanetNames } from "../../shared/planets.js";
+import type { SpaceConnectionLike } from "../../shared/planets.js";
+import type { LocationIconResponse } from "../../messages.js";
 
 type Metadata = Map<string, Map<string, PrototypeMetadataEntry>> | undefined;
 
@@ -168,22 +168,15 @@ export function ProtoIcon({ name, size = FACTORIO_ICON_NATURAL_PX, title, prefer
 	return (
 		<span
 			title={missing ?? title ?? name}
-			style={{
-				display: "inline-block",
-				width: size,
-				height: size,
-				overflow: "hidden",
-				verticalAlign: "middle",
-				flexShrink: 0,
-			}}
+			className="se-icon-box"
+			style={{ width: size, height: size }}
 		>
 			<span
+				className="se-icon-scale"
 				style={{
-					display: "block",
 					width: FACTORIO_ICON_NATURAL_PX,
 					height: FACTORIO_ICON_NATURAL_PX,
 					transform: `scale(${scale})`,
-					transformOrigin: "top left",
 				}}
 			>
 				<FactorioIcon modPackId={modPackId} prototype={prototype} />
@@ -200,14 +193,8 @@ export function PlanetIcon({ name, size = FACTORIO_ICON_NATURAL_PX, title }: Ico
 		return (
 			<span
 				title={title ?? name}
-				style={{
-					display: "inline-block",
-					width: size,
-					height: size,
-					overflow: "hidden",
-					verticalAlign: "middle",
-					flexShrink: 0,
-				}}
+				className="se-icon-box"
+				style={{ width: size, height: size }}
 			>
 				<img
 					src={`data:image/png;base64,${enhanced.pngBase64}`}
@@ -216,7 +203,8 @@ export function PlanetIcon({ name, size = FACTORIO_ICON_NATURAL_PX, title }: Ico
 					height={size}
 					data-icon-source="asset-library"
 					data-icon-pack-id={enhanced.packId}
-					style={{ display: "block", width: size, height: size, objectFit: "contain" }}
+					className="se-icon-img"
+					style={{ width: size, height: size }}
 				/>
 			</span>
 		);
@@ -236,7 +224,7 @@ export function usePlanetOptions(instanceId?: number | null, modPackId?: number 
 			.map(name => ({
 				value: name,
 				label: (
-					<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+					<span className="se-planet-option">
 						<IconPackScope instanceId={instanceId} modPackId={modPackId}>
 							<PlanetIcon name={name} size={20} />
 						</IconPackScope>

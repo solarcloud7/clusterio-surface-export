@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Empty, Input, Radio, Switch, Table, Tag } from "antd";
-import { ItemIcon, FluidIcon } from "../icons.js";
-import { formatNumeric, formatSigned, parseFluidTemperatureKey } from "../utils.js";
+import { ItemIcon, FluidIcon } from "../shared/icons.js";
+import { formatNumeric, formatSigned, parseFluidTemperatureKey } from "../shared/utils.js";
 import type { Evidence } from "./evidence.js";
 
 export const auditLabel = (state: string) => ({ passed: "Passed", mismatch: "Mismatch", pending: "Pending",
@@ -25,7 +25,7 @@ export default function AuditTable({ model, kind }: { model: Evidence; kind: "it
 			: "Detailed source and destination measurements are unavailable. Missing data is not zero."} /> : <>
 			<div className="se-audit-toolbar"><Input allowClear aria-label={`Search ${kind}`} placeholder={`Search ${kind}`} value={search} onChange={e => setSearch(e.target.value)} />
 				<label><Switch size="small" checked={differences} onChange={setDifferences} aria-label={`${kind} differences only`} /> Differences only</label></div>
-			{kind === "fluids" && <Radio.Group aria-label="Fluid evidence view" value={view} onChange={e => setView(e.target.value)} style={{ marginBottom: 16 }}>
+			{kind === "fluids" && <Radio.Group aria-label="Fluid evidence view" value={view} onChange={e => setView(e.target.value)} className="se-fluid-view-toggle">
 				<Radio.Button value="raw">Raw quantities</Radio.Button><Radio.Button value="thermal">Thermal reconciliation</Radio.Button>
 			</Radio.Group>}
 			<Table size="small" pagination={false} rowKey="key" dataSource={filtered} scroll={{ x: 650 }}

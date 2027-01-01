@@ -22,7 +22,7 @@ const words = node => (Array.isArray(node) ? node.map(words).join("") : node?.pr
 async function dialog(t, plugin, source = ship(3)) {
 	let shown, closed = 0, open = true;
 	const props = { source, presetTargetInstanceId: 2, plugin, state, onClose: () => { closed++; open = false; } };
-	shown = await page.open(t, "/web/TransferModal.tsx", props);
+	shown = await page.open(t, "/web/shared/TransferModal.tsx", props);
 	const choose = (label, value) => shown.settle(() => shown.find(entry => entry["aria-label"] === label).props.onChange(value));
 	const show = next => shown.update({ source: next });
 	const problem = () => {

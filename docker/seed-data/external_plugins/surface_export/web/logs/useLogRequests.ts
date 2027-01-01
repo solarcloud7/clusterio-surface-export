@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { SurfaceExportPlugin } from "../view-models.js";
-import { getErrorMessage } from "../utils.js";
+import type { SurfaceExportPlugin } from "../shared/view-models.js";
+import { getErrorMessage } from "../shared/utils.js";
 
 export function useLogRequests(plugin: SurfaceExportPlugin) {
 	const [requests, setRequests] = useState<Record<string, { loading: boolean; error?: string }>>({});

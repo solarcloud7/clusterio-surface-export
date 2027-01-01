@@ -6,6 +6,7 @@ import type { Connection, Edge, FinalConnectionState, FitViewOptions, ReactFlowI
 import { useAccount } from "@clusterio/web_ui";
 
 import "@xyflow/react/dist/style.css";
+import "./style.css";
 
 import { PERMISSIONS } from "../../messages.js";
 import {
@@ -20,8 +21,8 @@ import {
 } from "./gateway-graph.js";
 import { appliedLinkKeys, linkKey, parseLinkKeys, pendingLinkChanges, stageLinkEdits } from "../../shared/gateway-links.js";
 import type { GatewayLinkPair } from "../../shared/gateway-links.js";
-import { CONTROLLER_PROBLEM, requestFailure } from "../request-failure.js";
-import { getErrorMessage } from "../utils.js";
+import { CONTROLLER_PROBLEM, requestFailure } from "../shared/request-failure.js";
+import { getErrorMessage } from "../shared/utils.js";
 import type { PlatformLike } from "./gateway-graph.js";
 import { NodeActionsContext, ShowPlanetsContext, platformActionKey } from "./node-actions.js";
 import {
@@ -34,10 +35,10 @@ import { CANVAS_EDGE_TYPES, CANVAS_NODE_TYPES } from "./node-types.js";
 import { buildCanvasEdges, connectionRefusal, linkEdgePair, miniMapNodeColor } from "./canvas-edges.js";
 import { CanvasLegendPanel, CanvasTopLeftPanel, CanvasTopRightPanel } from "./CanvasToolbar.js";
 import ConnectionLine from "./ConnectionLine.js";
-import TransferModal from "../TransferModal.js";
-import { exportPlatformToDownload } from "../platform-actions.js";
-import type { PlatformActionSource } from "../platform-actions.js";
-import type { SurfaceExportPlugin, SurfaceExportState } from "../view-models.js";
+import TransferModal from "../shared/TransferModal.js";
+import { exportPlatformToDownload } from "../shared/platform-actions.js";
+import type { PlatformActionSource } from "../shared/platform-actions.js";
+import type { SurfaceExportPlugin, SurfaceExportState } from "../shared/view-models.js";
 
 export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	plugin: SurfaceExportPlugin;
@@ -355,16 +356,16 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 	const revert = useCallback(() => setEdits(new Map()), []);
 
 	if (state?.loadingTree && !nodes.length) {
-		return <Spin style={{ margin: "24px auto", display: "block" }} />;
+		return <Spin className="se-canvas-spin" />;
 	}
 
 	return (
 		<NodeActionsContext.Provider value={nodeActions}><ShowPlanetsContext.Provider value={showPlanets}>
-		{state?.treeError ? <Alert data-testid="servers-not-loaded" style={{ marginBottom: 16 }} type="error" showIcon
+		{state?.treeError ? <Alert data-testid="servers-not-loaded" className="se-banner" type="error" showIcon
 			message="The servers could not be loaded"
 			description={`${nodes.length ? "What you see may be out of date. " : ""}Check that the controller is running, then try again.`}
 			action={plugin.refreshSnapshots && <Button onClick={() => void plugin.refreshSnapshots!()}>Try again</Button>} /> : null}
-		{linksNotLoaded ? <Alert data-testid="links-not-loaded" style={{ marginBottom: 16 }} type="error" showIcon
+		{linksNotLoaded ? <Alert data-testid="links-not-loaded" className="se-banner" type="error" showIcon
 			message="The links between the servers could not be loaded"
 			description={links ? "The map shows the links as they were read last. They may be out of date." : "The map shows no links, but there may be some."}
 			action={<Button onClick={() => setListingRequest(request => request + 1)}>Try again</Button>} /> : null}
@@ -410,7 +411,7 @@ export default function GatewayCanvas({ plugin, state, onOpenImport }: {
 							data-testid="canvas-lock"
 							data-locked={locked ? "true" : "false"}
 						>
-							{locked ? <LockOutlined style={{ color: "#fa8c16" }} /> : <UnlockOutlined />}
+							{locked ? <LockOutlined className="se-canvas-locked-icon" /> : <UnlockOutlined />}
 						</ControlButton>
 					</Controls>
 					<MiniMap

@@ -1,5 +1,5 @@
 import { CAPTION_WIDTH } from "../../shared/edge-geometry.js";
-import type { PlatformStatusFields } from "../platform-actions.js";
+import type { PlatformStatusFields } from "../shared/platform-actions.js";
 
 export type PlatformLike = PlatformStatusFields & {
 	platformUid?: string | null;

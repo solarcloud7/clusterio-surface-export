@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Collapse, Descriptions, Empty, Input, Table } from "antd";
-import { EntityIcon, ItemIcon } from "../icons.js";
-import { formatNumeric, formatSigned } from "../utils.js";
+import { EntityIcon, ItemIcon } from "../shared/icons.js";
+import { formatNumeric, formatSigned } from "../shared/utils.js";
 import type { Evidence } from "./evidence.js";
 
 export const entityAuditLabel = (state: string) => ({ mismatch: "Failure recorded", partial: "Partial evidence",

@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Empty, Input, Pagination, Select, Spin, Tag } from "antd";
 import { useAccount } from "@clusterio/web_ui";
-import { PERMISSIONS } from "../messages.js";
+import { PERMISSIONS } from "../../messages.js";
 import { SearchOutlined, UploadOutlined } from "@ant-design/icons";
-import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
-import { statusColor } from "./utils.js";
-import { formatMs } from "../shared/utils.js";
-import { completionWarning, duration, matchesOutcome, route, statusLabel } from "./logs/evidence.js";
-import { useLogRequests } from "./logs/useLogRequests.js";
-import StageProfile from "./logs/StageProfile.js";
-import TransferDetail from "./logs/TransferDetail.js";
-import ImportModal, { type RestoreSnapshot } from "./ImportModal.js";
-import "./logs/style.css";
+import type { SurfaceExportPlugin, SurfaceExportState } from "../shared/view-models.js";
+import { statusColor } from "../shared/utils.js";
+import { formatMs } from "../../shared/utils.js";
+import { completionWarning, duration, matchesOutcome, route, statusLabel } from "./evidence.js";
+import { useLogRequests } from "./useLogRequests.js";
+import StageProfile from "./StageProfile.js";
+import TransferDetail from "./TransferDetail.js";
+import ImportModal, { type RestoreSnapshot } from "../shared/ImportModal.js";
+import "./style.css";
 
 export default function TransactionLogsTab({ plugin, state, onOpenImport }: {
 	plugin: SurfaceExportPlugin; state: SurfaceExportState; onOpenImport?: () => void;

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import type { ConflictEntry } from "../shared/lineage-resolution.js";
-import { quarantinedKeys } from "../shared/quarantine-view.js";
+import type { ConflictEntry } from "../../shared/lineage-resolution.js";
+import { quarantinedKeys } from "../../shared/quarantine-view.js";
 import type { SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
 
 export interface LineageConflictsView {

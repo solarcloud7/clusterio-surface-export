@@ -187,7 +187,7 @@ test("the page is told why a transfer cannot leave the queue, and the log has on
 	assert.equal(lines.filter(line => /^Transfer queue: The transfer queue cannot be saved.*keeps trying.*ENOSPC/.test(line)).length, 1);
 
 	const row = { transferId, status: "queued", operationType: "transfer", platformName: "ship 3" };
-	const shown = async (status, problems) => (await page.open(t, "/web/TransactionLogsTab.tsx", { plugin: { loadTransactionLog: async () => {} },
+	const shown = async (status, problems) => (await page.open(t, "/web/logs/TransactionLogsTab.tsx", { plugin: { loadTransactionLog: async () => {} },
 		state: { transferSummaries: [{ ...row, status }], logDetails: {}, liveStatus: "live", tree: { fileProblems: problems } } })).text();
 	assert.match(await shown("queued", fileProblems), /cannot leave the queue.*could not save surface_export_transfer_queue\.json.*free space/);
 	assert.doesNotMatch(await shown("queued", []), /cannot leave the queue/);

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Button, Modal, message } from "antd";
 import { useAccount } from "@clusterio/web_ui";
 import { PERMISSIONS } from "../../messages.js";
-import { sayWhyThereIsNoAnswer } from "../request-failure.js";
-import type { SurfaceExportPlugin, TransferSummary } from "../view-models.js";
+import { sayWhyThereIsNoAnswer } from "../shared/request-failure.js";
+import type { SurfaceExportPlugin, TransferSummary } from "../shared/view-models.js";
 
 /** For an upload that stays open although its server no longer has the result. Only a person can find out whether the ship arrived. */
 export default function CloseUpload({ row, plugin }: { row: TransferSummary; plugin: SurfaceExportPlugin }) {

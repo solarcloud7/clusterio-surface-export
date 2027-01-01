@@ -1,14 +1,15 @@
 import { Button, Modal, Tooltip, message } from "antd";
 import { ReloadOutlined, WarningOutlined } from "@ant-design/icons";
 import { useAccount } from "@clusterio/web_ui";
-import { PERMISSIONS } from "../messages.js";
-import { newRestoreRequestId } from "../shared/snapshot.js";
-import type { ConflictEntry, ResolutionAction } from "../shared/lineage-resolution.js";
-import { quarantineRow, tripsLabel, type QuarantineCopy, type QuarantineRow } from "../shared/quarantine-view.js";
-import { formatUptime, uptimeMs } from "../shared/uptime.js";
-import type { InstanceNodeModel, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
-import type { LineageConflictsView } from "./lineage-conflicts.js";
-import { sayWhyThereIsNoAnswer } from "./request-failure.js";
+import { PERMISSIONS } from "../../messages.js";
+import { newRestoreRequestId } from "../../shared/snapshot.js";
+import type { ConflictEntry, ResolutionAction } from "../../shared/lineage-resolution.js";
+import { quarantineRow, tripsLabel, type QuarantineCopy, type QuarantineRow } from "../../shared/quarantine-view.js";
+import { formatUptime, uptimeMs } from "../../shared/uptime.js";
+import type { InstanceNodeModel, SurfaceExportPlugin, SurfaceExportState } from "../shared/view-models.js";
+import type { LineageConflictsView } from "../shared/lineage-conflicts.js";
+import { sayWhyThereIsNoAnswer } from "../shared/request-failure.js";
+import "./style.css";
 
 const VERDICT_TEXT: Record<string, string> = {
 	duplicate: "Another server holds the current copy of this platform.",

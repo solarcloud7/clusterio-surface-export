@@ -5,9 +5,9 @@ import { CaretRightOutlined, DownloadOutlined } from "@ant-design/icons";
 import { platformHandleId } from "./gateway-graph.js";
 import type { PlatformLike } from "./gateway-graph.js";
 import { platformActionKey, useNodeActions } from "./node-actions.js";
-import { platformStatus } from "../platform-actions.js";
-import { PlanetIcon } from "../icons.js";
-import { useIsQuarantined } from "../lineage-conflicts.js";
+import { platformStatus } from "../shared/platform-actions.js";
+import { PlanetIcon } from "../shared/icons.js";
+import { useIsQuarantined } from "../shared/lineage-conflicts.js";
 
 const { Text } = Typography;
 
@@ -88,7 +88,7 @@ export default function PlatformRows({ platforms, platformError, instanceId, ins
 	if (!platforms.length) {
 		return (
 			<div className="surface-export-platform-list surface-export-platform-list-empty nodrag nopan" {...holdProps}>
-				<Text type={platformError ? "danger" : "secondary"} style={{ fontSize: 11 }}>
+				<Text type={platformError ? "danger" : "secondary"} className="surface-export-platform-empty-text">
 					{platformError ? `Platforms could not be read: ${platformError}` : "No platforms with a space hub"}
 				</Text>
 			</div>

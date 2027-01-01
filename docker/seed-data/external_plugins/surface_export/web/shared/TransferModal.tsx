@@ -3,13 +3,13 @@ import { Alert, Modal, Select, message as antMessage } from "antd";
 import { ArrowRightOutlined, LoadingOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
 
 import { usePlanetOptions } from "./icons.js";
-import { destinationOptions, canSelectDestination } from "../shared/destination-options.js";
+import { destinationOptions, canSelectDestination } from "../../shared/destination-options.js";
 import { getErrorMessage, getProp } from "./utils.js";
 import { CONTROLLER_PROBLEM, requestFailure } from "./request-failure.js";
 import type { PlatformActionSource } from "./platform-actions.js";
-import type { GatewayLinkPair } from "../shared/gateway-links.js";
+import type { GatewayLinkPair } from "../../shared/gateway-links.js";
 import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
-import gatewayArt from "./gateway/assets/gateway-hub-128.png";
+import gatewayArt from "../gateway/assets/gateway-hub-128.png";
 import "./transfer-modal.css";
 
 type TransferModalProps = {

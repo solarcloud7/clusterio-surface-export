@@ -2,10 +2,10 @@ import { notification } from "antd";
 import type { Control, WebPluginContext } from "@clusterio/web_ui";
 import * as messageDefs from "../messages.js";
 import SurfaceExportPage, { SidebarLabel } from "./SurfaceExportPage.js";
-import { buildTreeStateFromSnapshot, mergeIncomingLogEvent, mergeLoadedTransactionLog } from "./log-merge.js";
-import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./view-models.js";
+import { buildTreeStateFromSnapshot, mergeIncomingLogEvent, mergeLoadedTransactionLog } from "./shared/log-merge.js";
+import type { JsonObject, SurfaceExportPlugin, SurfaceExportState } from "./shared/view-models.js";
 
-import { mergeTransferSummary, getErrorMessage, getProp } from "./utils.js";
+import { mergeTransferSummary, getErrorMessage, getProp } from "./shared/utils.js";
 import { decideSnapshot, entriesChangedSince, freshRevisionWatermarks, isFreshRevision } from "../shared/revision-gate.js";
 import { nextLiveStatus, resubscribeDelayMs, shouldRetryResubscribe } from "../shared/live-status.js";
 import type { ConnectionEvent, SyncOutcome } from "../shared/live-status.js";

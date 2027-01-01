@@ -7,10 +7,10 @@ import { ONE_GATE_NAME } from "../../shared/dto.js";
 import { planetFooterNote, sourceHandleId, targetHandleId } from "./gateway-graph.js";
 import type { InstanceNodeData } from "./gateway-graph.js";
 import PlatformRows from "./PlatformRows.js";
-import { IconPackScope, PlanetIcon } from "../icons.js";
+import { IconPackScope, PlanetIcon } from "../shared/icons.js";
 import gatewayHubArt from "./assets/gateway-hub-128.png";
 import AutoPauseIcon from "./AutoPauseIcon.js";
-import { QuarantineContext } from "../lineage-conflicts.js";
+import { QuarantineContext } from "../shared/lineage-conflicts.js";
 import { ShowPlanetsContext } from "./node-actions.js";
 
 const { Text } = Typography;

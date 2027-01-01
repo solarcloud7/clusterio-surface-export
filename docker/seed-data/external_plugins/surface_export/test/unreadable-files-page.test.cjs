@@ -16,14 +16,14 @@ const instance = { instanceId: 1, instanceName: "Nauvis", connected: true, statu
 const tree = extra => ({ tree: { forceName: "player", hosts: [], unassignedInstances: [instance], fileProblems: [], revision: 1, generatedAt: 1, ...extra } });
 
 test("a file problem is shown with its name, its effect and the next step", async () => {
-	const text = await render("/web/FileProblems.tsx", { state: tree({ fileProblems: [PROBLEM] }) });
+	const text = await render("/web/shared/FileProblems.tsx", { state: tree({ fileProblems: [PROBLEM] }) });
 	assert.ok(text.includes(PROBLEM.title));
 	assert.ok(text.includes(PROBLEM.description));
 });
 
 test("a blocked server shows the reason that names the file", async () => {
 	const error = `The startup check of this server is unavailable. ${PROBLEM.title}.`;
-	assert.ok((await render("/web/RecoveryWarnings.tsx", { state: tree({ unassignedInstances: [{ ...instance, recovery: { state: "blocked", error } }] }) })).includes(error));
+	assert.ok((await render("/web/shared/RecoveryWarnings.tsx", { state: tree({ unassignedInstances: [{ ...instance, recovery: { state: "blocked", error } }] }) })).includes(error));
 });
 
 const row = { transferId: "1:job", platformName: "ship 3", status: "completed", operationType: "transfer", exportId: "1:job", downloadable: false, restorable: false };

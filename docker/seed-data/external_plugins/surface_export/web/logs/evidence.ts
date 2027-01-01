@@ -1,7 +1,7 @@
-import type { JsonObject, LogDetail, TransferSummary } from "../view-models.js";
+import type { JsonObject, LogDetail, TransferSummary } from "../shared/view-models.js";
 import type { EntityEvidence } from "../../shared/entity-evidence.js";
 import { restoreIssue } from "../../shared/dto.js";
-import { buildDetailedLogSummary, buildExpectedActualRows } from "../utils.js";
+import { buildDetailedLogSummary, buildExpectedActualRows } from "../shared/utils.js";
 import { sourceRollbackFromEvents } from "../../shared/recovery.js";
 import { hasFailed, isOperationOver as terminal, isOperationStatus, type OperationStatus } from "../../shared/operation-lifecycle.js";
 export { terminal };
