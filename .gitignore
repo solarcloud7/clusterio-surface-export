@@ -97,5 +97,6 @@ controller-logs.txt
 # The Asset Library, which Chat Relay can use for its images.
 /docker/seed-data/external_plugins/graphics/
 
-# Remote cluster controller URLs and control tokens for tools/clusterio/ctl.mjs (never commit).
+# Remote cluster controller URLs, control tokens, and desired-state files (never commit).
 tools/clusterio/remote-clusters.local.json
+tools/clusterio/desired/*.local.json

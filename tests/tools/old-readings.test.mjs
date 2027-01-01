@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { citedRuns, removeOldReadings } from "../../tools/tests/old-readings.mjs";
+import { removeOldReadings } from "../../tools/tests/old-readings.mjs";
 import { tidy } from "../../tools/tests/verify.mjs";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
@@ -25,15 +25,15 @@ function folder(t) {
 
 test("only old raw readings go, and their reports stay", t => {
 	const { artifacts, run, left } = folder(t);
-	for (const [name, day] of [["verify-oldest", 20], ["verify-cited1", 21], ["verify-old002", 22], ["verify-newer1", 26], ["verify-newest", 27]]) run(name, day);
+	for (const [name, day] of [["verify-oldest", 20], ["verify-old002", 22], ["verify-newer1", 26], ["verify-newest", 27]]) run(name, day);
 	mkdirSync(join(artifacts, "resave/reference"), { recursive: true });
 	writeFileSync(join(artifacts, "resave/reference/original.jsonl"), "1234");
-	const removed = removeOldReadings(artifacts, { cited: new Set(["verify-cited1"]), now: NOW });
+	const removed = removeOldReadings(artifacts, { now: NOW });
 	assert.deepEqual(removed, { runs: ["verify-old002", "verify-oldest"], bytes: 16 });
-	assert.deepEqual(["verify-oldest", "verify-cited1", "verify-old002", "verify-newer1", "verify-newest"].map(left), [0, 2, 0, 2, 2]);
+	assert.deepEqual(["verify-oldest", "verify-old002", "verify-newer1", "verify-newest"].map(left), [0, 0, 2, 2]);
 	assert.ok(existsSync(join(artifacts, "verify-oldest/reference/drift.json")) && existsSync(join(artifacts, "verify-oldest/verification.json")));
 	assert.ok(existsSync(join(artifacts, "resave/reference/original.jsonl")), "another folder was touched");
-	assert.deepEqual(removeOldReadings(artifacts, { cited: new Set(["verify-cited1"]), now: NOW }), { runs: [], bytes: 0 });
+	assert.deepEqual(removeOldReadings(artifacts, { now: NOW }), { runs: [], bytes: 0 });
 });
 
 test("the last accepted run, a running one and one without a record keep their readings", t => {
@@ -45,20 +45,18 @@ test("the last accepted run, a running one and one without a record keep their r
 	run("verify-failed1", 26, "failed");
 	run("verify-failed2", 27, "failed");
 	run("verify-running", 28, "incomplete");
-	assert.deepEqual(removeOldReadings(artifacts, { cited: new Set(), now: NOW }).runs, ["verify-focused", "verify-stopped"]);
+	assert.deepEqual(removeOldReadings(artifacts, { now: NOW }).runs, ["verify-focused", "verify-stopped"]);
 	assert.deepEqual(["verify-passed", "verify-unknown", "verify-failed1", "verify-failed2", "verify-running"].map(left), [2, 2, 2, 2, 2]);
 });
 
-test("unknown citations or a broken record remove nothing, and the checks keep their result", t => {
+test("a broken record removes nothing, and the checks keep their result", t => {
 	const { artifacts, run, left } = folder(t);
 	for (const [name, day] of [["verify-a00001", 20], ["verify-a00002", 26], ["verify-a00003", 27]]) run(name, day);
-	assert.throws(() => citedRuns(artifacts), /Could not look for cited runs/);
 	writeFileSync(join(artifacts, "verify-a00002/verification.json"), "{}");
-	assert.throws(() => removeOldReadings(artifacts, { cited: new Set(), now: NOW }), /Incomplete or contradictory/);
+	assert.throws(() => removeOldReadings(artifacts, { now: NOW }), /Incomplete or contradictory/);
 	assert.equal(left("verify-a00001"), 2);
 	const said = [];
 	t.mock.method(console, "error", (...text) => said.push(text.join(" ")));
 	tidy(artifacts, () => { throw new Error("no access"); });
 	assert.deepEqual(said, ["Could not remove old readings: no access"]);
-	assert.ok(citedRuns() instanceof Set, "citedRuns scans the repository cleanly");
 });

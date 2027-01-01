@@ -459,7 +459,7 @@ test("the real verdict lands on the operation record the drawer reads", async ()
 
 	const summary = makeSummaryHarness().buildDetailedTransferSummary(operation.transferId, operation);
 	assert.deepEqual(summary.validation, GATE_VERDICT,
-		"web/utils.ts buildDetailedLogSummary reads summary.validation, and TransactionLogsTab renders "
+		"buildDetailedLogSummary reads summary.validation, and TransactionLogsTab renders "
 		+ "'Failure stage:' and the comparison tables from it");
 	assert.equal(summary.validation.failedStage, "items");
 	assert.deepEqual(summary.sourceVerification.itemCounts, GATE_VERDICT.expectedItemCounts,

@@ -12,27 +12,23 @@ const ALLOW_MARKER = "lint-lua:allow";
 export const RULES = [
 	{
 		id: "no-clusterio-lib-mod-path",
-		pitfall: "#12",
 		regex: /__clusterio_lib__|active_mods\s*[.[]\s*['"]?clusterio_lib/,
 		hint: 'Clusterio is save-patched, not a mod. Use require("modules/clusterio/api"); '
 			+ 'never gate on script.active_mods["clusterio_lib"] (always nil).',
 	},
 	{
 		id: "no-global-persistence-table",
-		pitfall: "#4",
 		regex: /(?<![\w.]|\.\s*)global\s*[.[=]/,
 		hint: "Factorio 2.0 renamed the persistent table to `storage`. Use storage.<key>, not global.<key>.",
 	},
 	{
 		id: "no-platform-destroy",
-		pitfall: "#19",
 		regex: /\b\w*platform\w*\.destroy\s*\(/i,
 		hint: "LuaSpacePlatform.destroy() is a no-op in Factorio 2.0. "
 			+ "Use GameUtils.delete_platform(platform) (game.delete_surface under the hood).",
 	},
 	{
 		id: "no-name-as-transfer-identity",
-		pitfall: "#31",
 		// exception: annotate them with `-- lint-lua:allow` + a reason.
 		regex: /(?:\bplatform\.name|\bplatform_name)\s*[=~]=|[=~]=\s*(?:platform\.name|\bplatform_name)\b/,
 		appliesTo: [
@@ -50,7 +46,6 @@ export const RULES = [
 	},
 	{
 		id: "no-type-substring-dispatch",
-		pitfall: "#32",
 		regex: /(?:^|[^\w.])[\w.]*type\s*:\s*(?:find|match)\s*\(|string\.(?:find|match)\s*\(\s*[\w.]*type\b/,
 		hint: "Never route on a substring of an entity type. One type name contains another "
 			+ "(artillery-turret contains turret), so the shorter route swallows the longer one and its "
@@ -111,7 +106,7 @@ function main() {
 
 	console.error(`lint:lua — ${violations.length} violation(s):\n`);
 	for (const v of violations) {
-		console.error(`  ${v.file}:${v.line}:${v.col}  [${v.rule.id}] (Pitfall ${v.rule.pitfall})`);
+		console.error(`  ${v.file}:${v.line}:${v.col}  [${v.rule.id}]`);
 		console.error(`    ${v.text}`);
 		console.error(`    → ${v.rule.hint}\n`);
 	}

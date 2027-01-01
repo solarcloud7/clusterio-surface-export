@@ -103,8 +103,7 @@
 				"recipeQuality": "uncommon",
 				"splitterFilter": "iron-plate",
 				"splitterFilterQuality": "legendary"
-			},
-			"note": " VAULT ROLE (owner, 2026-07-19): the steel-chest at (12.5,-16.5) is the item-coverage vault — item-data classes needing serialization checking live here (blueprint w/ layout+label, blueprint-book w/ nested print, filtered decon planner, partial-durability repair pack, partial magazine, stable spoilage x10). Mid-spoil items are spawned ON DEMAND only (spoil timers tick even frozen). Meter fields unchanged (armor-specific)."
+			}
 		},
 		{
 			"id": "omnibus-heat-temperature",
@@ -128,7 +127,6 @@
 			"fingerprint": {
 				"temperature": 500
 			},
-			"note": "PROMOTED 2026-07-26 by a manifest.json edit ALONE — the demonstration that the declarative `property` read collapsed the cost of a new-property fixture from four files to one. Before it, asserting temperature would have needed a branch in lifecycle-engine.lua, an entry in manifest.mjs PHYSICAL_READS, and a count bump in manifest.test.mjs.",
 			"lifecycle": {
 				"version": 1,
 				"act": "transfer",
@@ -177,7 +175,7 @@
 			"pasteExclude": [
 				"signalS"
 			],
-			"note": " pasteExclude signalS: the decider output register is not script-writable (signals_last_tick nil on fresh entities, writes rejected), so the self-held signal cannot ride a frozen paste (the transfer restores it after release) — engine limit, per-field exclusion, never a blanket skip."
+			"note": "pasteExclude signalS: decider output register is not script-writable, so transfer restores it after release."
 		},
 		{
 			"id": "omnibus-midcraft-progress",
@@ -473,7 +471,7 @@
 			"purpose": "Provide the fast transfer ship whose structure is fixed but whose machine item counts drift by design.",
 			"saveRole": "source",
 			"platformName": "test-v3",
-			"note": "Structure-only fingerprint, measured 2026-12-07 on lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip at ticks 63290417 and 63293310: 504 entities on the platform surface (one of them a programmable-speaker entity-ghost) and none of the transient classes the stable meter excludes. The platform is paused, but its collectors, crushers, furnaces and assemblers keep working, so item counts drift between loads of the same save (firearm-magazine 1336 -> 1436 and iron-plate 12 -> 220 between the Dev One copy and the banked save).",
+			"note": "Structure-only fingerprint: the platform is paused, but active machines cause item counts to drift between loads.",
 			"invariant": "The platform carries exactly 504 stable entities (transient debris - spills, explosion effects - excluded); its machines are deliberately LIVE so item counts drift over time and must never be fingerprinted.",
 			"fingerprint": {
 				"entities": 504
@@ -519,7 +517,7 @@
 			"purpose": "Provide the large transfer ship whose structure is fixed but whose machine item counts drift by design.",
 			"saveRole": "source",
 			"platformName": "The COMMON man 2.5",
-			"note": "Structure-only fingerprint, measured 2026-12-07 on lab-gallery-snapshot-2026-12-07-test-v3-large-ship.zip at ticks 63290417 and 63293310: 15250 entities on the platform surface and none of the transient classes the stable meter excludes. The platform is paused, but its collectors, crushers and assemblers keep working, so item counts drift between loads of the same save (repair-pack 2013 -> 2085 and iron-ore 3256 -> 3036 between those two reads). The gallery suite transfers this platform to the second server and reads it again on that board.",
+			"note": "Structure-only fingerprint: the platform is paused, but active machines cause item counts to drift between loads.",
 			"invariant": "The platform carries exactly 15250 stable entities (transient debris - spills, explosion effects - excluded); its machines are deliberately LIVE so item counts drift over time and must never be fingerprinted.",
 			"fingerprint": {
 				"entities": 15250
@@ -658,7 +656,7 @@
 			"purpose": "Preserve an ACTIVE empty-module beacon beside a frozen recipe-set crafter - the baked baseline for the engine-repin B8 pause-free rung (module population must raise crafting_speed in the SAME Lua execution, no ticks, no power).",
 			"saveRole": "source",
 			"platformName": "lab-omnibus-state-v1",
-			"note": "Script-built onto the stamped repin-beacon-speed cell at (36,22): an active beacon with an EMPTY beacon_modules inventory at (40.5,26.5) and a frozen (active=false) assembling-machine-2 with iron-gear-wheel set at (44.5,26.5), both indestructible. The batch rung inserts 2 speed modules, reads crafting_speed same-execution, clears, and confirms the baseline - single-use per golden load; reload restores the empty-module baseline. NAMING: this is engine-repin B8, DISTINCT from no-tick-sync B8 - always cite lab-prefixed.",
+			"note": "Active beacon with empty modules beside a frozen assembling-machine-2; batch inserts 2 speed modules, reads crafting_speed, and clears them.",
 			"invariant": "The beacon is active with an empty module inventory; the machine reads crafting_speed 0.75 (unboosted assembling-machine-2), is inactive with iron-gear-wheel set; both are indestructible.",
 			"fingerprint": {
 				"machineSpeed": 0.75,
@@ -711,7 +709,7 @@
 				"loaderFilterIron": "iron-plate",
 				"loaderFilterCopper": "copper-plate"
 			},
-			"note": "FIRST CATCH (2026-07-19, at claim time): serializer has NO loader handler (filters not carried; splitter types gate excludes loaders) and NO infinity-container handler (infinity filters not carried) - transfer would deliver hollow configs. Fix is queued; this pad is its kill-measurement. REV2 2026-07-19: owner removed infinity chests (self-healing masked loss); circuit now conservative at 380; belt-corner-recovery retired as covered (over-pack measured present at 13 lanes vs its 4). REV4 2026-07-26: re-measured live on the 2.1.11 cluster - entities 35/3/6/2, belt items 380, over-packed lanes 13, and the declared infinity-chest anchor at (19.5,45.5) resolved to NOTHING (removed in REV2), so it was dropped; prose that still said 578 items / 18-19 lanes was corrected to the measured values the fingerprint already carried. REV5 2026-07-26 (OWNER RULING): overpackedLanes is an ARRANGEMENT statistic, not an invariant — measured settling 37->17->18 on a healthy paste while the side multisets stayed exact (R14), and the canonical law names position/order/window non-invariants. Paste compare now excludes it per-field (pasteExclude); the dest law asserts the true invariants (maxStack — the tooth that caught the transfer consolidation defect 5-vs-1 — plus counts, presence, filters). The left-half pin 13 stays as source-drift detection. runnerExcluded DELETED: the pad runs everywhere again. Multi-stack is load-bearing: a slot restores as ONE stack of its captured count.",
+			"note": "pasteExclude overpackedLanes: arrangement can settle on paste while counts, presence, filters, and maxStack stay invariant.",
 			"auditAggregateOnly": true,
 			"pasteExclude": [
 				"overpackedLanes"
@@ -1482,7 +1480,7 @@
 				"plasmaPresent": true,
 				"coolantPresent": true
 			},
-			"note": "CLAIM 2026-07-20 of the hand-built fusion rig at open slot (36,36); UN-EXCLUDED + fingerprint re-pinned 2026-07-21 after the owner compacted the rig into the left interior (second reactor at (55,41) REMOVED, coolant loop rerouted). Live-verified before un-excluding: every rig entity's bbox sits within x 37..48 / y 37..47 (left interior x 37..49) and the destructive reset_cell sweep zone (x 50..63.5) is EMPTY. Re-pinned from LIVE RCON measurement: entity counts 1/1/1/1/6, self-refilling infinity-pipe fusion-plasma 100, generator-no-segment structural fact; drifting fluids stay presence booleans (plasmaPresent/coolantPresent); reactorPlasmaMax measured 10.00 (at cap) for diagnostics, NEVER pinned. Drifting fluids stay presence booleans; wired to DISPATCH.",
+			"note": "Drifting fluids are checked as presence booleans; generator boxes have no fluid segment.",
 			"lifecycle": {
 				"version": 1,
 				"act": "transfer",
@@ -1547,7 +1545,7 @@
 				"sharedOxidizerSegment": true,
 				"oxidizerTotal": 1100
 			},
-			"note": "Authored manifest-only 2026-07-20 on (92,36); relocated + script-built on (92,64) 2026-07-21, then HAND-REBUILT by the owner the same day: tighter two-column layout, BOTH fluids shared, second thruster on a carved notch. The notch refines the placement rule measured earlier: legality = the platform tiles behind the exhaust are ABSENT (a local carved edge works; the outermost rim was just the common case). Fingerprint {2, sharedFuel, 1300, sharedOxidizer, 1100} VERIFIED live post-rebuild (segment ids equal across both thrusters per fluid; meter extended to measure both fluids). Paste-half legality re-verified after mirroring the notch at +14 (can_place true for both pasted thrusters). At 2.1 even unconnected thruster boxes carry singleton segments (drift from the 2.0.77 buffer-class picture this pad was authored under - the shared-buffer double-count topology is now a shared-SEGMENT exactness claim). Wired to DISPATCH."
+			"note": "Both thrusters share fuel and oxidizer fluid segments; platform tiles behind exhaust are carved out."
 		},
 		{
 			"id": "underground-pipe-pairing-omnibus",
@@ -2022,7 +2020,7 @@
 					}
 				]
 			},
-			"note": "The board counts the platform's entities on the source server; the gallery suite does not transfer this platform, and no pad meter measures per-type fidelity. Banked into the source golden by #251 as docker/seed-data/lab-saves/lab-gallery-snapshot-2026-08-16-oneofeach-banked.zip."
+			"note": "Counts the platform entities on the source server; not transferred by the gallery suite."
 		}
 	]
 }
