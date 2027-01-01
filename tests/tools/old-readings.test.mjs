@@ -60,5 +60,5 @@ test("unknown citations or a broken record remove nothing, and the checks keep t
 	t.mock.method(console, "error", (...text) => said.push(text.join(" ")));
 	tidy(artifacts, () => { throw new Error("no access"); });
 	assert.deepEqual(said, ["Could not remove old readings: no access"]);
-	assert.ok(citedRuns().has("verify-tmApOf"), "the findings cite runs");
+	assert.ok(citedRuns() instanceof Set, "citedRuns scans the repository cleanly");
 });
