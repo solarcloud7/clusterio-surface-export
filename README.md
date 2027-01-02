@@ -26,15 +26,8 @@ for the tested Factorio, Clusterio, and `surfexp_gateways` versions of each rele
 
 ## Development commands
 
-Run from the repository root with Node 24:
-
-| Command | Purpose |
-|---|---|
-| `npm run check` | Fast local verification without starting game servers (`verify --quick`) |
-| `npm run test` | Repository and tooling unit tests (`tests/**/*.test.mjs`) |
-| `npm run verify` | Branch-scoped verification (adds plugin, Lua, and Gallery suites as needed) |
-| `npm run gallery` | Live disposable-server Gallery transfer tests |
-| `npm run doctor` | Read-only check of prerequisites, engine pins, fixtures, and build freshness |
+Start with `npm run check -- --plan` from the repository root on Node 24.
+The [testing guide](tests/README.md) covers prerequisites, focused tests, package checks, and Gallery runs.
 
 ## Repository layout
 

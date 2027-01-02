@@ -5,7 +5,6 @@ import { readEntityEvidence } from "./lib/history/entity-evidence.js";
 import { parseLuaTiming, TIMING_MARKER, TimingClock, timingContext } from "./lib/history/timing.js";
 import { type Logger, type ParsedFactorioOutput } from "@clusterio/lib";
 import type { Instance, InstancePluginContext } from "@clusterio/host";
-import { delay } from "./lib/game/delay.js";
 import type { ExportData, ExportResult, ImportResult } from "./messages.js";
 import * as messages from "./messages.js";
 import { getErrorMessage, makeCanonicalTransferId, PLUGIN_NAME } from "./helpers.js";
@@ -60,7 +59,14 @@ export { PLANET_REPORT_RETRY_MS, PLANET_REPORT_MAX_RETRY_MS };
 export class InstancePlugin {
 	private static readonly instances = new WeakMap<Instance, InstancePlugin>();
 
-	private constructor(readonly instance: Instance, readonly logger: Logger) {}
+	constructor(readonly instance: Instance, readonly logger: Logger,
+		adapters: { lua?: LuaInterface; retirementJournal?: SourceRetirementJournal } = {}) {
+		this.lua = adapters.lua ?? new LuaInterface({
+			sendRcon: (command, expectEmpty) => instance.sendRcon(command, expectEmpty, PLUGIN_NAME),
+		}, logger);
+		this.retirementJournal = adapters.retirementJournal
+			?? new SourceRetirementJournal(instance.path("surface_export_source_retirements.json"));
+	}
 
 	static async fromContext(context: InstancePluginContext): Promise<InstancePlugin> {
 		const { instance, logger, plugin: info } = context;
@@ -84,8 +90,10 @@ export class InstancePlugin {
 	cfg<T = unknown>(key: string): T {
 		return (this.instance.config as { get(k: string): unknown }).get(key) as T;
 	}
-	lua!: LuaInterface;
-	retirementJournal!: SourceRetirementJournal;
+	readonly lua: LuaInterface;
+	readonly retirementJournal: SourceRetirementJournal;
+	/** Settles when this start finishes, is refused, or observes a replaced runtime. */
+	startup: Promise<void> = Promise.resolve();
 	retirementLoadError?: string;
 	timingEpoch = randomUUID();
 	recoveryStatus?: InstanceRecoveryStatus;
@@ -150,8 +158,6 @@ export class InstancePlugin {
 		this.logger.info("Surface Export plugin initializing...");
 		this.logger.info(`Instance ID: ${this.i.id}, Name: ${this.i.config.get("instance.name")}`);
 		this.validateInstanceConfiguration();
-		this.lua = new LuaInterface({ sendRcon: (command, expectEmpty) => this.i.sendRcon(command, expectEmpty, PLUGIN_NAME) }, this.logger);
-		this.retirementJournal = new SourceRetirementJournal(this.i.path("surface_export_source_retirements.json"));
 		try { await this.retirementJournal.load(); }
 		catch (error) {
 			this.retirementLoadError = getErrorMessage(error);
@@ -210,7 +216,7 @@ export class InstancePlugin {
 		const epoch = this.timingEpoch;
 		// Clusterio bounds onStart. Keep the variable-size roster off that hook;
 		// Lua's startup gate remains closed until reconciliation acknowledges finish.
-		void this.startRuntime(epoch).catch(error => {
+		this.startup = this.startRuntime(epoch).catch(error => {
 			if (this.timingEpoch === epoch) {
 				if (this.recoveryStatus) { this.recoveryStatus.state = "blocked"; this.recoveryStatus.error = getErrorMessage(error); }
 				this.logger.error(`Source recovery startup refused; platforms remain protected. Repair the cause and restart the instance: ${getErrorMessage(error)}`);
@@ -427,16 +433,14 @@ export class InstancePlugin {
 		} catch (err: unknown) {
 			this.logger.warn(`Gateway config pull failed, retrying in 10s: ${getErrorMessage(err)}`);
 		}
-		void (async () => {
-			await delay(10_000);
-			try {
-				await this.pullGatewayConfig();
-			} catch (err: unknown) {
+		// Keep the one retry outside Clusterio's bounded startup hook.
+		setTimeout(() => {
+			void this.pullGatewayConfig().catch((err: unknown) => {
 				this.logger.error(
 					`Gateway config pull FAILED after retry — this instance is running NO gateway config: `
 					+ getErrorMessage(err));
-			}
-		})();
+			});
+		}, 10_000);
 	}
 
 	async handlePushGatewayConfig(request: messages.GatewayConfigPayload) {

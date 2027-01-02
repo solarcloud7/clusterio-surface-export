@@ -49,7 +49,7 @@ export async function readCommandLines(command, args, { pattern = /./, lines = 3
 	return { status, signal, error, matches, dropped, failure: failure && failureReason({ code, status, signal, stdout: last, stderr }, { timeout }) };
 }
 
-export async function main(argv, { out = process.stdout, err = process.stderr, cluster = developmentCluster, timeout, spawnProcess } = {}) {
+export async function main(argv, { out = process.stdout, err = process.stderr, cluster = developmentCluster, timeout, readLines = readCommandLines } = {}) {
 	let options;
 	try { options = parseArgs(argv); }
 	catch (error) { return report(err, `${USAGE}\n\n`, error, 2); }
@@ -60,7 +60,7 @@ export async function main(argv, { out = process.stdout, err = process.stderr, c
 	const unread = reason => { print(diagnosticLine(`Read failed: ${reason}. Search is incomplete.`)); return 1; };
 	async function read(label, commandArgs, pattern = filter) {
 		print(`\n${label}`);
-		const result = await readCommandLines("docker", commandArgs, { pattern, lines, timeout, spawnProcess });
+		const result = await readLines("docker", commandArgs, { pattern, lines, timeout });
 		for (const line of result.matches) print(line);
 		if (result.dropped) print(`Skipped ${result.dropped} oversized log records (over 65,536 characters per record).`);
 		if (result.failure) code = unread(result.failure);

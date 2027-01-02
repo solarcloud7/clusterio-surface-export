@@ -3,15 +3,16 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { EventEmitter, once } = require("node:events");
+const fs = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { GetGatewayConfigRequest, LineageClassifyRequest, RecoveryPolicyRequest } = require("../dist/node/messages.js");
 
 const pluginDir = path.join(__dirname, "..");
 const distNode = path.join(pluginDir, "dist", "node");
 const helpers = require(path.join(distNode, "helpers.js"));
-const { setDelayForTest } = require(path.join(distNode, "lib", "game", "delay.js"));
 const { LuaInterface } = require(path.join(distNode, "lib", "game", "lua-interface.js"));
 const { InstancePlugin } = require(path.join(distNode, "instance.js"));
-let waitGate = () => Promise.resolve();
-setDelayForTest((...args) => waitGate(...args));
 
 const noopLogger = { info() {}, verbose() {}, warn() {}, error() {} };
 
@@ -140,108 +141,133 @@ test("an echo-verify mismatch throws even when the instance reports ok", async (
 	await assert.rejects(() => lua.configureGateways(json), /echo-verify failed/);
 });
 
-test("the boot pull warns fast, retries once OFF the onStart hook, then lands at error level", async () => {
-	const plugin = Object.create(InstancePlugin.prototype);
-	const warns = [];
-	const errors = [];
-	let attempts = 0;
-	plugin.logger = { ...noopLogger, warn: (m) => warns.push(m), error: (m) => errors.push(m) };
-	Object.defineProperty(plugin, "link", {
-		value: { async sendTo() { attempts++; throw new Error("controller unreachable"); } },
+function instanceWith(lua, { logger = noopLogger, sendTo = async () => {}, get = () => undefined, server, retirements = [] } = {}) {
+	const instance = { id: 42, config: { get }, server, sendTo, sendRcon: async () => "running" };
+	const retirementJournal = { snapshot: () => ({ id: "journal", retirements }) };
+	return new InstancePlugin(instance, logger, { lua, retirementJournal });
+}
+
+test("the boot pull returns after one warning and retries exactly once after ten seconds", { timeout: 5000 }, async t => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+	const events = new EventEmitter();
+	const attempts = [], warnings = [], errors = [];
+	const plugin = instanceWith({}, {
+		sendTo: async (target, request) => {
+			attempts.push([target, request.instanceId, Date.now()]);
+			throw new Error("controller unreachable");
+		},
+		logger: { ...noopLogger, warn: message => warnings.push(message), error: message => {
+			errors.push(message);
+			events.emit("failed");
+		} },
 	});
-	Object.defineProperty(plugin, "i", { value: { id: 42 } });
-	let releaseRetry;
-	waitGate = () => new Promise((resolve) => { releaseRetry = resolve; });
-	try {
-		await plugin.sendGatewayConfigToLua();
-		assert.equal(attempts, 1,
-			"onStart's await must see only the first attempt — Clusterio hard-caps the hook at 15s, "
-			+ "and a 10s in-hook wait would consume two-thirds of every plugin's shared budget");
-		assert.equal(warns.length, 1);
-		releaseRetry();
-		for (let i = 0; i < 4; i++) { await new Promise((resolve) => setImmediate(resolve)); }
-		assert.equal(attempts, 2, "one detached retry, no more");
-		assert.equal(errors.length, 1);
-		assert.match(errors[0], /running NO gateway config/);
-	} finally {
-		waitGate = () => Promise.resolve();
-	}
+	const failed = once(events, "failed", { signal: t.signal });
+	await plugin.sendGatewayConfigToLua();
+	assert.deepEqual(attempts, [["controller", 42, 0]]);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0], /controller unreachable/);
+	t.mock.timers.tick(9999);
+	assert.equal(attempts.length, 1);
+	assert.deepEqual(errors, []);
+	t.mock.timers.tick(1);
+	await failed;
+	t.mock.timers.runAll();
+	assert.deepEqual(attempts, [["controller", 42, 0], ["controller", 42, 10000]]);
+	assert.equal(errors.length, 1);
+	assert.match(errors[0], /running NO gateway config.*controller unreachable/);
 });
 
-test("startup hook returns while recovery waits; stop prevents stale finish and configuration", async () => {
-	for (const stopHook of ["onStop", "onExit"]) {
-	const plugin = Object.create(InstancePlugin.prototype);
-	plugin.logger = noopLogger;
-	Object.defineProperty(plugin, "i", { value: { id: 42, sendTo: async () => ({ mode: "plugin_history", allowAdoption: true }) } });
-	plugin.ensureLuaConsoleUnlocked = async () => {};
-	plugin.retirementJournal = { snapshot: () => ({ id: "journal", retirements: [] }) };
-	const calls = [];
-	let release;
-	plugin.lua = { uploads: {initialize: async () => {}, stop() {}}, sourceRecovery: async action => {
-		calls.push(action);
-		if (action === "begin") return new Promise(resolve => { release = resolve; });
-		return '{"success":true}';
-	} };
-	plugin.sendConfigurationToLua = async () => calls.push("config");
-	plugin.sendGatewayConfigToLua = async () => calls.push("gateways");
-	let hookReturned = false;
-	const hook = plugin.onStart().then(() => { hookReturned = true; });
-	for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve));
-	assert.equal(hookReturned, true, "startup hook must not wait for the roster RCON reply");
-	assert.deepEqual(calls, ["begin"]);
-	await plugin[stopHook]();
-	release('{"success":true,"platforms":[{"platformIndex":3,"platformUid":"u"}]}');
-	await hook;
-	for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve));
-	assert.deepEqual(calls, ["begin"], "stopped runtime issued reconciliation/configuration");
-	}
+async function startup(t, begin, retirements = []) {
+	const dir = await fs.mkdtemp(path.join(tmpdir(), "gateway-start-"));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	const server = { writePath: name => path.join(dir, name) };
+	await fs.writeFile(server.writePath("server-settings.json"), '{"auto_pause":false}');
+	const calls = [], errors = [];
+	const lua = {
+		signalReady: async () => {},
+		uploads: { initialize: async () => {}, stop() {} },
+		sourceRecovery: async (action, ...args) => {
+			calls.push([action, ...args]);
+			return JSON.stringify(action === "begin" ? await begin() : { success: true });
+		},
+		configurePlanetPolicy: async () => { calls.push(["planets"]); return ["nauvis"]; },
+		configure: async () => { calls.push(["config"]); },
+		configureGateways: async () => { calls.push(["gateways"]); return { gateways: 0 }; },
+		listPlatformsJson: async () => [],
+	};
+	const plugin = instanceWith(lua, {
+		server, retirements,
+		get: key => key === "instance.name" ? "Instance 42" : undefined,
+		logger: { ...noopLogger, error: message => errors.push(message) },
+		sendTo: async (_, request) => {
+			if (request instanceof LineageClassifyRequest) return {
+				verdicts: request.platforms.map(({ platformIndex }) => ({ platformIndex, verdict: "normal", hints: {} })),
+			};
+			if (request instanceof RecoveryPolicyRequest) return { mode: "plugin_history", allowAdoption: true };
+			if (request instanceof GetGatewayConfigRequest) return { gateways: [] };
+		},
+	});
+	return { plugin, calls, errors };
+}
+
+for (const stopHook of ["onStop", "onExit"]) {
+	test(`startup returns before the roster reply and ${stopHook} prevents stale work`, { timeout: 5000 }, async t => {
+		const roster = new EventEmitter();
+		const requested = once(roster, "request", { signal: t.signal });
+		const { plugin, calls, errors } = await startup(t, async () => {
+			const response = once(roster, "response", { signal: t.signal });
+			roster.emit("request");
+			const [reply] = await response;
+			return reply;
+		});
+		await plugin.onStart();
+		await requested;
+		const completion = plugin.startup;
+		assert.deepEqual(calls.map(([action]) => action), ["begin"]);
+		await plugin[stopHook]();
+		roster.emit("response", { success: true, platforms: [{ platformIndex: 3, platformUid: "u" }] });
+		await completion;
+		assert.deepEqual(calls.map(([action]) => action), ["begin"]);
+		assert.deepEqual(errors, []);
+	});
+}
+
+test("background recovery reconciles all 500 identities in order before finish and configuration", async t => {
+	const platforms = Array.from({ length: 500 }, (_, i) => ({ platformIndex: i + 1, platformUid: `u${i}`, lockKind: "startup" }));
+	const { plugin, calls, errors } = await startup(t, () => ({ success: true, platforms }),
+		[{ platformUid: "u499", exportId: "retired" }]);
+	await plugin.onStart();
+	assert.equal(calls.some(([action]) => action === "gateways"), false);
+	await plugin.startup;
+	assert.deepEqual(errors, []);
+	assert.equal(calls[0][0], "begin");
+	assert.deepEqual(calls.slice(1, 501).map(([action, index, uid]) => [action, index, uid]),
+		platforms.map(({ platformIndex, platformUid }) => ["reconcile", platformIndex, platformUid]));
+	assert.deepEqual(calls[500].slice(0, 5), ["reconcile", 500, "u499", "retired", false]);
+	assert.equal(JSON.parse(calls[500][5]).verdict, "normal");
+	assert.deepEqual(calls.slice(501), [["planets"], ["finish"], ["config"], ["gateways"]]);
+	assert.equal((await plugin.handleInstanceListPlatformsRequest({})).recovery.state, "ready");
+});
+
+test("a refused roster leaves the server blocked without finishing or configuring", async t => {
+	const { plugin, calls, errors } = await startup(t, () => ({ success: false, error: "wrong journal" }));
+	await plugin.onStart();
+	await plugin.startup;
+	assert.deepEqual(calls.map(([action]) => action), ["begin"]);
+	assert.match(errors[0], /platforms remain protected.*wrong journal/);
+	const { recovery } = await plugin.handleInstanceListPlatformsRequest({});
+	assert.equal(recovery.state, "blocked");
+	assert.equal(recovery.error, "wrong journal");
 });
 
 test("source identity parse failures include bounded raw evidence and cannot authorize deletion", async () => {
-	const plugin = Object.create(InstancePlugin.prototype);
-	plugin.logger = noopLogger;
-	plugin.lua = { sourceRecovery: async () => 'RCON truncated: <bad reply>',
-		deleteSourcePlatform: async () => { assert.fail("invalid reply authorized deletion"); } };
+	const deleted = [];
+	const plugin = instanceWith({ sourceRecovery: async () => 'RCON truncated: <bad reply>',
+		deleteSourcePlatform: async id => deleted.push(id) });
 	const response = await plugin.handleDeleteSourcePlatformMeasured({ platformIndex: 3, platformName: "p", exportId: "job" });
 	assert.equal(response.success, false);
+	assert.deepEqual(deleted, []);
 	assert.match(response.error, /Source recovery identity returned invalid JSON: RCON truncated/);
-});
-
-test("background recovery visits all 500 identities before finish and reports a refused roster", async () => {
-	for (const refuse of [false, true]) {
-		const plugin = Object.create(InstancePlugin.prototype);
-		const errors = [], calls = [];
-		plugin.logger = { ...noopLogger, error: message => errors.push(message) };
-		plugin.instance = { id: 42, config: { get: key => key === "instance.name" ? "Instance 42" : undefined },
-			sendTo: async (_target, request) => request.platforms
-				? { verdicts: request.platforms.map(platform => ({ platformIndex: platform.platformIndex, verdict: "normal", hints: {} })) }
-				: { mode: "plugin_history", allowAdoption: true } };
-		plugin.ensureLuaConsoleUnlocked = async () => {};
-		plugin.retirementJournal = { snapshot: () => ({ id: "journal", retirements: [{ platformUid: "u499", exportId: "retired" }] }) };
-		plugin.lua = { uploads: {initialize: async () => {}, stop() {}}, configurePlanetPolicy: async () => { calls.push(["planets"]); return ["nauvis"]; }, sourceRecovery: async (action, ...args) => {
-			calls.push([action, ...args]);
-			await new Promise(resolve => setImmediate(resolve));
-			if (action === "begin") return JSON.stringify(refuse ? { success: false, error: "wrong journal" }
-				: { success: true, platforms: Array.from({ length: 500 }, (_, i) => ({ platformIndex: i + 1, platformUid: `u${i}`, lockKind: "startup" })) });
-			return '{"success":true}';
-		} };
-		let done = false;
-		plugin.sendConfigurationToLua = async () => calls.push(["config"]);
-		plugin.sendGatewayConfigToLua = async () => { done = true; };
-		await plugin.onStart();
-		assert.equal(done, false);
-		for (let i = 0; i < 550 && !done && !errors.length; i++) await new Promise(resolve => setImmediate(resolve));
-		if (refuse) {
-			assert.match(errors[0], /platforms remain protected.*wrong journal/);
-			assert.deepEqual(calls.map(call => call[0]), ["begin"]);
-		} else {
-			assert.equal(done, true);
-			assert.equal(calls.filter(call => call[0] === "reconcile").length, 500);
-		assert.deepEqual(calls[500].slice(0, 5), ["reconcile", 500, "u499", "retired", false]);
-			assert.equal(JSON.parse(calls[500][5]).verdict, "normal");
-			assert.deepEqual(calls.slice(-3), [["planets"], ["finish"], ["config"]]);
-		}
-	}
 });
 
 test("debug configuration requires an applied Lua acknowledgement", async () => {
@@ -254,14 +280,12 @@ test("debug configuration requires an applied Lua acknowledgement", async () => 
 });
 
 test("platform status retains applied debug mode until successful reconfiguration", async () => {
-	const plugin = Object.create(InstancePlugin.prototype);
 	let configured = true;
-	plugin.cfg = key => key === "surface_export.debug_mode" ? configured : 10;
-	plugin.lua = {configure: async () => {throw Error("no reply");}};
-	plugin.instance = {id: 1, config: {get: () => "fact1"}};
-	plugin.listPlatforms = async () => [];
 	const errors = [];
-	plugin.logger = {...noopLogger, error: message => errors.push(message)};
+	const plugin = instanceWith({ configure: async () => { throw Error("no reply"); }, listPlatformsJson: async () => [] }, {
+		get: key => key === "surface_export.debug_mode" ? configured : 10,
+		logger: { ...noopLogger, error: message => errors.push(message) },
+	});
 	await plugin.sendConfigurationToLua();
 	assert.match(errors[0], /did not confirm the instance settings.*no reply/);
 	assert.equal((await plugin.handleInstanceListPlatformsRequest({})).debugMode, null, "the game may still run with the debug mode of its save");
@@ -357,13 +381,11 @@ test("configurePassengerCarry sends both settings and verifies the echo", async 
 });
 
 test("gateway pushes apply passenger carry after the gateways only when present", async () => {
-	const plugin = Object.create(InstancePlugin.prototype);
 	const calls = [];
-	plugin.logger = noopLogger;
-	plugin.lua = {
+	const plugin = instanceWith({
 		configureGateways: async () => { calls.push("gateways"); return { gateways: 0 }; },
 		configurePassengerCarry: async carry => { calls.push(carry); },
-	};
+	});
 	assert.deepEqual(await plugin.handlePushGatewayConfig({ gateways: [], passengerCarry: { armor: true, inventory: false } }), { success: true });
 	assert.deepEqual(await plugin.handlePushGatewayConfig({ gateways: [] }), { success: true });
 	assert.deepEqual(calls, ["gateways", { armor: true, inventory: false }, "gateways"]);
@@ -373,10 +395,8 @@ test("gateway pushes apply passenger carry after the gateways only when present"
 });
 
 test("the destination gate handler forwards passengers to Lua", async () => {
-	const plugin = Object.create(InstancePlugin.prototype);
 	const seen = [];
-	plugin.withTiming = (_id, _job, _label, fn) => fn();
-	plugin.lua = { destinationTransferGate: async (...args) => { seen.push(args); return '{"success":true}'; } };
+	const plugin = instanceWith({ destinationTransferGate: async (...args) => { seen.push(args); return '{"success":true}'; } });
 	const passengers = [{ name: "alice", items: [] }];
 	assert.deepEqual(await plugin.handleDestinationTransferGate({ transferId: "1:job", action: "go_live", passengers }), { success: true });
 	assert.deepEqual(seen, [["1:job", "go_live", passengers]]);
