@@ -130,8 +130,8 @@ jobs:
   # ===========================================================================
   integration-tests:
     name: Gallery save tests (${{ matrix.check }})
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.passed != 'true' }}
+    needs: [already-tested, package-acceptance]
+    if: ${{ !cancelled() && needs.already-tested.outputs.passed != 'true' && needs.package-acceptance.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -147,19 +147,20 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: ${{ env.PLUGIN_DIR }}/package-lock.json
 
-      # Every Gallery run copies this dist/ to its own servers.
-      - name: Build plugin
+      - name: Download the checked plugin
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package-acceptance.outputs.artifact-id }}
+          path: ci-artifacts/release-package
+
+      - name: Stage the packed build for Gallery
         working-directory: ${{ env.PLUGIN_DIR }}
-        # Step timeout + fetch retries + one whole-command retry: an npm ci registry stall must fail
-        # fast rather than eat the job budget. --ignore-scripts so prepare does not build twice.
-        timeout-minutes: 10
         run: |
-          NPM_FLAGS="--ignore-scripts --fetch-retries=5 --fetch-timeout=120000 --fetch-retry-maxtimeout=60000"
-          npm ci $NPM_FLAGS || { echo "::warning::npm ci stalled/failed once — retrying"; npm ci $NPM_FLAGS; }
-          npm run build
+          tar -xzf "$GITHUB_WORKSPACE/ci-artifacts/release-package/package.tgz" --strip-components=1 package/dist
+          # The checkout is newer than the archive. Keep prepare from rebuilding the verified output.
+          node scripts/prepare-build.mjs --stamp node
+          node scripts/prepare-build.mjs --stamp web
 
       - name: Restore the last main branch observations for comparison only
         if: matrix.check == 'reference'
@@ -187,11 +188,10 @@ jobs:
           path: ci-artifacts/verify-*
 
   # ===========================================================================
-  # Pack once; the publish and release jobs use these bytes. Manual dispatch rehearses the packing.
+  # Gallery and publishing consume the same checked package, including on a manual rehearsal.
   # ===========================================================================
   package-acceptance:
-    name: Pack release package
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Pack and check the plugin
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -218,10 +218,8 @@ jobs:
           mkdir -p ci-artifacts/release-package
           (cd "$PLUGIN_DIR" && npm pack --ignore-scripts --pack-destination "$GITHUB_WORKSPACE/ci-artifacts/release-package")
           mv ci-artifacts/release-package/*.tgz ci-artifacts/release-package/package.tgz
-          tar -tzf ci-artifacts/release-package/package.tgz > ci-artifacts/release-package/files.txt
-          for file in dist/node/index.js dist/web/manifest.json module/module.json; do
-            grep -qx "package/$file" ci-artifacts/release-package/files.txt || { echo "packed file missing: $file"; exit 1; }
-          done
+      - name: Load packed Node entrypoints and check web and Lua assets
+        run: node "$PLUGIN_DIR/test/packed-plugin.mjs" ci-artifacts/release-package/package.tgz
       - name: Retain the packed tarball
         id: accepted-package
         uses: actions/upload-artifact@v7

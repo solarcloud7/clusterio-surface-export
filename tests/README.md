@@ -1,19 +1,20 @@
 # Tests
 
-Surface Export verifies changes at four levels: repository/tooling tests, plugin Node tests,
-standalone Lua 5.2 tests, and disposable-server Factorio 2.1 Gallery transfers.
+Run the root commands on Node 24 with Git and PowerShell 7 (`pwsh`). The isolated plugin,
+Lua and Gallery checks also use Docker. CI supplies Lua 5.2, a POSIX shell and Python for
+contracts that may skip locally. CI rejects skipped tests and empty Node suites.
 
 ## Commands
 
 | Command | Scope |
 |---|---|
-| `npm run test` | Repository and tooling unit tests (`tests/**/*.test.mjs`) |
-| `npm run check` | Branch-scoped fast checks without starting game servers (`verify --quick`) |
-| `npm run verify` | Branch-scoped verification (`--plan` to preview, `--all` for every suite, `--base <ref>`) |
+| `npm run test` | Repository and tooling tests (`tests/**/*.test.mjs`). Run the plugin suites separately. |
+| `npm run check` | Branch-scoped checks without game servers. Preview with `npm run check -- --plan`. |
+| `npm run verify` | Adds the selected Gallery checks. Use `-- --plan`, `-- --all` or `-- --base <ref>`. |
 | `npm run gallery` | Disposable two-server Gallery transfer suite (round-trip, state cases, snapshot restore) |
-| `npm run gallery -- --negative` | Injected fault suite verifying bad transfers refuse and keep the source intact |
+| `npm run gallery -- --negative` | Runs both the Gallery control and injected faults on separate servers |
 | `npm run gallery -- --reference` | Same-save collision, speaker/circuit, hub-delivery, and full-ship diff checks |
-| `npm run doctor` | Read-only check of Node, Git, PowerShell, Docker Compose, pins, fixtures, and builds (`-- --offline` skips Docker/servers) |
+| `npm run doctor` | Checks tools, pins, fixtures and builds. `-- --offline` still checks the Compose CLI but skips live probes. |
 
 Inside [docker/seed-data/external_plugins/surface_export/](../docker/seed-data/external_plugins/surface_export/):
 
@@ -21,7 +22,21 @@ Inside [docker/seed-data/external_plugins/surface_export/](../docker/seed-data/e
 |---|---|
 | `npm run build` | Node TS, browser TS, and Vite web bundle |
 | `npm run lint` | ESLint (`--max-warnings 0`) + Lua invariants, syntax, Factorio 2.1 API names, `pcall` logging, and tick portability |
-| `npm run test` | Plugin Node unit and controller-harness tests (`test/*.test.cjs`) |
+| `npm run test` | Builds Node and runs `test/*.test.cjs`, including controller workflows and simulated UI tests |
+
+For a focused gateway check, run `npm run build:node` followed by
+`node --test test/gateway-config-chunking.test.cjs test/gateway-config.test.cjs`.
+The [Cluster Pause plugin](../plugins/cluster_pause/) has its own `npm run lint` and `npm test`.
+
+## Package acceptance
+
+In the Surface Export plugin directory, run `npm run build`, `npm pack --ignore-scripts`,
+then `node test/packed-plugin.mjs <path-to-tarball>` with the filename printed by npm.
+The check imports the packed Node entrypoints and verifies the files listed by the web
+and Lua manifests. It runs independently of the unit suites. CI runs it on pull requests,
+pushes to main and manual runs. Each Gallery job extracts the checked build from that archive.
+
+## Standalone Lua
 
 Standalone Lua 5.2 tests run in Docker via `./tools/tests/run-lua-tests.ps1` (`-List` to list files,
 `-Test tests/lua/<name>.lua` for a single file).

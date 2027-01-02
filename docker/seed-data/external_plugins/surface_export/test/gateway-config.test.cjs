@@ -2,7 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
+const { EventEmitter, once } = require("node:events");
 const { GatewayConfig } = require("../dist/node/lib/gateways/gateway-config");
 const { GatewayLinks } = require("../dist/node/lib/gateways/gateway-links");
 const { ONE_GATE_NAME } = require("../dist/node/messages");
@@ -13,23 +13,25 @@ async function everyPairLinked(logger, ids) {
 	return links;
 }
 
-async function addressFixture(settings = {}) {
+async function addressFixture(settings = {}, appliedPlanetsChanged) {
 	const config = new Map(Object.entries(settings));
 	const instance = (id, hostId, gamePort) => ({ id, gamePort, config: { get: key => key === "instance.assigned_host" ? hostId : undefined } });
 	const sends = [];
+	const events = new EventEmitter();
 	const controller = {
 		config: { get: key => config.get(key) },
 		instances: new Map([[1, instance(1, 10, 34197)], [2, instance(2, 10, 34198)], [3, instance(3, 11, 34199)]]),
 		hosts: new Map([[10, { publicAddress: "game.example.net" }], [11, {}]]),
 		async sendTo(target, message) {
 			sends.push({ target, message });
+			events.emit("sent-" + target.instanceId);
 			return { success: true };
 		},
 	};
 	const logger = Object.fromEntries(["info", "warn", "error", "verbose"].map(level => [level, () => {}]));
-	const plugin = new GatewayConfig(controller, logger, { isInstanceOnline: () => true, resolveInstanceName: id => `instance-${id}` },
+	const plugin = new GatewayConfig(controller, logger, { appliedPlanetsChanged, isInstanceOnline: () => true, resolveInstanceName: id => `instance-${id}` },
 		await everyPairLinked(logger, [1, 2, 3]));
-	return { plugin, controller, config, sends };
+	return { plugin, controller, config, sends, events };
 }
 
 test("resolved gateway targets carry the destination join address", async () => {
@@ -117,23 +119,22 @@ test("a hub target lists the planets its server's game applied, nothing before i
 	assert.deepEqual(await planetsSeenBy(1), [[3, []]]);
 });
 
-test("a gateway pull may report the requester's applied planets; a change re-pushes every server and tells the tree", async () => {
-	const { plugin, sends } = await addressFixture();
+test("a gateway pull may report the requester's applied planets; a change re-pushes every server and tells the tree", { timeout: 5000 }, async t => {
 	const changed = [];
-	plugin.context.appliedPlanetsChanged = id => changed.push(id);
+	const { plugin, sends, events } = await addressFixture({}, id => changed.push(id));
 	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba"] }, { id: 3 }), /identity mismatch/);
 	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba"] }), /identity mismatch/);
 	await assert.rejects(plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: [] }, { id: 2 }), /invalid applied planet list/);
 	assert.equal(plugin.appliedPlanetsOf(2), null);
 	assert.deepEqual(changed, []);
+	const pushed = once(events, "sent-3", { signal: t.signal });
 	await plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba", "aquilo"] }, { id: 2 });
 	assert.deepEqual(changed, [2]);
-	for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+	await pushed;
 	assert.deepEqual(sends.map(send => send.target), [{ instanceId: 1 }, { instanceId: 2 }, { instanceId: 3 }]);
 	assert.deepEqual(sends[0].message.gateways[0].targets.find(entry => entry.instanceId === 2).planets, ["gleba", "aquilo"]);
 	await plugin.handleGetGatewayConfigRequest({ instanceId: 2, planets: ["gleba", "aquilo"] }, { id: 2 });
 	await plugin.handleGetGatewayConfigRequest({ instanceId: 2 }, { id: 2 });
-	for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
 	assert.deepEqual(changed, [2], "an identical report and a pull without planets change nothing");
 	assert.equal(sends.length, 3);
 	assert.deepEqual(plugin.appliedPlanetsOf(2), ["gleba", "aquilo"], "a pull without planets keeps the last report");

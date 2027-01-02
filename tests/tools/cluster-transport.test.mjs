@@ -50,6 +50,7 @@ test("invalid JSON and transport exceptions never produce a successful result or
 
 test("the blocking and the parallel call give the same reason for every way a real child can fail", async () => {
 	const script = {
+		"exited with code 0 without a result; it had printed: configuration refused": "console.error('[error] configuration refused')",
 		"exited with code 7 and printed nothing": "process.exitCode = 7",
 		"exited with code 7 and printed a last line": "console.log('a first line\\na last line'); process.exitCode = 7",
 		"No instance named Nope": "console.error('[error] Error running command: No instance named Nope'); process.exitCode = 1",
